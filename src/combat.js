@@ -1,9 +1,10 @@
-// Weapons, the Tab weapon wheel, shooting, player health and the combat HUD.
+// Weapons, the Tab weapon wheel, shooting (on foot and from cars), player health and the combat HUD.
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
-import { clamp, damp, dist } from './util.js';
+import { trace, apply, hurtPed } from './ballistics.js';
+import { clamp, dist } from './util.js';
 
 FAILS.killed = ['WASTED', 'The police shot you.'];
 
@@ -14,7 +15,10 @@ export const WEAPONS = [
   { id: 'smg', name: 'TOMMY GUN', damage: 17, rate: 0.085, auto: true, range: 60, clip: 50, spare: 250, spread: 0.03, reload: 2.1, kick: 0.005, tone: 1800 },
   { id: 'shotgun', name: 'SHOTGUN', damage: 15, pellets: 8, rate: 0.85, range: 35, clip: 8, spare: 48, spread: 0.05, reload: 2.4, kick: 0.045, tone: 700 },
   { id: 'rifle', name: 'AK-47', damage: 30, rate: 0.11, auto: true, range: 130, clip: 30, spare: 180, spread: 0.013, reload: 1.9, kick: 0.008, tone: 1300 },
+  { id: 'sniper', name: 'SNIPER', damage: 120, rate: 1.1, range: 320, clip: 5, spare: 35, spread: 0.06, reload: 2.6, kick: 0.025, tone: 800 },
 ];
+const CAR_GUNS = new Set(['pistol', 'revolver', 'smg']); // what can be fired from the wheel
+const SCOPE = [22, 11, 5.5];                             // scope fields of view, in degrees
 
 // Side-view silhouettes for the wheel (viewBox 0 0 64 32).
 const ICONS = {
@@ -24,44 +28,43 @@ const ICONS = {
   smg: 'M2 13h12V9h28v4h20v4H42v3h-4v9h-6v-9h-3a8 8 0 1 1-15 0l-12 6z',
   shotgun: 'M2 20l14-8h46v4H40v4H28v-3h-8L6 28z',
   rifle: 'M2 14l14-2h6V9h18v4h22v3H44v3h-6q1 7 6 11l-7 2q-7-6-7-16h-8l-4 6h-6l2-6-12 6z',
+  sniper: 'M2 18l14-4h6v-2h-2V6h22v6h-3v2h6v2h19v3H40v3h-8v7h-5v-7h-5l-5 4h-5l1-5-11 5zM24 8v2h14V8z',
 };
 
 const CSS = `
-#vitals { position: absolute; top: 92px; right: 18px; width: 190px; text-align: right; text-shadow: 2px 2px 0 var(--ink); }
+#vitals { position: absolute; top: 128px; right: 18px; width: 220px; text-align: right; text-shadow: 2px 2px 0 var(--ink); }
 #vitals .hp { height: 12px; background: rgba(28,26,22,.7); border: 2px solid var(--cream); }
 #vitals .hp span { display: block; height: 100%; background: #3f8a46; }
 #vitals .hp.low span { background: var(--red); }
-#weapon-name { margin-top: 6px; font-size: 18px; letter-spacing: 3px; }
-#weapon-ammo { font-size: 22px; letter-spacing: 2px; min-height: 26px; }
+#weapon-name { margin-top: 6px; font-size: 20.7px; letter-spacing: 3px; }
+#weapon-ammo { font-size: 25.3px; letter-spacing: 2px; min-height: 30px; }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
   border: 2px solid rgba(239,227,198,.85); box-shadow: 0 0 2px #000; }
 #crosshair::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--cream); }
 #crosshair.hit { border-color: var(--red); transform: scale(1.35); }
+#crosshair.hit.head { border-width: 4px; transform: scale(1.8); }
+#scope { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0 38vmin, rgba(0,0,0,.6) 38.6vmin, #000 40vmin); }
+#scope::before, #scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: #000; }
+#scope::before { width: 76vmin; height: 2px; margin: -1px 0 0 -38vmin; }
+#scope::after { height: 76vmin; width: 2px; margin: -38vmin 0 0 -1px; }
+#scope i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--red); z-index: 1; }
+#scope.hit i { width: 18px; height: 18px; margin: -9px; }
+#scope small { position: absolute; left: 50%; bottom: 8vmin; transform: translateX(-50%); font: 14px var(--type); color: var(--cream); }
+#topright, #vitals { z-index: 2; } /* stars and ammo stay readable through the scope */
 #hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(200,16,46,.85) 100%); }
 #wheel { position: absolute; inset: 0; background: rgba(20,14,10,.55); }
 #wheel .ring { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scale(var(--k, 1)); }
-#wheel .slot { position: absolute; width: 132px; height: 92px; margin: -46px 0 0 -66px; pointer-events: auto; cursor: pointer;
+#wheel .slot { position: absolute; width: 128px; height: 90px; margin: -45px 0 0 -64px; pointer-events: auto; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   background: rgba(28,26,22,.92); border: 2px solid var(--cream); color: var(--cream); font: 600 14px var(--display); letter-spacing: 2px; }
 #wheel .slot svg { width: 64px; height: 32px; fill: currentColor; }
 #wheel .slot small { font: 12px var(--type); letter-spacing: 0; opacity: .8; }
 #wheel .slot.on { background: var(--red); transform: scale(1.12); }
+#wheel .slot.off { opacity: .35; }
 #wheel .hub { position: absolute; left: -80px; top: -34px; width: 160px; text-align: center; text-shadow: 2px 2px 0 #000; }
 #wheel .hub b { display: block; font-size: 22px; letter-spacing: 3px; }
 #wheel .hub span { font: 12px var(--type); opacity: .8; }
 `;
-
-/** Distance along a ray to an upright cylinder standing on the ground, or Infinity. */
-function hitCylinder(o, d, cx, cz, r, h, max) {
-  const ox = o.x - cx, oz = o.z - cz, a = d.x * d.x + d.z * d.z;
-  if (a < 1e-8) return Infinity;
-  const b = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b * b - a * c;
-  if (disc < 0) return Infinity;
-  const t = (-b - Math.sqrt(disc)) / a;
-  if (t < 0 || t > max) return Infinity;
-  const y = o.y + d.y * t;
-  return y >= 0 && y <= h ? t : Infinity;
-}
 
 export class Combat {
   constructor(g, camera) {
@@ -73,11 +76,14 @@ export class Combat {
 
   get weapon() { return WEAPONS[this.index]; }
   get armed() { return this.index > 0; }
-  get lookScale() { return this.wheelOpen ? 0 : this.zoom ? 0.6 : 1; }
+  get lookScale() { return this.wheelOpen ? 0 : this.scopeFov ? this.scopeFov / 70 : this.zoom ? 0.6 : 1; }
+  /** Can the current weapon be used where the player is? */
+  usable(i = this.index) { return !this.g.player.inCar || CAR_GUNS.has(WEAPONS[i].id); }
 
   reset() {
-    this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.punchT = 0;
-    this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.zoom = false; this.shotT = 99;
+    this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.punchT = 0;
+    this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.shotT = 99;
+    this.zoom = false; this.driveBy = false; this.scopeFov = 0; this.scopeStep = 0;
     this.ammo = WEAPONS.map((w) => ({ clip: w.clip || 0, spare: w.spare || 0 }));
     this.closeWheel(false);
     this.officers.clear();
@@ -90,8 +96,11 @@ export class Combat {
       if (this.wheelOpen && !document.pointerLockElement) this.point(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2);
     });
     addEventListener('wheel', (e) => {
-      if (this.g.state !== 'play' || this.g.player.inCar || !e.deltaY) return;
-      this.select((this.index + Math.sign(e.deltaY) + WEAPONS.length) % WEAPONS.length);
+      if (this.g.state !== 'play' || !e.deltaY) return;
+      if (this.scopeFov) { this.scopeStep = clamp(this.scopeStep - Math.sign(e.deltaY), 0, SCOPE.length - 1); return; }
+      let i = this.index;
+      do i = (i + Math.sign(e.deltaY) + WEAPONS.length) % WEAPONS.length; while (i && !this.usable(i));
+      this.select(i);
     }, { passive: true });
     // Ctrl is crouch, and the browser closes the tab on Ctrl+W without asking the page: make it ask.
     addEventListener('beforeunload', (e) => {
@@ -99,9 +108,9 @@ export class Combat {
     });
   }
 
-  /** Weapon wheel, selection and reload. Returns the game's time scale (the wheel slows time). */
+  /** Weapon wheel, selection, aiming and reload. Returns the game's time scale (the wheel slows time). */
   controls(dt, I) {
-    const p = this.g.player;
+    const p = this.g.player, car = p.inCar;
     if (!this.wheelOpen && I.pressed('Tab')) this.openWheel();
     if (this.wheelOpen) {
       this.openT += dt;
@@ -116,7 +125,7 @@ export class Combat {
     for (let i = 0; i < WEAPONS.length; i++) {
       if (I.pressed(`Digit${i + 1}`)) { this.select(i); if (this.wheelOpen) this.hover = i; this.drawWheel(); }
     }
-    if (!p.inCar && I.pressed('KeyR')) this.reload();
+    if (!car && I.pressed('KeyR')) this.reload();
     if (this.reloadT > 0) {
       this.reloadT -= dt;
       if (this.reloadT <= 0) {
@@ -124,16 +133,28 @@ export class Combat {
         a.clip += n; a.spare -= n;
       }
     }
-    this.zoom = !p.inCar && this.armed && !this.wheelOpen && I.down('Mouse2');
+    const aim = I.down('Mouse2'), fire = I.down('Mouse0') || I.pressed('Mouse0');
+    if (car && !this.wheelOpen && (aim || fire) && !CAR_GUNS.has(this.weapon.id)) this.drawCarGun();
+    const ready = this.armed && !this.wheelOpen && this.usable();
+    this.zoom = ready && aim;
     this.aimT -= dt;
-    if (this.armed && !this.wheelOpen && (this.zoom || I.down('Mouse0'))) this.aimT = 1.2;
-    p.aiming = !p.inCar && this.armed && this.aimT > 0;
+    if (ready && (aim || fire)) this.aimT = 1.2;
+    p.aiming = !car && this.armed && this.aimT > 0;
+    this.driveBy = !!car && ready && this.aimT > 0;
+    this.scopeFov = !car && this.zoom && this.weapon.id === 'sniper' && this.reloadT <= 0 ? SCOPE[this.scopeStep] : 0;
     return this.wheelOpen ? 0.2 : 1;
+  }
+
+  /** Shooting from a car with the wrong thing in hand: pull out a gun that works there. */
+  drawCarGun() {
+    const i = ['smg', 'pistol', 'revolver'].map((id) => WEAPONS.findIndex((w) => w.id === id)).find((n) => this.ammo[n].clip + this.ammo[n].spare > 0);
+    if (i !== undefined) this.select(i);
   }
 
   select(i) {
     if (i === this.index) return;
     this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
+    if (this.ammo[i].clip === 0) this.reload();
   }
 
   reload() {
@@ -148,8 +169,8 @@ export class Combat {
     this.el.wheel.classList.remove('hidden');
     this.drawWheel();
   }
-  closeWheel(apply) {
-    if (apply && this.wheelOpen) this.select(this.hover);
+  closeWheel(applyChoice) {
+    if (applyChoice && this.wheelOpen && this.usable(this.hover)) this.select(this.hover);
     this.wheelOpen = false; this.el.wheel.classList.add('hidden');
   }
   /** Highlight the slot in the direction (x, y) from the middle of the wheel. */
@@ -164,9 +185,10 @@ export class Combat {
   }
   drawWheel() {
     if (!this.wheelOpen) return;
-    this.el.wheel.style.setProperty('--k', Math.min(1, innerHeight / 520, innerWidth / 520));
+    this.el.wheel.style.setProperty('--k', Math.min(1, innerHeight / 540, innerWidth / 540));
     this.slots.forEach((s, i) => {
       s.classList.toggle('on', i === this.hover);
+      s.classList.toggle('off', !this.usable(i));
       s.querySelector('small').textContent = WEAPONS[i].clip ? `${this.ammo[i].clip} / ${this.ammo[i].spare}` : '—';
     });
     this.el.hubName.textContent = WEAPONS[this.hover].name;
@@ -176,8 +198,8 @@ export class Combat {
   /** Called after the camera has moved, so shots go where the crosshair is. */
   shoot(dt, I) {
     this.cooldown -= dt;
-    const w = this.weapon;
-    if (!this.g.player.inCar && !this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0) {
+    const w = this.weapon, car = this.g.player.inCar;
+    if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable()))) {
       if (w.auto ? I.down('Mouse0') : I.pressed('Mouse0')) { if (w.clip) this.fire(); else this.punch(); }
     }
     this.pose(dt);
@@ -185,64 +207,34 @@ export class Combat {
   }
 
   fire() {
-    const w = this.weapon, a = this.ammo[this.index], g = this.g, p = g.player;
+    const w = this.weapon, a = this.ammo[this.index], g = this.g, p = g.player, car = p.inCar;
     if (a.clip <= 0) return this.reload();
     this.recoil = 1;
     a.clip--; this.cooldown = w.rate; this.aimT = 1.2; this.shotT = 0;
-    p.aiming = true; p.heading = g.rig.yaw; p.sync();
+    if (!car) { p.aiming = true; p.heading = g.rig.yaw; p.sync(); }
+    const from = car || p;
     const origin = this.camera.position, aim = this.camera.getWorldDirection(new THREE.Vector3());
     // Start the ray level with the player so nothing behind them can be hit.
-    const skip = Math.max(0, (p.x - origin.x) * aim.x + (1.4 - origin.y) * aim.y + (p.z - origin.z) * aim.z);
-    const muzzle = this.muzzle(), chestY = muzzle.y;
-    const spread = w.spread * (this.zoom ? 0.55 : 1) * (p.crouching ? 0.7 : 1) * (p.speed ? 1.4 : 1);
+    const skip = Math.max(0, (from.x - origin.x) * aim.x + (1.4 - origin.y) * aim.y + (from.z - origin.z) * aim.z);
+    const muzzle = this.muzzle(aim), chestY = muzzle.y;
+    let spread = w.spread * (this.zoom ? 0.55 : 1) * (car ? (car.speed > 3 ? 1.7 : 1.15) : (p.crouching ? 0.7 : 1) * (p.speed ? 1.4 : 1));
+    if (this.scopeFov) spread = 0; // a scoped rifle goes exactly where the cross is
     for (let n = 0; n < (w.pellets || 1); n++) {
       const d = aim.clone();
       d.x += (Math.random() - 0.5) * 2 * spread; d.y += (Math.random() - 0.5) * 2 * spread; d.z += (Math.random() - 0.5) * 2 * spread;
       d.normalize();
       const start = origin.clone().addScaledVector(d, skip);
-      const hit = this.trace(start, d, w.range);
+      const hit = trace(g, this.officers, start, d, w.range);
       const end = start.clone().addScaledVector(d, hit.t);
-      const open = raycast(g.grid, p.x, chestY, p.z, end.x, end.y, end.z);
-      if (open < 0.97) { end.set(p.x + (end.x - p.x) * open, chestY + (end.y - chestY) * open, p.z + (end.z - p.z) * open); hit.kind = null; }
+      const open = raycast(g.grid, from.x, chestY, from.z, end.x, end.y, end.z);
+      if (open < 0.97) { end.set(from.x + (end.x - from.x) * open, chestY + (end.y - chestY) * open, from.z + (end.z - from.z) * open); hit.kind = null; }
       this.tracer(muzzle, end);
-      this.apply(hit, w.damage);
+      apply(g, this, hit, w.damage);
     }
-    g.rig.pitch = clamp(g.rig.pitch - w.kick, -0.5, 1);
+    g.rig.pitch = clamp(g.rig.pitch - w.kick * (car ? 0.5 : 1), -0.5, 1);
     this.bang(w.tone, 1);
     this.alarm();
     if (a.clip === 0) this.reload();
-  }
-
-  /** First thing a ray meets: wall, ground, officer, pedestrian or car. */
-  trace(o, d, range) {
-    const g = this.g;
-    let t = range * raycast(g.grid, o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range);
-    if (d.y < 0) t = Math.min(t, Math.max(0, -o.y / d.y));
-    const hit = { t, kind: null, target: null };
-    const test = (kind, target, x, z, r, h) => {
-      const k = hitCylinder(o, d, x, z, r, h, hit.t);
-      if (k < hit.t) Object.assign(hit, { t: k, kind, target });
-    };
-    for (const c of this.officers.list) if (c.mode !== 'down') test('officer', c, c.x, c.z, 0.42, 1.9);
-    for (const q of g.peds.list) if (q.b && !q.down) test('ped', q, q.x, q.z, 0.38, 1.85);
-    for (const c of g.cars) {
-      if (Math.abs(c.x - o.x) > range + 8 || Math.abs(c.z - o.z) > range + 8) continue;
-      const fx = Math.sin(c.heading), fz = Math.cos(c.heading), h = c.spec.len > 7 ? 2.9 : 1.55;
-      for (const off of c.spec.offs) test('car', c, c.x + fx * off, c.z + fz * off, c.spec.r * 0.85, h);
-    }
-    return hit;
-  }
-
-  apply(hit, damage) {
-    if (!hit.kind) return;
-    const t = hit.target;
-    this.hitT = 0.12;
-    if (hit.kind === 'officer') { this.wanted(100, 'SHOT A POLICE OFFICER'); this.officers.damage(t, damage); }
-    else if (hit.kind === 'ped') { t.down = true; t.downT = 40; this.wanted(100, 'SHOT SOMEONE'); }
-    else {
-      t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
-      if (t.police) this.wanted(90, 'SHOT AT THE POLICE');
-    }
   }
 
   punch() {
@@ -251,9 +243,15 @@ export class Combat {
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     const inReach = (q) => { const d = dist(p.x, p.z, q.x, q.z); return d < WEAPONS[0].range && ((q.x - p.x) * fx + (q.z - p.z) * fz) / (d || 1) > 0.4; };
     const cop = this.officers.list.find((c) => c.mode !== 'down' && inReach(c));
-    if (cop) { this.wanted(80, 'HIT A POLICE OFFICER'); this.officers.damage(cop, WEAPONS[0].damage); return; }
+    if (cop) {
+      this.wanted(80, 'HIT A POLICE OFFICER'); this.officers.damage(cop, WEAPONS[0].damage);
+      if (cop.mode === 'down') { this.wanted(100); g.wanted.kill(true); }
+      return;
+    }
     const ped = g.peds.list.find((q) => q.b && !q.down && inReach(q));
-    if (ped) { ped.down = true; ped.downT = 8; g.susp.bump(35, 1); g.hud.toast('ASSAULT', '', true); }
+    if (!ped) return;
+    if (hurtPed(g, ped, WEAPONS[0].damage)) this.wanted(100, 'KILLED SOMEONE');
+    else { g.susp.bump(30, 1); g.hud.toast('ASSAULT', '', true); }
   }
 
   /** Raise suspicion to at least `level`. */
@@ -266,7 +264,7 @@ export class Combat {
 
   /** A gunshot: police nearby react at once, bystanders run. */
   alarm() {
-    const g = this.g, p = g.player;
+    const g = this.g, p = g.player.inCar || g.player;
     const copNear = g.copInfo.nearest < 60;
     let heard = 0;
     for (const q of g.peds.list) {
@@ -296,8 +294,10 @@ export class Combat {
   }
 
   // ---------------------------------------------------------------- effects
-  muzzle() {
-    const p = this.g.player, fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+  muzzle(aim) {
+    const p = this.g.player, car = p.inCar;
+    if (car) return new THREE.Vector3(car.x + aim.x * 1.3, 1.35, car.z + aim.z * 1.3);
+    const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12);
   }
 
@@ -318,7 +318,7 @@ export class Combat {
     src.connect(f).connect(gain).connect(S.out); src.start(t, Math.random()); src.stop(t + 0.22);
   }
 
-  // ---------------------------------------------------------------- the player's arms and guns
+  // ---------------------------------------------------------------- the player's guns and animation
   buildArms() {
     const hand = this.g.player.human.bones.RightHand;
     const M = (color, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: metal ? 0.35 : 0.8, metalness: metal });
@@ -327,7 +327,7 @@ export class Combat {
     };
     const steel = M('#2c2e33', 0.7), wood = M('#7a4a28');
     // where each gun is held, in the gun's own coordinates (barrel along +z)
-    const grips = { pistol: [-0.08, -0.06], revolver: [-0.09, -0.1], smg: [-0.05, -0.2], shotgun: [-0.04, -0.24], rifle: [-0.06, -0.2] };
+    const grips = { pistol: [-0.08, -0.06], revolver: [-0.09, -0.1], smg: [-0.05, -0.2], shotgun: [-0.04, -0.24], rifle: [-0.06, -0.2], sniper: [-0.06, -0.22] };
     this.guns = WEAPONS.map((w) => {
       const g = new THREE.Group(), [gy, gz] = grips[w.id] || [0, 0];
       g.rotation.x = Math.PI / 2; g.position.set(0, -0.06 + gz, 0.03 - gy); g.visible = false; hand.add(g);
@@ -338,6 +338,11 @@ export class Combat {
       if (w.id === 'rifle') {
         box(g, 0.055, 0.08, 0.44, 0, 0.0, -0.02, steel); box(g, 0.03, 0.03, 0.38, 0, 0.025, 0.38, steel); box(g, 0.065, 0.065, 0.2, 0, -0.005, 0.17, wood);
         box(g, 0.04, 0.2, 0.07, 0, -0.12, 0.03, steel).rotation.x = -0.45; box(g, 0.045, 0.1, 0.06, 0, -0.08, -0.2, wood); box(g, 0.05, 0.095, 0.3, 0, -0.03, -0.36, wood);
+      }
+      if (w.id === 'sniper') {
+        box(g, 0.055, 0.075, 0.5, 0, 0.0, -0.02, wood); box(g, 0.026, 0.026, 0.72, 0, 0.025, 0.58, steel); box(g, 0.05, 0.1, 0.34, 0, -0.035, -0.42, wood);
+        box(g, 0.045, 0.045, 0.34, 0, 0.1, 0.0, steel); box(g, 0.06, 0.06, 0.05, 0, 0.1, 0.17, steel); box(g, 0.02, 0.05, 0.02, 0, 0.065, -0.08, steel);
+        box(g, 0.04, 0.09, 0.06, 0, -0.07, -0.22, wood);
       }
       return g;
     });
@@ -354,6 +359,7 @@ export class Combat {
         punch: this.punchT > 0 ? 1 - this.punchT / 0.38 : 0, reload: this.reloadT > 0, recoil: this.recoil,
       });
     }
+    p.mesh.visible = !p.inCar && !this.scopeFov;
     this.guns.forEach((m, i) => { m.visible = i === this.index; });
   }
 
@@ -363,31 +369,35 @@ export class Combat {
     const root = document.createElement('div');
     root.innerHTML = `
       <div id="hurt"></div>
+      <div id="scope" class="hidden"><i></i><small>mouse wheel: zoom</small></div>
       <div id="vitals"><div class="hp"><span></span></div><div id="weapon-name"></div><div id="weapon-ammo"></div></div>
       <div id="crosshair" class="hidden"></div>
       <div id="wheel" class="hidden"><div class="ring">
         <div class="hub"><b></b><span>release TAB to equip</span></div>
         ${WEAPONS.map((w, i) => {
           const a = (i / WEAPONS.length) * Math.PI * 2;
-          return `<div class="slot" style="left:${Math.round(Math.sin(a) * 175)}px;top:${Math.round(-Math.cos(a) * 175)}px">
+          return `<div class="slot" style="left:${Math.round(Math.sin(a) * 185)}px;top:${Math.round(-Math.cos(a) * 185)}px">
             <svg viewBox="0 0 64 32"><path d="${ICONS[w.id]}"/></svg>${i + 1} ${w.name}<small></small></div>`;
         }).join('')}
       </div></div>`;
     document.getElementById('hud').append(root);
     const q = (s) => root.querySelector(s);
-    this.el = { hurt: q('#hurt'), hp: q('#vitals .hp'), bar: q('#vitals .hp span'), name: q('#weapon-name'), ammo: q('#weapon-ammo'), cross: q('#crosshair'), wheel: q('#wheel'), hubName: q('.hub b') };
+    this.el = { hurt: q('#hurt'), scope: q('#scope'), hp: q('#vitals .hp'), bar: q('#vitals .hp span'), name: q('#weapon-name'), ammo: q('#weapon-ammo'), cross: q('#crosshair'), wheel: q('#wheel'), hubName: q('.hub b') };
     this.slots = [...root.querySelectorAll('.slot')];
     this.slots.forEach((s, i) => s.addEventListener('click', () => { this.hover = i; this.closeWheel(true); }));
   }
 
   drawHUD(dt) {
-    const el = this.el, w = this.weapon, a = this.ammo[this.index];
+    const el = this.el, w = this.weapon, a = this.ammo[this.index], car = this.g.player.inCar;
     this.flash = Math.max(0, this.flash - dt * 2.5); this.hitT = Math.max(0, this.hitT - dt);
     el.hurt.style.opacity = Math.min(0.9, this.flash * 0.6 + (this.health < 30 ? 0.3 : 0));
     el.bar.style.width = `${this.health}%`; el.hp.classList.toggle('low', this.health < 30);
     el.name.textContent = w.name;
     el.ammo.textContent = !w.clip ? '' : this.reloadT > 0 ? 'RELOADING' : `${a.clip} / ${a.spare}`;
-    el.cross.classList.toggle('hidden', !this.armed || !!this.g.player.inCar || this.wheelOpen);
+    el.scope.classList.toggle('hidden', !this.scopeFov);
+    el.scope.classList.toggle('hit', this.hitT > 0);
+    el.cross.classList.toggle('hidden', !this.armed || (!!car && !this.driveBy) || this.wheelOpen || !!this.scopeFov);
     el.cross.classList.toggle('hit', this.hitT > 0);
+    el.cross.classList.toggle('head', this.hitT > 0 && this.headshot);
   }
 }
