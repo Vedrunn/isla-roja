@@ -1,0 +1,348 @@
+// Isla Roja — game bootstrap, state machine and per-frame glue.
+import * as THREE from 'three';
+import { Input } from './input.js';
+import { Grid, RoadGraph, districtAt } from './world.js';
+import { buildCity } from './city.js';
+import { Car, collideCars, randomModel, MODELS } from './car.js';
+import { AIDriver, Pedestrians, Police } from './ai.js';
+import { Player } from './player.js';
+import { CameraRig } from './camera.js';
+import { Suspicion } from './suspicion.js';
+import { MissionRunner, MISSIONS, FAILS, PASSAGE } from './missions.js';
+import { HUD } from './hud.js';
+import { Sound } from './audio.js';
+import { SAFEHOUSE } from './config.js';
+import { dist, ROMAN } from './util.js';
+
+const $ = (id) => document.getElementById(id);
+const SAVE_KEY = 'islaRoja.v1';
+
+await Promise.race([Promise.all([document.fonts.load('700 30px Oswald'), document.fonts.load('20px "Special Elite"')]), new Promise((r) => setTimeout(r, 2500))]);
+
+// ---------------------------------------------------------------- renderer & scene
+const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#e6c79a');
+scene.fog = new THREE.Fog('#e6c79a', 90, 430);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1500);
+scene.add(new THREE.HemisphereLight('#fff1d6', '#6b5a48', 1.1));
+const sun = new THREE.DirectionalLight('#ffd7a0', 2.6);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 400 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+
+// ---------------------------------------------------------------- game object
+const grid = new Grid(16);
+const graph = new RoadGraph();
+const city = buildCity(scene, grid, graph);
+const G = {
+  scene, grid, city, graph, input: Input,
+  cars: [], ais: [], state: 'title',
+  susp: new Suspicion(), police: new Police(), rig: new CameraRig(camera), sound: new Sound(),
+  copInfo: { seeing: 0, nearest: Infinity, arrested: false },
+  save: loadSave(),
+};
+G.player = new Player(scene);
+G.peds = new Pedestrians(scene, city.blocks, grid, 70);
+G.hud = new HUD(city);
+G.missions = new MissionRunner(G);
+G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'sedan', colors: ['#3fa7a0', '#efe8d8'] });
+G.manual = localStorage.getItem('islaRoja.auto') !== '1';
+G.playerCar.owned = true;
+G.cars.push(G.playerCar);
+
+function loadSave() { try { return { done: 0, pesos: 0, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; } catch { return { done: 0, pesos: 0 }; } }
+function writeSave() { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); }
+
+G.playerPos = () => {
+  const c = G.player.inCar;
+  return c ? { x: c.x, z: c.z, speed: c.speed, heading: c.heading, vF: c.vF } : { x: G.player.x, z: G.player.z, speed: Math.abs(G.player.speed), heading: G.player.heading, vF: G.player.speed };
+};
+
+G.spawnAI = ({ model = 'sedan', colors = null, cruise = 11, from, to, t = 0.5 }) => {
+  const car = new Car(scene, { model, colors });
+  const police = model === 'police';
+  const ai = new AIDriver(car, G.graph, cruise);
+  ai.placeOnEdge(from, to, t);
+  G.cars.push(car); G.ais.push(ai);
+  if (police) G.police.add(car, ai);
+  return { car, ai };
+};
+G.removeAI = (car) => {
+  car.remove(scene);
+  G.cars = G.cars.filter((c) => c !== car);
+  G.ais = G.ais.filter((a) => a.car !== car);
+  G.police.remove(car);
+};
+
+function randomEdgeNear(px, pz, min, max) {
+  const E = G.graph.edges, N = G.graph.nodes;
+  for (let k = 0; k < 40; k++) {
+    const [a, b] = E[Math.floor(Math.random() * E.length)];
+    const mx = (N[a].x + N[b].x) / 2, mz = (N[a].z + N[b].z) / 2, d = dist(mx, mz, px, pz);
+    if (d < min || d > max) continue;
+    if (G.cars.some((c) => dist(c.x, c.z, mx, mz) < 14)) continue;
+    return Math.random() < 0.5 ? [a, b] : [b, a];
+  }
+  return null;
+}
+function spawnTraffic(px, pz, min, max, police = false) {
+  const e = randomEdgeNear(px, pz, min, max); if (!e) return;
+  const r = G.spawnAI(police
+    ? { model: 'police', cruise: 11, from: e[0], to: e[1] }
+    : (() => { const model = randomModel(), big = MODELS[model].len > 6; return { model, cruise: big ? 7 + Math.random() * 2 : 9 + Math.random() * 4, from: e[0], to: e[1] }; })());
+  r.car.traffic = true;
+}
+
+// Parked cars along the kerbs of the wide streets.
+{
+  const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
+  const PARK = ['sedan', 'sedan', 'coupe', 'soviet', 'soviet', 'compact', 'pickup', 'jeep'];
+  for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
+    let [a, b] = wide[(Math.random() * wide.length) | 0];
+    if (Math.random() < 0.5) [a, b] = [b, a];
+    const A = N[a], B = N[b], len = Math.hypot(B.x - A.x, B.z - A.z), dx = (B.x - A.x) / len, dz = (B.z - A.z) / len;
+    const model = PARK[(Math.random() * PARK.length) | 0], s = MODELS[model], w = G.graph.width(a, b);
+    const t = 12 + Math.random() * (len - 24), off = w / 2 - s.r - 0.15;
+    const x = A.x + dx * t - dz * off, z = A.z + dz * t + dx * off;
+    if (G.cars.some((c) => dist(c.x, c.z, x, z) < 7)) continue;
+    G.cars.push(new Car(scene, { x, z, heading: Math.atan2(dx, dz), model })); i++;
+  }
+}
+
+G.putInCar = (x, z, h) => {
+  clearArea(x, z);
+  const c = G.playerCar; c.place(x, z, h); c.health = 100; c.driver = 'player';
+  if (!G.cars.includes(c)) G.cars.push(c);
+  c.auto = !G.manual; G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
+};
+G.putOnFoot = (x, z, h) => {
+  clearArea(x, z);
+  G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
+  const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
+  G.rig.snap({ heading: h, inCar: false });
+};
+function clearArea(x, z) { for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+
+// ---------------------------------------------------------------- screens
+function show(id, v) { $(id).classList.toggle('hidden', !v); }
+function setState(s) {
+  G.state = s;
+  for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending']) show(id, id === s);
+  G.hud.show(s === 'play' || s === 'bigmap');
+}
+G.openBrief = (m) => {
+  const i = MISSIONS.indexOf(m);
+  $('brief-num').textContent = `FILE No. ${String(i + 1).padStart(2, '0')} · OPERATION ${ROMAN[i]}`;
+  $('brief-title').textContent = m.title; $('brief-en').textContent = m.sub;
+  $('brief-text').innerHTML = m.brief.map((p) => `<p>${p}</p>`).join('');
+  $('brief-reward').textContent = `PAYMENT: $${m.reward}`;
+  G.pendingMission = m; setState('brief');
+};
+G.missionEnded = (m, win, reason) => {
+  G.lastMission = m; G.lastWin = win;
+  if (win) {
+    G.save.done = Math.max(G.save.done, MISSIONS.indexOf(m) + 1); G.save.pesos += m.reward; writeSave();
+    $('res-stamp').textContent = 'COMPLETE'; $('res-stamp').className = 'stamp ok';
+    $('res-title').textContent = m.title; $('res-reason').textContent = 'Nobody will remember your face.';
+    $('res-reward').textContent = `+$${m.reward}  ·  PASSAGE $${G.save.pesos} / $${PASSAGE}`;
+    $('res-keys').innerHTML = '<b>ENTER</b> CONTINUE';
+  } else {
+    const [es, en] = FAILS[reason] || ['FAILED', ''];
+    $('res-stamp').textContent = 'FAILED'; $('res-stamp').className = 'stamp';
+    $('res-title').textContent = es; $('res-reason').textContent = en;
+    $('res-reward').textContent = m ? m.title : '';
+    $('res-keys').innerHTML = m ? '<b>R</b> RETRY &nbsp; <b>ENTER</b> CONTINUE' : '<b>ENTER</b> CONTINUE';
+  }
+  setState('result');
+};
+
+function arrested() {
+  const m = G.missions.active;
+  if (m) { G.missions.end(false, 'arrest'); return; }
+  G.missionEnded(null, false, 'arrest');
+}
+function afterResult(retry) {
+  const m = G.lastMission;
+  if (retry && m && !G.lastWin) { setState('play'); G.missions.begin(m); return; }
+  if (G.lastWin && m && m.final) { setState('ending'); return; }
+  if (!G.lastWin) { G.susp.reset(); G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI); }
+  setState('play');
+}
+
+// ---------------------------------------------------------------- play
+function toggleCar() {
+  const p = G.player;
+  if (p.inCar) {
+    const c = p.inCar;
+    if (Math.abs(c.vF) > 4) { G.hud.toast('STOP THE CAR FIRST'); return; }
+    const lx = Math.cos(c.heading), lz = -Math.sin(c.heading);
+    p.x = c.x + lx * 2; p.z = c.z + lz * 2;
+    if (grid.pointIn(p.x, p.z)) { p.x = c.x - lx * 2; p.z = c.z - lz * 2; }
+    p.heading = c.heading; c.driver = null; c.throttle = 0; c.auto = true; c.gear = 1; p.inCar = null; p.sync();
+    return;
+  }
+  let best = null, bd = 2.2;
+  for (const c of G.cars) { const d = c.distTo(p.x, p.z); if (d < bd) { bd = d; best = c; } }
+  if (!best) return;
+  if (best.health <= 0) { G.hud.toast('WRECKED'); return; }
+  const wf = Suspicion.witness(G.peds.near(p.x, p.z, 22), G.copInfo.seeing);
+  if (best.driver instanceof AIDriver) {
+    if (G.missions.courier && best === G.missions.courier.car) return;
+    report(best.police ? 100 : 40, best.police ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police ? Math.max(1, wf) : wf);
+    G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
+  } else if (!best.owned) report(14, 'BROKE INTO A CAR', '', wf);
+  best.owned = true; best.driver = 'player'; best.auto = !G.manual; best.gear = 1; p.inCar = best; p.sync();
+  G.hud.toast(best.spec.label, G.manual ? 'Manual: E shift up · Q shift down · T automatic' : 'Automatic · T for manual');
+}
+
+function report(amount, es, en, wf) {
+  const add = G.susp.bump(amount, wf);
+  if (add >= 3) G.hud.toast(`+${Math.round(add)} ${es}`, en, true);
+}
+
+function resetCar(c) {
+  const n = G.graph.nearest(c.x, c.z), e = G.graph.nodes[n].adj[0], L = G.graph.lane(n, e.to);
+  c.place(L.sx + L.dx * 6, L.sz + L.dz * 6, Math.atan2(L.dx, L.dz));
+}
+
+let recycleT = 0;
+function updatePlay(dt) {
+  const p = G.player, I = Input;
+  if (I.pressed('Escape') || I.pressed('KeyP')) return setState('pause');
+  if (I.pressed('KeyM')) { G.hud.drawBigMap($('bigmap-canvas'), G); return setState('bigmap'); }
+  if (I.pressed('KeyC')) G.rig.far = !G.rig.far;
+  if (I.pressed('KeyK')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
+  if (I.pressed('KeyF')) toggleCar();
+  if (I.pressed('KeyR') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
+  if (I.pressed('KeyT')) {
+    G.manual = !G.manual; localStorage.setItem('islaRoja.auto', G.manual ? '0' : '1');
+    if (p.inCar) { p.inCar.auto = !G.manual; if (p.inCar.gear === 0) p.inCar.gear = 1; }
+    G.hud.toast(G.manual ? 'MANUAL GEARBOX' : 'AUTOMATIC GEARBOX', G.manual ? 'E shift up · Q shift down' : 'S reverses when stopped');
+  }
+  if (p.inCar && G.manual) {
+    const why = I.pressed('KeyE') ? p.inCar.shiftUp() : I.pressed('KeyQ') ? p.inCar.shiftDown() : null;
+    if (why === 'over') G.hud.toast('TOO FAST TO DOWNSHIFT', 'The engine would over-rev');
+    else if (why === 'grind') G.hud.toast('*GRIND*', 'Stop before changing direction');
+  }
+
+  const car = p.inCar;
+  if (car) {
+    car.setControls(I.any('KeyW', 'ArrowUp') ? 1 : 0, I.any('KeyS', 'ArrowDown') ? 1 : 0,
+      (I.any('KeyA', 'ArrowLeft') ? 1 : 0) - (I.any('KeyD', 'ArrowRight') ? 1 : 0), I.down('Space'), dt);
+  }
+  const world = { cars: G.cars, peds: G.peds.list, playerOnFoot: car ? null : p };
+  for (const ai of G.ais) ai.update(dt, world);
+
+  for (const c of G.cars) c.impact = 0;
+  const n = Math.ceil(dt / (1 / 120)), h = dt / n;
+  for (let s = 0; s < n; s++) {
+    for (const c of G.cars) c.step(h, grid);
+    for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
+  }
+  for (const c of G.cars) c.syncMesh(dt);
+  if (!car) p.update(dt, I, grid, G.cars);
+
+  const P = G.playerPos();
+  const hits = G.peds.update(dt, G.cars, P.x, P.z);
+  G.copInfo = G.police.update(dt, G, P);
+  const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
+
+  for (const hit of hits) if (hit.car === car) report(45, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf));
+  if (car && car.impact > 4) {
+    const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15);
+    G.missions.onImpact(car, s);
+    if (car.impactKind === 'car' && car.impactWith?.police) report(30 + s, 'HIT A POLICE CAR', '', Math.max(1, wf));
+    else if (car.impactKind === 'car') report((s - 2) * 2, 'CRASH', '', wf);
+    else if (s > 6) report((s - 3) * 1.4, 'CRASH', '', wf);
+    if (car.health <= 0) G.hud.toast('CAR WRECKED', 'Find another one', true);
+  }
+
+  G.susp.update(dt, {
+    inCar: !!car, speed: P.speed, slip: car ? car.slip : 0,
+    onSidewalk: !!(car && city.sidewalks.pointIn(car.x, car.z)),
+    pedsNear, copsSeeing: G.copInfo.seeing, nearestCop: G.copInfo.nearest,
+  });
+  if (G.copInfo.arrested) return arrested();
+
+  // keep traffic and patrols around the player
+  recycleT -= dt;
+  if (recycleT <= 0) {
+    recycleT = 0.5;
+    for (const a of [...G.ais]) {
+      if (!a.car.traffic) continue;
+      const d = dist(a.car.x, a.car.z, P.x, P.z);
+      const cop = G.police.cops.find((c) => c.car === a.car);
+      if (d > (cop ? 240 : 170) && (!cop || cop.state === 'patrol')) G.removeAI(a.car);
+    }
+    const civ = G.ais.filter((a) => a.car.traffic && !a.car.police).length;
+    if (civ < 32) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
+    if (G.police.cops.length < (G.missions.active?.floor ? 8 : 5)) spawnTraffic(P.x, P.z, 100, 220, true);
+  }
+
+  // prompts
+  if (!car) {
+    const near = G.cars.find((c) => Math.abs(c.x - p.x) < 12 && Math.abs(c.z - p.z) < 12 && c.distTo(p.x, p.z) < 2.2);
+    if (near) G.hud.prompt('F', near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
+  }
+  G.missions.update(dt);
+
+  G.hud.districtName = districtAt(P.x, P.z);
+  G.rig.update(dt, { x: P.x, z: P.z, heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0 }, grid);
+  G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
+  G.hud.update(G, dt);
+}
+
+// ---------------------------------------------------------------- loop
+function startGame(fresh) {
+  if (fresh) { G.save = { done: 0, pesos: 0 }; writeSave(); }
+  G.susp.reset();
+  G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
+  for (let i = 0; i < 20; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 25, 160);
+  for (let i = 0; i < 5; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 100, 230, true);
+  setState('play');
+  G.hud.toast('HAVANA · 1970', 'Find the gold star and press E to start', false);
+}
+
+let last = performance.now(), titleT = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  advance(dt);
+  requestAnimationFrame(frame);
+}
+function advance(dt) {
+  const I = Input;
+  switch (G.state) {
+    case 'title':
+      titleT += dt * 0.05;
+      camera.position.set(160 + Math.sin(titleT) * 140, 70, -80 + Math.cos(titleT) * 140); camera.lookAt(150, 0, -80);
+      if (I.pressed('Enter')) { G.sound.init(); startGame(false); }
+      if (I.pressed('KeyN')) { G.sound.init(); startGame(true); }
+      break;
+    case 'play': updatePlay(dt); break;
+    case 'pause': if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
+    case 'bigmap': if (I.pressed('KeyM') || I.pressed('Escape')) setState('play'); break;
+    case 'brief':
+      if (I.pressed('Enter')) { setState('play'); G.missions.begin(G.pendingMission); }
+      if (I.pressed('Escape')) setState('play');
+      break;
+    case 'result': if (I.pressed('Enter')) afterResult(false); if (I.pressed('KeyR')) afterResult(true); break;
+    case 'ending': if (I.pressed('Enter')) setState('play'); break;
+  }
+  const P = G.playerPos();
+  sun.position.set(P.x - 90, 140, P.z + 70); sun.target.position.set(P.x, 0, P.z);
+  city.update(dt, camera);
+  renderer.render(scene, camera);
+  Input.endFrame();
+}
+$('save-info').textContent = G.save.done ? `Saved game: operation ${G.save.done}/8 · $${G.save.pesos}` : '';
+setState('title');
+requestAnimationFrame(frame);
+window.G = G; // handy for debugging in the console
+G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };

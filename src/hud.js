@@ -1,0 +1,211 @@
+// 1970s HUD: paper mission card, suspicion "eye", printed-city minimap, cream speedometer.
+import { BOUNDS } from './world.js';
+import { MAP_TINT } from './city.js';
+import { ROMAN } from './util.js';
+
+const $ = (id) => document.getElementById(id);
+const MS = 2; // map canvas px per metre
+
+export class HUD {
+  constructor(city) {
+    this.el = {
+      hud: $('hud'), tier: $('susp-tier'), tierEn: $('susp-en'), fill: $('susp-fill'), susp: $('suspicion'),
+      card: $('mission-card'), num: $('mc-num'), title: $('mc-title'), obj: $('mc-obj'), objEn: $('mc-obj-en'),
+      extra: $('mc-extra'), timer: $('mc-timer'), day: $('day'), pesos: $('pesos'), district: $('district'),
+      prompt: $('prompt'), toasts: $('toasts'),
+    };
+    this.mini = $('minimap').getContext('2d');
+    this.gauge = $('gauge').getContext('2d');
+    this.map = this.renderMap(city);
+    this.promptSet = false;
+  }
+
+  renderMap(city) {
+    const W = (BOUNDS.maxX - BOUNDS.minX + 200) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 140) * MS;
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    const X = (x) => (x - BOUNDS.minX + 20) * MS, Z = (z) => (z - BOUNDS.minZ + 110) * MS;
+    // sea with engraved hatching
+    g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
+    for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    // land = road surface
+    g.fillStyle = '#f6eed8';
+    g.fillRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
+    g.fillRect(X(296), Z(142), 49 * MS, 16 * MS);
+    g.fillStyle = '#b9a986'; g.fillRect(X(320), Z(-330), 140 * MS, 116 * MS);
+    // coast outline
+    g.strokeStyle = '#3b5c5e'; g.lineWidth = 3; g.strokeRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
+    // blocks
+    for (const b of city.blocks) {
+      const open = b.kind === 'plaza' || b.kind === 'monument';
+      g.fillStyle = open ? '#c9d3a3' : '#e4d6b4';
+      g.fillRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+      g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5; g.strokeRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+    }
+    for (const b of city.buildings) {
+      g.fillStyle = MAP_TINT[b.style] || '#cbb994';
+      g.fillRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+      g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = 1; g.strokeRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+    }
+    g.fillStyle = 'rgba(70,110,60,.55)';
+    for (const [x, z] of city.trees) { g.beginPath(); g.arc(X(x), Z(z), 2.4, 0, 7); g.fill(); }
+    this.X = X; this.Z = Z; this.labels = city.labels;
+    return c;
+  }
+
+  /** Upright labels drawn in screen space with any world→screen transform. */
+  drawLabels(ctx, to, scale, clipR) {
+    for (const l of this.labels) {
+      const [x, y] = to(l.x, l.z);
+      if (clipR && Math.hypot(x - clipR, y - clipR) > clipR - 10) continue;
+      const size = l.kind === 'district' ? 15 : l.kind === 'water' ? 12 : 10;
+      ctx.font = `${l.kind === 'water' ? 'italic ' : ''}700 ${Math.round(size * scale)}px Oswald, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3; ctx.strokeStyle = l.kind === 'water' ? 'rgba(40,80,90,.5)' : 'rgba(246,238,216,.9)'; ctx.strokeText(l.text, x, y);
+      ctx.fillStyle = l.kind === 'district' ? '#c8102e' : l.kind === 'water' ? '#f6eed8' : '#3a2e22';
+      ctx.fillText(l.text, x, y);
+    }
+  }
+
+  show(v) { this.el.hud.classList.toggle('hidden', !v); }
+
+  update(g, dt) {
+    const s = g.susp, el = this.el, P = g.playerPos();
+    el.fill.style.width = s.value + '%';
+    const t = s.tier;
+    if (el.tier.textContent !== t.es) { el.tier.textContent = t.es; el.tierEn.textContent = t.en; }
+    el.susp.className = `tier-${Math.min(4, Math.floor(s.value / 25))}${s.rising > 0 ? ' rising' : ''}${g.copInfo.seeing ? ' seen' : ''}`;
+    el.day.textContent = Math.min(7, g.save.done + 1);
+    el.pesos.textContent = '$' + g.save.pesos;
+    el.district.textContent = this.districtName;
+    if (!this.promptSet) el.prompt.classList.add('hidden');
+    this.promptSet = false;
+    this.drawMini(g, P);
+    this.drawGauge(g.player.inCar);
+  }
+
+  prompt(key, text) { this.el.prompt.innerHTML = `<b>${key}</b> ${text}`; this.el.prompt.classList.remove('hidden'); this.promptSet = true; }
+
+  mission(i, title) {
+    this.el.card.classList.toggle('hidden', i < 0);
+    if (i >= 0) { this.el.num.textContent = ROMAN[i]; this.el.title.textContent = title; this.el.timer.textContent = ''; this.el.extra.innerHTML = ''; }
+  }
+  objective(es, en) { this.el.obj.textContent = es; this.el.objEn.textContent = en; }
+  missionExtra(html, timer) {
+    if (this.el.extra.innerHTML !== html) this.el.extra.innerHTML = html;
+    if (timer === null || timer === undefined) this.el.timer.textContent = '';
+    else { const s = Math.max(0, Math.ceil(timer)); this.el.timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; this.el.timer.classList.toggle('warn', s < 20); }
+  }
+
+  toast(es, en = '', red = false) {
+    const d = document.createElement('div'); d.className = 'toast' + (red ? ' red' : '');
+    d.innerHTML = `${es}${en ? `<small>${en}</small>` : ''}`;
+    this.el.toasts.appendChild(d);
+    setTimeout(() => d.remove(), 2600);
+    while (this.el.toasts.children.length > 4) this.el.toasts.firstChild.remove();
+  }
+
+  drawMini(g, P) {
+    const ctx = this.mini, R = 110, m = 0.9, phi = g.rig.yaw - Math.PI;
+    ctx.save(); ctx.clearRect(0, 0, 220, 220);
+    ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
+    ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m / MS, m / MS);
+    ctx.drawImage(this.map, -this.X(P.x), -this.Z(P.z)); ctx.restore();
+    const cos = Math.cos(phi), sin = Math.sin(phi);
+    const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
+    this.drawLabels(ctx, to, 0.8, R);
+    for (const cop of g.police.cops) {
+      const [x, y] = to(cop.car.x, cop.car.z);
+      if (Math.hypot(x - R, y - R) > R + 60) continue;
+      ctx.fillStyle = cop.state === 'pursue' ? 'rgba(200,16,46,.18)' : 'rgba(40,70,160,.13)';
+      ctx.beginPath(); ctx.arc(x, y, 55 * m, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = cop.state === 'pursue' ? '#c8102e' : '#1f4f9a';
+      ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+    const tg = g.missions.target;
+    if (tg) {
+      let [x, y] = to(tg[0], tg[1]); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
+      if (dd > R - 14) { x = R + (dx / dd) * (R - 14); y = R + (dy / dd) * (R - 14); }
+      ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
+      star(ctx, x, y, 8); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+    // player arrow
+    const a = P.heading - g.rig.yaw;
+    ctx.save(); ctx.translate(R, R); ctx.rotate(-a);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  drawGauge(car) {
+    const ctx = this.gauge, c = 105; ctx.clearRect(0, 0, 210, 210);
+    ctx.globalAlpha = car ? 1 : 0.35;
+    ctx.fillStyle = '#1c1a16'; ctx.beginPath(); ctx.arc(c, c, 102, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#efe3c6'; ctx.beginPath(); ctx.arc(c, c, 94, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // speed scale (outer)
+    const ang = (v) => ((135 + (v / 180) * 270) * Math.PI) / 180;
+    ctx.strokeStyle = '#1c1a16'; ctx.fillStyle = '#1c1a16'; ctx.font = '600 12px Oswald, sans-serif';
+    for (let v = 0; v <= 180; v += 10) {
+      const a = ang(v), major = v % 20 === 0;
+      ctx.lineWidth = major ? 2.4 : 1.1;
+      ctx.beginPath(); ctx.moveTo(c + Math.cos(a) * (major ? 78 : 82), c + Math.sin(a) * (major ? 78 : 82)); ctx.lineTo(c + Math.cos(a) * 89, c + Math.sin(a) * 89); ctx.stroke();
+      if (major) ctx.fillText(v, c + Math.cos(a) * 67, c + Math.sin(a) * 67);
+    }
+    // rpm arc (inner)
+    const s = car ? car.spec : null, rpm = car ? Math.max(0, car.rpm) : 0, red = s ? s.redline : 5000;
+    const ra = (x) => ((150 + x * 240) * Math.PI) / 180, R = 48;
+    ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(28,26,22,.15)'; ctx.beginPath(); ctx.arc(c, c, R, ra(0), ra(1)); ctx.stroke();
+    ctx.strokeStyle = '#c8102e'; ctx.beginPath(); ctx.arc(c, c, R, ra(0.88), ra(1)); ctx.stroke();
+    const frac = Math.min(1.02, rpm / red);
+    ctx.strokeStyle = frac > 0.88 ? '#c8102e' : '#1c1a16'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(c, c, R, ra(0), ra(Math.max(0.001, frac))); ctx.stroke();
+    // gear
+    const g = car ? (car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : String(car.gear)) : '-';
+    const shiftNow = car && !car.auto && car.gear > 0 && car.gear < s.ratios.length && frac > 0.9;
+    ctx.fillStyle = shiftNow ? '#c8102e' : '#1c1a16'; ctx.fillRect(c - 17, c - 22, 34, 36);
+    ctx.fillStyle = '#efe3c6'; ctx.font = '700 28px Oswald, sans-serif'; ctx.fillText(g, c, c - 3);
+    ctx.fillStyle = '#1c1a16'; ctx.font = '600 9px Oswald, sans-serif';
+    ctx.fillText(car ? (car.auto ? 'AUTO' : 'MANUAL') : '', c, c + 24);
+    ctx.fillText(`RPM ×1000`, c, c - 34);
+    const kmh = car ? Math.abs(car.vF) * 3.6 : 0;
+    ctx.font = '700 20px Oswald, sans-serif'; ctx.fillText(Math.round(kmh), c, c + 52);
+    ctx.font = '600 9px Oswald, sans-serif'; ctx.fillText('KM/H', c, c + 68);
+    // damage
+    const hp = car ? car.health / 100 : 1;
+    ctx.fillStyle = 'rgba(28,26,22,.2)'; ctx.fillRect(c - 30, c + 76, 60, 5);
+    ctx.fillStyle = hp < 0.35 ? '#c8102e' : '#3f6b3a'; ctx.fillRect(c - 30, c + 76, 60 * hp, 5);
+    // speed needle
+    const a = ang(Math.min(185, kmh));
+    ctx.strokeStyle = '#c8102e'; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * 56, c + Math.sin(a) * 56); ctx.lineTo(c + Math.cos(a) * 90, c + Math.sin(a) * 90); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /** Full-screen city plan (M). */
+  drawBigMap(canvas, g) {
+    const W = (canvas.width = innerWidth * 0.8), H = (canvas.height = innerHeight * 0.8), ctx = canvas.getContext('2d');
+    const k = Math.min(W / this.map.width, H / this.map.height), ox = (W - this.map.width * k) / 2, oy = (H - this.map.height * k) / 2;
+    ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(this.map, ox, oy, this.map.width * k, this.map.height * k);
+    const to = (x, z) => [ox + this.X(x) * k, oy + this.Z(z) * k];
+    this.drawLabels(ctx, to, 1.1, 0);
+    // compass rose
+    ctx.save(); ctx.translate(W - 60, H - 70); ctx.fillStyle = '#c8102e'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(7, 0); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#c8102e' : '#efe3c6'; ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = '#1c1a16'; ctx.font = '700 14px Oswald, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', 0, -40); ctx.restore();
+    const tg = g.missions.target;
+    if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 12); ctx.fill(); ctx.stroke(); }
+    for (const cop of g.police.cops) { const [x, y] = to(cop.car.x, cop.car.z); ctx.fillStyle = '#1f4f9a'; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
+    const P = g.playerPos(), [px, py] = to(P.x, P.z);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, 7, 0, 7); ctx.fill(); ctx.stroke();
+  }
+}
+
+function star(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath();
+}

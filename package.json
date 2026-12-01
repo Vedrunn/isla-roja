@@ -1,0 +1,10 @@
+{
+  "name": "isla-roja",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Isla Roja — a driving-first action game set in Havana, 1970. Runs in a browser tab, no build step.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

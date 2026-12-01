@@ -1,0 +1,372 @@
+// Cars: engine + gearbox + tyre model, per-model specs and meshes, circle collisions.
+import * as THREE from 'three';
+import { DRIVE } from './config.js';
+import { circleContacts } from './world.js';
+import { clamp, damp } from './util.js';
+
+// ---------------------------------------------------------------- models
+// torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
+export const MODELS = {
+  sedan:   { label: "'57 SEDAN", len: 5.0, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.37, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
+             colors: [['#3fa7a0', '#efe8d8'], ['#d9566b', '#f1ead8'], ['#e8c35a', '#f1ead8'], ['#6f9fd1', '#f1ead8'], ['#2b2b2b', '#c9c2b0'], ['#b33a2e', '#efe8d8']] },
+  coupe:   { label: "'55 COUPÉ", len: 4.8, wid: 1.95, mass: 1500, torque: 380, redline: 5000, ratios: [2.94, 1.68, 1.0], top: 48, wheelR: 0.37, brake: 8.5, latMax: 9, grip: 8, cda: 1.0,
+             colors: [['#e88aa0', '#f4ecdc'], ['#8fd0b8', '#f4ecdc'], ['#f08a3c', '#f4ecdc'], ['#a31f34', '#f4ecdc'], ['#f2e6c9', '#3a3a3a']] },
+  soviet:  { label: 'SOVIET SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 190, redline: 5200, ratios: [3.5, 2.26, 1.45, 1.0], top: 36, wheelR: 0.34, brake: 8.5, latMax: 8.5, grip: 8, cda: 1.0,
+             colors: [['#8a9a7b', '#8a9a7b'], ['#c7c3b5', '#c7c3b5'], ['#5d7b93', '#5d7b93'], ['#9b3b2e', '#9b3b2e'], ['#e3d8b8', '#e3d8b8']] },
+  compact: { label: 'COMPACT', len: 3.7, wid: 1.6, mass: 850, torque: 85, redline: 5600, ratios: [3.8, 2.1, 1.36, 1.0], top: 33, wheelR: 0.3, brake: 9, latMax: 9, grip: 8.5, cda: 0.8,
+             colors: [['#e6d36a', '#e6d36a'], ['#7db3c9', '#7db3c9'], ['#d0473b', '#d0473b'], ['#f0ece0', '#f0ece0']] },
+  pickup:  { label: 'PICKUP', len: 5.0, wid: 2.0, mass: 1750, torque: 320, redline: 4200, ratios: [2.9, 1.7, 1.0], top: 37, wheelR: 0.38, brake: 8, latMax: 8, grip: 7.5, cda: 1.3,
+             colors: [['#6e8f5a', '#6e8f5a'], ['#a8442c', '#a8442c'], ['#4f6f8f', '#4f6f8f'], ['#d8c9a3', '#d8c9a3']] },
+  jeep:    { label: 'JEEP', len: 3.9, wid: 1.8, mass: 1500, torque: 200, redline: 4000, ratios: [3.1, 1.8, 1.0], top: 28, wheelR: 0.4, brake: 8, latMax: 7.5, grip: 7.5, cda: 1.4,
+             colors: [['#5b6136', '#5b6136'], ['#6b6b4f', '#6b6b4f']] },
+  bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
+             colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
+  truck:   { label: 'CARGO TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 350, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 24, wheelR: 0.48, brake: 6, latMax: 5, grip: 5.5, cda: 5,
+             colors: [['#596037', '#7a7650'], ['#4b5d6b', '#8c8a78'], ['#7a3b2a', '#8c8a78']] },
+  police:  { label: 'POLICE SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 240, redline: 5400, ratios: [3.5, 2.26, 1.45, 1.0], top: 41, wheelR: 0.34, brake: 9, latMax: 9, grip: 8.5, cda: 1.0,
+             colors: [['#f1efe8', '#1f4f9a']] },
+};
+for (const s of Object.values(MODELS)) {
+  s.idle = 800;
+  s.reverse = s.ratios[0] * 1.1;
+  s.final = ((s.redline * Math.PI) / 30) * s.wheelR / (s.top * s.ratios.at(-1));
+  s.wheelbase = s.len * 0.6;
+  s.r = s.wid / 2;
+  const n = Math.max(2, Math.round(s.len / 2));
+  s.offs = Array.from({ length: n }, (_, i) => -(s.len / 2 - s.r) + (i * (s.len - 2 * s.r)) / (n - 1));
+}
+export const TRAFFIC_MIX = [['sedan', 22], ['coupe', 12], ['soviet', 18], ['compact', 12], ['pickup', 10], ['jeep', 6], ['bus', 6], ['truck', 6]];
+export function randomModel() {
+  let t = Math.random() * 92;
+  for (const [m, w] of TRAFFIC_MIX) if ((t -= w) < 0) return m;
+  return 'sedan';
+}
+const torqueCurve = (x) => clamp(1 - 2.2 * (x - 0.55) ** 2, 0.55, 1);
+
+// ---------------------------------------------------------------- meshes
+const mats = new Map();
+const mat = (color, o = {}) => {
+  const k = color + JSON.stringify(o);
+  if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.15, ...o }));
+  return mats.get(k);
+};
+const GLASS = () => mat('#22323a', { roughness: 0.15, metalness: 0.4 });
+const CHROME = () => mat('#e2e2da', { metalness: 0.95, roughness: 0.2 });
+const geos = new Map();
+/** Box whose top face is scaled (tx, tz) and shifted (sz) — gives slanted screens and rounded-ish roofs. */
+function taper(tx = 1, tz = 1, sz = 0) {
+  const k = `${tx},${tz},${sz}`;
+  if (geos.has(k)) return geos.get(k);
+  const g = new THREE.BoxGeometry(1, 1, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * tx); p.setZ(i, p.getZ(i) * tz + sz); }
+  g.computeVertexNormals(); geos.set(k, g); return g;
+}
+function part(parent, w, h, d, x, y, z, material, geo = taper()) {
+  const m = new THREE.Mesh(geo, material);
+  m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = true;
+  parent.add(m); return m;
+}
+const WHEEL = new THREE.CylinderGeometry(1, 1, 1, 14).rotateZ(Math.PI / 2);
+
+function lightsFB(b, s, y, wFrac = 0.33) {
+  const hx = s.wid * wFrac, fz = s.len / 2 + 0.01;
+  for (const x of [hx, -hx]) {
+    part(b, 0.3, 0.2, 0.06, x, y, fz, mat('#fff6d0', { emissive: '#fff0b0', emissiveIntensity: 0.7 }));
+    part(b, 0.25, 0.16, 0.06, x, y, -fz, mat('#9e1b1b', { emissive: '#ff2020', emissiveIntensity: 0.5 }));
+  }
+}
+
+const BUILD = {
+  sedan(b, s, c1, c2) {
+    part(b, s.wid, 0.62, s.len, 0, 0.7, 0, mat(c1));
+    part(b, s.wid + 0.02, 0.16, s.len - 0.6, 0, 0.82, 0, mat(c2));                       // two-tone spear
+    part(b, 1.74, 0.6, 2.3, 0, 1.31, -0.25, GLASS(), taper(0.9, 0.72));
+    part(b, 1.62, 0.08, 1.75, 0, 1.64, -0.3, mat(c2));
+    for (const x of [0.88, -0.88]) part(b, 0.14, 0.32, 1.2, x, 1.12, -1.95, mat(c1), taper(0.5, 0.6, -0.15)); // fins
+    part(b, s.wid + 0.1, 0.18, 0.22, 0, 0.45, s.len / 2, CHROME()); part(b, s.wid + 0.1, 0.18, 0.22, 0, 0.45, -s.len / 2, CHROME());
+    part(b, 1.2, 0.26, 0.05, 0, 0.72, s.len / 2 + 0.02, CHROME());
+    lightsFB(b, s, 0.78);
+  },
+  coupe(b, s, c1, c2) {
+    part(b, s.wid, 0.66, s.len, 0, 0.72, 0, mat(c1), taper(0.95, 0.96));
+    for (const z of [1.45, -1.45]) for (const x of [0.86, -0.86]) part(b, 0.36, 0.5, 1.3, x, 0.85, z, mat(c1), taper(0.6, 0.7)); // fenders
+    part(b, 1.6, 0.58, 1.9, 0, 1.33, -0.35, GLASS(), taper(0.86, 0.6, -0.05));
+    part(b, 1.36, 0.08, 1.1, 0, 1.64, -0.42, mat(c2));
+    part(b, s.wid + 0.08, 0.18, 0.2, 0, 0.45, s.len / 2, CHROME()); part(b, s.wid + 0.08, 0.18, 0.2, 0, 0.45, -s.len / 2, CHROME());
+    lightsFB(b, s, 0.82, 0.36);
+  },
+  soviet(b, s, c1) {
+    part(b, s.wid, 0.72, s.len, 0, 0.72, 0, mat(c1));
+    part(b, 1.66, 0.6, 2.1, 0, 1.38, -0.15, GLASS(), taper(0.92, 0.78));
+    part(b, 1.55, 0.07, 1.65, 0, 1.71, -0.15, mat(c1));
+    part(b, s.wid + 0.05, 0.12, 0.16, 0, 0.42, s.len / 2, CHROME()); part(b, s.wid + 0.05, 0.12, 0.16, 0, 0.42, -s.len / 2, CHROME());
+    lightsFB(b, s, 0.82);
+  },
+  police(b, s, c1, c2) {
+    BUILD.soviet(b, s, c1);
+    part(b, s.wid + 0.02, 0.2, s.len - 0.2, 0, 0.82, 0, mat(c2));
+  },
+  compact(b, s, c1) {
+    part(b, s.wid, 0.62, s.len, 0, 0.62, 0, mat(c1), taper(0.96, 0.95));
+    part(b, 1.46, 0.62, 2.0, 0, 1.23, -0.1, GLASS(), taper(0.88, 0.7));
+    part(b, 1.3, 0.07, 1.45, 0, 1.56, -0.12, mat(c1));
+    lightsFB(b, s, 0.72);
+  },
+  pickup(b, s, c1) {
+    part(b, s.wid, 0.7, s.len, 0, 0.75, 0, mat(c1));
+    part(b, 1.8, 0.7, 1.5, 0, 1.45, 0.75, GLASS(), taper(0.9, 0.75));
+    part(b, 1.65, 0.07, 1.15, 0, 1.82, 0.72, mat(c1));
+    for (const x of [0.93, -0.93]) part(b, 0.1, 0.4, 2.3, x, 1.3, -1.3, mat(c1));
+    part(b, s.wid, 0.4, 0.1, 0, 1.3, -s.len / 2 + 0.05, mat(c1));
+    part(b, 1.7, 0.3, 0.6, 0, 1.25, -0.9, mat('#8b6a43'));                                 // load
+    part(b, s.wid + 0.08, 0.18, 0.2, 0, 0.45, s.len / 2, CHROME());
+    lightsFB(b, s, 0.85);
+  },
+  jeep(b, s, c1) {
+    part(b, s.wid, 0.7, s.len, 0, 0.8, 0, mat(c1));
+    part(b, 1.7, 0.5, 0.06, 0, 1.4, 0.4, GLASS());                                          // windscreen
+    part(b, 1.7, 0.06, 0.06, 0, 1.65, 0.4, mat(c1));
+    for (const x of [0.82, -0.82]) part(b, 0.06, 0.7, 0.06, x, 1.5, -1.0, mat('#2b2b2b'));
+    part(b, 1.7, 0.06, 0.06, 0, 1.85, -1.0, mat('#2b2b2b'));
+    const sp = new THREE.Mesh(WHEEL, mat('#1a1a1a')); sp.scale.set(0.22, 0.38, 0.38); sp.rotation.y = Math.PI / 2; sp.position.set(0, 1.0, -s.len / 2 - 0.12); b.add(sp);
+    lightsFB(b, s, 0.95, 0.3);
+  },
+  bus(b, s, c1, c2) {
+    part(b, s.wid, 1.3, s.len, 0, 1.25, 0, mat(c1));
+    part(b, s.wid + 0.02, 0.85, s.len - 0.6, 0, 2.3, -0.1, GLASS());
+    part(b, s.wid, 0.35, s.len, 0, 2.9, 0, mat(c2), taper(0.94, 0.98));
+    part(b, s.wid - 0.2, 0.9, 0.05, 0, 2.2, s.len / 2 + 0.01, GLASS());
+    part(b, s.wid + 0.04, 0.14, s.len + 0.04, 0, 1.4, 0, mat(c2));
+    lightsFB(b, s, 0.95, 0.36);
+  },
+  truck(b, s, c1, c2) {
+    part(b, s.wid, 1.4, 2.2, 0, 1.55, s.len / 2 - 1.1, mat(c1));
+    part(b, s.wid - 0.1, 0.6, 0.05, 0, 1.95, s.len / 2 + 0.01, GLASS());
+    part(b, s.wid - 0.3, 0.3, 0.8, 0, 0.75, s.len / 2 - 0.3, mat('#2b2b2b'));
+    part(b, s.wid, 0.25, s.len - 2.4, 0, 1.0, -1.1, mat('#3a3a3a'));
+    part(b, s.wid, 2.1, s.len - 2.5, 0, 2.15, -1.15, mat(c2), taper(0.97, 0.99));          // canvas cargo
+    lightsFB(b, s, 1.0, 0.38);
+  },
+};
+
+function buildMesh(model, s, c1, c2) {
+  const group = new THREE.Group(), body = new THREE.Group();
+  group.add(body);
+  BUILD[model](body, s, c1, c2);
+  const lights = [];
+  if (model === 'police') {
+    lights.push(part(body, 0.5, 0.18, 0.3, 0.35, 1.84, -0.15, mat('#ff2a2a', { emissive: '#ff0000', emissiveIntensity: 0 })));
+    lights.push(part(body, 0.5, 0.18, 0.3, -0.35, 1.84, -0.15, mat('#2a5bff', { emissive: '#0033ff', emissiveIntensity: 0 })));
+  }
+  const wheels = [], pivots = [], R = s.wheelR;
+  const zf = s.len / 2 - (s.len > 6 ? 2.0 : 0.95), zr = -s.len / 2 + (s.len > 6 ? 2.4 : 0.95);
+  const classic = model === 'sedan' || model === 'coupe';
+  for (const [x, z] of [[s.wid / 2 - 0.12, zf], [-s.wid / 2 + 0.12, zf], [s.wid / 2 - 0.12, zr], [-s.wid / 2 + 0.12, zr]]) {
+    const pivot = new THREE.Group(); pivot.position.set(x, R, z); group.add(pivot);
+    const w = new THREE.Group(); pivot.add(w);
+    const tyre = new THREE.Mesh(WHEEL, mat('#161616', { roughness: 0.9 })); tyre.scale.set(0.26, R, R); tyre.castShadow = true; w.add(tyre);
+    const cap = new THREE.Mesh(WHEEL, classic ? mat('#f2efe6', { roughness: 0.6 }) : CHROME()); cap.scale.set(0.27, R * (classic ? 0.72 : 0.45), R * (classic ? 0.72 : 0.45)); w.add(cap);
+    if (classic) { const hub = new THREE.Mesh(WHEEL, CHROME()); hub.scale.set(0.28, R * 0.42, R * 0.42); w.add(hub); }
+    wheels.push(w); if (z > 0) pivots.push(pivot);
+  }
+  return { group, body, wheels, pivots, lights };
+}
+
+// ---------------------------------------------------------------- car
+const contacts = [];
+export class Car {
+  constructor(scene, { x = 0, z = 0, heading = 0, model = 'sedan', colors = null }) {
+    const s = (this.spec = MODELS[model]);
+    this.model = model; this.police = model === 'police';
+    const [c1, c2] = colors || s.colors[(Math.random() * s.colors.length) | 0];
+    Object.assign(this, { x, z, heading });
+    this.vx = 0; this.vz = 0; this.yaw = 0;
+    this.steer = 0; this.steerAngle = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
+    this.gear = 1; this.rpm = s.idle; this.shiftT = 0; this.auto = true; this.limiter = false; this.wheelspin = 0;
+    this.health = 100; this.driver = null;
+    this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
+    this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
+    this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
+    Object.assign(this, buildMesh(model, s, c1, c2));
+    scene.add(this.group);
+  }
+  get len() { return this.spec.len; }
+  get vF() { return this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading); }
+  get speed() { return Math.hypot(this.vx, this.vz); }
+  /** Distance from (x,z) to the car's outline (≤0 means inside). */
+  distTo(x, z) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading); let best = Infinity;
+    for (const o of this.spec.offs) best = Math.min(best, Math.hypot(x - this.x - fx * o, z - this.z - fz * o));
+    return best - this.spec.r;
+  }
+  place(x, z, heading) {
+    Object.assign(this, { x, z, heading, vx: 0, vz: 0, yaw: 0, steer: 0, gear: 1, rpm: this.spec.idle, shiftT: 0 });
+    this.syncMesh(0);
+  }
+
+  setControls(throttle, brake, steerTarget, handbrake, dt, noReverse = false) {
+    this.throttle = throttle; this.brake = brake; this.handbrake = handbrake; this.noReverse = noReverse;
+    const rate = steerTarget === 0 || Math.sign(steerTarget) !== Math.sign(this.steer) ? DRIVE.steerOut : DRIVE.steerIn;
+    const d = steerTarget - this.steer, step = rate * dt;
+    this.steer += Math.abs(d) < step ? d : Math.sign(d) * step;
+  }
+
+  ratio(g) { return g > 0 ? this.spec.ratios[g - 1] : g < 0 ? this.spec.reverse : 0; }
+  rpmIn(g) { return (Math.abs(this.vF) / this.spec.wheelR) * this.ratio(g) * this.spec.final * (30 / Math.PI); }
+  /** Manual shifting. Returns null on success or a reason string. */
+  shiftUp() {
+    if (this.gear >= this.spec.ratios.length) return 'top';
+    if (this.gear === -1 && this.vF < -1.5) return 'grind';
+    this.gear++; this.shiftT = DRIVE.shiftTime; return null;
+  }
+  shiftDown() {
+    if (this.gear <= -1) return 'bottom';
+    if (this.gear === 0 && this.vF > 1.5) return 'grind';
+    if (this.gear > 1 && this.rpmIn(this.gear - 1) > this.spec.redline * 1.1) return 'over';
+    this.gear--; this.shiftT = DRIVE.shiftTime; return null;
+  }
+  autoShift() {
+    const s = this.spec, v = this.vF;
+    if (this.shiftT > 0) return;
+    if (this.gear === 0) this.gear = 1;
+    if (this.gear === -1) { if (this.throttle > 0 && Math.abs(v) < 0.6) this.gear = 1; return; }
+    if (this.brake > 0 && this.throttle === 0 && Math.abs(v) < 0.6 && !this.noReverse) { this.gear = -1; return; }
+    if (this.rpm > s.redline * 0.9 && this.gear < s.ratios.length) { this.gear++; this.shiftT = 0.3; }
+    else if (this.gear > 1 && this.rpm < s.redline * 0.42 && this.rpmIn(this.gear - 1) < s.redline * 0.75) { this.gear--; this.shiftT = 0.2; }
+  }
+
+  step(dt, grid) {
+    const s = this.spec, P = DRIVE, h = this.heading, fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx;
+    let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
+    const sgn = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
+    const slow = (v, a) => v - sgn(v) * Math.min(Math.abs(v), a);
+    const alive = this.health > 0;
+    if (this.auto && alive) this.autoShift();
+    let thr = alive ? this.throttle : 0, brk = this.brake;
+    if (this.auto && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
+
+    // engine & clutch
+    const drive = this.ratio(this.gear) * s.final;
+    this.shiftT -= dt; this.wheelspin = 0;
+    if (drive === 0 || !alive) {
+      this.rpm = damp(this.rpm, alive ? s.idle + thr * (s.redline - s.idle) : 0, 5, dt);
+    } else {
+      const wheelRpm = (Math.abs(vF) / s.wheelR) * drive * (30 / Math.PI);
+      const clutchSlip = wheelRpm < 1100;
+      this.rpm = clutchSlip ? damp(this.rpm, Math.max(wheelRpm, s.idle + thr * 1500), 10, dt) : wheelRpm;
+      let t = thr;
+      this.limiter = this.rpm >= s.redline;
+      if (this.limiter || this.shiftT > 0) t = 0;
+      const dir = this.gear > 0 ? 1 : -1;
+      let a = (dir * t * s.torque * torqueCurve(Math.min(this.rpm, s.redline) / s.redline) * drive) / s.wheelR / s.mass;
+      const tmax = P.traction;
+      if (Math.abs(a) > tmax) { this.wheelspin = (Math.abs(a) - tmax) / tmax; a = sgn(a) * tmax; }
+      if (t === 0 && this.shiftT <= 0 && !clutchSlip) {
+        a -= sgn(vF) * Math.min(1, this.rpm / s.redline) * P.engineBrake * s.torque * drive / s.wheelR / s.mass;
+      }
+      vF += a * dt;
+    }
+    if (brk > 0) vF = slow(vF, s.brake * brk * dt);
+    if (this.handbrake) vF = slow(vF, 4 * dt);
+    if (!this.driver) vF = slow(vF, 8 * dt);
+    vF = slow(vF, (P.rolling + ((s.cda * 0.6) / s.mass) * vF * vF) * dt);
+
+    // tyres
+    let grip = s.grip;
+    if (this.handbrake) grip *= P.handbrakeGrip;
+    if (Math.abs(vR) > P.slideThreshold) grip *= P.slideGrip;
+    if (this.wheelspin > 0) grip /= 1 + this.wheelspin * 1.5;
+    if (brk > 0.5 && Math.abs(vF) > 10) grip *= 0.8;            // weight off the rear under hard braking
+    if (!this.driver) grip = s.grip * 1.4;
+    vR *= Math.exp(-grip * dt);
+    this.slip = Math.abs(vR);
+
+    const sp = Math.abs(vF), sf = Math.min(1, sp / P.steerSpeedRef);
+    this.steerAngle = this.steer * (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * sf);
+    let yawT = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
+    const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4))) / Math.max(sp, 1);
+    yawT = clamp(yawT, -cap, cap);
+    if (this.handbrake && sp > 5) yawT *= P.handbrakeYaw;
+    this.yaw += (yawT - this.yaw) * Math.min(1, (this.spinT > 0 ? 2.5 : P.yawResponse) * dt);
+    this.spinT -= dt;
+
+    this.vx = fx * vF + rx * vR; this.vz = fz * vF + rz * vR;
+    this.heading += this.yaw * dt;
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.collideStatic(grid);
+  }
+
+  collideStatic(grid) {
+    const s = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), e = DRIVE.restitution;
+    let worst = 0;
+    for (const off of s.offs) {
+      const ox = fx * off, oz = fz * off;
+      for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts)) {
+        this.x += c.nx * c.pen; this.z += c.nz * c.pen;
+        const pvx = this.vx + this.yaw * oz, pvz = this.vz - this.yaw * ox;
+        const vn = pvx * c.nx + pvz * c.nz;
+        if (vn >= 0) continue;
+        const pn = oz * c.nx - ox * c.nz;
+        const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
+        this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
+        const tx = -c.nz, tz = c.nx, vt = pvx * tx + pvz * tz;
+        this.vx -= vt * 0.15 * tx; this.vz -= vt * 0.15 * tz;
+        worst = Math.max(worst, -vn);
+      }
+    }
+    if (worst > 3) this.hit(worst, 'wall', null);
+  }
+
+  hit(strength, kind, other) {
+    if (strength > 4) this.spinT = 0.35;
+    if (strength > 6) this.health = Math.max(0, this.health - ((strength - 6) * 1.6) / Math.sqrt(this.mass));
+    if (strength > this.impact) { this.impact = strength; this.impactKind = kind; this.impactWith = other; }
+  }
+
+  syncMesh(dt) {
+    const vF = this.vF;
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.heading;
+    if (dt > 0) {
+      const aLong = (vF - this.prevVF) / dt; this.prevVF = vF;
+      this.roll = damp(this.roll, clamp(vF * this.yaw * 0.008, -0.08, 0.08), 7, dt);
+      this.pitch = damp(this.pitch, clamp(-aLong * 0.006, -0.06, 0.06), 7, dt);
+      this.spin += (vF * dt) / this.spec.wheelR;
+    }
+    this.body.rotation.set(this.pitch, 0, this.roll);
+    for (const w of this.wheels) w.rotation.x = this.spin;
+    for (const p of this.pivots) p.rotation.y = this.steerAngle;
+    if (this.lights.length) {
+      const on = (performance.now() / 160) % 2 < 1;
+      this.lights[0].material.emissiveIntensity = this.siren ? (on ? 3 : 0.2) : 0;
+      this.lights[1].material.emissiveIntensity = this.siren ? (on ? 0.2 : 3) : 0;
+    }
+  }
+  remove(scene) { scene.remove(this.group); }
+}
+
+/** Circle-vs-circle impulses between two cars. Returns impact strength. */
+export function collideCars(a, b) {
+  const reach = (a.spec.len + b.spec.len) / 2 + 1;
+  if (Math.abs(a.x - b.x) > reach || Math.abs(a.z - b.z) > reach) return 0;
+  const e = DRIVE.restitution, rr = a.spec.r + b.spec.r; let worst = 0;
+  const afx = Math.sin(a.heading), afz = Math.cos(a.heading), bfx = Math.sin(b.heading), bfz = Math.cos(b.heading);
+  for (const oa of a.spec.offs) for (const ob of b.spec.offs) {
+    const rax = afx * oa, raz = afz * oa, rbx = bfx * ob, rbz = bfz * ob;
+    const dx = a.x + rax - (b.x + rbx), dz = a.z + raz - (b.z + rbz), d2 = dx * dx + dz * dz;
+    if (d2 >= rr * rr || d2 < 1e-6) continue;
+    const d = Math.sqrt(d2), nx = dx / d, nz = dz / d, pen = rr - d;
+    const ia = 1 / a.mass, ib = 1 / b.mass, wa = ia / (ia + ib);
+    a.x += nx * pen * wa; a.z += nz * pen * wa; b.x -= nx * pen * (1 - wa); b.z -= nz * pen * (1 - wa);
+    const vax = a.vx + a.yaw * raz, vaz = a.vz - a.yaw * rax, vbx = b.vx + b.yaw * rbz, vbz = b.vz - b.yaw * rbx;
+    const vn = (vax - vbx) * nx + (vaz - vbz) * nz;
+    if (vn >= 0) continue;
+    const pa = raz * nx - rax * nz, pb = rbz * nx - rbx * nz;
+    const j = (-(1 + e) * vn) / (ia + ib + (pa * pa) / a.inertia + (pb * pb) / b.inertia);
+    a.vx += j * nx * ia; a.vz += j * nz * ia; a.yaw += (j * pa) / a.inertia;
+    b.vx -= j * nx * ib; b.vz -= j * nz * ib; b.yaw -= (j * pb) / b.inertia;
+    worst = Math.max(worst, -vn);
+  }
+  if (worst > 2) { a.hit(worst, 'car', b); b.hit(worst, 'car', a); }
+  return worst;
+}

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Isla Roja — Havana, 1970</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Special+Elite&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="grade"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="suspicion">
+      <svg class="eye" viewBox="0 0 40 24"><path d="M2 12 Q20 -4 38 12 Q20 28 2 12Z" /><circle cx="20" cy="12" r="5" /></svg>
+      <div class="meter"><div id="susp-fill"></div><i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i></div>
+      <div class="label"><b id="susp-tier">CALM</b><span id="susp-en">nobody is looking</span></div>
+    </div>
+
+    <div id="mission-card" class="hidden">
+      <div class="mc-head">OPERATION <span id="mc-num">I</span><span id="mc-timer"></span></div>
+      <div id="mc-title"></div>
+      <div id="mc-obj"></div>
+      <div id="mc-obj-en"></div>
+      <div id="mc-extra"></div>
+    </div>
+
+    <div id="topright">
+      <div class="date">JULY 1970 · DAY <span id="day">1</span>/7</div>
+      <div class="pesos">PASSAGE <span id="pesos">$0</span> / $6500</div>
+    </div>
+
+    <div id="minimap-wrap">
+      <canvas id="minimap" width="220" height="220"></canvas>
+      <div class="north">N</div>
+      <div id="district">HABANA VIEJA</div>
+    </div>
+    <canvas id="gauge" width="210" height="210"></canvas>
+    <div id="prompt" class="hidden"></div>
+    <div id="toasts"></div>
+  </div>
+
+  <!-- Screens -->
+  <div id="title" class="screen">
+    <div class="poster">
+      <div class="star">★</div>
+      <h1>ISLA ROJA</h1>
+      <h2>HAVANA · 1970</h2>
+      <p class="tag">Calvin Hale is officially dead. He has one week to stay unnoticed,
+        earn his passage out, and decide who he is willing to betray to get it.</p>
+      <div class="press"><b>ENTER</b> PLAY &nbsp;·&nbsp; <b>N</b> NEW GAME</div>
+      <div id="save-info"></div>
+      <div class="controls">
+        <span><b>W A S D</b> drive / walk</span><span><b>SPACE</b> handbrake</span>
+        <span><b>F</b> enter / exit car</span><span><b>E / Q</b> shift up / down</span><span><b>T</b> manual / auto</span><span><b>ENTER</b> start mission</span><span><b>SHIFT</b> run</span>
+        <span><b>C</b> camera</span><span><b>M</b> map</span><span><b>R</b> reset car</span><span><b>K</b> mute</span><span><b>ESC</b> pause</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="brief" class="screen hidden">
+    <div class="dossier">
+      <div class="stamp-confid">CONFIDENTIAL</div>
+      <div id="brief-num"></div>
+      <h3 id="brief-title"></h3>
+      <div id="brief-en"></div>
+      <div id="brief-text"></div>
+      <div id="brief-reward"></div>
+      <div class="keys"><b>ENTER</b> ACCEPT &nbsp; <b>ESC</b> NOT NOW</div>
+    </div>
+  </div>
+
+  <div id="result" class="screen hidden">
+    <div class="result-card">
+      <div id="res-stamp" class="stamp"></div>
+      <h3 id="res-title"></h3>
+      <div id="res-reason"></div>
+      <div id="res-reward"></div>
+      <div id="res-keys" class="keys"></div>
+    </div>
+  </div>
+
+  <div id="pause" class="screen hidden">
+    <div class="result-card">
+      <h3>PAUSED</h3>
+      <div class="keys"><b>ESC</b> RESUME &nbsp; <b>K</b> MUTE &nbsp; <b>N</b> DELETE SAVE</div>
+    </div>
+  </div>
+
+  <div id="bigmap" class="screen hidden">
+    <div class="map-frame">
+      <div class="map-title">CITY PLAN OF HAVANA · 1970</div>
+      <canvas id="bigmap-canvas"></canvas>
+      <div class="keys"><b>M</b> CLOSE &nbsp; <span class="leg gold">★</span> mission &nbsp; <span class="leg red">★</span> objective &nbsp; <span class="leg blue">●</span> police</div>
+    </div>
+  </div>
+
+  <div id="ending" class="screen hidden">
+    <div class="ending">
+      <p>The ferry casts off with the last of the light. From the deck, Havana shrinks to a line of streetlamps along the Malecón.</p>
+      <p>Calvin Hale is still dead. The man travelling on his papers doesn't have a name yet.</p>
+      <h1>THE END</h1>
+      <div class="keys"><b>ENTER</b> STAY IN HAVANA</div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
