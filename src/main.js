@@ -137,6 +137,11 @@ function setState(s) {
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
 }
+// Mouse look: click to capture the mouse; losing it (Esc, alt-tab) pauses the game.
+addEventListener('click', () => { if (G.state === 'play') $('game').requestPointerLock()?.catch?.(() => {}); });
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && G.state === 'play') { Input.endFrame(); setState('pause'); }
+});
 G.openBrief = (m) => {
   const i = MISSIONS.indexOf(m);
   $('brief-num').textContent = `FILE No. ${String(i + 1).padStart(2, '0')} · OPERATION ${ROMAN[i]}`;
@@ -232,6 +237,9 @@ function updatePlay(dt) {
     else if (why === 'grind') G.hud.toast('*GRIND*', 'Stop before changing direction');
   }
 
+  G.rig.free = !!document.pointerLockElement;
+  const mouse = I.mouse(); G.rig.orbit(mouse.x, mouse.y);
+  
   const car = p.inCar;
   if (car) {
     car.setControls(I.any('KeyW', 'ArrowUp') ? 1 : 0, I.any('KeyS', 'ArrowDown') ? 1 : 0,
@@ -247,7 +255,7 @@ function updatePlay(dt) {
     for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
   }
   for (const c of G.cars) c.syncMesh(dt);
-  if (!car) p.update(dt, I, grid, G.cars);
+  if (!car) p.update(dt, I, grid, G.cars, G.rig);
 
   const P = G.playerPos();
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
