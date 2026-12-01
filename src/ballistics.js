@@ -90,7 +90,7 @@ export function hurtPed(g, q, damage) {
 export function apply(g, combat, hit, damage) {
   if (!hit.kind) return;
   const t = hit.target, harm = hit.head ? LETHAL : damage;
-  combat.hitT = 0.12; combat.headshot = hit.head;
+  combat.hitT = 0.12; combat.headshot = hit.head; g.sound.tick(hit.head);
   if (hit.kind === 'officer') {
     combat.wanted(100, 'SHOT A POLICE OFFICER');
     combat.officers.damage(t, harm);
