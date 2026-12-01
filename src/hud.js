@@ -118,6 +118,12 @@ export class HUD {
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
+    for (const o of g.combat.officers.list) { // police on foot
+      if (o.mode === 'down') continue;
+      const [x, y] = to(o.x, o.z);
+      ctx.fillStyle = o.mode === 'chase' ? '#c8102e' : '#1f4f9a';
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    }
     for (const cop of g.police.cops) {
       const [x, y] = to(cop.car.x, cop.car.z);
       if (Math.hypot(x - R, y - R) > R + 60) continue;
