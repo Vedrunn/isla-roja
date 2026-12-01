@@ -57,7 +57,7 @@ G.manual = localStorage.getItem('islaRoja.auto') !== '1';
 G.playerCar.owned = true;
 G.cars.push(G.playerCar);
 // A muscle car and a red convertible parked just up the street from the safehouse.
-for (const [model, back, colors] of [['muscle', 8, ['#e8601c', '#141414']], ['cabrio', 15.5, ['#c8102e', '#f4ecdc']]]) {
+for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], ['cabrio', 22, ['#c8102e', '#f4ecdc']]]) {
   G.cars.push(new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ + back, heading: SAFEHOUSE.carH, model, colors }));
 }
 
