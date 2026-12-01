@@ -10,9 +10,9 @@ export const DRIVE = {
   maxSteerLow: 0.58,    // rad at walking pace
   maxSteerHigh: 0.12,   // rad at steerSpeedRef
   steerSpeedRef: 32,
-  yawResponse: 9,
-  steerIn: 3.6,         // keyboard steering ramp-in (1/s)
-  steerOut: 7,          // ramp back to centre
+  yawResponse: 11,
+  steerIn: 4.5,         // keyboard steering ramp-in (1/s)
+  steerOut: 8,          // ramp back to centre
   restitution: 0.2,
   shiftTime: 0.22,      // clutch-in time per manual shift (s)
 };
