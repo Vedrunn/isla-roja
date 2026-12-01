@@ -56,6 +56,10 @@ G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SA
 G.manual = localStorage.getItem('islaRoja.auto') !== '1';
 G.playerCar.owned = true;
 G.cars.push(G.playerCar);
+// A muscle car and a red convertible parked just up the street from the safehouse.
+for (const [model, back, colors] of [['muscle', 8, ['#e8601c', '#141414']], ['cabrio', 15.5, ['#c8102e', '#f4ecdc']]]) {
+  G.cars.push(new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ + back, heading: SAFEHOUSE.carH, model, colors }));
+}
 
 function loadSave() { try { return { done: 0, pesos: 0, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; } catch { return { done: 0, pesos: 0 }; } }
 function writeSave() { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); }
@@ -103,7 +107,7 @@ function spawnTraffic(px, pz, min, max, police = false) {
 // Parked cars along the kerbs of the wide streets.
 {
   const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
-  const PARK = ['sedan', 'sedan', 'coupe', 'soviet', 'soviet', 'compact', 'pickup', 'jeep'];
+  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'soviet', 'soviet', 'compact', 'pickup', 'jeep'];
   for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
     let [a, b] = wide[(Math.random() * wide.length) | 0];
     if (Math.random() < 0.5) [a, b] = [b, a];
