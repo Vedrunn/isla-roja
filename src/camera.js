@@ -11,7 +11,7 @@ export class CameraRig {
   aimView(dt, t, grid, lift) {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), cp = Math.cos(this.pitch);
     const dir = new THREE.Vector3(fx * cp, -Math.sin(this.pitch), fz * cp);
-    const side = t.zoom ? 0.95 : 1.1, back = t.zoom ? 2.8 : 4.2, py = 2.05 + lift;
+    const side = t.zoom ? 0.62 : 0.78, back = t.zoom ? 2.1 : 3.1, py = 1.86 + lift;
     const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side);
     const k = open >= 1 ? 1 : Math.max(0, open - 0.25);
     const px = t.x - fz * side * k, pz = t.z + fx * side * k;
