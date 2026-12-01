@@ -3,10 +3,13 @@ import * as THREE from 'three';
 import { DRIVE } from './config.js';
 import { circleContacts } from './world.js';
 import { clamp, damp } from './util.js';
+import { buildTaxi } from './taxi.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
 export const MODELS = {
+  taxi:    { label: 'HAVANA TAXI', len: 5.5, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
+             colors: [['#ffe606', '#101316']] },
   sedan:   { label: "'57 SEDAN", len: 5.0, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.37, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
              colors: [['#3fa7a0', '#efe8d8'], ['#d9566b', '#f1ead8'], ['#e8c35a', '#f1ead8'], ['#6f9fd1', '#f1ead8'], ['#2b2b2b', '#c9c2b0'], ['#b33a2e', '#efe8d8']] },
   coupe:   { label: "'55 COUPÉ", len: 4.8, wid: 1.95, mass: 1500, torque: 380, redline: 5000, ratios: [2.94, 1.68, 1.0], top: 48, wheelR: 0.37, brake: 8.5, latMax: 9, grip: 8, cda: 1.0,
@@ -30,7 +33,7 @@ for (const s of Object.values(MODELS)) {
   s.idle = 800;
   s.reverse = s.ratios[0] * 1.1;
   s.final = ((s.redline * Math.PI) / 30) * s.wheelR / (s.top * s.ratios.at(-1));
-  s.wheelbase = s.len * 0.6;
+  s.wheelbase ??= s.len * 0.6;
   s.r = s.wid / 2;
   const n = Math.max(2, Math.round(s.len / 2));
   s.offs = Array.from({ length: n }, (_, i) => -(s.len / 2 - s.r) + (i * (s.len - 2 * s.r)) / (n - 1));
@@ -150,6 +153,7 @@ const BUILD = {
 };
 
 function buildMesh(model, s, c1, c2) {
+  if (model === 'taxi') return buildTaxi();
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
   BUILD[model](body, s, c1, c2);
@@ -334,6 +338,7 @@ export class Car {
       this.spin += (vF * dt) / this.spec.wheelR;
     }
     this.body.rotation.set(this.pitch, 0, this.roll);
+    if (this.seat) this.seat.visible = !!this.driver; // open car: show who is driving
     for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.lights.length) {
