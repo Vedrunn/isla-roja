@@ -77,7 +77,7 @@ export class Combat {
 
   reset() {
     this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.punchT = 0;
-    this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.zoom = false; this.shotT = 99;
+    this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.zoom = false; this.shotT = 99;
     this.ammo = WEAPONS.map((w) => ({ clip: w.clip || 0, spare: w.spare || 0 }));
     this.closeWheel(false);
     this.officers.clear();
@@ -187,6 +187,7 @@ export class Combat {
   fire() {
     const w = this.weapon, a = this.ammo[this.index], g = this.g, p = g.player;
     if (a.clip <= 0) return this.reload();
+    this.recoil = 1;
     a.clip--; this.cooldown = w.rate; this.aimT = 1.2; this.shotT = 0;
     p.aiming = true; p.heading = g.rig.yaw; p.sync();
     const origin = this.camera.position, aim = this.camera.getWorldDirection(new THREE.Vector3());
@@ -246,7 +247,7 @@ export class Combat {
 
   punch() {
     const g = this.g, p = g.player;
-    this.cooldown = this.weapon.rate || 0.45; this.punchT = 0.22; this.shotT = 0;
+    this.cooldown = this.weapon.rate || 0.45; this.punchT = 0.38; this.shotT = 0;
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     const inReach = (q) => { const d = dist(p.x, p.z, q.x, q.z); return d < WEAPONS[0].range && ((q.x - p.x) * fx + (q.z - p.z) * fz) / (d || 1) > 0.4; };
     const cop = this.officers.list.find((c) => c.mode !== 'down' && inReach(c));
@@ -319,40 +320,40 @@ export class Combat {
 
   // ---------------------------------------------------------------- the player's arms and guns
   buildArms() {
-    const p = this.g.player;
+    const hand = this.g.player.human.bones.RightHand;
     const M = (color, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: metal ? 0.35 : 0.8, metalness: metal });
     const box = (parent, w, h, d, x, y, z, mat) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
     };
-    const arms = (this.arms = new THREE.Group()); arms.position.set(0, 1.42, 0); arms.userData.y = 1.42;
-    const shirt = M('#f4f0e4'), skin = M('#d8a47e'), steel = M('#2c2e33', 0.7), wood = M('#7a4a28');
-    this.rightArm = new THREE.Group(); arms.add(this.rightArm);
-    box(this.rightArm, 0.12, 0.12, 0.5, -0.3, 0, 0.22, shirt); box(this.rightArm, 0.1, 0.1, 0.12, -0.26, 0, 0.52, skin);
-    const left = (this.leftArm = new THREE.Group()); left.position.set(0.3, 0, 0); left.rotation.y = -0.5; arms.add(left);
-    box(left, 0.12, 0.12, 0.58, 0, 0, 0.26, shirt); box(left, 0.1, 0.1, 0.12, 0, 0, 0.6, skin);
+    const steel = M('#2c2e33', 0.7), wood = M('#7a4a28');
+    // where each gun is held, in the gun's own coordinates (barrel along +z)
+    const grips = { pistol: [-0.08, -0.06], revolver: [-0.09, -0.1], smg: [-0.05, -0.2], shotgun: [-0.04, -0.24], rifle: [-0.06, -0.2] };
     this.guns = WEAPONS.map((w) => {
-      const g = new THREE.Group(); g.position.set(-0.22, 0.05, 0.62); g.visible = false; arms.add(g);
-      if (w.id === 'pistol') { box(g, 0.08, 0.1, 0.32, 0, 0.03, 0.04, steel); box(g, 0.07, 0.16, 0.09, 0, -0.08, -0.06, steel); }
-      if (w.id === 'revolver') { box(g, 0.06, 0.07, 0.38, 0, 0.06, 0.1, steel); box(g, 0.12, 0.12, 0.13, 0, 0.02, -0.02, steel); box(g, 0.07, 0.17, 0.09, 0, -0.09, -0.1, wood); }
-      if (w.id === 'smg') { box(g, 0.1, 0.12, 0.55, 0, 0.03, 0.05, steel); box(g, 0.14, 0.22, 0.14, 0, -0.12, 0.1, steel); box(g, 0.08, 0.14, 0.3, 0, -0.03, -0.3, wood); }
-      if (w.id === 'shotgun') { box(g, 0.07, 0.07, 0.75, 0, 0.06, 0.2, steel); box(g, 0.1, 0.09, 0.26, 0, -0.02, 0.16, wood); box(g, 0.09, 0.15, 0.36, 0, -0.04, -0.32, wood); }
+      const g = new THREE.Group(), [gy, gz] = grips[w.id] || [0, 0];
+      g.rotation.x = Math.PI / 2; g.position.set(0, -0.06 + gz, 0.03 - gy); g.visible = false; hand.add(g);
+      if (w.id === 'pistol') { box(g, 0.05, 0.075, 0.26, 0, 0.0, 0.03, steel); box(g, 0.045, 0.13, 0.065, 0, -0.08, -0.06, steel); }
+      if (w.id === 'revolver') { box(g, 0.04, 0.05, 0.3, 0, 0.02, 0.07, steel); box(g, 0.08, 0.08, 0.09, 0, -0.005, -0.03, steel); box(g, 0.045, 0.13, 0.065, 0, -0.09, -0.1, wood); }
+      if (w.id === 'smg') { box(g, 0.07, 0.085, 0.45, 0, 0.0, 0.0, steel); box(g, 0.1, 0.17, 0.1, 0, -0.1, 0.03, steel); box(g, 0.05, 0.12, 0.06, 0, -0.07, -0.2, wood); box(g, 0.055, 0.1, 0.22, 0, -0.03, -0.33, wood); }
+      if (w.id === 'shotgun') { box(g, 0.045, 0.05, 0.66, 0, 0.02, 0.17, steel); box(g, 0.065, 0.06, 0.2, 0, -0.035, 0.12, wood); box(g, 0.055, 0.1, 0.34, 0, -0.05, -0.32, wood); }
       if (w.id === 'rifle') {
-        box(g, 0.09, 0.11, 0.5, 0, 0.03, 0, steel); box(g, 0.05, 0.05, 0.42, 0, 0.07, 0.44, steel); box(g, 0.1, 0.09, 0.22, 0, 0.02, 0.2, wood);
-        box(g, 0.06, 0.26, 0.1, 0, -0.15, 0.05, steel).rotation.x = -0.45; box(g, 0.08, 0.14, 0.34, 0, -0.01, -0.38, wood);
+        box(g, 0.055, 0.08, 0.44, 0, 0.0, -0.02, steel); box(g, 0.03, 0.03, 0.38, 0, 0.025, 0.38, steel); box(g, 0.065, 0.065, 0.2, 0, -0.005, 0.17, wood);
+        box(g, 0.04, 0.2, 0.07, 0, -0.12, 0.03, steel).rotation.x = -0.45; box(g, 0.045, 0.1, 0.06, 0, -0.08, -0.2, wood); box(g, 0.05, 0.095, 0.3, 0, -0.03, -0.36, wood);
       }
       return g;
     });
-    p.mesh.add(arms); p.upper.push(arms);
   }
 
+  /** Animate Calvin: walking, crouching, jumping and whatever the hands are doing. */
   pose(dt) {
-    const p = this.g.player;
-    this.punchT = Math.max(0, this.punchT - dt);
-    this.arms.visible = this.armed || this.punchT > 0;
-    const target = p.aiming || this.punchT > 0 ? (p.aiming ? this.g.rig.pitch : 0) : 1.05;
-    this.arms.rotation.x = damp(this.arms.rotation.x, target, 18, dt);
-    this.leftArm.visible = this.armed;
-    this.rightArm.position.z = this.punchT > 0 && !this.armed ? Math.sin((this.punchT / 0.22) * Math.PI) * 0.3 : 0;
+    const p = this.g.player, w = this.weapon;
+    this.punchT = Math.max(0, this.punchT - dt); this.recoil = Math.max(0, this.recoil - dt * 7);
+    const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
+    if (!p.inCar) {
+      p.human.update(dt, {
+        speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch,
+        punch: this.punchT > 0 ? 1 - this.punchT / 0.38 : 0, reload: this.reloadT > 0, recoil: this.recoil,
+      });
+    }
     this.guns.forEach((m, i) => { m.visible = i === this.index; });
   }
 
