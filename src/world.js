@@ -2,7 +2,7 @@
 
 const L = (p, w = 7) => ({ p, w });
 export const SIDEWALK = 2.6;
-export const BOUNDS = { minX: -310, maxX: 296, minZ: -237, maxZ: 262 };
+export const BOUNDS = { minX: -1100, maxX: 296, minZ: -237, maxZ: 800 }; // includes the countryside (outskirts.js)
 export const SEAWALL_Z = -236;
 
 // Each district is a grid of road centre-lines (p) with widths (w). Blocks fill the gaps.
@@ -46,7 +46,7 @@ export function districtAt(x, z) {
   for (const d of DISTRICTS) {
     if (x >= d.xs[0].p && x <= d.xs.at(-1).p && z >= d.zs[0].p && z <= d.zs.at(-1).p) return d.name;
   }
-  return 'HAVANA';
+  return x < -312 || z > 262 ? 'AUTOPISTA' : 'HAVANA';
 }
 
 // ---------------------------------------------------------------- collision grid
