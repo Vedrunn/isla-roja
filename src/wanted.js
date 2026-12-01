@@ -38,7 +38,7 @@ export class Wanted {
     const g = this.g, s = g.susp.value;
     if (s < 25) { this.heat = 0; if (this.level) this.chase++; }
     const level = s >= 100 ? (this.heat >= MASSACRE ? 5 : 4) : s >= 75 ? 3 : s >= 50 ? 2 : s >= 25 ? 1 : 0;
-    if (level > this.level) g.hud.toast('★'.repeat(level), 'WANTED', true);
+    if (level > this.level) { g.hud.toast('★'.repeat(level), 'WANTED', true); g.sound.ding(); }
     this.level = level;
     const car = g.player.inCar;
     if (car) { this.lastCar = car; if (level) car.chaseId = this.chase; }
