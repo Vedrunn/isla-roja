@@ -6,7 +6,7 @@ import { Officers } from './officers.js';
 import { trace, apply, hurtPed } from './ballistics.js';
 import { clamp, dist } from './util.js';
 
-FAILS.killed = ['WASTED', 'The police shot you.'];
+FAILS.killed = ['WASTED', 'They took you to the hospital.'];
 
 export const WEAPONS = [
   { id: 'fists', name: 'FISTS', damage: 35, rate: 0.45, range: 1.9 },
@@ -70,21 +70,38 @@ export class Combat {
   constructor(g, camera) {
     this.g = g; this.camera = camera; this.tracers = []; this.wheelOpen = false;
     this.officers = new Officers(g, this);
+    this.initArms();
     this.buildHUD(); this.buildArms(); this.listen();
     this.reset();
   }
 
+  get weapons() { return WEAPONS; }
+  weaponIndex(id) { return WEAPONS.findIndex((w) => w.id === id); }
   get weapon() { return WEAPONS[this.index]; }
   get armed() { return this.index > 0; }
   get lookScale() { return this.wheelOpen ? 0 : this.scopeFov ? this.scopeFov / 70 : this.zoom ? 0.6 : 1; }
-  /** Can the current weapon be used where the player is? */
-  usable(i = this.index) { return !this.g.player.inCar || CAR_GUNS.has(WEAPONS[i].id); }
+  /** Fists are free; every other weapon has to be bought at the gun shop. */
+  has(i) { return i === 0 || this.owned.has(WEAPONS[i].id); }
+  /** Can the weapon be used where the player is? */
+  usable(i = this.index) { return this.has(i) && (!this.g.player.inCar || CAR_GUNS.has(WEAPONS[i].id)); }
+
+  /** What the player owns, from the saved game. A new player has fists and a pistol. */
+  initArms() {
+    const saved = this.g.save.guns || { pistol: [12, 24] };
+    this.owned = new Set(Object.keys(saved));
+    this.ammo = WEAPONS.map((w) => { const s = saved[w.id]; return s ? { clip: s[0], spare: s[1] } : { clip: w.clip || 0, spare: 0 }; });
+  }
+  give(i) { const w = WEAPONS[i]; this.owned.add(w.id); this.ammo[i] = { clip: w.clip || 0, spare: Math.round((w.clip || 0) * 2) }; }
+  saveArms() {
+    const out = {};
+    for (const [i, w] of WEAPONS.entries()) if (i && this.owned.has(w.id)) out[w.id] = [this.ammo[i].clip, this.ammo[i].spare];
+    this.g.save.guns = out; this.g.writeSave?.();
+  }
 
   reset() {
     this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.punchT = 0;
     this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.shotT = 99;
     this.zoom = false; this.driveBy = false; this.scopeFov = 0; this.scopeStep = 0;
-    this.ammo = WEAPONS.map((w) => ({ clip: w.clip || 0, spare: w.spare || 0 }));
     this.closeWheel(false);
     this.officers.clear();
     const p = this.g.player; p.aiming = false; p.crouching = false; p.y = 0; p.vy = 0;
@@ -147,12 +164,12 @@ export class Combat {
 
   /** Shooting from a car with the wrong thing in hand: pull out a gun that works there. */
   drawCarGun() {
-    const i = ['smg', 'pistol', 'revolver'].map((id) => WEAPONS.findIndex((w) => w.id === id)).find((n) => this.ammo[n].clip + this.ammo[n].spare > 0);
+    const i = ['smg', 'pistol', 'revolver'].map((id) => WEAPONS.findIndex((w) => w.id === id)).find((n) => this.has(n) && this.ammo[n].clip + this.ammo[n].spare > 0);
     if (i !== undefined) this.select(i);
   }
 
   select(i) {
-    if (i === this.index) return;
+    if (i === this.index || !this.has(i)) return;
     this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
     if (this.ammo[i].clip === 0) this.reload();
   }
@@ -189,7 +206,7 @@ export class Combat {
     this.slots.forEach((s, i) => {
       s.classList.toggle('on', i === this.hover);
       s.classList.toggle('off', !this.usable(i));
-      s.querySelector('small').textContent = WEAPONS[i].clip ? `${this.ammo[i].clip} / ${this.ammo[i].spare}` : '—';
+      s.querySelector('small').textContent = !this.has(i) ? 'GUN SHOP' : WEAPONS[i].clip ? `${this.ammo[i].clip} / ${this.ammo[i].spare}` : '—';
     });
     this.el.hubName.textContent = WEAPONS[this.hover].name;
   }
@@ -244,13 +261,13 @@ export class Combat {
     const inReach = (q) => { const d = dist(p.x, p.z, q.x, q.z); return d < WEAPONS[0].range && ((q.x - p.x) * fx + (q.z - p.z) * fz) / (d || 1) > 0.4; };
     const cop = this.officers.list.find((c) => c.mode !== 'down' && inReach(c));
     if (cop) {
-      this.wanted(80, 'HIT A POLICE OFFICER'); this.officers.damage(cop, WEAPONS[0].damage);
-      if (cop.mode === 'down') { this.wanted(100); g.wanted.kill(true); }
+      this.wanted(55, cop.soldier ? 'HIT A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.addHeat(0.6); this.officers.damage(cop, WEAPONS[0].damage);
+      if (cop.mode === 'down') g.wanted.kill(cop.soldier ? 'soldier' : true);
       return;
     }
     const ped = g.peds.list.find((q) => q.b && !q.down && inReach(q));
     if (!ped) return;
-    if (hurtPed(g, ped, WEAPONS[0].damage)) this.wanted(100, 'KILLED SOMEONE');
+    if (hurtPed(g, ped, WEAPONS[0].damage)) this.wanted(30, 'KILLED SOMEONE');
     else { g.susp.bump(30, 1); g.hud.toast('ASSAULT', '', true); }
   }
 
@@ -273,8 +290,8 @@ export class Combat {
       if (d > 35) continue;
       heard++; q.fleeT = 4; q.fvx = (q.x - p.x) / (d || 1); q.fvz = (q.z - p.z) / (d || 1);
     }
-    if (copNear) this.wanted(80, 'SHOTS FIRED');
-    else if (heard && g.susp.value < 90) g.susp.bump(6, 1);
+    if (copNear) this.wanted(30, 'SHOTS FIRED'); // shots alone are worth one star
+    else if (heard && g.susp.value < 30) g.susp.bump(6, 1);
   }
 
   hurt(amount) {
@@ -287,6 +304,7 @@ export class Combat {
     const cops = this.officers.update(dt, P), info = this.g.copInfo;
     info.seeing += cops.seeing; info.nearest = Math.min(info.nearest, cops.nearest);
     this.hurtT += dt; this.shotT += dt;
+    if ((this.saveT = (this.saveT || 0) + dt) > 20) { this.saveT = 0; this.saveArms(); }
     if (this.g.hidden && this.health > 0) this.health = Math.min(100, this.health + 8 * dt); // rest in a hideout
     if (this.hurtT > 7 && this.health > 0 && this.health < 50) this.health = Math.min(50, this.health + 4 * dt);
     for (const t of this.tracers) { t.life -= dt; if (t.life <= 0) { this.g.scene.remove(t.line); t.line.geometry.dispose(); } }

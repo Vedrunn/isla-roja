@@ -36,11 +36,15 @@ export const MODELS = {
              colors: [['#596037', '#7a7650'], ['#4b5d6b', '#8c8a78'], ['#7a3b2a', '#8c8a78']] },
   police:  { label: 'POLICE SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 240, redline: 5400, ratios: [3.5, 2.26, 1.45, 1.0], top: 41, wheelR: 0.34, brake: 9, latMax: 9, grip: 8.5, cda: 1.0,
              colors: [['#f1efe8', '#1f4f9a']] },
+  armytruck: { label: 'ARMY TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 380, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 25, wheelR: 0.48, brake: 6.5, latMax: 5.5, grip: 5.5, cda: 5,
+             colors: [['#4a5a2c', '#5b6b36']] },
+  tank:    { label: 'TANK', len: 6.6, wid: 3.2, mass: 30000, torque: 2400, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 16, wheelR: 0.55, wheelbase: 4.0, brake: 7, latMax: 4.5, grip: 9, cda: 6,
+             colors: [['#4a5a2c', '#394622']] },
 };
 // Regular cars have five forward gears and muscle cars six. Buses and trucks keep their own.
 const FIVE = [2.94, 2.05, 1.55, 1.22, 1.0], FIVE_SHORT = [3.6, 2.45, 1.75, 1.3, 1.0], SIX = [2.94, 2.12, 1.62, 1.28, 1.0, 0.82];
 for (const [key, s] of Object.entries(MODELS)) {
-  if (key === 'bus' || key === 'truck') continue;
+  if (key === 'bus' || key === 'truck' || key === 'armytruck' || key === 'tank') continue;
   if (s.muscle || /muscle/i.test(`${key} ${s.label}`)) { if (s.ratios.length !== 6) s.ratios = SIX; }
   else if (s.ratios.length < 5) s.ratios = s.ratios[0] > 3.2 ? FIVE_SHORT : FIVE;
 }
@@ -143,6 +147,21 @@ const BUILD = {
     part(b, s.wid, 2.1, s.len - 2.5, 0, 2.15, -1.15, mat(c2), taper(0.97, 0.99));          // canvas cargo
     lightsFB(b, s, 1.0, 0.38);
   },
+  armytruck(b, s, c1, c2) { BUILD.truck(b, s, c1, c2); },
+  tank(b, s, c1, c2) {
+    const track = mat('#2a2a26', { roughness: 0.9 });
+    for (const x of [1.25, -1.25]) {
+      part(b, 0.75, 0.9, s.len, x, 0.65, 0, track);                              // track
+      part(b, 0.85, 0.12, s.len * 0.96, x, 1.18, 0, mat(c2));                    // mudguard
+    }
+    part(b, 2.3, 0.9, s.len - 0.5, 0, 1.0, 0, mat(c1), taper(0.9, 0.86));        // hull
+    const turret = new THREE.Group(); turret.position.set(0, 1.5, -0.2); b.add(turret);
+    part(turret, 2.2, 0.85, 2.8, 0, 0.42, 0, mat(c1), taper(0.84, 0.72));
+    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.8, 10).rotateX(Math.PI / 2), mat('#2e3128'));
+    gun.position.set(0, 0.5, 3.0); gun.castShadow = true; turret.add(gun);
+    part(turret, 0.7, 0.3, 0.7, 0.55, 0.95, -0.5, mat(c2));
+    b.userData.turret = turret;
+  },
 };
 
 const DETAILED = { taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
@@ -174,7 +193,7 @@ export class Car {
     const [c1, c2] = colors || s.colors[(Math.random() * s.colors.length) | 0];
     Object.assign(this, { x, z, heading });
     this.vx = 0; this.vz = 0; this.yaw = 0;
-    this.steer = 0; this.steerAngle = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
+    this.steer = 0; this.steerAngle = 0; this.steerMul = 1; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
     this.gear = 1; this.rpm = s.idle; this.shiftT = 0; this.auto = true; this.manualBox = Math.random() < 0.5; this.limiter = false; this.wheelspin = 0;
     this.health = 100; this.driver = null;
     this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
@@ -258,6 +277,7 @@ export class Car {
       let t = thr;
       this.limiter = this.rpm >= s.redline;
       if (this.limiter || this.shiftT > 0) t = 0;
+      if (this.gear === -1 && vF < -7.5) t = 0; // nobody reverses at 50 km/h: reverse tops out around 27 km/h
       const dir = this.gear > 0 ? 1 : -1;
       let a = (dir * t * s.torque * torqueCurve(Math.min(this.rpm, s.redline) / s.redline) * drive) / s.wheelR / s.mass;
       const tmax = P.traction;
@@ -283,7 +303,7 @@ export class Car {
     this.slip = Math.abs(vR);
 
     const sp = Math.abs(vF), sf = Math.min(1, sp / P.steerSpeedRef);
-    this.steerAngle = this.steer * (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * sf);
+    this.steerAngle = this.steer * (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * sf) * this.steerMul;
     let yawT = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
     const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4))) / Math.max(sp, 1);
     yawT = clamp(yawT, -cap, cap);

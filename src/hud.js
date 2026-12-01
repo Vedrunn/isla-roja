@@ -5,6 +5,9 @@ import { ROMAN } from './util.js';
 
 const $ = (id) => document.getElementById(id);
 const MS = 2; // map canvas px per metre
+const MAP_EAST = 700; // the far shore of the harbour is drawn this far east
+// What the city plan (M) shows, and how far it is turned: the Malecón runs about 14° off east-west, as on the real plan of Havana.
+const PLAN = { x0: -560, x1: 660, z0: -330, z1: 470, turn: 0.245 };
 
 export class HUD {
   constructor(city) {
@@ -21,7 +24,7 @@ export class HUD {
   }
 
   renderMap(city) {
-    const W = (BOUNDS.maxX - BOUNDS.minX + 200) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 140) * MS;
+    const W = (MAP_EAST - BOUNDS.minX + 40) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 140) * MS;
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
     const X = (x) => (x - BOUNDS.minX + 20) * MS, Z = (z) => (z - BOUNDS.minZ + 110) * MS;
     // sea with engraved hatching
@@ -29,6 +32,7 @@ export class HUD {
     g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
     for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
     city.outskirts?.paint(g, X, Z, MS);
+    city.extras?.paint(g, X, Z, MS); // far shore, river, La Punta
     // land = road surface
     g.fillStyle = '#f6eed8';
     g.fillRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
@@ -53,8 +57,22 @@ export class HUD {
     }
     g.fillStyle = 'rgba(70,110,60,.55)';
     for (const [x, z] of city.trees) { g.beginPath(); g.arc(X(x), Z(z), 2.4, 0, 7); g.fill(); }
-    this.X = X; this.Z = Z; this.labels = city.labels;
+    this.X = X; this.Z = Z; this.labels = city.labels; this.pois = city.pois || [];
     return c;
+  }
+
+  /** Little round badges for the hospital, the gun shop and the cemetery. */
+  drawPois(ctx, to, scale, clipR) {
+    for (const p of this.pois) {
+      const [x, y] = to(p.x, p.z);
+      if (clipR && Math.hypot(x - clipR, y - clipR) > clipR - 12) continue;
+      const r = 8 * scale;
+      ctx.fillStyle = p.icon === 'cross' ? '#f4f1e8' : p.icon === 'gun' ? '#1c1a16' : '#8a8478'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+      if (p.icon === 'cross') { ctx.fillStyle = '#c8102e'; ctx.fillRect(x - r * 0.2, y - r * 0.6, r * 0.4, r * 1.2); ctx.fillRect(x - r * 0.6, y - r * 0.2, r * 1.2, r * 0.4); }
+      else if (p.icon === 'gun') { ctx.fillStyle = '#d9a441'; ctx.fillRect(x - r * 0.6, y - r * 0.25, r * 1.1, r * 0.3); ctx.fillRect(x - r * 0.1, y - r * 0.05, r * 0.3, r * 0.6); }
+      else { ctx.fillStyle = '#f4f1e8'; ctx.fillRect(x - r * 0.12, y - r * 0.6, r * 0.24, r * 1.2); ctx.fillRect(x - r * 0.45, y - r * 0.3, r * 0.9, r * 0.24); }
+    }
   }
 
   /** Upright labels drawn in screen space with any world→screen transform. */
@@ -119,6 +137,7 @@ export class HUD {
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
+    this.drawPois(ctx, to, 0.8, R);
     for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
       let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
       if (dd > R - 12) { if (g.susp.value < 50) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
@@ -202,11 +221,18 @@ export class HUD {
   /** Full-screen city plan (M). */
   drawBigMap(canvas, g) {
     const W = (canvas.width = innerWidth * 0.8), H = (canvas.height = innerHeight * 0.8), ctx = canvas.getContext('2d');
-    const k = Math.min(W / this.map.width, H / this.map.height), ox = (W - this.map.width * k) / 2, oy = (H - this.map.height * k) / 2;
+    const { x0, x1, z0, z1, turn } = PLAN, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, c = Math.cos(turn), s = Math.sin(turn);
+    const pw = (x1 - x0) * c + (z1 - z0) * s, ph = (x1 - x0) * s + (z1 - z0) * c; // the turned plan's bounding box, in metres
+    const k = Math.min(W / pw, H / ph);                                              // screen px per metre
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H);
-    ctx.drawImage(this.map, ox, oy, this.map.width * k, this.map.height * k);
-    const to = (x, z) => [ox + this.X(x) * k, oy + this.Z(z) * k];
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-turn); ctx.scale(k / MS, k / MS);
+    ctx.drawImage(this.map, -this.X(cx), -this.Z(cz)); ctx.restore();
+    const to = (x, z) => { const dx = (x - cx) * k, dz = (z - cz) * k; return [W / 2 + dx * c + dz * s, H / 2 - dx * s + dz * c]; };
     this.drawLabels(ctx, to, 1.1, 0);
+    this.drawPois(ctx, to, 1.4, 0);
+    // scale bar
+    ctx.fillStyle = '#1c1a16'; ctx.fillRect(24, H - 30, 200 * k, 5); ctx.fillRect(24, H - 36, 2, 17); ctx.fillRect(24 + 200 * k - 2, H - 36, 2, 17);
+    ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('200 m', 24, H - 42);
     // compass rose
     ctx.save(); ctx.translate(W - 60, H - 70); ctx.fillStyle = '#c8102e'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
     for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(7, 0); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#c8102e' : '#efe3c6'; ctx.fill(); ctx.stroke(); }

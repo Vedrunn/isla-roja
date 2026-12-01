@@ -1,6 +1,6 @@
 // The countryside west and south of Havana: long, wide highways with palms, cane fields and farm houses.
 import * as THREE from 'three';
-import { SEAWALL_Z } from './world.js';
+import { SEAWALL_Z, RIVER } from './world.js';
 import { rng, pick } from './util.js';
 
 // Straight roads [x0, z0, x1, z1, width]. Those leaving the city keep the width of the street they continue.
@@ -136,7 +136,7 @@ export function buildOutskirts(scene, grid, graph, city) {
     return Math.hypot(dx, dz) - w / 2;
   }));
   const rural = (x, z) => (x < -308 || z > 268) && x > OUTER.minX + 8 && x < OUTER.maxX - 12 && z > SEAWALL_Z + 8 && z < OUTER.maxZ - 8;
-  const free = (x, z, margin) => rural(x, z) && roadGap(x, z) > margin && KEEP_CLEAR.every(([hx, hz]) => Math.hypot(x - hx, z - hz) > 24);
+  const free = (x, z, margin) => rural(x, z) && roadGap(x, z) > margin && Math.abs(x - RIVER.x) > RIVER.w / 2 + 14 && KEEP_CLEAR.every(([hx, hz]) => Math.hypot(x - hx, z - hz) > 24);
   const scatter = (count, margin, fn) => {
     for (let n = 0, tries = 0; n < count && tries < count * 8; tries++) {
       const x = OUTER.minX + r() * (OUTER.maxX - OUTER.minX), z = SEAWALL_Z + r() * (OUTER.maxZ - SEAWALL_Z);
@@ -164,7 +164,7 @@ export function buildOutskirts(scene, grid, graph, city) {
     for (let s = 20; s < len - 10; s += 30) {
       for (const side of [-1, 1]) {
         const off = side * (w / 2 + 3.5), x = h ? x0 + s : x0 + off, z = h ? z0 + off : z0 + s;
-        if (rural(x, z) && roadGap(x, z) > 3 && clearOfHouses(x, z)) palms.push([x, z, 0.8 + r() * 0.3]);
+        if (rural(x, z) && roadGap(x, z) > 3 && clearOfHouses(x, z) && Math.abs(x - RIVER.x) > RIVER.w / 2 + 2) palms.push([x, z, 0.8 + r() * 0.3]);
       }
     }
   }

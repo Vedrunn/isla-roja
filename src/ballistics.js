@@ -48,6 +48,7 @@ export function trace(g, officers, o, d, range) {
   };
   for (const c of officers.list) if (c.mode !== 'down') person('officer', c);
   for (const q of g.peds.list) if (q.b && !q.down) person('ped', q);
+  for (const h of g.response.helis) if (h.mode !== 'wreck') take(sphere(o, d, h.x, h.y, h.z, 3.1, hit.t), 'heli', h);
   for (const car of g.cars) {
     if (car === g.player.inCar || Math.abs(car.x - o.x) > range + 8 || Math.abs(car.z - o.z) > range + 8) continue;
     const head = driverHead(car);
@@ -74,7 +75,7 @@ export function killDriver(g, car) {
   Object.assign(car, { driver: null, slumped: true, abandoned: true, traffic: false, siren: false, throttle: 0, brake: 0, steer: 0 });
   const body = car.seat?.children[0];
   if (body) body.rotation.x = 0.45; // slumped over the wheel
-  g.wanted.kill(police);
+  g.wanted.kill(car.army ? 'soldier' : police);
 }
 
 /** A pedestrian is hurt. Returns true if that killed them. */
@@ -82,7 +83,7 @@ export function hurtPed(g, q, damage) {
   q.hp = (q.hp ?? 100) - damage;
   const dead = q.hp <= 0;
   q.down = true; q.dead = dead; q.downT = dead ? 45 : 3;
-  if (dead) g.wanted.kill(false);
+  if (dead) { g.wanted.kill(false); g.places.drop(q.x, q.z, 8); }
   return dead;
 }
 
@@ -92,19 +93,23 @@ export function apply(g, combat, hit, damage) {
   const t = hit.target, harm = hit.head ? LETHAL : damage;
   combat.hitT = 0.12; combat.headshot = hit.head; g.sound.tick(hit.head);
   if (hit.kind === 'officer') {
-    combat.wanted(100, 'SHOT A POLICE OFFICER');
+    combat.wanted(55, t.soldier ? 'SHOT A SOLDIER' : 'SHOT A POLICE OFFICER');
+    g.wanted.addHeat(hit.head ? 1 : 0.5);
     combat.officers.damage(t, harm);
-    if (t.mode === 'down') g.wanted.kill(true);
+    if (t.mode === 'down') g.wanted.kill(t.soldier ? 'soldier' : true);
   } else if (hit.kind === 'ped') {
-    combat.wanted(100, 'SHOT SOMEONE');
+    combat.wanted(30, 'SHOT SOMEONE');
     hurtPed(g, t, harm);
   } else if (hit.kind === 'driver') {
-    combat.wanted(100, t.police ? 'SHOT A POLICE OFFICER' : 'SHOT A DRIVER');
+    combat.wanted(t.police || t.army ? 55 : 30, t.police ? 'SHOT A POLICE OFFICER' : t.army ? 'SHOT A SOLDIER' : 'SHOT A DRIVER');
     t.driverHp = (t.driverHp ?? 100) - harm;
     if (t.driverHp <= 0) killDriver(g, t);
     else if (t.driver?.cruise) t.driver.cruise = 18; // wounded: floors it
+  } else if (hit.kind === 'heli') {
+    combat.wanted(55, 'SHOT AT A HELICOPTER');
+    g.response.hitHeli(t, damage);
   } else {
     t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
-    if (t.police) combat.wanted(90, 'SHOT AT THE POLICE');
+    if (t.police || t.army) { combat.wanted(55, 'SHOT AT THE POLICE'); g.wanted.addHeat(0.15); }
   }
 }

@@ -4,6 +4,7 @@ const L = (p, w = 7) => ({ p, w });
 export const SIDEWALK = 2.6;
 export const BOUNDS = { minX: -1100, maxX: 296, minZ: -237, maxZ: 800 }; // includes the countryside (outskirts.js)
 export const SEAWALL_Z = -236;
+export const RIVER = { x: -470, w: 24 }; // the Almendares, west of the city (see havana.js)
 
 // Each district is a grid of road centre-lines (p) with widths (w). Blocks fill the gaps.
 export const DISTRICTS = [
@@ -11,14 +12,14 @@ export const DISTRICTS = [
     id: 'vedado', name: 'VEDADO', style: 'vedado',
     xs: [L(-290, 12), L(-238, 11), L(-186, 11), L(-134, 11), L(-82, 11)],
     zs: [L(-223, 16), L(-171, 11), L(-119, 11), L(-67, 11), L(-15, 11), L(37, 11), L(89, 11), L(141, 11), L(193, 11), L(250, 12)],
-    special: { '2,7': 'monument', '3,7': 'ministry', '2,8': 'plaza', '3,8': 'plaza', '2,1': 'tower', '3,1': 'focsa', '3,0': 'nacional', '1,4': 'park', '3,3': 'park', '0,6': 'park' },
+    special: { '2,7': 'monument', '3,7': 'ministry', '2,8': 'plaza', '3,8': 'plaza', '2,1': 'tower', '3,1': 'focsa', '3,0': 'nacional', '1,4': 'park', '3,3': 'park', '0,6': 'park', '1,2': 'hospital', '2,5': 'cemetery', '3,2': 'university' },
   },
   {
     id: 'habana', name: 'CENTRO HABANA', style: 'habana',
     xs: [L(-82, 11), L(-56, 8), L(-30, 11), L(-4, 8), L(22, 11), L(46, 8), L(70, 18)],
     zs: [L(-223, 16), L(-197, 8), L(-171, 11), L(-145, 8), L(-119, 11), L(-93, 8), L(-67, 11), L(-41, 8), L(-15, 11), L(11, 8), L(37, 11),
       L(63, 8), L(89, 11), L(115, 8), L(141, 11), L(167, 8), L(193, 11), L(221, 8), L(250, 12)],
-    special: { '2,9': 'park', '4,13': 'park' },
+    special: { '2,9': 'park', '4,13': 'park', '3,4': 'gunshop' },
   },
   {
     id: 'vieja', name: 'HABANA VIEJA', style: 'vieja',

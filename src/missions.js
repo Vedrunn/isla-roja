@@ -130,7 +130,7 @@ export class MissionRunner {
     const g = this.g;
     this.cleanup();
     this.active = m; this.i = 0; this.timer = m.time ?? null; this.cargo = null; this.cargoCar = null; this.waitT = 0;
-    g.susp.reset(); g.susp.floor = m.floor || 0; g.susp.value = g.susp.floor;
+    g.susp.reset(); g.wanted.heat = 0; g.susp.floor = m.floor || 0; g.susp.value = g.susp.floor;
     m.setup(g);
     g.hud.mission(MISSIONS.indexOf(m), m.title);
     this.enterStep();

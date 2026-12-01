@@ -3,15 +3,58 @@ import * as THREE from 'three';
 import { clamp, dist } from './util.js';
 import { circleContacts, lineOfSight } from './world.js';
 import { Crowd } from './humans.js';
+import { DRIVE } from './config.js';
+
+const CORNER_V = (w) => (w < 9 ? 3.4 : w < 13 ? 5 : 7); // how fast a street lets you take its corner (m/s)
+let drivers = 0;
+
+/**
+ * The rounded corner that takes lane L (a→b) onto lane L2 (b→c): a circular arc tangent to both lanes.
+ * Returns null when the road runs straight on, { turnaround } at a dead end, else the arc's points.
+ */
+function corner(L, L2, wMin) {
+  const dot = L.dx * L2.dx + L.dz * L2.dz, cross = L.dx * L2.dz - L.dz * L2.dx;
+  if (dot > 0.98) return null;
+  if (dot < -0.3 || Math.abs(cross) < 0.15) return { turnaround: true };
+  const t1 = ((L2.sx - L.sx) * L2.dz - (L2.sz - L.sz) * L2.dx) / cross; // where the two lane lines cross
+  const cx = L.sx + L.dx * t1, cz = L.sz + L.dz * t1;
+  const th = Math.acos(clamp(dot, -1, 1)), R = clamp(wMin * 0.42, 2.6, 8), k = R * Math.tan(th / 2);
+  const right = cross > 0, nx = right ? -L.dz : L.dz, nz = right ? L.dx : -L.dx; // unit normal towards the centre of the turn
+  const p0x = cx - L.dx * k, p0z = cz - L.dz * k, ox = p0x + nx * R, oz = p0z + nz * R;
+  const arc = [], N = 8;
+  for (let i = 0; i <= N; i++) {
+    const a = (th * i) / N;
+    arc.push([ox + R * (-nx * Math.cos(a) + L.dx * Math.sin(a)), oz + R * (-nz * Math.cos(a) + L.dz * Math.sin(a))]);
+  }
+  return { arc, t0: t1 - k, mid: N / 2, right };
+}
+
+/** Nearest point on a polyline to (x, z), then the point `ahead` metres further along it. */
+function follow(path, x, z, ahead) {
+  let best = Infinity, bi = 0, bu = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const [ax, az] = path[i], [bx, bz] = path[i + 1], sx = bx - ax, sz = bz - az, l2 = sx * sx + sz * sz || 1;
+    const u = clamp(((x - ax) * sx + (z - az) * sz) / l2, 0, 1), d2 = (ax + sx * u - x) ** 2 + (az + sz * u - z) ** 2;
+    if (d2 < best) { best = d2; bi = i; bu = u; }
+  }
+  let i = bi, u = bu, rem = ahead;
+  for (;;) {
+    const [ax, az] = path[i], [bx, bz] = path[i + 1], l = Math.hypot(bx - ax, bz - az), left = l * (1 - u);
+    if (rem <= left || i >= path.length - 2) { const k = l ? Math.min(1, u + rem / l) : 1; return { x: ax + (bx - ax) * k, z: az + (bz - az) * k, index: bi }; }
+    rem -= left; i++; u = 0;
+  }
+}
 
 // ---------------------------------------------------------------- AI driver (lane following on the road graph)
 export class AIDriver {
   constructor(car, graph, cruise = 11) {
     Object.assign(this, { car, graph, cruise });
+    this.id = drivers++;
     this.from = 0; this.to = 0; this.next = -1;
     this.goal = -1; this.goals = []; this.goalField = null; this.stopAtGoal = false; this.finished = false;
-    this.chase = null; this.stuckT = 0; this.reverseT = 0; this.blockedT = 0; this.ignoreT = 0; this.waitT = 0;
-    car.driver = this;
+    this.chase = null; this.stuckT = 0; this.reverseT = 0; this.blockedT = 0; this.ignoreT = 0; this.waitT = 0; this.yieldT = 0; this.yieldOffT = 0; this.stillT = 0;
+    this.exitV = 0; this.detourT = 0; this.detourK = 0; this.blocker = null;
+    car.driver = this; car.steerMul = 1.45; // traffic can lock the wheels round further, so it takes tight corners
   }
   placeOnEdge(a, b, t) {
     this.from = a; this.to = b; this.next = -1;
@@ -46,25 +89,55 @@ export class AIDriver {
     const opts = adj.filter((e) => e.to !== prev), list = opts.length ? opts : adj;
     return list[Math.floor(Math.random() * list.length)].to;
   }
-  scanAhead(w, fx, fz, vF) {
+  /** Distance to the first thing in the way along (ux, uz): a car, a pedestrian or the player on foot. Parked cars at the kerb are not in the way. */
+  scanAhead(w, ux, uz, vF) {
     const c = this.car, range = 9 + Math.abs(vF) * 1.5; let best = Infinity;
     const half0 = c.spec.len / 2;
-    const ahead = (x, z, half, gap) => {
+    this.blocker = null;
+    const ahead = (x, z, reach, gap, who) => {
       const dx = x - c.x, dz = z - c.z;
       if (Math.abs(dx) > range + 12 || Math.abs(dz) > range + 12) return;
-      const lf = dx * fx + dz * fz; if (lf <= 0 || lf > range + gap) return;
-      if (Math.abs(-dx * fz + dz * fx) < half) best = Math.min(best, lf - gap);
+      const lf = dx * ux + dz * uz; if (lf <= 0 || lf > range + gap) return;
+      if (Math.abs(-dx * uz + dz * ux) < reach && lf - gap < best) { best = lf - gap; this.blocker = who; }
     };
-    for (const o of w.cars) if (o !== c && !(this.chase && o === this.chase.car)) ahead(o.x, o.z, c.spec.r + o.spec.r + 0.3, half0 + o.spec.len / 2);
-    for (const p of w.peds) if (!p.down) ahead(p.x, p.z, c.spec.r + 0.5, half0 - 1);
-    if (w.playerOnFoot) ahead(w.playerOnFoot.x, w.playerOnFoot.z, c.spec.r + 0.5, half0 - 1);
+    for (const o of w.cars) if (o !== c && !(this.chase && o === this.chase.car)) ahead(o.x, o.z, c.spec.r + o.spec.r * (o.driver ? 1 : 0.72) + 0.25, half0 + o.spec.len / 2, o);
+    for (const p of w.peds) if (!p.down) ahead(p.x, p.z, c.spec.r + 0.5, half0 - 1, p);
+    if (w.playerOnFoot) ahead(w.playerOnFoot.x, w.playerOnFoot.z, c.spec.r + 0.5, half0 - 1, w.playerOnFoot);
     return best;
   }
+  /**
+   * Give way at the junction ahead. Returns how far the car may still travel before it must stop, or Infinity.
+   * Whoever would arrive first goes first; a car already in the middle always goes on, and oncoming cars
+   * only matter to a car that turns across them.
+   */
+  junction(w, L, t, left) {
+    const node = this.graph.nodes[this.to], c = this.car, vF = c.vF;
+    node.half ??= Math.max(...node.adj.map((e) => e.w)) / 2 + 1;
+    const h = node.half, dNode = L.len - t;
+    if (dNode > 20 + Math.abs(vF) * 0.8 || dNode < h + 0.6) return Infinity; // far away, or already committed
+    const mine = (dNode - h) / Math.max(Math.abs(vF), 3);
+    for (const o of w.cars) {
+      if (o === c || o.health <= 0) continue;
+      const dx = o.x - node.x, dz = o.z - node.z;
+      if (Math.abs(dx) > h + 14 || Math.abs(dz) > h + 14) continue;
+      const ofx = Math.sin(o.heading), ofz = Math.cos(o.heading), same = ofx * L.dx + ofz * L.dz;
+      if (same > 0.7 || (same < -0.7 && !left)) continue; // same way: scanAhead deals with it; oncoming only crosses a left turn
+      const os = o.speed, ai = o.driver instanceof AIDriver, run = os > 0.5 || ai;
+      if (!run && os < 0.5) continue; // parked or abandoned
+      const od = Math.hypot(dx, dz), inside = Math.abs(dx) < h && Math.abs(dz) < h;
+      if (inside) { if (os > 0.3 || ai) return Math.max(0, dNode - h - 0.8); continue; }
+      if (-(dx * ofx + dz * ofz) / (od || 1) < 0.35) continue; // not heading for the junction
+      const theirs = (od - h) / Math.max(os, 3);
+      const first = theirs < mine - 0.3 || (Math.abs(theirs - mine) <= 0.3 && (!ai || o.driver.id < this.id));
+      if (first) return Math.max(0, dNode - h - 0.8);
+    }
+    return Infinity;
+  }
   update(dt, w) {
-    const c = this.car;
+    const c = this.car, P = DRIVE;
     if (c.health <= 0 || this.waitT > 0) { this.waitT -= dt; c.setControls(0, 1, 0, false, dt, true); return; }
     const fx = Math.sin(c.heading), fz = Math.cos(c.heading), vF = c.vF;
-    let tx, tz, target = this.cruise;
+    let tx, tz, target = this.cruise, steerLaw = null;
 
     if (this.chase) {
       tx = this.chase.x; tz = this.chase.z;
@@ -74,30 +147,63 @@ export class AIDriver {
     } else {
       let L = this.graph.lane(this.from, this.to);
       let t = (c.x - L.sx) * L.dx + (c.z - L.sz) * L.dz;
-      if (this.next < 0 && !this.finished && t > L.len - 22) this.next = this.chooseNext(this.to, this.from);
-      if (this.next >= 0 && t > L.len - this.graph.width(this.to, this.next) * 0.5 - 0.5) {
+      if (this.next < 0 && !this.finished && t > L.len - 45) this.next = this.chooseNext(this.to, this.from);
+      let L2 = null, cor = null;
+      if (this.next >= 0) {
+        L2 = this.graph.lane(this.to, this.next);
+        cor = corner(L, L2, Math.min(L.w, L2.w));
+      }
+      // the line to follow: this lane, round the corner, then the next lane
+      const path = [[L.sx - L.dx * 10, L.sz - L.dz * 10]];
+      const left = !!cor && !cor.turnaround && !cor.right;
+      if (cor?.arc) {
+        const a = cor.arc, p0 = a[0], p1 = a.at(-1);
+        path.push([p0[0] - L.dx * 8, p0[1] - L.dz * 8], ...a, [p1[0] + L2.dx * 8, p1[1] + L2.dz * 8]);
+      } else if (cor?.turnaround) path.push([L.sx + L.dx * L.len, L.sz + L.dz * L.len], [L2.sx + L2.dx * 6, L2.sz + L2.dz * 6]);
+      else if (L2) path.push([L.sx + L.dx * L.len, L.sz + L.dz * L.len], [L2.sx + L2.dx * Math.min(L2.len, 30), L2.sz + L2.dz * Math.min(L2.len, 30)]);
+      else path.push([L.sx + L.dx * L.len, L.sz + L.dz * L.len]);
+      const look = clamp(2.8 + Math.abs(vF) * 0.55, 3.5, 11);
+      let tgt = follow(path, c.x, c.z, look);
+      // pass the middle of the corner (or the end of a straight lane): on to the next lane
+      const passed = cor?.arc ? tgt.index >= 1 + cor.mid : cor?.turnaround ? t > L.len - 1 : L2 && t > L.len - 1;
+      if (passed) {
+        this.exitV = cor?.arc ? CORNER_V(Math.min(L.w, L2.w)) : 0; // keep the corner speed until the car has straightened up
         this.from = this.to; this.to = this.next; this.next = -1;
-        L = this.graph.lane(this.from, this.to);
-        t = (c.x - L.sx) * L.dx + (c.z - L.sz) * L.dz;
+        L = this.graph.lane(this.from, this.to); t = (c.x - L.sx) * L.dx + (c.z - L.sz) * L.dz; cor = null; L2 = null;
+        tgt = follow([[L.sx - L.dx * 10, L.sz - L.dz * 10], [L.sx + L.dx * L.len, L.sz + L.dz * L.len]], c.x, c.z, look);
       }
-      const tt = t + 4.5 + Math.abs(vF) * 0.45;
-      if (tt <= L.len || this.next < 0) {
-        const k = Math.min(tt, L.len); tx = L.sx + L.dx * k; tz = L.sz + L.dz * k;
-        if (this.finished) target = Math.min(target, Math.max(0, (L.len - 4 - t) * 0.5));
-      } else {
-        const L2 = this.graph.lane(this.to, this.next), o = Math.min(tt - L.len, L2.len);
-        tx = L2.sx + L2.dx * o; tz = L2.sz + L2.dz * o;
-        if (L.dx * L2.dx + L.dz * L2.dz < 0.7) target = Math.min(target, 5.5 + (L.len - t) * 0.3);
-      }
+      tx = tgt.x; tz = tgt.z; steerLaw = 'pursuit';
+      if (L.w < 9) target = Math.min(target, 7.5);
+      if (cor?.arc) target = Math.min(target, Math.sqrt(CORNER_V(Math.min(L.w, L2.w)) ** 2 + 6.4 * Math.max(0, cor.t0 - t)));
+      else if (cor?.turnaround) target = Math.min(target, 3 + (L.len - t) * 0.3);
+      if (this.exitV) { if (t < 14) target = Math.min(target, this.exitV + Math.max(0, t) * 0.3); else this.exitV = 0; }
+      // a car (or a wreck) stopped in the lane: go round it through the other lane once the road is clear
+      this.detourT -= dt;
+      const want = this.detourT > 0 && !cor && L.len - t > 22 ? 1 : 0;
+      this.detourK += (want - this.detourK) * Math.min(1, dt * 1.6);
+      if (this.detourK > 0.01) { tx += L.dz * 3.4 * this.detourK; tz -= L.dx * 3.4 * this.detourK; }
+      if (this.finished) target = Math.min(target, Math.max(0, (L.len - 4 - t) * 0.5));
+      if (this.yieldOffT <= 0) {
+        const stop = this.junction(w, L, t, left);
+        if (stop < Infinity) {
+          target = Math.min(target, Math.sqrt(7 * stop));
+          this.yieldT += dt; if (this.yieldT > 7) { this.yieldOffT = 4; this.yieldT = 0; } // gridlock: somebody has to go
+        } else this.yieldT = Math.max(0, this.yieldT - dt);
+      } else this.yieldOffT -= dt;
     }
 
-    const obs = this.scanAhead(w, fx, fz, vF);
+    const dl = Math.hypot(tx - c.x, tz - c.z) || 1, obs = this.scanAhead(w, (tx - c.x) / dl, (tz - c.z) / dl, vF);
     if (obs < Infinity && this.ignoreT <= 0) target = Math.min(target, Math.max(0, (obs - 3) * 0.8));
-    if (target < 0.5 && obs < Infinity) { this.blockedT += dt; if (this.blockedT > 5) { this.ignoreT = 1.5; this.blockedT = 0; } } else this.blockedT = 0;
+    if (target < 0.5 && obs < Infinity) {
+      this.blockedT += dt;
+      if (this.blockedT > 2.5 && this.detourT <= 0 && this.blocker?.speed < 0.5 && !this.chase) this.detourT = 7;
+      if (this.blockedT > 9) { this.ignoreT = 1.5; this.blockedT = 0; }
+    } else this.blockedT = 0;
     this.ignoreT -= dt;
+    this.stillT = Math.abs(vF) < 0.4 ? this.stillT + dt : 0; // how long this car has been going nowhere
 
     const dx = tx - c.x, dz = tz - c.z;
-    const ang = Math.atan2(-dx * fz + dz * fx, dx * fx + dz * fz);
+    const ang = Math.atan2(-dx * fz + dz * fx, dx * fx + dz * fz); // positive: the target is on the right
     if (this.reverseT > 0) { this.reverseT -= dt; c.setControls(0, 1, clamp(ang * 2, -1, 1), false, dt); return; }
     if (target > 2 && Math.abs(vF) < 0.7) { this.stuckT += dt; if (this.stuckT > 2.2) { this.reverseT = 1.3; this.stuckT = 0; } }
     else this.stuckT = Math.max(0, this.stuckT - dt);
@@ -105,7 +211,13 @@ export class AIDriver {
     const err = target - vF;
     let thr = err > 0 ? clamp(err * 0.35, 0, 1) : 0, brk = err < 0 ? clamp(-err * 0.3, 0, 1) : 0;
     if (target < 0.3 && vF < 1) { thr = 0; brk = 1; }
-    c.setControls(thr, brk, clamp(-ang * 2, -1, 1), false, dt, true);
+    let steer;
+    if (steerLaw === 'pursuit') { // pure pursuit: the wheel angle that arcs through the target point
+      const delta = Math.atan2(2 * c.spec.wheelbase * Math.sin(ang), dl);
+      const lock = (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * Math.min(1, Math.abs(vF) / P.steerSpeedRef)) * c.steerMul;
+      steer = clamp(-delta / lock, -1, 1);
+    } else steer = clamp(-ang * 2, -1, 1);
+    c.setControls(thr, brk, steer, false, dt, true);
   }
 }
 
@@ -188,7 +300,7 @@ export class Police {
   add(car, driver) { this.cops.push({ car, driver, state: 'patrol', lostT: 99, lastX: 0, lastZ: 0, arrestT: 0, repath: 0 }); }
   remove(car) { this.cops = this.cops.filter((c) => c.car !== car); }
   update(dt, g, P) {
-    const s = g.susp.value; let seeing = 0, nearest = Infinity, arrested = false;
+    const s = g.susp.value, L = g.wanted.level; let seeing = 0, nearest = Infinity, arrested = false;
     for (const cop of this.cops) {
       const c = cop.car, d = dist(P.x, P.z, c.x, c.z); nearest = Math.min(nearest, d);
       let sees = false;
@@ -199,17 +311,20 @@ export class Police {
       cop.sees = sees;
       if (sees) { seeing++; cop.lastX = P.x; cop.lastZ = P.z; cop.lostT = 0; } else cop.lostT += dt;
 
+      // one star: they follow you; two and up: they chase; four stars and the army always knows where you are
       if (g.hidden) cop.state = 'patrol'; // the player is in a hideout
-      else if (s >= 100) { cop.state = 'pursue'; cop.lastX = P.x; cop.lastZ = P.z; }
-      else if (s >= 75 && (sees || cop.lostT < 6)) cop.state = 'pursue';
-      else if (s >= 50 && sees) cop.state = 'tail';
+      else if (L >= 4 || (cop.car.army && L >= 3)) { cop.state = 'pursue'; cop.lastX = P.x; cop.lastZ = P.z; }
+      else if (L >= 2 && (sees || cop.lostT < (L >= 3 ? 10 : 6))) cop.state = 'pursue';
+      else if (L >= 1 && sees) cop.state = 'tail';
       else if (cop.state !== 'patrol') cop.state = cop.lostT < 14 && s >= 25 ? 'search' : 'patrol';
+      if (cop.car.army && L < 4) cop.state = 'patrol'; // the army goes home
 
       const drv = cop.driver, wasChasing = !!drv.chase;
       if (cop.state === 'pursue' || cop.state === 'tail') {
         const tail = cop.state === 'tail';
         drv.cruise = tail ? 16 : 30;
-        if (sees && d < 45) drv.chase = { x: P.x, z: P.z, standoff: tail ? 16 : 3, speed: P.speed, car: g.player.inCar };
+        const stand = tail ? 16 : cop.car.armyKind === 'tank' ? 34 : cop.car.army ? 11 : 3;
+        if (sees && d < 45 || (cop.car.army && d < 80 && cop.sees)) drv.chase = { x: P.x, z: P.z, standoff: stand, speed: P.speed, car: g.player.inCar };
         else { drv.chase = null; cop.repath -= dt; if (cop.repath <= 0) { drv.setGoal(g.graph.nearest(cop.lastX, cop.lastZ)); cop.repath = 1; } }
       } else if (cop.state === 'search') {
         drv.chase = null; drv.cruise = 15; drv.setGoal(g.graph.nearest(cop.lastX, cop.lastZ));
@@ -217,7 +332,8 @@ export class Police {
       if (wasChasing && !drv.chase) drv.resync();
       c.siren = cop.state === 'pursue';
 
-      if (cop.state === 'pursue' && d < 8 && P.speed < 2.5) cop.arrestT += dt; else cop.arrestT = 0;
+      // with the guns out nobody is arrested any more
+      if (cop.state === 'pursue' && !g.wanted.armed && d < 8 && P.speed < 2.5) cop.arrestT += dt; else cop.arrestT = 0;
       if (cop.arrestT > 2.2) arrested = true;
     }
     return { seeing, nearest, arrested };

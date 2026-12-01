@@ -447,6 +447,7 @@ export function buildCity(scene, grid, graph) {
       labels.push({ text: bl.id === 'vieja:0,10' ? 'PARQUE CENTRAL' : armas ? 'PLAZA DE ARMAS' : 'PARQUE', x: cx, z: cz, kind: 'poi' });
       continue;
     }
+    if (bl.kind === 'hospital' || bl.kind === 'gunshop' || bl.kind === 'cemetery' || bl.kind === 'university') continue; // built by places.js and havana.js
     if (bl.kind === 'plaza') {
       if (bl.style === 'vieja') {
         plain.push(colorize(new THREE.CylinderGeometry(3, 3.2, 0.8, 16).translate(cx, 0.4, cz), '#d9cfb8'));
