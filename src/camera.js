@@ -11,7 +11,17 @@ export class CameraRig {
   aimView(dt, t, grid, lift) {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), cp = Math.cos(this.pitch);
     const dir = new THREE.Vector3(fx * cp, -Math.sin(this.pitch), fz * cp);
-    const side = t.zoom ? 0.62 : 0.78, back = t.zoom ? 2.1 : 3.1, py = 1.86 + lift;
+    if (t.inCar) this.idle = 0; // don't swing back behind the car while shooting
+    if (t.scope) { // through the rifle scope, from the shooter's eye
+      const ex = t.x + fx * 0.45, ey = 1.68 + lift, ez = t.z + fz * 0.45;
+      this.cam.position.set(ex, ey, ez);
+      this.look.set(ex + dir.x * 10, ey + dir.y * 10, ez + dir.z * 10);
+      this.cam.lookAt(this.look);
+      if (Math.abs(this.cam.fov - t.scope) > 0.01) { this.cam.fov = t.scope; this.cam.updateProjectionMatrix(); }
+      return;
+    }
+    const side = t.inCar ? 0 : t.zoom ? 0.62 : 0.78, py = t.inCar ? 2.6 : 1.86 + lift;
+    const back = t.inCar ? (t.zoom ? 5.4 : 7.4) : t.zoom ? 2.1 : 3.1;
     const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side);
     const k = open >= 1 ? 1 : Math.max(0, open - 0.25);
     const px = t.x - fz * side * k, pz = t.z + fx * side * k;
@@ -26,7 +36,7 @@ export class CameraRig {
     this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
     this.look.set(cx + dir.x * 10, cy + dir.y * 10, cz + dir.z * 10);
     this.cam.lookAt(this.look);
-    const fov = t.zoom ? 40 : 60;
+    const fov = t.inCar ? (t.zoom ? 46 : 62) : t.zoom ? 40 : 60;
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 10, dt); this.cam.updateProjectionMatrix(); }
   }
   /** Mouse look: turn the camera around the player by a mouse movement in pixels. */
