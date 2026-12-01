@@ -52,7 +52,7 @@ G.player = new Player(scene);
 G.peds = new Pedestrians(scene, city.blocks, grid, 70);
 G.hud = new HUD(city);
 G.missions = new MissionRunner(G);
-G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'sedan', colors: ['#3fa7a0', '#efe8d8'] });
+G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = localStorage.getItem('islaRoja.auto') !== '1';
 G.playerCar.owned = true;
 G.cars.push(G.playerCar);
