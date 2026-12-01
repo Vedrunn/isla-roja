@@ -44,8 +44,11 @@ export class HUD {
     }
     for (const b of city.buildings) {
       g.fillStyle = MAP_TINT[b.style] || '#cbb994';
-      g.fillRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
-      g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = 1; g.strokeRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+      g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = 1;
+      g.beginPath();
+      if (b.poly) { b.poly.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); }
+      else g.rect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+      g.fill(); g.stroke();
     }
     g.fillStyle = 'rgba(70,110,60,.55)';
     for (const [x, z] of city.trees) { g.beginPath(); g.arc(X(x), Z(z), 2.4, 0, 7); g.fill(); }
