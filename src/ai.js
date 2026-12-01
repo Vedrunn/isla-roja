@@ -206,14 +206,15 @@ export class Police {
     for (const cop of this.cops) {
       const c = cop.car, d = dist(P.x, P.z, c.x, c.z); nearest = Math.min(nearest, d);
       let sees = false;
-      if (d < 60 && c.health > 0) {
+      if (d < 60 && c.health > 0 && !g.hidden) {
         const cos = ((P.x - c.x) * Math.sin(c.heading) + (P.z - c.z) * Math.cos(c.heading)) / (d || 1);
         if (d < 18 || cos > 0.35) sees = lineOfSight(g.grid, c.x, c.z, P.x, P.z);
       }
       cop.sees = sees;
       if (sees) { seeing++; cop.lastX = P.x; cop.lastZ = P.z; cop.lostT = 0; } else cop.lostT += dt;
 
-      if (s >= 100) { cop.state = 'pursue'; cop.lastX = P.x; cop.lastZ = P.z; }
+      if (g.hidden) cop.state = 'patrol'; // the player is in a hideout
+      else if (s >= 100) { cop.state = 'pursue'; cop.lastX = P.x; cop.lastZ = P.z; }
       else if (s >= 75 && (sees || cop.lostT < 6)) cop.state = 'pursue';
       else if (s >= 50 && sees) cop.state = 'tail';
       else if (cop.state !== 'patrol') cop.state = cop.lostT < 14 && s >= 25 ? 'search' : 'patrol';
