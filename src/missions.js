@@ -60,7 +60,7 @@ export const MISSIONS = [
       { type: 'goto', at: [140, 160], r: 7, car: true, text: 'Drive to warehouse No. 7 in Cerro', hint: '' },
       { type: 'wait', at: [140, 160], r: 8, time: 8, text: 'Loading during the shift change…', hint: 'Stay still',
         done: (g, m) => { m.loadCargo(240, false); g.susp.value = 85; g.hud.toast('ALARM!', 'The police are looking for you', true); } },
-      { type: 'escape', below: 25, text: 'Lose the police', hint: 'Get suspicion back to CALM' },
+      { type: 'escape', below: 25, text: 'Lose the police', hint: 'Lose all your wanted stars' },
       { type: 'goto', at: [S.carX, S.carZ - 4], r: 7, cargo: true, text: 'Get back to the safehouse', hint: '' },
     ],
   },
@@ -69,9 +69,9 @@ export const MISSIONS = [
     brief: ["A photographer in Vedado makes passports that don't exist.", "Collect them and bring them to Habana Vieja. If anyone gets suspicious, the deal is off."],
     setup: (g) => g.putInCar(-60, -227, -Math.PI / 2),
     steps: [
-      { type: 'goto', at: [-240.4, -150], r: 7, car: true, text: 'Collect the papers in Vedado', hint: 'Mission fails at SUSPICIOUS' },
+      { type: 'goto', at: [-240.4, -150], r: 7, car: true, text: 'Collect the papers in Vedado', hint: 'Mission fails at 2 wanted stars' },
       { type: 'wait', at: [-240.4, -150], r: 8, time: 3, text: 'Waiting for the photographer…', hint: 'Stay still' },
-      { type: 'goto', at: [198, 46], r: 7, car: true, text: 'Deliver them to Habana Vieja', hint: 'Mission fails at SUSPICIOUS' },
+      { type: 'goto', at: [198, 46], r: 7, car: true, text: 'Deliver them to Habana Vieja', hint: 'Mission fails at 2 wanted stars' },
     ],
   },
   {
