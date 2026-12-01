@@ -208,7 +208,7 @@ export class Combat {
 
   fire() {
     const w = this.weapon, a = this.ammo[this.index], g = this.g, p = g.player, car = p.inCar;
-    if (a.clip <= 0) return this.reload();
+    if (a.clip <= 0) { this.g.sound.click(); return this.reload(); }
     this.recoil = 1;
     a.clip--; this.cooldown = w.rate; this.aimT = 1.2; this.shotT = 0;
     if (!car) { p.aiming = true; p.heading = g.rig.yaw; p.sync(); }
