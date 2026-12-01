@@ -20,8 +20,8 @@ export class CameraRig {
     const want = inCar ? (this.far ? 11 : 7.2) + sp * 0.05 + big * 0.9 : this.far ? 6.5 : 4.6;
     const height = inCar ? (this.far ? 4 : 2.8) + sp * 0.015 + big * 0.3 : 2.2;
     this.idle += dt;
-    // Without a captured mouse the camera follows the player; with it, only a moving car pulls the camera back.
-    if (!this.free || (inCar && this.idle > 1.5 && sp > 1)) {
+    // On foot only the mouse turns the camera. A car pulls it back, unless the captured mouse moved recently or the car is stopped.
+    if (inCar && (!this.free || (this.idle > 1.5 && sp > 1))) {
       this.yaw += angleWrap(t.heading - this.yaw) * (1 - Math.exp(-(inCar ? 4.5 : 6) * dt));
       this.pitch = damp(this.pitch, 0, 3, dt);
     }
