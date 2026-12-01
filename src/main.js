@@ -14,6 +14,7 @@ import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
 import { Combat } from './combat.js';
+import { Wanted } from './wanted.js';
 import { buildOutskirts } from './outskirts.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
 
@@ -58,6 +59,7 @@ G.hud = new HUD(city);
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
+G.wanted = new Wanted(G);
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = localStorage.getItem('islaRoja.auto') !== '1';
 G.playerCar.owned = true;
@@ -130,7 +132,7 @@ G.putInCar = (x, z, h) => {
   clearArea(x, z);
   const c = G.playerCar; c.place(x, z, h); c.health = 100; c.driver = 'player';
   if (!G.cars.includes(c)) G.cars.push(c);
-  c.auto = !G.manual; G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
+  c.auto = !c.manualBox; G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
 };
 G.putOnFoot = (x, z, h) => {
   clearArea(x, z);
@@ -208,13 +210,17 @@ function toggleCar() {
   if (!best) return;
   if (best.health <= 0) { G.hud.toast('WRECKED'); return; }
   const wf = Suspicion.witness(G.peds.near(p.x, p.z, 22), G.copInfo.seeing);
+  const swap = G.wanted.swapping(best); // a different car throws the police off
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
-    report(best.police ? 100 : 40, best.police ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police ? Math.max(1, wf) : wf);
+    if (!swap) report(best.police ? 100 : 40, best.police ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police ? Math.max(1, wf) : wf);
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
-  } else if (!best.owned) report(14, 'BROKE INTO A CAR', '', wf);
-  best.owned = true; best.driver = 'player'; best.auto = !G.manual; best.gear = 1; p.inCar = best; p.sync();
-  G.hud.toast(best.spec.label, G.manual ? 'Manual: E shift up · Q shift down · S brake / reverse' : 'Automatic · T for manual');
+  } else if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
+  best.slumped = false; best.abandoned = false; best.driverHp = 100;
+  if (best.seat) best.seat.children[0].rotation.x = 0;
+  best.owned = true; best.driver = 'player'; best.auto = !best.manualBox; best.gear = 1; p.inCar = best; p.sync();
+  G.hud.toast(best.spec.label, best.auto ? 'Automatic' : 'Manual: E shift up · Q shift down · S brake / reverse');
+  if (swap) G.wanted.swap(best);
 }
 
 function report(amount, es, en, wf) {
@@ -237,12 +243,7 @@ function updatePlay(dt) {
   if (I.pressed('KeyK')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
   if (I.pressed('KeyF')) toggleCar();
   if (I.pressed('KeyR') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
-  if (I.pressed('KeyT')) {
-    G.manual = !G.manual; localStorage.setItem('islaRoja.auto', G.manual ? '0' : '1');
-    if (p.inCar) { p.inCar.auto = !G.manual; if (p.inCar.gear === 0) p.inCar.gear = 1; }
-    G.hud.toast(G.manual ? 'MANUAL GEARBOX' : 'AUTOMATIC GEARBOX', G.manual ? 'E shift up · Q shift down · S brake / reverse' : 'S brakes, then reverses');
-  }
-  if (p.inCar && G.manual) {
+  if (p.inCar && !p.inCar.auto) { // each car comes with its own gearbox
     const why = I.pressed('KeyE') ? p.inCar.shiftUp() : I.pressed('KeyQ') ? p.inCar.shiftDown() : null;
     if (why === 'over') G.hud.toast('TOO FAST TO DOWNSHIFT', 'The engine would over-rev');
     else if (why === 'grind') G.hud.toast('*GRIND*', 'Stop before changing direction');
@@ -276,7 +277,7 @@ function updatePlay(dt) {
   G.combat.update(dt, P);
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
-  for (const hit of hits) if (hit.car === car) report(45, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf));
+  for (const hit of hits) if (hit.car === car) { report(45, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); }
   if (car && car.impact > 4) {
     const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15);
     G.missions.onImpact(car, s);
@@ -293,6 +294,7 @@ function updatePlay(dt) {
     pedsNear, copsSeeing: G.copInfo.seeing, nearestCop: G.copInfo.nearest,
   });
   G.hideouts.cool(dt);
+  G.wanted.update(dt);
   if (G.combat.health <= 0) return arrested('killed');
   if (G.copInfo.arrested && !G.combat.armed) return arrested(); // no arrest while a gun is drawn
 
@@ -306,9 +308,12 @@ function updatePlay(dt) {
       const cop = G.police.cops.find((c) => c.car === a.car);
       if (d > (cop ? 240 : 170) && (!cop || cop.state === 'patrol')) G.removeAI(a.car);
     }
+    for (const c of G.cars.filter((c) => c.abandoned && c !== G.player.inCar && dist(c.x, c.z, P.x, P.z) > 200)) {
+      c.remove(scene); G.cars = G.cars.filter((o) => o !== c); // clear away dead drivers' cars
+    }
     const civ = G.ais.filter((a) => a.car.traffic && !a.car.police).length;
     if (civ < 32) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
-    if (G.police.cops.length < (G.missions.active?.floor ? 4 : 2)) spawnTraffic(P.x, P.z, 100, 220, true);
+    if (G.police.cops.length < Math.max(G.missions.active?.floor ? 4 : 2, [2, 2, 2, 2, 3, 5][G.wanted.level])) spawnTraffic(P.x, P.z, 100, 220, true);
   }
 
   // prompts
@@ -321,7 +326,8 @@ function updatePlay(dt) {
   G.hud.districtName = districtAt(P.x, P.z);
   G.rig.update(dt, {
     x: P.x, z: P.z, heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
-    lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: !car && G.combat.armed, zoom: G.combat.zoom,
+    lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
+    scope: G.combat.scopeFov,
   }, grid);
   G.combat.shoot(dt, I);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
