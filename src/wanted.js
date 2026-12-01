@@ -30,6 +30,7 @@ export class Wanted {
     this.note = document.createElement('div'); this.note.id = 'response';
     document.getElementById('topright').append(this.note);
     this.stars = [...this.el.children];
+    const vitals = document.getElementById('vitals'); if (vitals) document.getElementById('topright').append(vitals); // the health bar sits under the stars
   }
 
   /** Officers shoot when blood has been spilled, or whenever the city is at three stars or more. */

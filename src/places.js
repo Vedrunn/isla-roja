@@ -85,6 +85,7 @@ export class Places {
 
   /** Money in your pocket from a victim or a job. Small amounts are added up into one message. */
   earn(amount) {
+    amount = Math.round(amount); if (amount < 1) return;
     this.cash += amount; this.pending += amount; this.pendingT = 0.8;
   }
   drop(x, z, base) { this.earn(base * (0.6 + Math.random() * 0.8)); }
@@ -238,8 +239,8 @@ export class Places {
   update(dt) {
     const g = this.g, p = g.player;
     this.t += dt;
-    this.cashEl.textContent = `CASH $${this.cash}`;
-    if (this.pending && (this.pendingT -= dt) <= 0) { g.hud.toast(`+$${this.pending}`, 'CASH'); this.pending = 0; }
+    this.cashEl.textContent = `CASH $${Math.round(this.cash)}`;
+    if (this.pending && (this.pendingT -= dt) <= 0) { g.hud.toast(`+$${Math.round(this.pending)}`, 'CASH'); this.pending = 0; }
     for (const s of this.spots) {
       const o = 0.14 + Math.sin(this.t * 2.5) * 0.05; s.glow.opacity = o;
       s.ring.rotation.y += dt * 0.6;

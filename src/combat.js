@@ -32,7 +32,7 @@ const ICONS = {
 };
 
 const CSS = `
-#vitals { position: absolute; top: 128px; right: 18px; width: 220px; text-align: right; text-shadow: 2px 2px 0 var(--ink); }
+#vitals { position: relative; margin: 8px 0 0 auto; width: 220px; text-align: right; text-shadow: 2px 2px 0 var(--ink); }
 #vitals .hp { height: 12px; background: rgba(28,26,22,.7); border: 2px solid var(--cream); }
 #vitals .hp span { display: block; height: 100%; background: #3f8a46; }
 #vitals .hp.low span { background: var(--red); }
