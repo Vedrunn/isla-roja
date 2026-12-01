@@ -175,7 +175,7 @@ export class Car {
     Object.assign(this, { x, z, heading });
     this.vx = 0; this.vz = 0; this.yaw = 0;
     this.steer = 0; this.steerAngle = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
-    this.gear = 1; this.rpm = s.idle; this.shiftT = 0; this.auto = true; this.limiter = false; this.wheelspin = 0;
+    this.gear = 1; this.rpm = s.idle; this.shiftT = 0; this.auto = true; this.manualBox = Math.random() < 0.5; this.limiter = false; this.wheelspin = 0;
     this.health = 100; this.driver = null;
     this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
     this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
@@ -335,7 +335,7 @@ export class Car {
       this.spin += (vF * dt) / this.spec.wheelR;
     }
     this.body.rotation.set(this.pitch, 0, this.roll);
-    if (this.seat) { this.seat.visible = !!this.driver; this.seat.userData.dress(this.driver === 'player'); } // show who is driving
+    if (this.seat) { this.seat.visible = !!this.driver || !!this.slumped; this.seat.userData.dress(this.driver === 'player'); } // show who is driving
     for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.lights.length) {
