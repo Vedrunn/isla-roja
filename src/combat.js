@@ -77,7 +77,7 @@ export class Combat {
 
   reset() {
     this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.punchT = 0;
-    this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.zoom = false;
+    this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.zoom = false; this.shotT = 99;
     this.ammo = WEAPONS.map((w) => ({ clip: w.clip || 0, spare: w.spare || 0 }));
     this.closeWheel(false);
     this.officers.clear();
@@ -187,7 +187,7 @@ export class Combat {
   fire() {
     const w = this.weapon, a = this.ammo[this.index], g = this.g, p = g.player;
     if (a.clip <= 0) return this.reload();
-    a.clip--; this.cooldown = w.rate; this.aimT = 1.2;
+    a.clip--; this.cooldown = w.rate; this.aimT = 1.2; this.shotT = 0;
     p.aiming = true; p.heading = g.rig.yaw; p.sync();
     const origin = this.camera.position, aim = this.camera.getWorldDirection(new THREE.Vector3());
     // Start the ray level with the player so nothing behind them can be hit.
@@ -246,7 +246,7 @@ export class Combat {
 
   punch() {
     const g = this.g, p = g.player;
-    this.cooldown = this.weapon.rate || 0.45; this.punchT = 0.22;
+    this.cooldown = this.weapon.rate || 0.45; this.punchT = 0.22; this.shotT = 0;
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     const inReach = (q) => { const d = dist(p.x, p.z, q.x, q.z); return d < WEAPONS[0].range && ((q.x - p.x) * fx + (q.z - p.z) * fz) / (d || 1) > 0.4; };
     const cop = this.officers.list.find((c) => c.mode !== 'down' && inReach(c));
@@ -287,7 +287,8 @@ export class Combat {
   update(dt, P) {
     const cops = this.officers.update(dt, P), info = this.g.copInfo;
     info.seeing += cops.seeing; info.nearest = Math.min(info.nearest, cops.nearest);
-    this.hurtT += dt;
+    this.hurtT += dt; this.shotT += dt;
+    if (this.g.hidden && this.health > 0) this.health = Math.min(100, this.health + 8 * dt); // rest in a hideout
     if (this.hurtT > 7 && this.health > 0 && this.health < 50) this.health = Math.min(50, this.health + 4 * dt);
     for (const t of this.tracers) { t.life -= dt; if (t.life <= 0) { this.g.scene.remove(t.line); t.line.geometry.dispose(); } }
     this.tracers = this.tracers.filter((t) => t.life > 0);
