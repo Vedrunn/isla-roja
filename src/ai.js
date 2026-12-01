@@ -136,7 +136,7 @@ export class Pedestrians {
       const b = this.blocks[Math.floor(Math.random() * this.blocks.length)];
       const d = dist((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, px, pz);
       if (d < min || d > max) continue;
-      Object.assign(p, { b, s: Math.random() * 400, dir: Math.random() < 0.5 ? 1 : -1, speed: 1 + Math.random() * 0.7, ox: 0, oz: 0, down: false, fleeT: 0 });
+      Object.assign(p, { b, s: Math.random() * 400, dir: Math.random() < 0.5 ? 1 : -1, speed: 1 + Math.random() * 0.7, ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0 });
       [p.x, p.z] = this.ring(b, p.s); return;
     }
   }
@@ -145,13 +145,13 @@ export class Pedestrians {
     const hits = [];
     for (const p of this.list) {
       if (!p.b || dist(p.x, p.z, px, pz) > 125) { this.respawn(p, px, pz, p.b ? 60 : 8, 115); if (!p.b) continue; }
-      if (p.down) { p.downT -= dt; if (p.downT <= 0) { p.down = false; p.fleeT = 2; } }
+      if (p.down) { p.downT -= dt; if (p.downT <= 0) { if (p.dead) this.respawn(p, px, pz, 60, 115); else { p.down = false; p.fleeT = 2; } } }
       else {
         for (const c of cars) {
           const d = dist(c.x, c.z, p.x, p.z), sp = c.speed;
           if (d > c.spec.len / 2 + 12) continue;
           const edge = c.distTo(p.x, p.z);
-          if (edge < 0.35 && sp > 3) { p.down = true; p.downT = 9; hits.push({ ped: p, car: c }); c.vx *= 0.95; c.vz *= 0.95; break; }
+          if (edge < 0.35 && sp > 3) { p.down = true; p.dead = sp > 9; p.downT = p.dead ? 45 : 9; hits.push({ ped: p, car: c }); c.vx *= 0.95; c.vz *= 0.95; break; }
           if (edge < 0.4) { const k = (0.4 - edge) / (d || 1); p.ox += (p.x - c.x) * k; p.oz += (p.z - c.z) * k; }
           if (sp > 6 && d < 11 && p.fleeT <= 0) { p.fleeT = 1.4; p.fvx = (p.x - c.x) / (d || 1); p.fvz = (p.z - c.z) / (d || 1); }
         }
