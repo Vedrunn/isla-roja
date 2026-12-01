@@ -28,13 +28,14 @@ export class HUD {
     g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
     for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    city.outskirts?.paint(g, X, Z, MS);
     // land = road surface
     g.fillStyle = '#f6eed8';
     g.fillRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
     g.fillRect(X(296), Z(142), 49 * MS, 16 * MS);
     g.fillStyle = '#b9a986'; g.fillRect(X(320), Z(-330), 140 * MS, 116 * MS);
     // coast outline
-    g.strokeStyle = '#3b5c5e'; g.lineWidth = 3; g.strokeRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
+    // no outline round the city: the land carries on into the countryside
     // blocks
     for (const b of city.blocks) {
       const open = b.kind === 'plaza' || b.kind === 'monument';
@@ -118,6 +119,11 @@ export class HUD {
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
+    for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
+      let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
+      if (dd > R - 12) { if (g.susp.value < 50) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
+      refuge(ctx, x, y, 7);
+    }
     for (const o of g.combat.officers.list) { // police on foot
       if (o.mode === 'down') continue;
       const [x, y] = to(o.x, o.z);
@@ -208,9 +214,18 @@ export class HUD {
     const tg = g.missions.target;
     if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 12); ctx.fill(); ctx.stroke(); }
     for (const cop of g.police.cops) { const [x, y] = to(cop.car.x, cop.car.z); ctx.fillStyle = '#1f4f9a'; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
+    for (const h of g.hideouts.list) refuge(ctx, ...to(h.x, h.z), 8);
     const P = g.playerPos(), [px, py] = to(P.x, P.z);
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, 7, 0, 7); ctx.fill(); ctx.stroke();
   }
+}
+
+/** Green house: a hideout. */
+function refuge(ctx, x, y, r) {
+  ctx.fillStyle = '#2f8a43'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y - r * 0.1); ctx.lineTo(x + r * 0.7, y - r * 0.1);
+  ctx.lineTo(x + r * 0.7, y + r * 0.8); ctx.lineTo(x - r * 0.7, y + r * 0.8); ctx.lineTo(x - r * 0.7, y - r * 0.1); ctx.lineTo(x - r, y - r * 0.1);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
 }
 
 function star(ctx, x, y, r) {
