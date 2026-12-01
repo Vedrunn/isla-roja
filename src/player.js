@@ -1,4 +1,4 @@
-// On-foot Calvin: tank controls (keyboard-first), collides with buildings and cars.
+// On-foot Calvin: camera-relative WASD (the mouse aims the camera), collides with buildings and cars.
 import * as THREE from 'three';
 import { circleContacts } from './world.js';
 import { angleWrap } from './util.js';
@@ -20,16 +20,14 @@ export class Player {
     scene.add(g);
   }
   update(dt, input, grid, cars, rig) {
-    const turn = (input.any('KeyA', 'ArrowLeft') ? 1 : 0) - (input.any('KeyD', 'ArrowRight') ? 1 : 0);
-    const fwd = (input.any('KeyW', 'ArrowUp') ? 1 : 0) - (input.any('KeyS', 'ArrowDown') ? 0.6 : 0);
-    this.heading += turn * 2.8 * dt;
-    if (rig?.free) { // mouse look: keys turn the camera too, and walking heads where it looks
-      rig.yaw += turn * 2.8 * dt;
-      if (fwd) this.heading += angleWrap(rig.yaw - this.heading) * (1 - Math.exp(-12 * dt));
-    }
-    this.speed = fwd * (input.down('ShiftLeft') || input.down('ShiftRight') ? 5.6 : 2.5);
-    this.x += Math.sin(this.heading) * this.speed * dt;
-    this.z += Math.cos(this.heading) * this.speed * dt;
+    const side = (input.any('KeyA', 'ArrowLeft') ? 1 : 0) - (input.any('KeyD', 'ArrowRight') ? 1 : 0);
+    const fwd = (input.any('KeyW', 'ArrowUp') ? 1 : 0) - (input.any('KeyS', 'ArrowDown') ? 1 : 0);
+    const moving = side !== 0 || fwd !== 0;
+    const dir = rig.yaw + Math.atan2(side, fwd); // keys move relative to the camera; only the mouse turns it
+    if (moving) this.heading += angleWrap(dir - this.heading) * (1 - Math.exp(-12 * dt));
+    this.speed = moving ? (input.down('ShiftLeft') || input.down('ShiftRight') ? 5.6 : 2.5) : 0;
+    this.x += Math.sin(dir) * this.speed * dt;
+    this.z += Math.cos(dir) * this.speed * dt;
     for (const c of circleContacts(grid, this.x, this.z, 0.35, tmp)) { this.x += c.nx * c.pen; this.z += c.nz * c.pen; }
     for (const car of cars) {
       if (Math.abs(car.x - this.x) > car.spec.len || Math.abs(car.z - this.z) > car.spec.len) continue;
