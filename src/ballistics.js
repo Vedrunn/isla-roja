@@ -48,7 +48,7 @@ export function trace(g, officers, o, d, range) {
   };
   for (const c of officers.list) if (c.mode !== 'down') person('officer', c);
   for (const q of g.peds.list) if (q.b && !q.down) person('ped', q);
-  for (const h of g.response.helis) if (h.mode !== 'wreck') take(sphere(o, d, h.x, h.y, h.z, 3.1, hit.t), 'heli', h);
+  for (const h of g.response.helis) if (h.mode !== 'wreck') take(sphere(o, d, h.x, h.y, h.z, 4.2, hit.t), 'heli', h);
   for (const car of g.cars) {
     if (car === g.player.inCar || Math.abs(car.x - o.x) > range + 8 || Math.abs(car.z - o.z) > range + 8) continue;
     const head = driverHead(car);

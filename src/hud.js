@@ -4,10 +4,10 @@ import { MAP_TINT } from './city.js';
 import { ROMAN } from './util.js';
 
 const $ = (id) => document.getElementById(id);
-const MS = 2; // map canvas px per metre
-const MAP_EAST = 700; // the far shore of the harbour is drawn this far east
+const MS = 1.5; // map canvas px per metre
+const MAP_EAST = 900; // the far shore of the harbour is drawn this far east
 // What the city plan (M) shows, and how far it is turned: the Malecón runs about 14° off east-west, as on the real plan of Havana.
-const PLAN = { x0: -560, x1: 660, z0: -330, z1: 470, turn: 0.245 };
+const PLAN = { x0: -540, x1: 660, z0: -300, z1: 330, turn: 0.245 };
 
 export class HUD {
   constructor(city) {
@@ -24,9 +24,9 @@ export class HUD {
   }
 
   renderMap(city) {
-    const W = (MAP_EAST - BOUNDS.minX + 40) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 140) * MS;
+    const W = (MAP_EAST - BOUNDS.minX + 40) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 700) * MS;
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-    const X = (x) => (x - BOUNDS.minX + 20) * MS, Z = (z) => (z - BOUNDS.minZ + 110) * MS;
+    const X = (x) => (x - BOUNDS.minX + 20) * MS, Z = (z) => (z - BOUNDS.minZ + 400) * MS;
     // sea with engraved hatching
     g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
@@ -77,12 +77,18 @@ export class HUD {
 
   /** Upright labels drawn in screen space with any world→screen transform. */
   drawLabels(ctx, to, scale, clipR) {
-    for (const l of this.labels) {
+    // big names first; a label that would land on top of one already drawn is skipped
+    const rank = { district: 0, poi: 1, water: 2, street: 3 }, placed = [];
+    const order = this.labelOrder ??= [...this.labels].sort((a, b) => (rank[a.kind] ?? 4) - (rank[b.kind] ?? 4));
+    for (const l of order) {
       const [x, y] = to(l.x, l.z);
       if (clipR && Math.hypot(x - clipR, y - clipR) > clipR - 10) continue;
       const size = l.kind === 'district' ? 15 : l.kind === 'water' ? 12 : 10;
       ctx.font = `${l.kind === 'water' ? 'italic ' : ''}700 ${Math.round(size * scale)}px Oswald, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(l.text).width / 2 + 3, h = size * scale * 0.6 + 2;
+      if (placed.some((r) => Math.abs(r.x - x) < r.w + w && Math.abs(r.y - y) < r.h + h)) continue;
+      placed.push({ x, y, w, h });
       ctx.lineWidth = 3; ctx.strokeStyle = l.kind === 'water' ? 'rgba(40,80,90,.5)' : 'rgba(246,238,216,.9)'; ctx.strokeText(l.text, x, y);
       ctx.fillStyle = l.kind === 'district' ? '#c8102e' : l.kind === 'water' ? '#f6eed8' : '#3a2e22';
       ctx.fillText(l.text, x, y);

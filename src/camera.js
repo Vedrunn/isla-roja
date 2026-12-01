@@ -44,7 +44,7 @@ export class CameraRig {
     if (!dx && !dy) return;
     this.idle = 0;
     this.yaw = angleWrap(this.yaw - clamp(dx, -200, 200) * 0.0025);
-    this.pitch = clamp(this.pitch + clamp(dy, -200, 200) * 0.002, -0.5, 1);
+    this.pitch = clamp(this.pitch + clamp(dy, -200, 200) * 0.002, -1.05, 1); // far enough up to look at a helicopter
   }
   update(dt, t, grid) {
     const inCar = t.inCar, sp = Math.abs(t.vF || 0);
@@ -73,8 +73,13 @@ export class CameraRig {
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const s = this.shake * this.shake * 0.4;
     this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + lift + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
-    this.look.set(px + fx * (inCar ? 4 : 1.5), (inCar ? 1.2 : 1.4) + Math.max(0, -this.pitch) * 5 + lift, pz + fz * (inCar ? 4 : 1.5));
-    this.cam.lookAt(this.look);
+    if (this.pitch < -0.02) { // looking up: aim the view along the pitched direction so the sky (and a helicopter) comes into frame
+      const up = Math.min(1.3, -this.pitch * 1.25), cu = Math.cos(up);
+      this.cam.lookAt(this.look.set(this.cam.position.x + fx * cu * 20, this.cam.position.y + Math.sin(up) * 20, this.cam.position.z + fz * cu * 20));
+    } else {
+      this.look.set(px + fx * (inCar ? 4 : 1.5), (inCar ? 1.2 : 1.4) + lift, pz + fz * (inCar ? 4 : 1.5));
+      this.cam.lookAt(this.look);
+    }
     const fov = inCar ? 60 + Math.min(sp, 40) * 0.35 : 58;
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 3, dt); this.cam.updateProjectionMatrix(); }
   }

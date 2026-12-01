@@ -5,7 +5,7 @@ import { raycast } from './world.js';
 import { hurtPed } from './ballistics.js';
 import { clamp, dist, angleWrap } from './util.js';
 
-const HELI_HP = 520, GUNSHIP_HP = 780;
+const HELI_HP = 260, GUNSHIP_HP = 380; // a few magazines bring one down
 const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
 const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks]
   4: [2, 1, 0], 5: [3, 2, 2],
@@ -113,7 +113,7 @@ export class Response {
 
   hitHeli(h, damage) {
     if (h.mode === 'wreck' || h.mode === 'gone') return;
-    h.hp -= damage;
+    h.hp -= damage * 1.4; // helicopters are not armoured
     if (h.hp <= 0) {
       h.mode = 'wreck'; h.spin = 3 + Math.random() * 3; h.vy = 0;
       this.g.wanted.addHeat(5); this.g.hud.toast('HELICOPTER DOWN', '', true);
@@ -124,6 +124,7 @@ export class Response {
   updateHeli(h, dt, P, level) {
     const g = this.g;
     h.t += dt;
+    if (h.hp < (h.army ? GUNSHIP_HP : HELI_HP) * 0.45 && h.mode !== 'wreck' && Math.random() < dt * 8) this.puff(h.x, h.y, h.z - 1, '#2a2623', 1.2, 1.6, 2); // trailing smoke when badly hit
     h.rotor.rotation.y += dt * (h.mode === 'wreck' ? 14 : 42); h.tail.rotation.x += dt * 50;
     if (h.mode === 'wreck') {
       h.vy -= 14 * dt; h.y += h.vy * dt; h.x += h.vx * dt * 0.3; h.z += h.vz * dt * 0.3; h.heading += h.spin * dt;
@@ -142,7 +143,7 @@ export class Response {
         const R = 34 + h.slot * 10 - (level >= 5 ? 6 : 0);
         h.theta += (h.dir * 0.55 * dt) * (30 / R);
         gx = P.x + P.vF * Math.sin(P.heading) * 1.1 + Math.cos(h.theta) * R; gz = P.z + P.vF * Math.cos(P.heading) * 1.1 + Math.sin(h.theta) * R;
-        gy = 30 + h.slot * 5 + Math.sin(h.t * 0.7) * 2;
+        gy = 22 + h.slot * 4 + Math.sin(h.t * 0.7) * 2; // low enough to shoot at
       }
       const ax = (gx - h.x) * k - h.vx * 2.4, ay = (gy - h.y) * 1.6 - h.vy * 2.2, az = (gz - h.z) * k - h.vz * 2.4;
       h.vx += ax * dt; h.vy += ay * dt; h.vz += az * dt;
@@ -161,8 +162,8 @@ export class Response {
         h.fireT -= dt;
         if (h.fireT <= 0 && g.combat.health > 0) {
           h.burst++;
-          const size = h.army ? 9 : 7;
-          if (h.burst >= size) { h.burst = 0; h.fireT = h.army ? 1.3 : 2 + Math.random(); } else h.fireT = 0.085;
+          const size = h.army ? 6 : 5;
+          if (h.burst >= size) { h.burst = 0; h.fireT = h.army ? 2.4 + Math.random() : 3.6 + Math.random() * 1.5; } else h.fireT = 0.085;
           this.fireHeli(h, P, d);
         }
       } else h.seesT += dt;
@@ -179,12 +180,12 @@ export class Response {
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * spread * 2, 1.0 + Math.random() * 0.5, P.z + (Math.random() - 0.5) * spread * 2);
     g.combat.tracer(from, to);
     g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140));
-    let chance = h.army ? 0.3 : 0.2;
+    let chance = h.army ? 0.13 : 0.08;
     if (car && car.speed > 12) chance *= 0.7;
     if (g.player.crouching) chance *= 0.6;
     if (Math.random() > chance) return;
-    if (car) { car.health = Math.max(0, car.health - (h.army ? 1.5 : 1) / Math.sqrt(car.mass)); g.combat.hurt(h.army ? 4 : 2.8); }
-    else g.combat.hurt(h.army ? 6 : 4);
+    if (car) { car.health = Math.max(0, car.health - (h.army ? 0.9 : 0.6) / Math.sqrt(car.mass)); g.combat.hurt(h.army ? 2.5 : 1.8); }
+    else g.combat.hurt(h.army ? 3.5 : 2.5);
   }
 
   // ---------------------------------------------------------------- the army on the ground
