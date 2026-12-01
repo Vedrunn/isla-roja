@@ -59,7 +59,7 @@ export class Officers {
 
   /** Reinforcements arrive on foot from a nearby corner, preferably out of sight. */
   spawnBackup(P) {
-    if (this.list.length >= CROWD) return;
+    if (this.list.length >= this.crowd) return;
     const near = this.g.graph.nodes.filter((n) => { const d = dist(n.x, n.z, P.x, P.z); return d > 28 && d < 70; });
     if (!near.length) return;
     const hidden = near.filter((n) => !lineOfSight(this.g.grid, n.x, n.z, P.x, P.z));
@@ -72,7 +72,7 @@ export class Officers {
     for (const cop of this.g.police.cops) {
       const c = cop.car, d = dist(c.x, c.z, P.x, P.z);
       if (cop.deployed && (!this.alert || d > 45)) { cop.driver.waitT = 0; if (!this.alert || d > 70) cop.deployed = false; }
-      if (!this.alert || cop.deployed || cop.state !== 'pursue' || d > 28 || c.health <= 0 || c.speed > 14 || this.list.length >= CROWD) continue;
+      if (!this.alert || cop.deployed || cop.state !== 'pursue' || d > 28 || c.health <= 0 || c.speed > 14 || this.list.length >= this.crowd) continue;
       cop.deployed = true; cop.driver.waitT = 15;
       const lx = Math.cos(c.heading), lz = -Math.sin(c.heading), off = c.spec.r + 0.6;
       for (const side of [1, -1]) {
@@ -81,6 +81,8 @@ export class Officers {
       }
     }
   }
+
+  get crowd() { return this.g.wanted?.level === 5 ? 11 : CROWD; } // five stars brings a small army
 
   damage(o, amount) {
     o.hp -= amount;
@@ -106,7 +108,8 @@ export class Officers {
       this.backupT -= dt;
       const active = this.list.filter((o) => o.mode === 'chase' && dist(o.x, o.z, P.x, P.z) < 75).length;
       // No reinforcements once they have lost track of you.
-      if (this.backupT <= 0) { this.backupT = s >= 100 ? 5 : 7; if (this.unseenT < 8 && active < (s >= 100 ? 4 : 2)) this.spawnBackup(P); }
+      if (this.backupT <= 0) { const stars = g.wanted.level;
+      this.backupT = stars >= 5 ? 3 : stars === 4 ? 5 : 7; if (this.unseenT < 8 && active < [0, 0, 0, 2, 4, 8][stars]) this.spawnBackup(P); }
     }
     this.deploy(P);
 
@@ -160,7 +163,7 @@ export class Officers {
       for (const c of g.cars) {
         if (Math.abs(c.x - o.x) > 8 || Math.abs(c.z - o.z) > 8 || c.speed < 4 || c.distTo(o.x, o.z) > 0.4) continue;
         this.knockDown(o);
-        if (c === g.player.inCar) this.combat.wanted(100, 'HIT A POLICE OFFICER');
+        if (c === g.player.inCar) { this.combat.wanted(100, 'HIT A POLICE OFFICER'); g.wanted.kill(true); }
         break;
       }
       this.draw(o, speed);
