@@ -52,7 +52,7 @@ for (const s of Object.values(MODELS)) {
   const n = Math.max(2, Math.round(s.len / 2));
   s.offs = Array.from({ length: n }, (_, i) => -(s.len / 2 - s.r) + (i * (s.len - 2 * s.r)) / (n - 1));
 }
-export const TRAFFIC_MIX = [['sedan', 18], ['coupe', 11], ['cabrio', 10], ['muscle', 8], ['soviet', 16], ['compact', 11], ['pickup', 9], ['jeep', 5], ['bus', 6], ['truck', 6]];
+export const TRAFFIC_MIX = [['sedan', 24], ['coupe', 20], ['cabrio', 20], ['muscle', 18], ['taxi', 10]];
 export function randomModel() {
   let t = Math.random() * TRAFFIC_MIX.reduce((sum, [, w]) => sum + w, 0);
   for (const [m, w] of TRAFFIC_MIX) if ((t -= w) < 0) return m;
