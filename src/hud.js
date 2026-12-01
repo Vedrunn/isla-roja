@@ -155,7 +155,7 @@ export class HUD {
   }
 
   drawGauge(car) {
-    const ctx = this.gauge, c = 105; ctx.clearRect(0, 0, 210, 210);
+    const ctx = this.gauge, c = 105; ctx.setTransform(2.4, 0, 0, 2.4, 0, 0); ctx.clearRect(0, 0, 210, 210);
     ctx.globalAlpha = car ? 1 : 0.35;
     ctx.fillStyle = '#1c1a16'; ctx.beginPath(); ctx.arc(c, c, 102, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#efe3c6'; ctx.beginPath(); ctx.arc(c, c, 94, 0, Math.PI * 2); ctx.fill();
