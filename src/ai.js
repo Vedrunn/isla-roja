@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { clamp, dist } from './util.js';
 import { circleContacts, lineOfSight } from './world.js';
+import { Crowd } from './humans.js';
 
 // ---------------------------------------------------------------- AI driver (lane following on the road graph)
 export class AIDriver {
@@ -117,19 +118,10 @@ export class Pedestrians {
   constructor(scene, blocks, grid, count = 70) {
     this.grid = grid; this.list = [];
     this.blocks = blocks.filter((b) => b.style !== 'puerto');
-    const body = new THREE.BoxGeometry(0.46, 1.5, 0.3).translate(0, 0.75, 0);
-    const head = new THREE.SphereGeometry(0.16, 8, 6).translate(0, 1.68, 0);
-    this.bodies = new THREE.InstancedMesh(body, new THREE.MeshStandardMaterial({ roughness: 0.9 }), count);
-    this.heads = new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ roughness: 0.8 }), count);
-    this.bodies.castShadow = true;
-    const col = new THREE.Color();
     for (let i = 0; i < count; i++) {
-      this.bodies.setColorAt(i, col.set(CLOTHES[i % CLOTHES.length]));
-      this.heads.setColorAt(i, col.set(SKIN[i % SKIN.length]));
       this.list.push({ x: 0, z: 0, heading: 0, s: 0, dir: 1, speed: 1.2, pause: 0, ox: 0, oz: 0, fvx: 0, fvz: 0, fleeT: 0, down: false, downT: 0, phase: Math.random() * 9, b: null });
     }
-    scene.add(this.bodies, this.heads);
-    this.dummy = new THREE.Object3D();
+    this.crowd = new Crowd(scene, count);
   }
   ring(b, s) {
     const x0 = b.x0 + 1.3, x1 = b.x1 - 1.3, z0 = b.z0 + 1.3, z1 = b.z1 - 1.3, w = x1 - x0, h = z1 - z0;
@@ -181,17 +173,11 @@ export class Pedestrians {
       if (!p.down && mx * mx + mz * mz > 1e-5) { p.heading = Math.atan2(mx, mz); p.phase += Math.hypot(mx, mz) * 6; }
       p.x = x; p.z = z;
     }
-    this.draw();
+    this.draw(dt, px, pz);
     return hits;
   }
-  draw() {
-    const d = this.dummy;
-    this.list.forEach((p, i) => {
-      if (p.down) { d.position.set(p.x, 0.17, p.z); d.rotation.set(-Math.PI / 2, p.heading, 0, 'YXZ'); }
-      else { d.position.set(p.x, Math.abs(Math.sin(p.phase)) * 0.05, p.z); d.rotation.set(0, p.heading, 0); }
-      d.updateMatrix(); this.bodies.setMatrixAt(i, d.matrix); this.heads.setMatrixAt(i, d.matrix);
-    });
-    this.bodies.instanceMatrix.needsUpdate = this.heads.instanceMatrix.needsUpdate = true;
+  draw(dt, px, pz) {
+    this.crowd.update(this.list, dt, px, pz);
   }
   near(x, z, r) { let n = 0; for (const p of this.list) if (!p.down && dist(p.x, p.z, x, z) < r) n++; return n; }
 }
