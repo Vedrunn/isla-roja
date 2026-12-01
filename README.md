@@ -23,7 +23,7 @@ Hold the right mouse button with the sniper rifle for the scope; scroll to zoom.
 
 ## The game
 
-- **World:** Havana's districts (Vedado, Centro Habana, Habana Vieja, Cerro, the Harbour), the Malecón, the Prado, landmarks and parks, plus the open countryside west and south with long highways, farms and cane fields. Laid out like the real city: the harbour with Casablanca, La Cabaña, Cristo and Regla on its far shore, the Castillo de la Punta where the Prado meets the sea, the University stairway, the Colón cemetery, and the Almendares river in the west with its bridges. The city plan (**M**) is turned the way the real plan of Havana is, with the Malecón running diagonally.
+- **World:** Havana's districts (Vedado, Centro Habana, Habana Vieja, Cerro, the Harbour), the Malecón, the Prado, landmarks and parks, plus the open countryside west and south with long highways, farms and cane fields. The street plan is built from districts with their own street directions (Vedado along the coast, Centro Habana and Cayo Hueso turned off it), clipped to the shapes between the big avenues, with diagonal avenues (Carlos III, Calzada del Cerro, Ayestarán), boulevards with palm medians (the Prado, Línea, calle 23, G, Paseo) and the old town's cobbled grid. Laid out like the real city: the harbour with Casablanca, La Cabaña, Cristo and Regla on its far shore, the Castillo de la Punta where the Prado meets the sea, the University stairway, the Colón cemetery, and the Almendares river in the west with its bridges. The city plan (**M**) is turned the way the real plan of Havana is, with the Malecón running diagonally.
 - **Places:** the **Calixto García hospital** in Vedado (die and you wake up there with a small bill; **E** at the green marker treats wounds for $25) and the **El Cazador gun shop** in Centro Habana (**E** at the gold marker). You start with fists and a pistol; the other weapons and all ammunition are bought with **cash**, which comes from missions and from your victims' pockets. Closed to you while you are wanted.
 - **Cars:** the Havana taxi, '57 sedan, '55 coupé, '57 convertible, '69 muscle car and the PNR police sedan, each with its own engine, gearing, brakes and grip. Five gears for regular cars, six for the muscle car.
 - **Traffic:** drivers follow rounded corners through each junction, slow down for them, give way at crossings (the car that would arrive first goes first), go round a stopped car, and no longer pile into walls. Parked cars sit against the kerb. Reverse tops out around 27 km/h. A wrecked car smokes and burns, then blows up nine seconds later: get out of it.
@@ -53,7 +53,7 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | File | What it does |
 |---|---|
 | `main.js` | game loop, states and glue |
-| `world.js`, `city.js`, `outskirts.js` | road graph, collision, Havana's buildings and the countryside |
+| `world.js`, `city.js`, `outskirts.js` | the street plan (`DISTRICTS` and `AVENUES` in `world.js`: change a district's `angle`, its lines or its polygon and the roads, blocks and road graph follow), oriented collision boxes, Havana's buildings and the countryside |
 | `car.js` | driving physics and the car list (`MODELS`); `carkit.js`, `taxi.js`, `classics.js`, `muscle.js`, `police.js` are the car models |
 | `humans.js` | the animated people: one body on a 21-bone skeleton, posed in code |
 | `player.js`, `camera.js`, `input.js` | on-foot movement, camera (chase, aim, scope), mouse and keys |
