@@ -62,7 +62,8 @@ export class CameraRig {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const px = t.x, py = inCar ? 1.5 : 1.6, pz = t.z;
     const len = Math.hypot(want, height - py);
-    const el = clamp(Math.atan2(height - py, want) + this.pitch, -0.1, 1.2), flat = Math.cos(el) * len;
+    // looking down swings the camera up and back; looking up only turns the view (the camera stays at shoulder height, so it never sinks into the ground)
+    const el = clamp(Math.atan2(height - py, want) + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
     const dx = -fx * flat, dy = Math.sin(el) * len, dz = -fz * flat;
     const hit = raycast(grid, px, py, pz, px + dx, py + dy, pz + dz);
     const allowed = Math.max(0.6, len * hit - 0.4);
