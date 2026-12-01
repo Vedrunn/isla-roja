@@ -15,6 +15,7 @@ import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
 import { Combat } from './combat.js';
 import { Wanted } from './wanted.js';
+import { Graphics } from './graphics.js';
 import { buildOutskirts } from './outskirts.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
 
@@ -39,7 +40,7 @@ sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 400 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); G.gfx?.resize(); });
 
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
@@ -60,8 +61,9 @@ G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);
+G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
-G.manual = localStorage.getItem('islaRoja.auto') !== '1';
+G.manual = true;
 G.playerCar.owned = true;
 G.cars.push(G.playerCar);
 // A muscle car and a red convertible parked just up the street from the safehouse.
@@ -70,7 +72,7 @@ for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], [
 }
 
 function loadSave() { try { return { done: 0, pesos: 0, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; } catch { return { done: 0, pesos: 0 }; } }
-function writeSave() { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); }
+function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch { /* private window: play on without saving */ } }
 
 G.playerPos = () => {
   const c = G.player.inCar;
@@ -312,7 +314,7 @@ function updatePlay(dt) {
       c.remove(scene); G.cars = G.cars.filter((o) => o !== c); // clear away dead drivers' cars
     }
     const civ = G.ais.filter((a) => a.car.traffic && !a.car.police).length;
-    if (civ < 32) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
+    if (civ < G.gfx.traffic) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
     if (G.police.cops.length < Math.max(G.missions.active?.floor ? 4 : 2, [2, 2, 2, 2, 3, 5][G.wanted.level])) spawnTraffic(P.x, P.z, 100, 220, true);
   }
 
@@ -361,7 +363,7 @@ function advance(dt) {
       if (I.pressed('KeyN')) { G.sound.init(); startGame(true); }
       break;
     case 'play': updatePlay(dt); break;
-    case 'pause': if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
+    case 'pause': G.gfx.menuKeys(I); if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
     case 'bigmap': if (I.pressed('KeyM') || I.pressed('Escape')) setState('play'); break;
     case 'brief':
       if (I.pressed('Enter')) { setState('play'); G.missions.begin(G.pendingMission); }
@@ -371,9 +373,9 @@ function advance(dt) {
     case 'ending': if (I.pressed('Enter')) setState('play'); break;
   }
   const P = G.playerPos();
-  sun.position.set(P.x - 90, 140, P.z + 70); sun.target.position.set(P.x, 0, P.z);
+  G.gfx.light(P);
   city.update(dt, camera);
-  renderer.render(scene, camera);
+  G.gfx.render(dt);
   Input.endFrame();
 }
 $('save-info').textContent = G.save.done ? `Saved game: operation ${G.save.done}/8 · $${G.save.pesos}` : '';
