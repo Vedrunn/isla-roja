@@ -36,6 +36,13 @@ export const MODELS = {
   police:  { label: 'POLICE SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 240, redline: 5400, ratios: [3.5, 2.26, 1.45, 1.0], top: 41, wheelR: 0.34, brake: 9, latMax: 9, grip: 8.5, cda: 1.0,
              colors: [['#f1efe8', '#1f4f9a']] },
 };
+// Regular cars have five forward gears and muscle cars six. Buses and trucks keep their own.
+const FIVE = [2.94, 2.05, 1.55, 1.22, 1.0], FIVE_SHORT = [3.6, 2.45, 1.75, 1.3, 1.0], SIX = [2.94, 2.12, 1.62, 1.28, 1.0, 0.82];
+for (const [key, s] of Object.entries(MODELS)) {
+  if (key === 'bus' || key === 'truck') continue;
+  if (s.muscle || /muscle/i.test(`${key} ${s.label}`)) { if (s.ratios.length !== 6) s.ratios = SIX; }
+  else if (s.ratios.length < 5) s.ratios = s.ratios[0] > 3.2 ? FIVE_SHORT : FIVE;
+}
 for (const s of Object.values(MODELS)) {
   s.idle = 800;
   s.reverse = s.ratios[0] * 1.1;
@@ -210,6 +217,12 @@ export class Car {
     if (this.gear > 1 && this.rpmIn(this.gear - 1) > this.spec.redline * 1.1) return 'over';
     this.gear--; this.shiftT = DRIVE.shiftTime; return null;
   }
+  /** Manual box, player driving: S brakes and, once stopped, selects reverse; W brakes out of reverse into first. */
+  pedalShift() {
+    if (Math.abs(this.vF) >= 0.6 || this.noReverse) return;
+    if (this.gear >= 0 && this.brake > 0 && this.throttle === 0) { this.gear = -1; this.shiftT = 0.15; }
+    else if (this.gear === -1 && this.throttle > 0 && this.brake === 0) { this.gear = 1; this.shiftT = 0.15; }
+  }
   autoShift() {
     const s = this.spec, v = this.vF;
     if (this.shiftT > 0) return;
@@ -226,9 +239,10 @@ export class Car {
     const sgn = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
     const slow = (v, a) => v - sgn(v) * Math.min(Math.abs(v), a);
     const alive = this.health > 0;
-    if (this.auto && alive) this.autoShift();
+    if (alive && this.auto) this.autoShift();
+    else if (alive && this.driver === 'player') this.pedalShift();
     let thr = alive ? this.throttle : 0, brk = this.brake;
-    if (this.auto && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
+    if ((this.auto || this.driver === 'player') && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
 
     // engine & clutch
     const drive = this.ratio(this.gear) * s.final;
