@@ -12,6 +12,7 @@ A driving-first action game in a browser tab, set in Havana in July 1970. Calvin
 | Mouse | look around (click the game once to capture it) · **right** aim · **left** shoot |
 | Shift · Space · Ctrl | run · jump (handbrake in a car) · crouch (press once) |
 | F | get in / out of a car |
+| E (on foot) | use the gun shop or the hospital when standing in their marker |
 | E / Q | shift up / down in a **manual** car (every car is either manual or automatic) |
 | Tab (hold) or 1–7 | weapon wheel: fists, pistol, revolver, Tommy gun, shotgun, AK-47, sniper |
 | R | reload on foot · reset the car |
@@ -22,10 +23,12 @@ Hold the right mouse button with the sniper rifle for the scope; scroll to zoom.
 
 ## The game
 
-- **World:** Havana's districts (Vedado, Centro Habana, Habana Vieja, Cerro, the Harbour), the Malecón, the Prado, landmarks and parks, plus the open countryside west and south with long highways, farms and cane fields.
+- **World:** Havana's districts (Vedado, Centro Habana, Habana Vieja, Cerro, the Harbour), the Malecón, the Prado, landmarks and parks, plus the open countryside west and south with long highways, farms and cane fields. Laid out like the real city: the harbour with Casablanca, La Cabaña, Cristo and Regla on its far shore, the Castillo de la Punta where the Prado meets the sea, the University stairway, the Colón cemetery, and the Almendares river in the west with its bridges. The city plan (**M**) is turned the way the real plan of Havana is, with the Malecón running diagonally.
+- **Places:** the **Calixto García hospital** in Vedado (die and you wake up there with a small bill; **E** at the green marker treats wounds for $25) and the **El Cazador gun shop** in Centro Habana (**E** at the gold marker). You start with fists and a pistol; the other weapons and all ammunition are bought with **cash**, which comes from missions and from your victims' pockets. Closed to you while you are wanted.
 - **Cars:** the Havana taxi, '57 sedan, '55 coupé, '57 convertible, '69 muscle car and the PNR police sedan, each with its own engine, gearing, brakes and grip. Five gears for regular cars, six for the muscle car.
+- **Traffic:** drivers follow rounded corners through each junction, slow down for them, give way at crossings (the car that would arrive first goes first), go round a stopped car, and no longer pile into walls. Parked cars sit against the kerb. Reverse tops out around 27 km/h. A wrecked car smokes and burns, then blows up nine seconds later: get out of it.
 - **People:** animated characters for you, the police, pedestrians and drivers.
-- **Wanted stars:** ★ noticed, ★★ police follow you, ★★★ armed officers, ★★★★ every patrol, ★★★★★ after a killing spree. Stars blink when the police have lost you. Lose them by breaking line of sight, hiding in a green **REFUGIO**, or switching to a car you have not used in the chase.
+- **Wanted stars:** what you do decides how hard the city hits back. ★ shots fired, a pedestrian run over, a stolen car: the police follow you. ★★ an officer attacked or a few people dead: patrols chase and officers draw. ★★★ a real shootout (two officers down, or a massacre): a **police helicopter** and armed officers everywhere. ★★★★ the shootout goes on: the **army** arrives with trucks, jeeps, soldiers and a gunship. ★★★★★ all-out war: **tanks**, three helicopters and a stream of soldiers, almost impossible to survive. Stars blink when they have lost you; heat only cools down while nobody can see you. Lose them by breaking line of sight, hiding in a green **REFUGIO**, or switching to a car you have not used in the chase. Helicopters can be shot down.
 - **Shooting:** headshots kill in one shot, bullets pass through car windows and hit the drivers, and everyone can be killed. The police shoot back.
 - **Missions:** eight, with win and fail states, then an ending.
 
@@ -55,7 +58,9 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `humans.js` | the animated people: one body on a 21-bone skeleton, posed in code |
 | `player.js`, `camera.js`, `input.js` | on-foot movement, camera (chase, aim, scope), mouse and keys |
 | `combat.js`, `ballistics.js` | weapons, the wheel, shooting, headshots and glass |
-| `ai.js`, `officers.js`, `suspicion.js`, `wanted.js`, `hideouts.js` | traffic, pedestrians, police, suspicion and stars, hideouts |
+| `ai.js`, `officers.js`, `suspicion.js`, `wanted.js`, `hideouts.js` | traffic, pedestrians, police, suspicion and stars (`HEAT_FOR` in `wanted.js` sets what earns each star), hideouts |
+| `response.js` | helicopters, the army (trucks, jeeps, tanks, soldiers), explosions and burning wrecks |
+| `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore, river, cemetery, University, La Punta and street names |
 | `missions.js`, `hud.js`, `audio.js` | missions, the 1970s HUD and map, synthesised sound |
 | `graphics.js`, `post.js` | quality presets, post-processing, shadow framing, FPS overlay |
 
