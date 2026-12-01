@@ -23,8 +23,8 @@ Hold the right mouse button with the sniper rifle for the scope; scroll to zoom.
 
 ## The game
 
-- **World:** Havana's districts (Vedado, Centro Habana, Habana Vieja, Cerro, the Harbour), the Malecón, the Prado, landmarks and parks, plus the open countryside west and south with long highways, farms and cane fields. The street plan is built from districts with their own street directions (Vedado along the coast, Centro Habana and Cayo Hueso turned off it), clipped to the shapes between the big avenues, with diagonal avenues (Carlos III, Calzada del Cerro, Ayestarán), boulevards with palm medians (the Prado, Línea, calle 23, G, Paseo) and the old town's cobbled grid. Laid out like the real city: the harbour with Casablanca, La Cabaña, Cristo and Regla on its far shore, the Castillo de la Punta where the Prado meets the sea, the University stairway, the Colón cemetery, and the Almendares river in the west with its bridges. The city plan (**M**) is turned the way the real plan of Havana is, with the Malecón running diagonally.
-- **Places:** the **Calixto García hospital** in Vedado (die and you wake up there with a small bill; **E** at the green marker treats wounds for $25) and the **El Cazador gun shop** in Centro Habana (**E** at the gold marker). You start with fists and a pistol; the other weapons and all ammunition are bought with **cash**, which comes from missions and from your victims' pockets. Closed to you while you are wanted.
+- **World:** central Havana traced from a map of the real city, one pixel of the map to one metre: the Malecón curving round to the Castillo de la Punta, the Paseo del Prado with its palm median, Habana Vieja's tilted grid of narrow cobbled streets down to the harbour avenue and the Plaza Vieja, Centro Habana and Chinatown to the west with the Capitolio, Parque Central and the Parque de la Fraternidad, the piers and the Terminal de Ferris on the bay. Across the water: El Morro, La Cabaña, Casablanca and the Cristo. Crosswalks, street lights and medians follow each street whatever way it runs. The map (**M**) shows all of it; click it to place numbered marks (up to eight), click a mark to remove it. Marks also show on the minimap.
+- **Places:** the **Calixto García hospital** in Centro Habana (die and you wake up there with a small bill; **E** at the green marker treats wounds for $25) and the **El Cazador gun shop** in Habana Vieja (**E** at the gold marker). You start with fists and a pistol; the other weapons and all ammunition are bought with **cash**, which comes from missions and from your victims' pockets. Closed to you while you are wanted.
 - **Cars:** the Havana taxi, '57 sedan, '55 coupé, '57 convertible, '69 muscle car and the PNR police sedan, each with its own engine, gearing, brakes and grip. Five gears for regular cars, six for the muscle car.
 - **Traffic:** drivers follow rounded corners through each junction, slow down for them, give way at crossings (the car that would arrive first goes first), go round a stopped car, and no longer pile into walls. Parked cars sit against the kerb. Reverse tops out around 27 km/h. A wrecked car smokes and burns, then blows up nine seconds later: get out of it.
 - **People:** animated characters for you, the police, pedestrians and drivers.
@@ -53,14 +53,14 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | File | What it does |
 |---|---|
 | `main.js` | game loop, states and glue |
-| `world.js`, `city.js`, `outskirts.js` | the street plan (`DISTRICTS` and `AVENUES` in `world.js`: change a district's `angle`, its lines or its polygon and the roads, blocks and road graph follow), oriented collision boxes, Havana's buildings and the countryside |
+| `world.js`, `city.js` | the street plan (`COAST`, `AVENUES` and `DISTRICTS` in `world.js`, with map-pixel coordinates; `ANCHORS` are the places missions use), oriented collision boxes, Havana's buildings, roads and shore |
 | `car.js` | driving physics and the car list (`MODELS`); `carkit.js`, `taxi.js`, `classics.js`, `muscle.js`, `police.js` are the car models |
 | `humans.js` | the animated people: one body on a 21-bone skeleton, posed in code |
 | `player.js`, `camera.js`, `input.js` | on-foot movement, camera (chase, aim, scope), mouse and keys |
 | `combat.js`, `ballistics.js` | weapons, the wheel, shooting, headshots and glass |
 | `ai.js`, `officers.js`, `suspicion.js`, `wanted.js`, `hideouts.js` | traffic, pedestrians, police, suspicion and stars (`HEAT_FOR` in `wanted.js` sets what earns each star), hideouts |
 | `response.js` | helicopters, the army (trucks, jeeps, tanks, soldiers), explosions and burning wrecks |
-| `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore, river, cemetery, University, La Punta and street names |
+| `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore of the harbour, La Punta, street names and what the map draws |
 | `missions.js`, `hud.js`, `audio.js` | missions, the 1970s HUD and map, synthesised sound |
 | `graphics.js`, `post.js` | quality presets, post-processing, shadow framing, FPS overlay |
 
