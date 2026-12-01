@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { DRIVE } from './config.js';
 import { circleContacts } from './world.js';
 import { clamp, damp } from './util.js';
+import { seatDriver } from './humans.js';
 import { buildTaxi, buildCabrio } from './taxi.js';
 import { buildCoupe, buildSedan } from './classics.js';
 import { buildMuscle } from './muscle.js';
@@ -180,6 +181,7 @@ export class Car {
     this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
     Object.assign(this, buildMesh(model, s, c1, c2));
+    if (this.seat) seatDriver(this.seat);
     scene.add(this.group);
   }
   get len() { return this.spec.len; }
