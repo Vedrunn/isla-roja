@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
 
-const BEAT = 5;        // officers patrolling around the player
+const BEAT = 2;        // officers patrolling around the player
 const TRIGGER = 75;    // suspicion that makes them draw (WANTED)
 const STAND_DOWN = 50; // and the level at which they give up
-const CROWD = 12;      // most officers around at once
+const CROWD = 6;       // most officers around at once
 const tmp = [];
 
 function buildOfficer() {
@@ -99,10 +99,12 @@ export class Officers {
 
   update(dt, P) {
     const g = this.g, s = g.susp.value;
-    if (s >= TRIGGER) {
+    const hidden = !!g.hidden; // in a hideout: nobody can see you and they give up
+    if (hidden) this.alert = false;
+    else if (s >= TRIGGER) {
       if (!this.alert) {
-        this.alert = true; this.backupT = 1.5; this.unseenT = 0; this.last = { x: P.x, z: P.z };
-        g.hud.toast('POLICE ARE ARMED', 'Break line of sight to lose them', true);
+        this.alert = true; this.backupT = 3; this.unseenT = 0; this.last = { x: P.x, z: P.z };
+        g.hud.toast('POLICE ARE ARMED', 'Lose them, or hide at a green REFUGIO', true);
       }
     } else if (s < STAND_DOWN) this.alert = false;
 
@@ -112,7 +114,7 @@ export class Officers {
       this.backupT -= dt;
       const active = this.list.filter((o) => o.mode === 'chase' && dist(o.x, o.z, P.x, P.z) < 75).length;
       // No reinforcements once they have lost track of you.
-      if (this.backupT <= 0) { this.backupT = s >= 100 ? 2.5 : 4; if (this.unseenT < 8 && active < (s >= 100 ? 8 : 5)) this.spawnBackup(P); }
+      if (this.backupT <= 0) { this.backupT = s >= 100 ? 5 : 7; if (this.unseenT < 8 && active < (s >= 100 ? 4 : 2)) this.spawnBackup(P); }
     }
     this.deploy(P);
 
@@ -122,7 +124,7 @@ export class Officers {
       if (o.mode === 'down') { o.downT -= dt; if (o.downT <= 0) this.remove(o); else this.draw(o, 0); continue; }
       if (d > 140) { this.remove(o); continue; }
       nearest = Math.min(nearest, d);
-      const sight = d < 55 && lineOfSight(g.grid, o.x, o.z, P.x, P.z);
+      const sight = !hidden && d < 55 && lineOfSight(g.grid, o.x, o.z, P.x, P.z);
       const facing = Math.cos(angleWrap(Math.atan2(dx, dz) - o.heading));
       if (sight && (this.alert ? d < 45 : d < 8 || (d < 28 && facing > 0.4))) seeing++;
       if (this.alert && d < 85) o.mode = 'chase';
@@ -134,7 +136,7 @@ export class Officers {
         if (gap < 1) o.s += o.dir * 1.3 * dt;
         tx = rx; tz = rz; speed = gap > 3 ? 2.6 : gap > 0.05 ? 1.3 : 0;
       } else if (o.mode === 'leave') {
-        if (d > 45 || !sight) { this.remove(o); continue; }
+        if (d > 45 || (!sight && !hidden)) { this.remove(o); continue; } // when you hide they walk away
         tx = o.x - dx; tz = o.z - dz; speed = 1.6;
       } else if (sight) {
         o.way = -1; tx = P.x; tz = P.z;
