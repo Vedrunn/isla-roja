@@ -1,6 +1,7 @@
 // On-foot Calvin: tank controls (keyboard-first), collides with buildings and cars.
 import * as THREE from 'three';
 import { circleContacts } from './world.js';
+import { angleWrap } from './util.js';
 
 const tmp = [];
 export class Player {
@@ -18,10 +19,14 @@ export class Player {
     add(0.3, 0.16, 0.3, 0, 1.98, 0, m('#e6d7a8'));
     scene.add(g);
   }
-  update(dt, input, grid, cars) {
+  update(dt, input, grid, cars, rig) {
     const turn = (input.any('KeyA', 'ArrowLeft') ? 1 : 0) - (input.any('KeyD', 'ArrowRight') ? 1 : 0);
     const fwd = (input.any('KeyW', 'ArrowUp') ? 1 : 0) - (input.any('KeyS', 'ArrowDown') ? 0.6 : 0);
     this.heading += turn * 2.8 * dt;
+    if (rig?.free) { // mouse look: keys turn the camera too, and walking heads where it looks
+      rig.yaw += turn * 2.8 * dt;
+      if (fwd) this.heading += angleWrap(rig.yaw - this.heading) * (1 - Math.exp(-12 * dt));
+    }
     this.speed = fwd * (input.down('ShiftLeft') || input.down('ShiftRight') ? 5.6 : 2.5);
     this.x += Math.sin(this.heading) * this.speed * dt;
     this.z += Math.cos(this.heading) * this.speed * dt;
