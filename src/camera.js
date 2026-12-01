@@ -7,6 +7,28 @@ const tmp = [];
 export class CameraRig {
   constructor(camera) { this.cam = camera; this.yaw = 0; this.cur = 6; this.far = false; this.shake = 0; this.look = new THREE.Vector3(); this.pitch = 0; this.idle = 9; this.free = false; }
   snap(t) { this.yaw = t.heading; this.pitch = 0; this.idle = 9; this.cur = t.inCar ? 7 : 4.5; }
+  /** Armed on foot: look over the right shoulder, straight down the line of fire. */
+  aimView(dt, t, grid, lift) {
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), cp = Math.cos(this.pitch);
+    const dir = new THREE.Vector3(fx * cp, -Math.sin(this.pitch), fz * cp);
+    const side = t.zoom ? 0.95 : 1.1, back = t.zoom ? 2.8 : 4.2, py = 2.05 + lift;
+    const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side);
+    const k = open >= 1 ? 1 : Math.max(0, open - 0.25);
+    const px = t.x - fz * side * k, pz = t.z + fx * side * k;
+    const hit = raycast(grid, px, py, pz, px - dir.x * back, py - dir.y * back, pz - dir.z * back);
+    const d = Math.max(0.5, back * hit - 0.3);
+    let cx = px - dir.x * d, cz = pz - dir.z * d;
+    const cy = Math.max(0.35, py - dir.y * d);
+    for (const c of circleContacts(grid, cx, cz, 0.3, tmp)) { cx += c.nx * c.pen; cz += c.nz * c.pen; }
+    this.cur = d;
+    this.shake = Math.max(0, this.shake - dt * 2.5);
+    const s = this.shake * this.shake * 0.25;
+    this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
+    this.look.set(cx + dir.x * 10, cy + dir.y * 10, cz + dir.z * 10);
+    this.cam.lookAt(this.look);
+    const fov = t.zoom ? 40 : 60;
+    if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 10, dt); this.cam.updateProjectionMatrix(); }
+  }
   /** Mouse look: turn the camera around the player by a mouse movement in pixels. */
   orbit(dx, dy) {
     if (!dx && !dy) return;
@@ -25,6 +47,8 @@ export class CameraRig {
       this.yaw += angleWrap(t.heading - this.yaw) * (1 - Math.exp(-(inCar ? 4.5 : 6) * dt));
       this.pitch = damp(this.pitch, 0, 3, dt);
     }
+    const lift = (t.lift || 0) * 0.7 - (t.crouch || 0) * 0.45;
+    if (t.aim) return this.aimView(dt, t, grid, lift);
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const px = t.x, py = inCar ? 1.5 : 1.6, pz = t.z;
     const len = Math.hypot(want, height - py);
@@ -38,8 +62,8 @@ export class CameraRig {
     for (const c of circleContacts(grid, cx, cz, 0.35, tmp)) { cx += c.nx * c.pen; cz += c.nz * c.pen; }
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const s = this.shake * this.shake * 0.4;
-    this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
-    this.look.set(px + fx * (inCar ? 4 : 1.5), (inCar ? 1.2 : 1.4) + Math.max(0, -this.pitch) * 5, pz + fz * (inCar ? 4 : 1.5));
+    this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + lift + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
+    this.look.set(px + fx * (inCar ? 4 : 1.5), (inCar ? 1.2 : 1.4) + Math.max(0, -this.pitch) * 5 + lift, pz + fz * (inCar ? 4 : 1.5));
     this.cam.lookAt(this.look);
     const fov = inCar ? 60 + Math.min(sp, 40) * 0.35 : 58;
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 3, dt); this.cam.updateProjectionMatrix(); }
