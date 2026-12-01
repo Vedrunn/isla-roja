@@ -1,7 +1,7 @@
 // Isla Roja — game bootstrap, state machine and per-frame glue.
 import * as THREE from 'three';
 import { Input } from './input.js';
-import { Grid, RoadGraph, districtAt } from './world.js';
+import { Grid, RoadGraph, districtAt, buildLayout } from './world.js';
 import { buildCity } from './city.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
 import { AIDriver, Pedestrians, Police } from './ai.js';
@@ -47,8 +47,9 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
-const graph = new RoadGraph();
-const city = buildCity(scene, grid, graph);
+const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
+const graph = new RoadGraph(layout.segments);
+const city = buildCity(scene, grid, graph, layout);
 buildOutskirts(scene, grid, graph, city);
 buildHavana(scene, grid, graph, city); // the far shore, the river, the cemetery, the University, La Punta
 const G = {
@@ -64,6 +65,9 @@ G.peds = new Pedestrians(scene, city.blocks, grid, 70);
 G.hud = new HUD(city);
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
+// the Centro Habana refuge sits in the park of the new street plan
+const centroPark = city.blocks.filter((b) => b.kind === 'park' && b.district === 'habana').sort((p, q) => Math.hypot(p.cx + 17, p.cz - 24) - Math.hypot(q.cx + 17, q.cz - 24))[0];
+if (centroPark) { HIDEOUTS[2].x = Math.round(centroPark.cx); HIDEOUTS[2].z = Math.round(centroPark.cz); }
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);
 G.response = new Response(G);

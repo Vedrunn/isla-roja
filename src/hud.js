@@ -33,21 +33,22 @@ export class HUD {
     for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
     city.outskirts?.paint(g, X, Z, MS);
     city.extras?.paint(g, X, Z, MS); // far shore, river, La Punta
-    // land = road surface
-    g.fillStyle = '#f6eed8';
+    // land, then every street as a cream ribbon with a thin outline, then the blocks
+    g.fillStyle = '#c3cf9f';
     g.fillRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
-    g.fillRect(X(296), Z(142), 49 * MS, 16 * MS);
+    g.fillStyle = '#f6eed8'; g.fillRect(X(296), Z(142), 49 * MS, 16 * MS);
     g.fillStyle = '#b9a986'; g.fillRect(X(320), Z(-330), 140 * MS, 116 * MS);
-    // coast outline
-    // no outline round the city: the land carries on into the countryside
-    // blocks
+    g.lineCap = 'butt';
+    for (const [pass, color, extra] of [[0, 'rgba(60,45,30,.55)', 1.6], [1, '#f6eed8', 0]]) {
+      g.strokeStyle = color;
+      for (const rd of city.roads || []) { g.lineWidth = (rd.w + extra) * MS; g.beginPath(); g.moveTo(X(rd.ax), Z(rd.az)); g.lineTo(X(rd.bx), Z(rd.bz)); g.stroke(); }
+    }
     for (const b of city.blocks) {
       const open = b.kind === 'plaza' || b.kind === 'monument';
       g.fillStyle = open ? '#c9d3a3' : '#e4d6b4';
-      g.fillRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
-      g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5; g.strokeRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
-    }
-    for (const b of city.buildings) {
+      g.beginPath(); b.poly.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5; g.stroke();
+    }    for (const b of city.buildings) {
       g.fillStyle = MAP_TINT[b.style] || '#cbb994';
       g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = 1;
       g.beginPath();

@@ -2,6 +2,7 @@
 // and the "El Cazador" gun shop (weapons and ammunition for cash). Also the cash itself.
 import * as THREE from 'three';
 import { dist, clamp } from './util.js';
+import { toWorld } from './world.js';
 
 export const START_CASH = 600;
 const BILL = 50;     // what the hospital charges for taking you in
@@ -107,62 +108,69 @@ export class Places {
 
   box(x0, z0, x1, z1, y0, y1, side, top = '#bdb8aa') {
     const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), [side, side, M(top), M('#6b655a'), side, side]);
-    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.castShadow = m.receiveShadow = true; this.g.scene.add(m);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.castShadow = m.receiveShadow = true; this.root.add(m);
     return m;
   }
-  solid(x0, z0, x1, z1, y0, y1, side, top) { this.box(x0, z0, x1, z1, y0, y1, side, top); this.g.grid.add({ x0, z0, x1, z1, h: y1 }); }
+  /** Buildings are made in the block's own frame (origin at its centre, turned like its streets). */
+  begin(b) { this.F = b; this.root = new THREE.Group(); this.root.position.set(b.cx, 0, b.cz); this.root.rotation.y = b.a; this.g.scene.add(this.root); }
+  world(x, z) { return toWorld(this.F, x, z); }
+  col(x0, z0, x1, z1, h) { const [cx, cz] = this.world((x0 + x1) / 2, (z0 + z1) / 2); this.g.grid.add({ cx, cz, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, a: this.F.a, h }); }
+  solid(x0, z0, x1, z1, y0, y1, side, top) { this.box(x0, z0, x1, z1, y0, y1, side, top); this.col(x0, z0, x1, z1, y1); }
   wall(x0, z0, x1, z1, y0, y1, wallColor, winColor = '#27414a', frame = '#efe9d8') {
     const w = x1 - x0, d = z1 - z0, h = y1 - y0;
     const faceTex = (len) => wallTexture(Math.max(2, Math.round(len / 3.2)), Math.max(1, Math.round(h / 3.6)), wallColor, winColor, frame);
     const m = (len) => new THREE.MeshStandardMaterial({ map: faceTex(len), roughness: 0.85 });
     const sx = m(d), sz = m(w), roof = M('#a9a395');
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [sx, sx, roof, roof, sz, sz]);
-    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); mesh.castShadow = mesh.receiveShadow = true; this.g.scene.add(mesh);
-    this.g.grid.add({ x0, z0, x1, z1, h: y1 + 0.4 });
-    this.g.city.buildings.push({ x0, z0, x1, z1, style: 'vedado', h: y1 });
+    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); mesh.castShadow = mesh.receiveShadow = true; this.root.add(mesh);
+    this.col(x0, z0, x1, z1, y1 + 0.4);
+    const poly = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => this.world(x, z));
+    this.g.city.buildings.push({ x0: Math.min(...poly.map((p) => p[0])), x1: Math.max(...poly.map((p) => p[0])), z0: Math.min(...poly.map((p) => p[1])), z1: Math.max(...poly.map((p) => p[1])), poly, style: 'vedado', h: y1 });
   }
   plane(w, h, tex, x, y, z, ry = 0) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, side: THREE.DoubleSide }));
-    m.position.set(x, y, z); m.rotation.y = ry; this.g.scene.add(m); return m;
+    m.position.set(x, y, z); m.rotation.y = ry; this.root.add(m); return m;
   }
 
   /** The hospital fills a whole Vedado block: a tall middle block with two wings, a porch facing the street and a red cross. */
   buildHospital(b) {
-    const R = { x0: b.x0 + 2.6, z0: b.z0 + 2.6, x1: b.x1 - 2.6, z1: b.z1 - 2.6 }, cx = (R.x0 + R.x1) / 2;
+    this.begin(b);
+    const R = { x0: -b.hw + 2.6, z0: -b.hd + 2.6, x1: b.hw - 2.6, z1: b.hd - 2.6 }, cx = 0;
     const white = '#e9e5d8';
     this.wall(R.x0 + 2, R.z0 + 1, R.x1 - 2, R.z0 + 14, 0, 24, white);
     this.wall(R.x0 + 2, R.z0 + 14, R.x0 + 12, R.z1 - 2, 0, 19, '#e2ded0');
     this.wall(R.x1 - 12, R.z0 + 14, R.x1 - 2, R.z1 - 2, 0, 19, '#e2ded0');
     // grass court and the porch
     const grass = new THREE.Mesh(new THREE.PlaneGeometry(R.x1 - R.x0 - 26, R.z1 - R.z0 - 29).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#7e9a55', roughness: 1 }));
-    grass.position.set(cx, 0.17, (R.z0 + 14 + R.z1 - 2) / 2); this.g.scene.add(grass);
+    grass.position.set(cx, 0.17, (R.z0 + 14 + R.z1 - 2) / 2); this.root.add(grass);
     this.solid(cx - 4.2, R.z0 + 14, cx + 4.2, R.z0 + 19.5, 0, 4.2, M('#d8d3c4'));
     for (const x of [cx - 3.6, cx + 3.6]) this.solid(x - 0.3, R.z0 + 19, x + 0.3, R.z0 + 19.6, 0, 4.2, M('#f2eee4'));
     this.plane(7, 7, crossTexture(), cx, 15.5, R.z0 + 14.06);
     this.plane(14, 3.4, signTexture(512, 128, '#f4f1e8', '#c8102e', ['HOSPITAL', 'CALIXTO GARCÍA'], [54, 26]), cx, 9, R.z0 + 14.06);
     const roofSign = this.plane(16, 3, signTexture(512, 96, '#c8102e', '#f4f1e8', ['HOSPITAL'], [60]), cx, 26.6, R.z0 + 7.5);
-    roofSign.rotation.y = 0; this.g.scene.add(roofSign);
-    this.g.city.labels.push({ text: 'HOSPITAL', x: cx, z: (R.z0 + R.z1) / 2, kind: 'poi' });
+    const [lx, lz] = this.world(cx, (R.z0 + R.z1) / 2);
+    this.g.city.labels.push({ text: 'HOSPITAL', x: lx, z: lz, kind: 'poi' });
     // an ambulance at the kerb
-    const door = { x: cx, z: R.z0 + 23 };
-    this.spots.push({ id: 'hospital', x: door.x, z: door.z, r: 3.4, ...this.marker(door.x, door.z, '#69d37a', 'HOSPITAL') });
-    this.g.city.pois = [...(this.g.city.pois || []), { x: cx, z: R.z0 + 8, icon: 'cross' }];
-    return { x: door.x, z: door.z + 1.2 };
+    const [dx, dz] = this.world(cx, R.z0 + 23), [sx, sz] = this.world(cx, R.z0 + 24.2), [px, pz] = this.world(cx, R.z0 + 8);
+    this.spots.push({ id: 'hospital', x: dx, z: dz, r: 3.4, ...this.marker(dx, dz, '#69d37a', 'HOSPITAL') });
+    this.g.city.pois = [...(this.g.city.pois || []), { x: px, z: pz, icon: 'cross' }];
+    return { x: sx, z: sz, heading: b.a };
   }
 
   buildShop(b) {
-    const R = { x0: b.x0 + 2.6, z0: b.z0 + 2.6, x1: b.x1 - 2.6, z1: b.z1 - 2.6 }, cx = (R.x0 + R.x1) / 2;
+    this.begin(b);
+    const R = { x0: -b.hw + 2.6, z0: -b.hd + 2.6, x1: b.hw - 2.6, z1: b.hd - 2.6 }, cx = 0;
     this.wall(R.x0, R.z0, R.x1, R.z1 - 1.5, 0, 7.6, '#7a3b2a', '#1f2a2e', '#e8d9b8');
     // awning over the door, a shop sign and crossed-rifle board
     const awn = new THREE.Mesh(new THREE.BoxGeometry(R.x1 - R.x0 - 1, 0.2, 2.6), new THREE.MeshStandardMaterial({ map: canvasTexture(128, 32, (g) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#efe3c6' : '#c8102e'; g.fillRect(i * 16, 0, 16, 32); } }) }));
-    awn.position.set(cx, 3.3, R.z1 - 2.7); awn.rotation.x = 0.28; awn.castShadow = true; this.g.scene.add(awn);
+    awn.position.set(cx, 3.3, R.z1 - 2.7); awn.rotation.x = 0.28; awn.castShadow = true; this.root.add(awn);
     this.plane(9.4, 2.4, signTexture(512, 128, '#1c1a16', '#d9a441', ['ARMERÍA', 'EL CAZADOR · 1948'], [56, 24]), cx, 5.9, R.z1 - 1.46);
     for (const x of [-3.4, 3.4]) this.solid(cx + x - 0.12, R.z1 - 1.9, cx + x + 0.12, R.z1 - 1.66, 0, 3.4, M('#2d2f2c')); // awning posts
-    this.g.city.labels.push({ text: 'ARMERÍA', x: cx, z: (R.z0 + R.z1) / 2, kind: 'poi' });
-    const door = { x: cx, z: R.z1 + 0.2 };
-    this.spots.push({ id: 'shop', x: door.x, z: door.z, r: 3.2, ...this.marker(door.x, door.z, '#e0b44a', 'ARMERÍA') });
-    this.g.city.pois = [...(this.g.city.pois || []), { x: cx, z: (R.z0 + R.z1) / 2, icon: 'gun' }];
-    return { x: door.x, z: door.z };
+    const [lx, lz] = this.world(cx, (R.z0 + R.z1) / 2), [dx, dz] = this.world(cx, R.z1 + 0.2);
+    this.g.city.labels.push({ text: 'ARMERÍA', x: lx, z: lz, kind: 'poi' });
+    this.spots.push({ id: 'shop', x: dx, z: dz, r: 3.2, ...this.marker(dx, dz, '#e0b44a', 'ARMERÍA') });
+    this.g.city.pois = [...(this.g.city.pois || []), { x: lx, z: lz, icon: 'gun' }];
+    return { x: dx, z: dz };
   }
 
   // ---------------------------------------------------------------- the shop window
@@ -222,7 +230,7 @@ export class Places {
   respawn() {
     const h = this.hospital, bill = Math.min(this.cash, BILL);
     this.cash -= bill;
-    this.g.putOnFoot(h.x, h.z, 0);
+    this.g.putOnFoot(h.x, h.z, h.heading ?? 0);
     this.g.hud.toast('CALIXTO GARCÍA HOSPITAL', bill ? `They patched you up · bill $${bill}` : 'They patched you up · no charge', false);
   }
 

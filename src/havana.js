@@ -1,7 +1,7 @@
 // Havana as it is on the plan: the far side of the harbour (Casablanca, the Cabaña, Cristo, Regla), the Almendares river
 // in the west, the Colón cemetery, the University, the Castillo de la Punta, and the names of the big avenues.
 import * as THREE from 'three';
-import { RIVER, SEAWALL_Z } from './world.js';
+import { RIVER, SEAWALL_Z, toWorld } from './world.js';
 import { ROADS } from './outskirts.js';
 import { rng, pick } from './util.js';
 
@@ -136,8 +136,26 @@ export function buildHavana(scene, grid, graph, city) {
 
   // ------------------------------------------------------------ Colón cemetery and the University
   for (const b of city.blocks) {
-    const R = { x0: b.x0 + 2.6, z0: b.z0 + 2.6, x1: b.x1 - 2.6, z1: b.z1 - 2.6 }, cx = (R.x0 + R.x1) / 2, cz = (R.z0 + R.z1) / 2;
-    if (b.kind === 'cemetery') {
+    if (b.kind !== 'cemetery' && b.kind !== 'university') continue;
+    // these are built in the block's own frame (origin at its centre, turned like its streets)
+    const root = new THREE.Group(); root.position.set(b.cx, 0, b.cz); root.rotation.y = b.a; scene.add(root);
+    const gridBox = (x0, z0, x1, z1, h, small = false) => { const [wx, wz] = toWorld(b, (x0 + x1) / 2, (z0 + z1) / 2); grid.add({ cx: wx, cz: wz, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, a: b.a, h, small }); };
+    const solid = (x0, z0, x1, z1, y0, y1, color, hit = true) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), M(color));
+      m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.castShadow = m.receiveShadow = true; root.add(m);
+      if (hit) gridBox(x0, z0, x1, z1, y1);
+    };
+    const sign = (text, x, y, z, w = 9, h = 2.2, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tablet(512, Math.round(512 * h / w), '#1c1a16', '#efe3c6', text, 54), side: THREE.DoubleSide }));
+      m.position.set(x, y, z); m.rotation.y = ry; root.add(m);
+    };
+    const add = (m) => { root.add(m); return m; };
+    const inst = (geo, mat, list, place) => {
+      const m = new THREE.InstancedMesh(geo, mat, list.length), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3();
+      list.forEach((it, i) => { const [x, y, z, sx, sy, sz, ry] = place(it); m.setMatrixAt(i, M4.compose(V.set(x, y, z), Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry || 0), S.set(sx, sy, sz))); });
+      m.castShadow = true; m.receiveShadow = true; root.add(m); return m;
+    };
+    const R = { x0: -b.hw + 2.6, z0: -b.hd + 2.6, x1: b.hw - 2.6, z1: b.hd - 2.6 }, cx = 0, cz = 0;    if (b.kind === 'cemetery') {
       const t = 0.8, h = 3.4, gate = 3.2;
       solid(R.x0, R.z0, cx - gate, R.z0 + t, 0, h, '#d9d2bf'); solid(cx + gate, R.z0, R.x1, R.z0 + t, 0, h, '#d9d2bf');
       solid(R.x0, R.z1 - t, R.x1, R.z1, 0, h, '#d9d2bf'); solid(R.x0, R.z0, R.x0 + t, R.z1, 0, h, '#d9d2bf'); solid(R.x1 - t, R.z0, R.x1, R.z1, 0, h, '#d9d2bf');
@@ -153,7 +171,7 @@ export function buildHavana(scene, grid, graph, city) {
         if (Math.abs(x - cx) < 6 && Math.abs(z - cz) < 7) continue; // the chapel and its paths
         if (Math.abs(x - cx) < 1.6) continue;
         tombs.push([x, z, 0.9 + r() * 0.5, 1.2 + r() * 0.6]);
-        grid.add({ x0: x - 0.7, z0: z - 1.2, x1: x + 0.7, z1: z + 1.2, h: 1.6, small: true });
+        gridBox(x - 0.7, z - 1.2, x + 0.7, z + 1.2, 1.6, true);
       }
       inst(new THREE.BoxGeometry(1.2, 1, 2.2), M('#e6e0d0'), tombs, ([x, z, h]) => [x, h / 2, z, 1, h, 1, 0]);
       inst(new THREE.BoxGeometry(0.2, 1.6, 0.2), M('#d9d3c2'), tombs, ([x, z, h, c]) => [x, h + 0.7, z - 0.9, 1, c, 1, 0]);
@@ -161,8 +179,9 @@ export function buildHavana(scene, grid, graph, city) {
       const cypress = [];
       for (let z = R.z0 + 4; z < R.z1 - 2; z += 7) for (const x of [R.x0 + 2, R.x1 - 2]) cypress.push([x, z]);
       inst(new THREE.ConeGeometry(0.9, 6, 7).translate(0, 3, 0), M('#2f5a34', { flatShading: true }), cypress, ([x, z]) => [x, 0, z, 1, 1, 1, 0]);
-      city.labels.push({ text: 'COLÓN CEMETERY', x: cx, z: cz + 14, kind: 'poi' });
-      city.pois = [...(city.pois || []), { x: cx, z: cz, icon: 'grave' }];
+      const [gx, gz] = toWorld(b, cx, cz + 14), [px, pz] = toWorld(b, cx, cz);
+      city.labels.push({ text: 'COLÓN CEMETERY', x: gx, z: gz, kind: 'poi' });
+      city.pois = [...(city.pois || []), { x: px, z: pz, icon: 'grave' }];
     }
     if (b.kind === 'university') {
       const z0s = R.z0 + 18; // the great stairway runs south from the portico to the lawn
@@ -175,7 +194,7 @@ export function buildHavana(scene, grid, graph, city) {
       add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 3, 16), M('#e9e2cd')), { castShadow: true })).position.set(cx, 16.5, R.z0 + 9);
       sign('UNIVERSIDAD DE LA HABANA', cx, 13.6, R.z0 + 19.1, 12, 1.5, 0);
       add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 3, 8), M('#8a7f60')), { castShadow: true })).position.set(cx, 3.3, z0s + 1); // Alma Mater
-      city.labels.push({ text: 'UNIVERSIDAD', x: cx, z: cz, kind: 'poi' });
+      const [ux, uz] = toWorld(b, cx, cz); city.labels.push({ text: 'UNIVERSIDAD', x: ux, z: uz, kind: 'poi' });
     }
   }
 
@@ -183,7 +202,7 @@ export function buildHavana(scene, grid, graph, city) {
   city.labels.push(
     { text: 'LA RAMPA · CALLE 23', x: -134, z: -150, kind: 'street' }, { text: 'AV. DE LOS PRESIDENTES', x: -180, z: -119, kind: 'street' },
     { text: 'LÍNEA', x: -238, z: -50, kind: 'street' }, { text: 'CALZADA DE INFANTA', x: -82, z: 100, kind: 'street' },
-    { text: 'AV. CARLOS III', x: 15, z: 37, kind: 'street' }, { text: 'AV. DEL PUERTO', x: 284, z: -60, kind: 'street' },
+    { text: 'AV. CARLOS III', x: -10, z: 62, kind: 'street' }, { text: 'PASEO', x: -186, z: -15, kind: 'street' }, { text: 'CALZADA DEL CERRO', x: 125, z: 130, kind: 'street' }, { text: 'AV. DE AYESTARÁN', x: -6, z: 178, kind: 'street' }, { text: 'AV. DEL PUERTO', x: 284, z: -60, kind: 'street' },
     { text: 'BAHÍA DE LA HABANA', x: 470, z: 480, kind: 'water' },
   );
   const old = city.labels.findIndex((l) => l.text === 'HARBOUR'); if (old >= 0) city.labels.splice(old, 1);

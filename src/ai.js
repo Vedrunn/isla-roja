@@ -236,17 +236,17 @@ export class Pedestrians {
     this.crowd = new Crowd(scene, count);
   }
   ring(b, s) {
-    const x0 = b.x0 + 1.3, x1 = b.x1 - 1.3, z0 = b.z0 + 1.3, z1 = b.z1 - 1.3, w = x1 - x0, h = z1 - z0;
+    // walk the sidewalk round the block: a rectangle in the block's own frame, turned into place
+    const x0 = -b.hw + 1.3, x1 = b.hw - 1.3, z0 = -b.hd + 1.3, z1 = b.hd - 1.3, w = x1 - x0, h = z1 - z0;
     s = ((s % (2 * (w + h))) + 2 * (w + h)) % (2 * (w + h));
-    if (s < w) return [x0 + s, z0];
-    if (s < w + h) return [x1, z0 + s - w];
-    if (s < 2 * w + h) return [x1 - (s - w - h), z1];
-    return [x0, z1 - (s - 2 * w - h)];
+    let lx, lz;
+    if (s < w) { lx = x0 + s; lz = z0; } else if (s < w + h) { lx = x1; lz = z0 + s - w; } else if (s < 2 * w + h) { lx = x1 - (s - w - h); lz = z1; } else { lx = x0; lz = z1 - (s - 2 * w - h); }
+    return [b.cx + lx * b.c + lz * b.s, b.cz - lx * b.s + lz * b.c];
   }
   respawn(p, px, pz, min, max) {
     for (let k = 0; k < 20; k++) {
       const b = this.blocks[Math.floor(Math.random() * this.blocks.length)];
-      const d = dist((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, px, pz);
+      const d = dist(b.cx, b.cz, px, pz);
       if (d < min || d > max) continue;
       Object.assign(p, { b, s: Math.random() * 400, dir: Math.random() < 0.5 ? 1 : -1, speed: 1 + Math.random() * 0.7, ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0 });
       [p.x, p.z] = this.ring(b, p.s); return;
