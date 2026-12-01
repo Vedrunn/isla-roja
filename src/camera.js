@@ -20,8 +20,8 @@ export class CameraRig {
       if (Math.abs(this.cam.fov - t.scope) > 0.01) { this.cam.fov = t.scope; this.cam.updateProjectionMatrix(); }
       return;
     }
-    const side = t.inCar ? 0 : t.zoom ? 0.62 : 0.78, py = t.inCar ? 2.6 : 1.86 + lift;
-    const back = t.inCar ? (t.zoom ? 5.4 : 7.4) : t.zoom ? 2.1 : 3.1;
+    const armed = !!t.aim, side = t.inCar ? 0 : !armed ? 0.5 : t.zoom ? 0.62 : 0.78, py = t.inCar ? 2.6 : 1.86 + lift;
+    const back = t.inCar ? (t.zoom ? 5.4 : 7.4) : !armed ? (this.far ? 5.4 : 3.6) : t.zoom ? 2.1 : 3.1; // unarmed on foot uses the same camera as armed, a little further back
     const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side);
     const k = open >= 1 ? 1 : Math.max(0, open - 0.25);
     const px = t.x - fz * side * k, pz = t.z + fx * side * k;
@@ -58,7 +58,7 @@ export class CameraRig {
       this.pitch = damp(this.pitch, 0, 3, dt);
     }
     const lift = (t.lift || 0) * 0.7 - (t.crouch || 0) * 0.45;
-    if (t.aim) return this.aimView(dt, t, grid, lift);
+    if (t.aim || !inCar) return this.aimView(dt, t, grid, lift); // on foot the shoulder camera serves with fists too: it tilts up cleanly
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const px = t.x, py = inCar ? 1.5 : 1.6, pz = t.z;
     const len = Math.hypot(want, height - py);
