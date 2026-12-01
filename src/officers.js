@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
+import { createHuman } from './humans.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const TRIGGER = 75;    // suspicion that makes them draw (WANTED)
@@ -10,26 +11,16 @@ const CROWD = 6;       // most officers around at once
 const tmp = [];
 
 function buildOfficer() {
-  const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...o });
-  buildOfficer.m ??= { navy: M('#1f3f75'), dark: M('#151c2c'), skin: M('#b98260'), gold: M('#d9a441', { metalness: 0.7, roughness: 0.35 }), steel: M('#222428', { metalness: 0.7, roughness: 0.35 }) };
-  const m = buildOfficer.m, group = new THREE.Group();
-  const box = (parent, w, h, d, x, y, z, mat) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b;
-  };
-  const legs = [0.13, -0.13].map((x) => { const l = new THREE.Group(); l.position.set(x, 0.85, 0); group.add(l); box(l, 0.19, 0.85, 0.22, 0, -0.42, 0, m.dark); return l; });
-  box(group, 0.56, 0.72, 0.32, 0, 1.21, 0, m.navy);
-  box(group, 0.58, 0.08, 0.34, 0, 0.9, 0, m.dark);        // belt
-  box(group, 0.09, 0.11, 0.03, 0.13, 1.38, 0.17, m.gold); // badge
-  box(group, 0.3, 0.3, 0.3, 0, 1.73, 0, m.skin);
-  box(group, 0.38, 0.13, 0.38, 0, 1.93, 0, m.navy);       // cap
-  box(group, 0.34, 0.03, 0.16, 0, 1.87, 0.24, m.dark);
-  const arms = new THREE.Group(); arms.position.set(0, 1.42, 0); group.add(arms);
-  box(arms, 0.12, 0.12, 0.52, -0.32, 0, 0.22, m.navy);
-  box(arms, 0.12, 0.12, 0.52, 0.32, 0, 0.22, m.navy).rotation.y = -0.55;
-  box(arms, 0.1, 0.1, 0.12, -0.28, 0, 0.52, m.skin);
-  box(arms, 0.08, 0.1, 0.34, -0.26, 0.06, 0.66, m.steel);
-  box(arms, 0.07, 0.15, 0.08, -0.26, -0.05, 0.57, m.steel);
-  return { group, legs, arms };
+  const human = createHuman(`police${(Math.random() * 3) | 0}`);
+  if (!buildOfficer.gun) {
+    const steel = new THREE.MeshStandardMaterial({ color: '#222428', metalness: 0.7, roughness: 0.35 });
+    buildOfficer.gun = { steel, slide: new THREE.BoxGeometry(0.036, 0.2, 0.052), grip: new THREE.BoxGeometry(0.032, 0.05, 0.1) };
+  }
+  const { steel, slide, grip } = buildOfficer.gun, gun = new THREE.Group();
+  const a = new THREE.Mesh(slide, steel); a.position.set(0, -0.14, 0.04); gun.add(a);
+  const b = new THREE.Mesh(grip, steel); b.position.set(0, -0.06, -0.02); gun.add(b);
+  human.bones.RightHand.add(gun);
+  return { group: human.group, human, gun };
 }
 
 export class Officers {
@@ -49,7 +40,7 @@ export class Officers {
     this.draw(o, 0);
     return o;
   }
-  remove(o) { this.g.scene.remove(o.mesh.group); o.mesh.group.traverse((c) => c.geometry?.dispose()); o.gone = true; }
+  remove(o) { this.g.scene.remove(o.mesh.group); o.mesh.human.mesh.skeleton.dispose(); o.gone = true; }
   clear() {
     for (const o of this.list) this.remove(o);
     this.list = []; this.alert = false; this.beatT = 0; this.backupT = 0;
@@ -98,6 +89,7 @@ export class Officers {
   knockDown(o) { o.mode = 'down'; o.downT = 20; }
 
   update(dt, P) {
+    this.dt = dt;
     const g = this.g, s = g.susp.value;
     const hidden = !!g.hidden; // in a hideout: nobody can see you and they give up
     if (hidden) this.alert = false;
@@ -231,11 +223,12 @@ export class Officers {
       if (p.crouching) chance *= this.covered(o, P) ? 0 : 0.6;
       if (p.y > 0.1) chance *= 0.6;
     }
+    o.recoil = 1;
     const hit = Math.random() < chance;
     const miss = hit ? 0 : 1.2;
     const aimY = car ? 1.1 : 1.25 + p.y - p.crouch * 0.4;
     const fx = Math.sin(o.heading), fz = Math.cos(o.heading);
-    const from = new THREE.Vector3(o.x + fx * 0.85 - fz * 0.26, 1.48, o.z + fz * 0.85 + fx * 0.26);
+    const from = new THREE.Vector3(o.x + fx * 0.72 - fz * 0.1, 1.36, o.z + fz * 0.72 + fx * 0.1);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * miss * 2, aimY + (Math.random() - 0.5) * miss, P.z + (Math.random() - 0.5) * miss * 2);
     this.combat.tracer(from, to);
     this.combat.bang(1400, 0.7 * (1 - d / 60));
@@ -245,11 +238,10 @@ export class Officers {
   }
 
   draw(o, speed) {
-    const { group, legs, arms } = o.mesh;
-    if (o.mode === 'down') { group.position.set(o.x, 0.2, o.z); group.rotation.set(-Math.PI / 2, o.heading, 0, 'YXZ'); return; }
-    group.position.set(o.x, 0, o.z); group.rotation.set(0, o.heading, 0);
-    const swing = speed > 0.1 ? Math.sin(o.phase) * (speed > 2 ? 0.75 : 0.45) : 0;
-    legs[0].rotation.x = swing; legs[1].rotation.x = -swing;
-    arms.rotation.x = o.mode === 'chase' ? 0 : 1.25; // gun raised only when chasing
+    const { group, human, gun } = o.mesh, dt = this.dt || 0, chasing = o.mode === 'chase';
+    group.position.set(o.x, 0, o.z); group.rotation.y = o.heading;
+    gun.visible = chasing || o.mode === 'down'; // holstered on the beat
+    o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
+    human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold: chasing ? 'pistol' : null, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down' });
   }
 }
