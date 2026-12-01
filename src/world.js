@@ -1,80 +1,64 @@
 // World: the street plan, collision grid and road graph. Meshes live in city.js.
 //
+// The plan is traced from a map of central Havana (Castillo de la Punta, the Malecón curving round to it, the Prado, the
+// harbour avenue along the bay, Habana Vieja's tilted grid, Centro Habana and Chinatown to the west). Coordinates are
+// written as map pixels (x east, y south, 848 × 623) and turned into metres by P(): one pixel is one metre.
+//
 // The plan is a set of districts, each a street grid of its own orientation clipped to the shape between the big
-// avenues, plus the avenues themselves (straight or diagonal). Blocks are rotated rectangles; the road graph is
-// built from every street segment wherever they cross, so any angle works.
+// avenues, plus the avenues themselves. Blocks are rotated rectangles; the road graph is built from every street segment
+// wherever they cross, so any angle works.
 
 export const SIDEWALK = 2.6;
-export const BOUNDS = { minX: -1100, maxX: 296, minZ: -237, maxZ: 800 }; // includes the countryside (outskirts.js)
-export const SEAWALL_Z = -236;
-export const RIVER = { x: -470, w: 24 }; // the Almendares, west of the city (see havana.js)
+export const P = (x, y) => [x - 424, y - 330];
+const PP = (pts) => pts.map(([x, y]) => P(x, y));
 
-// ---------------------------------------------------------------- the plan
+// The shore of the mainland, west to east along the Malecón, round the Punta and down the harbour. Land is on the right.
+export const COAST = PP([[-10, 308], [60, 297], [120, 283], [170, 268], [215, 245], [255, 222], [290, 205], [312, 194], [335, 200], [352, 214], [372, 232], [402, 248], [440, 265],
+  [480, 283], [520, 305], [548, 335], [566, 380], [572, 430], [580, 490], [588, 545], [580, 590], [572, 640]]);
+export const LAND = [...COAST, ...PP([[-10, 640]])];
+// The far side of the harbour: La Cabaña, Casablanca, Cristo (scenery)
+export const FAR_SHORE = PP([[395, 125], [430, 105], [470, 70], [520, 40], [580, 0], [640, -30], [900, -30], [900, 330], [745, 326], [700, 305], [655, 285], [600, 262], [550, 238], [495, 212], [450, 192], [415, 170], [398, 148]]);
+export const BOUNDS = { minX: -440, maxX: 480, minZ: -380, maxZ: 320 };
+export const WORLD = { x0: -424, z1: 293 }; // west and south edges of the playable map
+
+// Places the missions and the map refer to: [x, z, heading], moved onto the nearest street when the graph exists.
+export const ANCHORS = Object.fromEntries(Object.entries({
+  safe: [468, 436], capitolio: [292, 500], catedral: [495, 350], plazaVieja: [516, 462], plazaArmas: [372, 275], malecon1: [140, 292], malecon0: [22, 320], punta: [325, 218],
+  fraternidad: [272, 585], chinatown: [120, 505], neptuno: [150, 430], muelle: [566, 450], almacen: [570, 560], ferry: [616, 517], parqueCentral: [292, 440],
+}).map(([k, [x, y]]) => [k, [...P(x, y), 0]]));
+
 const L = (p, w = 7, o = {}) => ({ p, w, ...o });
 const V = (p, w) => ({ p, w, virtual: true }); // a boundary avenue: spaces the blocks, draws no street of its own
-/** Grid lines every `step` metres from a to b, alternating the widths in `ws`. */
+/** Grid lines every `step` metres from a to b; `ws` gives the widths in turn. */
 const lines = (a, b, step, ws) => { const out = []; let i = 0; for (let p = a; p <= b + 0.01; p += step, i++) out.push(L(p, ws[i % ws.length])); return out; };
 
 // Big avenues: polylines with a width. `median` gets a palm-lined strip down the middle.
 export const AVENUES = [
-  { id: 'malecon', name: 'MALECÓN', w: 16, pts: [[-290, -223], [284, -223]], malecon: true },
-  { id: 'prado', name: 'PRADO', w: 18, median: true, pts: [[70, -223], [70, 250]] },
-  { id: 'infanta', name: 'CALZADA DE INFANTA', w: 12, pts: [[-82, -223], [-82, 250]] },
-  { id: 'oeste', name: 'AV. 1', w: 12, pts: [[-290, -223], [-290, 250]] },
-  { id: 'puerto', name: 'AV. DEL PUERTO', w: 12, pts: [[284, -223], [284, 250]] },
-  { id: 'sur', name: 'AV. 31', w: 12, pts: [[-290, 250], [284, 250]] },
-  { id: 'egido', name: 'EGIDO', w: 16, pts: [[70, 60], [284, 60]] },
-  { id: 'cerroe', name: 'AV. DE MONSERRATE', w: 10, pts: [[176, 60], [176, 250]] },
-  { id: 'carlos3', name: 'AV. CARLOS III', w: 16, median: true, pts: [[70, 30], [-82, 88], [-134, 108]] },
-  { id: 'cerro', name: 'CALZADA DEL CERRO', w: 14, median: true, pts: [[70, 95], [176, 160]] },
-  { id: 'ayestaran', name: 'AV. DE AYESTARÁN', w: 14, pts: [[-82, 150], [70, 205]] },
-  { id: 'zapata', name: 'AV. ZAPATA', w: 12, pts: [[-186, 89], [-134, 108]] },
+  { id: 'malecon', name: 'MALECÓN', w: 16, malecon: true, pts: PP([[-10, 323], [60, 311], [120, 297], [172, 281], [214, 259], [252, 238], [286, 222], [312, 212]]) },
+  { id: 'puerto', name: 'AV. DEL PUERTO', w: 14, pts: PP([[312, 212], [345, 224], [372, 241], [405, 259], [442, 277], [482, 296], [520, 319], [545, 349], [556, 391], [562, 441], [570, 496], [576, 546], [568, 591], [562, 630]]) },
+  { id: 'prado', name: 'PASEO DEL PRADO', w: 18, median: true, pts: PP([[312, 212], [306, 232], [297, 285], [290, 345], [285, 405], [288, 460], [296, 515], [300, 560], [298, 610], [296, 630]]) },
+  { id: 'sur', name: 'AV. DE BÉLGICA', w: 14, pts: PP([[-10, 600], [296, 600], [562, 600]]) },
+  { id: 'oeste', name: 'CALLE SAN LÁZARO', w: 12, pts: PP([[-10, 323], [-10, 600]]) },
 ];
 
 // Districts: a grid (origin + angle, lines in local coordinates) clipped to a convex polygon whose edges are avenues.
-// `edgeW[i]` is the width of the avenue along the edge from vertex i to i+1.
+// `edgeW[i]` is the width of the avenue along the edge from vertex i to i+1. `merge` points take out two grid lines so
+// that one big block (a hospital, say) fits there.
 export const DISTRICTS = [
   {
-    id: 'vedado', name: 'VEDADO', style: 'vedado', origin: [0, 0], angle: 0,
-    xs: [V(-290, 12), L(-238, 16, { median: true, name: 'LÍNEA' }), L(-186, 11), L(-134, 16, { median: true, name: 'CALLE 23 · LA RAMPA' }), V(-82, 12)],
-    zs: [V(-223, 16), L(-171, 11), L(-119, 18, { median: true, name: 'AV. DE LOS PRESIDENTES' }), L(-67, 11), L(-15, 16, { median: true, name: 'PASEO' }), L(37, 11), L(89, 11), L(141, 11), L(193, 11), V(250, 12)],
-    poly: [[-290, -223], [-82, -223], [-82, 250], [-290, 250]], edgeW: [16, 12, 12, 12],
-    special: { '2,7': 'monument', '3,7': 'ministry', '2,8': 'plaza', '3,8': 'plaza', '2,1': 'tower', '3,1': 'focsa', '3,0': 'nacional', '1,4': 'park', '3,3': 'park', '0,6': 'park', '1,2': 'hospital', '2,5': 'cemetery', '3,2': 'university' },
+    id: 'vieja', name: 'HABANA VIEJA', style: 'vieja', origin: P(450, 430), angle: -0.26,
+    xs: [V(-330, 18), ...lines(-300, 300, 28, [7, 7, 8]), V(330, 12)],
+    zs: [V(-330, 16), ...lines(-300, 300, 24, [7, 7, 8]), V(330, 14)],
+    poly: PP([[312, 238], [405, 264], [495, 307], [538, 347], [554, 420], [563, 500], [568, 555], [556, 596], [304, 596]]), edgeW: [14, 14, 14, 14, 14, 14, 14, 14, 18],
+    special: { at: [[P(335, 300), 'bacardi'], [P(372, 262), 'park'], [P(402, 254), 'fuerza'], [P(492, 342), 'cathedral'], [P(517, 470), 'plaza'], [P(545, 418), 'plaza'], [P(350, 255), 'park'], [P(470, 380), 'gunshop']] },
   },
   {
-    id: 'habana', name: 'CENTRO HABANA', style: 'habana', origin: [-6, -80], angle: 0.2,
-    xs: [V(-130, 12), ...lines(-104, 104, 26, [11, 8]), V(130, 18)],
-    zs: [V(-190, 16), ...lines(-164, 190, 26, [8, 11]), V(220, 16)],
-    poly: [[-82, -223], [70, -223], [70, 30], [-82, 88]], edgeW: [16, 18, 16, 12],
-    special: { at: [[[8, -99], 'gunshop'], [[-17, 30], 'park'], [[35, -35], 'park'], [[-50, -140], 'plaza']] },
-  },
-  {
-    id: 'cayo', name: 'CAYO HUESO', style: 'centro', origin: [-6, 170], angle: -0.29,
-    xs: [V(-130, 12), ...lines(-104, 104, 34, [10, 8]), V(130, 18)],
-    zs: [V(-130, 16), ...lines(-100, 130, 34, [8, 10]), V(160, 12)],
-    poly: [[-82, 88], [70, 30], [70, 250], [-82, 250]], edgeW: [16, 18, 12, 12],
-    special: { at: [[[-10, 150], 'park'], [[0, 205], 'plaza']] },
-  },
-  {
-    id: 'vieja', name: 'HABANA VIEJA', style: 'vieja', origin: [0, 0], angle: 0,
-    xs: [V(70, 18), L(96), L(122), L(148), L(174), L(200), L(226), L(252), V(284, 12)],
-    zs: [V(-223, 16), L(-197), L(-171), L(-145), L(-119), L(-93), L(-67), L(-41), L(-15), L(11), L(36), V(60, 16)],
-    poly: [[70, -223], [284, -223], [284, 60], [70, 60]], edgeW: [16, 12, 16, 18],
-    special: { '3,5': 'plaza', '4,1': 'cathedral', '0,10': 'park', '6,1': 'park', '7,0': 'fuerza', '1,7': 'bacardi' },
-  },
-  {
-    id: 'cerro', name: 'CERRO', style: 'centro', origin: [0, 0], angle: 0,
-    xs: [V(70, 18), L(104, 8), L(140, 8), V(176, 10)],
-    zs: [V(60, 16), L(100, 8), L(140, 8), L(180, 8), L(220, 8), V(250, 12)],
-    poly: [[70, 60], [176, 60], [176, 250], [70, 250]], edgeW: [16, 10, 12, 18],
-    special: { '1,2': 'warehouse', '0,0': 'capitol', '0,1': 'teatro' },
-  },
-  {
-    id: 'puerto', name: 'HARBOUR', style: 'puerto', origin: [0, 0], angle: 0,
-    xs: [V(176, 10), L(230, 12), V(284, 12)],
-    zs: [V(60, 16), L(120, 12), L(180, 12), V(250, 12)],
-    poly: [[176, 60], [284, 60], [284, 250], [176, 250]], edgeW: [16, 12, 12, 10],
-    special: {},
+    id: 'centro', name: 'CENTRO HABANA', style: 'habana', origin: P(150, 440), angle: 0.09,
+    xs: [V(-200, 12), ...lines(-170, 170, 30, [8, 8, 12]), V(200, 18)],
+    zs: [V(-250, 16), ...lines(-220, 190, 26, [8, 12, 8]), V(220, 14)],
+    poly: PP([[-4, 326], [292, 240], [296, 596], [-4, 596]]), edgeW: [16, 18, 14, 12],
+    merge: [P(70, 395)],
+    special: { at: [[P(70, 395), 'hospital'], [P(292, 497), 'capitol'], [P(250, 442), 'teatro'], [P(277, 445), 'park'], [P(270, 573), 'park'], [P(200, 520), 'plaza']] },
   },
 ];
 
@@ -124,13 +108,38 @@ function segmentNearRect(p, q, hx, hz, margin) {
 /** The whole plan: street segments and blocks. */
 export function buildLayout() {
   const segments = [], blocks = [];
+  const districts = DISTRICTS.map((d) => {
+    if (!d.merge) return d;
+    const F = frameOf(d.origin[0], d.origin[1], d.angle); let xs = d.xs, zs = d.zs;
+    for (const [x, z] of d.merge) {
+      const [lx, lz] = toLocal(F, x, z), near = (list, v) => list.reduce((b, l) => (!l.virtual && (!b || Math.abs(l.p - v) < Math.abs(b.p - v)) ? l : b), null);
+      const a = near(xs, lx), c = near(zs, lz); xs = xs.filter((l) => l !== a); zs = zs.filter((l) => l !== c);
+    }
+    return { ...d, xs, zs };
+  });
   for (const av of AVENUES) for (let i = 0; i < av.pts.length - 1; i++) segments.push({ a: av.pts[i], b: av.pts[i + 1], w: av.w, median: !!av.median, name: av.name, owner: 'avenue', style: 'avenue', malecon: !!av.malecon });
-  for (const d of DISTRICTS) {
+  for (const d of districts) {
     const W = rotor(d.origin, d.angle), xr = [d.xs[0].p - 40, d.xs.at(-1).p + 40], zr = [d.zs[0].p - 40, d.zs.at(-1).p + 40];
     for (const line of d.xs) if (!line.virtual) { const s = clipSegment(W(line.p, zr[0]), W(line.p, zr[1]), d.poly); if (s) segments.push({ a: s[0], b: s[1], w: line.w, median: !!line.median, name: line.name, owner: d.id, style: d.style }); }
     for (const line of d.zs) if (!line.virtual) { const s = clipSegment(W(xr[0], line.p), W(xr[1], line.p), d.poly); if (s) segments.push({ a: s[0], b: s[1], w: line.w, median: !!line.median, name: line.name, owner: d.id, style: d.style }); }
   }
-  for (const d of DISTRICTS) {
+  // a street that stops short of the avenue it belongs to (the district outline is only a rough chord) is carried on to meet it
+  const avenues = segments.filter((s) => s.owner === 'avenue');
+  for (const s of segments) {
+    if (s.owner === 'avenue') continue;
+    for (const end of ['a', 'b']) {
+      const p = s[end], q = s[end === 'a' ? 'b' : 'a'], dx = p[0] - q[0], dz = p[1] - q[1], len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+      let best = null;
+      for (const av of avenues) {
+        const ex = av.b[0] - av.a[0], ez = av.b[1] - av.a[1], den = ux * ez - uz * ex;
+        if (Math.abs(den) < 1e-6) continue;
+        const rx = av.a[0] - p[0], rz = av.a[1] - p[1], t = (rx * ez - rz * ex) / den, v = (rx * uz - rz * ux) / den;
+        if (v < -0.02 || v > 1.02 || Math.abs(t) > 30) continue;
+        if (!best || Math.abs(t) < Math.abs(best)) best = t;
+      }
+      if (best !== null && Math.abs(best) > 0.5) { s[end] = [p[0] + ux * best, p[1] + uz * best]; }
+    }
+  }  for (const d of districts) {
     const W = rotor(d.origin, d.angle), margins = d.edgeW.map((w) => w / 2 - 0.3), found = [];
     for (let i = 0; i < d.xs.length - 1; i++) for (let j = 0; j < d.zs.length - 1; j++) {
       const A = d.xs[i], B = d.xs[i + 1], C = d.zs[j], E = d.zs[j + 1];
@@ -154,25 +163,42 @@ export function buildLayout() {
     }
     // landmarks of rotated districts are placed by position instead of grid index
     for (const [[x, z], kind] of d.special.at || []) {
-      let best = null, bd = 45;
-      for (const b of found) { const dd = Math.hypot(b.cx - x, b.cz - z); if (dd < bd && b.kind === 'normal') { bd = dd; best = b; } }
+      let best = null, bd = kind === 'hospital' ? 60 : 45;
+      for (const b of found) { const dd = Math.hypot(b.cx - x, b.cz - z); if (b.kind !== 'normal') continue; if (kind === 'hospital' ? dd < 60 && (!best || b.hw * b.hd > best.hw * best.hd) : dd < bd) { bd = dd; best = b; } }
       if (best) best.kind = kind;
     }
     blocks.push(...found);
   }
-  // Malecón promenade between the road and the sea wall, in walkable segments
-  for (let x = -310; x < 290; x += 50) {
-    const x1 = Math.min(x + 50, 290), F = frameOf((x + x1) / 2, (SEAWALL_Z - 231) / 2, 0);
-    blocks.push({ id: `promenade:${x}`, district: 'malecon', style: 'promenade', kind: 'promenade', ...F, hw: (x1 - x) / 2, hd: 2.5, rw: {}, poly: [[x, SEAWALL_Z], [x1, SEAWALL_Z], [x1, -231], [x, -231]], x0: x, x1, z0: SEAWALL_Z, z1: -231 });
-  }
   return { segments, blocks };
 }
 
+/** Ray-casting point-in-polygon for any polygon (the coast is not convex). */
+export function pointInPoly(poly, x, z) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Move every anchor onto the nearest street and turn it along that street (the ferry pier stays where it is). */
+export function snapAnchors(graph) {
+  for (const [name, a] of Object.entries(ANCHORS)) {
+    if (name === 'ferry') continue;
+    let best = null, bd = Infinity;
+    for (const [i, j] of graph.edges) {
+      const A = graph.nodes[i], B = graph.nodes[j], ex = B.x - A.x, ez = B.z - A.z, t = Math.max(0, Math.min(1, ((a[0] - A.x) * ex + (a[1] - A.z) * ez) / (ex * ex + ez * ez)));
+      const px = A.x + ex * t, pz = A.z + ez * t, d = (px - a[0]) ** 2 + (pz - a[1]) ** 2;
+      if (d < bd) { bd = d; best = [px, pz, Math.atan2(ex, ez)]; }
+    }
+    if (best) { a[0] = best[0]; a[1] = best[1]; a[2] = best[2]; }
+  }
+}
 export function districtAt(x, z) {
-  if (z < -214) return 'MALECÓN';
-  if (x > 290 && z > 140 && z < 160) return 'FERRY PIER';
   for (const d of DISTRICTS) if (polyInside(d.poly, x, z)) return d.name;
-  return x < -312 || z > 262 ? 'AUTOPISTA' : 'HAVANA';
+  if (!pointInPoly(LAND, x, z)) return z < -100 ? 'STRAITS OF FLORIDA' : 'HAVANA HARBOUR';
+  return 'HAVANA';
 }
 
 // ---------------------------------------------------------------- collision grid

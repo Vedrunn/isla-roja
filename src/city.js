@@ -2,7 +2,7 @@
 // (shutters, glass, iron, stone — keeps its own colour), so one texture serves every pastel building.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DISTRICTS, SIDEWALK, SEAWALL_Z, Grid, toWorld } from './world.js';
+import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P } from './world.js';
 import { rng, pick } from './util.js';
 
 const PAL = {
@@ -788,7 +788,7 @@ export function buildCity(scene, grid, graph, layout) {
       for (const side of [-1, 1]) {
         if (st.median || (st.malecon && (side < 0) === (dx > 0))) continue; // the sea side of the Malecón has no lamps
         const o = side * (w / 2 + 0.6);
-        for (let s = s0 + 6; s < s1 - 4; s += 24) { const [x, z] = at(s, o); lampAt(x, z, -px * side, -pz * side); }
+        for (let s = s0 + 9; s < s1 - 7; s += 24) { const [x, z] = at(s, o); lampAt(x, z, -px * side, -pz * side); }
         if (st.style === 'vedado') for (let s = s0 + 12; s < s1 - 4; s += 12) { if ((s - s0 - 6) % 24 < 3) continue; const [x, z] = at(s, side * (w / 2 + 1.1)); (r() < 0.25 ? inst.flam : inst.tree).push([x, z, 0.85 + r() * 0.4]); }
       }
     } else if (w >= 8) {
@@ -799,7 +799,7 @@ export function buildCity(scene, grid, graph, layout) {
     if (w < 11 && st.style !== 'vedado' && st.style !== 'puerto' && !(mxE > 176 && mzE > 60)) {
       const side = (a + b) % 2 ? 1 : -1, o = side * (w / 2 + 0.45);
       let prev = null;
-      for (let s = s0 + 3; s <= s1 - 2; s += 20) {
+      for (let s = s0 + 7; s <= s1 - 6; s += 20) {
         const [x, z] = at(s, o);
         inst.pole.push([x, z, Math.atan2(-pz, px)]); collide(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 7, true);
         if (prev) for (const k of [-0.55, 0.55]) wire([prev[0] + px * k, prev[1] + pz * k], [x + px * k, z + pz * k], 7.05, 7.05, 0.55);
@@ -860,48 +860,52 @@ export function buildCity(scene, grid, graph, layout) {
     if (ribbons.cobble.length) make(ribbons.cobble, cobble, discs.cobble);
   }
 
-  // -------------------------------------------------- sea wall, harbour, pier, ferry, Morro
-  solid(-312, SEAWALL_Z - 1.6, 296, SEAWALL_Z, -1.5, 1.0, '#ddd3bb');
-  solid(296, SEAWALL_Z, 297.6, 142, -1.5, 0.5, '#a39c8c');
-  solid(296, 158, 297.6, 262, -1.5, 0.5, '#a39c8c');
-  paved.push(box(296, 142, 345, 158, -1.5, 0.02, '#9c8a6c', { uv: 'tile' }));
-  solid(296, 141, 345, 142, 0, 0.6, '#6d604c'); solid(296, 158, 345, 159, 0, 0.6, '#6d604c'); solid(345, 141, 346.5, 159, 0, 0.6, '#6d604c');
-  solid(300, 162, 342, 178, -1, 3.5, '#e8e2d4'); solid(306, 163.5, 334, 176.5, 3.5, 7.5, '#f2efe6'); solid(310, 164, 330, 176, 7.5, 8.2, '#c8102e', false);
-  plain.push(colorize(new THREE.CylinderGeometry(1.4, 1.6, 5, 12).translate(326, 10, 170), '#c8102e'));
-  labels.push({ text: 'FERRY', x: 322, z: 150, kind: 'poi' });
-  for (const z of [90, 215]) {
-    for (const [x, zz] of [[291, z - 3], [295, z - 3], [291, z + 3], [295, z + 3]]) solid(x - 0.4, zz - 0.4, x + 0.4, zz + 0.4, 0, 16, '#c9772e');
-    solid(290, z - 3.5, 296, z + 3.5, 16, 18, '#c9772e', false);
-    solid(296, z - 0.6, 326, z + 0.6, 17, 18.2, '#c9772e', false);
-    solid(282, z - 1.2, 290, z + 1.2, 16, 18.5, '#7a5a3a', false);
+  // -------------------------------------------------- the shore: sea wall along the coast, piers, the ferry, ships
+  /** A box laid from (ax, az) to (bx, bz), `inset` metres towards the land (the right-hand side of the walk). */
+  const laid = (ax, az, bx, bz, width, y0, y1, color, hit = true, inset = 0) => {
+    const len = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / len, dz = (bz - az) / len, a = Math.atan2(dx, dz);
+    const cx = (ax + bx) / 2 - dz * inset, cz = (az + bz) / 2 + dx * inset;
+    plain.push(colorize(new THREE.BoxGeometry(width, y1 - y0, len).rotateY(a).translate(cx, (y0 + y1) / 2, cz), color));
+    if (hit) grid.add({ cx, cz, hx: width / 2, hz: len / 2, a, h: y1 });
+  };
+  const PIERS = [[103, 10], [152, 10], [187, 34]]; // z of each pier and how wide it is
+  const atPier = (x, z) => x > 130 && PIERS.some(([pz, pw]) => Math.abs(z - pz) < pw / 2 + 1);
+  for (let i = 0; i < COAST.length - 1; i++) {
+    const [ax, az] = COAST[i], [bx, bz] = COAST[i + 1], len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 8));
+    for (let k = 0; k < n; k++) { // short pieces, so the wall can have gaps where the piers start
+      const x0 = ax + ((bx - ax) * k) / n, z0 = az + ((bz - az) * k) / n, x1 = ax + ((bx - ax) * (k + 1)) / n, z1 = az + ((bz - az) * (k + 1)) / n;
+      if (atPier((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+      laid(x0, z0, x1 + (x1 - x0) * 0.02, z1 + (z1 - z0) * 0.02, 1.6, -1.5, 1.0, '#ddd3bb', true, 0.8);
+    }
+    const dx = (bx - ax) / len, dz = (bz - az) / len;
+    for (let s = 0; s < len; s += 3) inst.rock.push([ax + dx * s + dz * (2.1 + r() * 2.4), az + dz * s - dx * (2.1 + r() * 2.4), 0.7 + r() * 1.1]);
   }
-  solid(320, -330, 460, -214, -1.5, 2, '#8c7f66', false);
-  solid(328, -300, 400, -276, 2, 10, '#b59f7a', false);
-  solid(326, -270, 336, -214, 2, 7, '#b59f7a', false);
-  plain.push(colorize(new THREE.CylinderGeometry(2, 2.6, 26, 12).translate(345, 15, -292), '#e9e1cf'));
-  plain.push(colorize(new THREE.CylinderGeometry(2.2, 2.2, 3, 12).translate(345, 29.5, -292), '#2b2b2b'));
-  labels.push({ text: 'EL MORRO', x: 380, z: -260, kind: 'poi' });
-  for (const x of [-262, -168, -60, 36, 160, 244]) billboard(x, SEAWALL_Z + 2.4, 0, 1);
-  for (let x = -310; x < 296; x += 2.4) {
-    const n = 1 + ((r() * 2) | 0);
-    for (let k = 0; k < n; k++) inst.rock.push([x + r() * 2, SEAWALL_Z - 2.1 - r() * 2.4, 0.7 + r() * 1.1]);
+  // the avenue's billboards face the street
+  for (const i of [1, 3, 5, 8]) { const [ax, az] = COAST[i], [bx, bz] = COAST[i + 1], l = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / l, dz = (bz - az) / l; billboard(ax - dz * 3.4, az + dx * 3.4, -dz, dx); }
+  // piers into the harbour: the ferry's, and two with freighters moored between them
+  for (const [pz, pw] of PIERS) {
+    const x0 = P(582, 0)[0], x1 = pz === 187 ? x0 + 62 : x0 + 52;
+    paved.push(box(x0, pz - pw / 2, x1, pz + pw / 2, -1.5, 0.02, '#9c8a6c', { uv: 'tile' }));
+    solid(x0, pz - pw / 2 - 0.8, x1, pz - pw / 2, 0, 0.6, '#6d604c'); solid(x0, pz + pw / 2, x1, pz + pw / 2 + 0.8, 0, 0.6, '#6d604c'); solid(x1, pz - pw / 2 - 0.8, x1 + 0.8, pz + pw / 2 + 0.8, 0, 0.6, '#6d604c');
   }
-  // freighters moored along the harbour quay
-  for (const [z0, z1, hull] of [[70, 115, '#3b2a2a'], [195, 240, '#2f3b45']]) {
-    const x0 = 300, x1 = 313;
+  { // the ferry terminal on the north half of the biggest pier; the south half is the way to the boat
+    const x0 = P(582, 0)[0], z = 187;
+    solid(x0 + 6, z - 16, x0 + 40, z - 4, -1, 3.5, '#e8e2d4'); solid(x0 + 10, z - 15, x0 + 36, z - 5, 3.5, 7.5, '#f2efe6'); solid(x0 + 14, z - 14.5, x0 + 32, z - 5.5, 7.5, 8.2, '#c8102e', false);
+    plain.push(colorize(new THREE.CylinderGeometry(1.4, 1.6, 5, 12).translate(x0 + 23, 10, z - 10), '#c8102e'));
+    labels.push({ text: 'FERRY', x: x0 + 40, z: z + 8, kind: 'poi' });
+  }  for (const [z0, z1, hull] of [[112, 146, '#3b2a2a']]) { // a freighter between the two piers
+    const x0 = P(582, 0)[0] + 12, x1 = x0 + 13;
     solid(x0, z0, x1, z1, -1.5, 3, hull, false);
     solid(x0 - 0.02, z0 - 0.02, x1 + 0.02, z1 + 0.02, -0.7, -0.1, '#8f2a22', false);
     solid(x0 + 1.2, z0 + 1.5, x1 - 1.2, z0 + 11, 3, 9.5, '#eeeae0', false);
     solid(x0 + 2.2, z0 + 3, x1 - 2.2, z0 + 9, 9.5, 11.6, '#eeeae0', false);
     plain.push(colorize(new THREE.CylinderGeometry(1.2, 1.3, 4.5, 12).translate((x0 + x1) / 2, 13.6, z0 + 6), '#c8a21c'));
     plain.push(colorize(new THREE.CylinderGeometry(1.25, 1.25, 0.9, 12).translate((x0 + x1) / 2, 16.2, z0 + 6), '#1c1c1a'));
-    for (const zm of [z0 + 20, z0 + 34]) {
-      solid((x0 + x1) / 2 - 0.25, zm - 0.25, (x0 + x1) / 2 + 0.25, zm + 0.25, 3, 15, '#c9c3b4', false);
-      solid(x0 + 1, zm - 0.15, x1 - 1, zm + 0.15, 11, 11.3, '#c9c3b4', false);
-    }
-    solid(x0 + 1.5, z0 + 14, x1 - 1.5, z1 - 3, 3, 3.6, '#5a4a3a', false);
+    for (const zm of [z0 + 20, z0 + 30]) solid((x0 + x1) / 2 - 0.25, zm - 0.25, (x0 + x1) / 2 + 0.25, zm + 0.25, 3, 15, '#c9c3b4', false);
   }
-  // the western and southern edges are open: see outskirts.js
+  // the edges of the map: nobody drives off into the next sheet
+  grid.add({ x0: WORLD.x0 - 40, z0: -400, x1: WORLD.x0, z1: 340, h: 30, small: true });
+  grid.add({ x0: WORLD.x0, z0: WORLD.z1, x1: 480, z1: WORLD.z1 + 40, h: 30, small: true });
 
   // -------------------------------------------------- merged meshes
   const add = (geos, material, cast = true) => {
@@ -997,20 +1001,16 @@ export function buildCity(scene, grid, graph, layout) {
   signs.forEach((s, i) => { const m = new THREE.Mesh(signGeo, signMats[i % signMats.length]); m.position.set(s.x, s.y, s.z); m.rotation.y = Math.PI / 2 + (s.a || 0); scene.add(m); });
 
   // -------------------------------------------------- ground, cobbles, water, sky
-  const land = grassTex(); land.repeat.set(80, 66); // the ground between the streets: grass and dust
-  const gGeo = new THREE.PlaneGeometry(640, 530, 80, 66), gp = gGeo.attributes.position, gc = [];
-  for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), y = gp.getY(i); const v = 0.92 + 0.06 * Math.sin(x * 0.043 + 1.3) * Math.cos(y * 0.061) + 0.04 * Math.sin(x * 0.17 + y * 0.11) + (r() - 0.5) * 0.04; gc.push(v, v, v * 0.98); }
-  gGeo.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3));
-  const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ map: land, color: '#a39d7c', vertexColors: true, roughness: 1 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.set(-15, 0, 28); ground.receiveShadow = true; scene.add(ground);
+  const land = grassTex(); land.repeat.set(1, 1); // the ground between the streets: grass and dust
+  const gGeo = new THREE.ShapeGeometry(new THREE.Shape(LAND.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2);
+  const gu = gGeo.attributes.uv, gq = gGeo.attributes.position; for (let i = 0; i < gu.count; i++) gu.setXY(i, gq.getX(i) / 8, gq.getZ(i) / 8);
+  const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ map: land, color: '#a39d7c', roughness: 1 }));
+  ground.receiveShadow = true; scene.add(ground);
 
   const wt = waterTex(); wt.repeat.set(60, 30);
   const waterMat = new THREE.MeshStandardMaterial({ color: '#2f8a92', map: wt, roughness: 0.25, metalness: 0.15 });
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(2400, 1000), waterMat); sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.6, SEAWALL_Z - 1.6 - 500);
-  const bay = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1400), waterMat); bay.rotation.x = -Math.PI / 2; bay.position.set(797, -0.6, 400);
-  scene.add(sea, bay);
-  const foamMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false });
-  const foam = new THREE.Mesh(new THREE.PlaneGeometry(610, 2.5).rotateX(-Math.PI / 2), foamMat); foam.position.set(-8, -0.5, SEAWALL_Z - 3); scene.add(foam);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), waterMat); sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.6, 0); scene.add(sea);
+  const foamMat = { opacity: 0 };
 
   const skyGeo = new THREE.SphereGeometry(1000, 32, 16), sc = [], top = new THREE.Color('#5e93b8'), hor = new THREE.Color('#f2d1a0'), low = new THREE.Color('#e6c79a');
   const sp = skyGeo.attributes.position;
@@ -1023,14 +1023,11 @@ export function buildCity(scene, grid, graph, layout) {
   const sunDir = new V3(-0.55, 0.35, 0.45).normalize();
 
   for (const d of DISTRICTS) { const c = d.poly.reduce((s, p) => [s[0] + p[0] / d.poly.length, s[1] + p[1] / d.poly.length], [0, 0]); labels.push({ text: d.name, x: c[0], z: c[1], kind: 'district' }); }
-  labels.push({ text: 'MALECÓN', x: -120, z: -245, kind: 'water' }, { text: 'STRAITS OF FLORIDA', x: 0, z: -265, kind: 'water' }, { text: 'HARBOUR', x: 345, z: 60, kind: 'water' }, { text: 'PRADO', x: 66, z: -120, kind: 'street' });
 
-  const sprayMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-  const spray = Array.from({ length: 14 }, () => { const m = new THREE.Mesh(new THREE.CircleGeometry(1, 10), sprayMat.clone()); m.visible = false; scene.add(m); return { m, t: 9, life: 1.4 }; });
+  const spray = [];
   let t = 0;
   function update(dt, cam) {
     t += dt;
-    const nearSea = cam.position.z < SEAWALL_Z + 140;
     for (const s of spray) {
       s.t += dt;
       if (s.t > s.life) {

@@ -1,7 +1,7 @@
 // Isla Roja — game bootstrap, state machine and per-frame glue.
 import * as THREE from 'three';
 import { Input } from './input.js';
-import { Grid, RoadGraph, districtAt, buildLayout } from './world.js';
+import { Grid, RoadGraph, districtAt, buildLayout, snapAnchors, ANCHORS } from './world.js';
 import { buildCity } from './city.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
 import { AIDriver, Pedestrians, Police } from './ai.js';
@@ -18,7 +18,6 @@ import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { Places, START_CASH } from './places.js';
 import { Graphics } from './graphics.js';
-import { buildOutskirts } from './outskirts.js';
 import { buildHavana } from './havana.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
 
@@ -50,8 +49,12 @@ const grid = new Grid(16);
 const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
 const graph = new RoadGraph(layout.segments);
 const city = buildCity(scene, grid, graph, layout);
-buildOutskirts(scene, grid, graph, city);
-buildHavana(scene, grid, graph, city); // the far shore, the river, the cemetery, the University, La Punta
+buildHavana(scene, grid, graph, city); // the far shore of the harbour, La Punta, the names on the map
+snapAnchors(graph); // mission places and the safehouse go onto the nearest street
+{ // the safehouse: the taxi waits in the lane, you start beside it
+  const [ax, az, h] = ANCHORS.safe;
+  Object.assign(SAFEHOUSE, { carX: ax, carZ: az, carH: h, x: ax - Math.cos(h) * 2.8, z: az + Math.sin(h) * 2.8 });
+}
 const G = {
   scene, grid, city, graph, input: Input,
   cars: [], ais: [], state: 'title',
@@ -65,10 +68,12 @@ G.peds = new Pedestrians(scene, city.blocks, grid, 70);
 G.hud = new HUD(city);
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
-// the Centro Habana refuge sits in the park of the new street plan
-const centroPark = city.blocks.filter((b) => b.kind === 'park' && b.district === 'habana').sort((p, q) => Math.hypot(p.cx + 17, p.cz - 24) - Math.hypot(q.cx + 17, q.cz - 24))[0];
-if (centroPark) { HIDEOUTS[2].x = Math.round(centroPark.cx); HIDEOUTS[2].z = Math.round(centroPark.cz); }
-G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
+// refuges: the safehouse and the parks of the old town and Centro Habana
+HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
+for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE LA FRATERNIDAD', ANCHORS.fraternidad], ['PLAZA DE ARMAS', ANCHORS.plazaArmas]]) {
+  const park = city.blocks.filter((b) => b.kind === 'park').sort((p, q) => Math.hypot(p.cx - a[0], p.cz - a[1]) - Math.hypot(q.cx - a[0], q.cz - a[1]))[0];
+  if (park) HIDEOUTS.push({ x: Math.round(park.cx), z: Math.round(park.cz), name });
+}G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);
 G.response = new Response(G);
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
@@ -78,7 +83,7 @@ G.playerCar.owned = true;
 G.cars.push(G.playerCar);
 // A muscle car and a red convertible parked just up the street from the safehouse.
 for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], ['cabrio', 22, ['#c8102e', '#f4ecdc']]]) {
-  G.cars.push(new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ + back, heading: SAFEHOUSE.carH, model, colors }));
+  G.cars.push(new Car(scene, { x: SAFEHOUSE.carX - Math.sin(SAFEHOUSE.carH) * back, z: SAFEHOUSE.carZ - Math.cos(SAFEHOUSE.carH) * back, heading: SAFEHOUSE.carH, model, colors }));
 }
 
 function loadSave() { try { return { done: 0, pesos: 0, cash: START_CASH, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; } catch { return { done: 0, pesos: 0, cash: START_CASH }; } }

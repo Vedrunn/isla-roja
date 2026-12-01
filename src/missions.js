@@ -1,100 +1,100 @@
 // Eight missions built from a handful of step types: enterCar, goto, wait, follow, escape.
 import * as THREE from 'three';
 import { SAFEHOUSE } from './config.js';
+import { ANCHORS } from './world.js';
 import { dist } from './util.js';
 
-const S = SAFEHOUSE;
+const S = SAFEHOUSE, A = ANCHORS; // A.name = [x, z, heading]: filled in when the street plan is built (world.js snapAnchors)
 export const PASSAGE = 6500;
 
 export const MISSIONS = [
   {
-    title: 'THE DEAD MAN WALKS', sub: 'El muerto camina', reward: 400, start: [S.x, S.z],
+    title: 'THE DEAD MAN WALKS', sub: 'El muerto camina', reward: 400, start: A.safe,
     brief: ["Havana, July 1970. According to the papers, Calvin Hale drowned off the Malecón three days ago.",
       "A dead man can't draw attention. A dead man can't eat, either.",
-      "Your contact has left a package in Vedado. Pick it up and bring it to Old Havana without anyone noticing you."],
+      "Your contact has left a package on the Prado, by the Capitolio. Pick it up and bring it to the Plaza de la Catedral without anyone noticing you."],
     setup: (g) => g.putOnFoot(S.x, S.z, Math.PI),
     steps: [
       { type: 'enterCar', text: 'Get in your car', hint: 'Walk to the car and press F' },
-      { type: 'goto', at: [-82, -40], r: 7, car: true, text: 'Pick up the package in Vedado', hint: 'Drive calmly — suspicion rises when people see you' },
-      { type: 'wait', at: [-82, -40], r: 8, time: 3, text: 'Collecting the package…', hint: 'Stay still' },
-      { type: 'goto', at: [226, -28], r: 7, car: true, text: 'Leave it at the dead drop in Habana Vieja', hint: 'Follow the red star' },
+      { type: 'goto', at: A.capitolio, r: 7, car: true, text: 'Pick up the package by the Capitolio', hint: 'Drive calmly — suspicion rises when people see you' },
+      { type: 'wait', at: A.capitolio, r: 8, time: 3, text: 'Collecting the package…', hint: 'Stay still' },
+      { type: 'goto', at: A.catedral, r: 7, car: true, text: 'Leave it at the dead drop by the cathedral', hint: 'Follow the red star' },
     ],
   },
   {
-    title: 'HARBOUR RUM', sub: 'Ron del puerto', reward: 700, start: [227, 95],
-    brief: ["Crates of unsealed rum are waiting in a harbour warehouse.", "The bottles are fragile. The police have a good nose. The buyer won't wait."],
-    setup: (g) => g.putInCar(227, 95, 0),
+    title: 'HARBOUR RUM', sub: 'Ron del puerto', reward: 700, start: A.plazaVieja,
+    brief: ["Crates of unsealed rum are waiting in a warehouse on the Avenida del Puerto.", "The bottles are fragile. The police have a good nose. The buyer in Chinatown won't wait."],
+    setup: (g) => g.putInCar(...A.plazaVieja),
     steps: [
-      { type: 'goto', at: [227, 150], r: 7, car: true, text: 'Drive to the harbour warehouse', hint: '' },
-      { type: 'wait', at: [227, 150], r: 8, time: 5, text: 'Loading the crates…', hint: 'Stay still', done: (g, m) => m.loadCargo(170) },
-      { type: 'goto', at: [-238, 63], r: 7, cargo: true, text: 'Deliver the rum in Vedado', hint: 'Every crash breaks bottles' },
+      { type: 'goto', at: A.almacen, r: 7, car: true, text: 'Drive to the harbour warehouse', hint: '' },
+      { type: 'wait', at: A.almacen, r: 8, time: 5, text: 'Loading the crates…', hint: 'Stay still', done: (g, m) => m.loadCargo(170) },
+      { type: 'goto', at: A.chinatown, r: 7, cargo: true, text: 'Deliver the rum in Chinatown', hint: 'Every crash breaks bottles' },
     ],
   },
   {
-    title: 'THE SHADOW', sub: 'La sombra', reward: 600, start: [161, -75.5],
+    title: 'THE SHADOW', sub: 'La sombra', reward: 600, start: A.plazaVieja,
     brief: ["A courier leaves the Plaza with an envelope that isn't his.", "Follow him to his destination. Get too close and he'll see you. Fall behind and you'll lose him."],
-    setup: (g) => g.putInCar(161, -75.5, Math.PI / 2),
+    setup: (g) => g.putInCar(...A.plazaVieja),
     steps: [
-      { type: 'follow', from: [174, -41], to: [174, -67], goals: [[174, -223], [-30, -223], [-30, 37], [-134, 37]], min: 10, max: 75,
+      { type: 'follow', from: A.catedral, to: A.plazaArmas, goals: [A.punta, A.capitolio, A.chinatown, A.neptuno], min: 10, max: 75,
         text: 'Tail the black car', hint: 'Not too close, not too far' },
     ],
   },
   {
-    title: 'THE POSTMAN', sub: 'El cartero', reward: 700, start: [94.25, -125], time: 160,
+    title: 'THE POSTMAN', sub: 'El cartero', reward: 700, start: A.plazaArmas, time: 160,
     brief: ["Three envelopes, three addresses, one clock.", "Nobody should remember your face. Nobody should remember your car."],
-    setup: (g) => g.putInCar(94.25, -125, 0),
+    setup: (g) => g.putInCar(...A.plazaArmas),
     steps: [
-      { type: 'goto', at: [122, -184], r: 6, car: true, text: 'First drop: north Habana Vieja', hint: '' },
-      { type: 'wait', at: [122, -184], r: 7, time: 2, text: 'Delivering…', hint: 'Stay still' },
-      { type: 'goto', at: [252, -106], r: 6, car: true, text: 'Second drop: by the harbour', hint: '' },
-      { type: 'wait', at: [252, -106], r: 7, time: 2, text: 'Delivering…', hint: 'Stay still' },
-      { type: 'goto', at: [104, 120], r: 6, car: true, text: 'Third drop: Cerro', hint: '' },
-      { type: 'wait', at: [104, 120], r: 7, time: 2, text: 'Delivering…', hint: 'Stay still' },
+      { type: 'goto', at: A.catedral, r: 6, car: true, text: 'First drop: the cathedral', hint: '' },
+      { type: 'wait', at: A.catedral, r: 7, time: 2, text: 'Delivering…', hint: 'Stay still' },
+      { type: 'goto', at: A.muelle, r: 6, car: true, text: 'Second drop: by the harbour', hint: '' },
+      { type: 'wait', at: A.muelle, r: 7, time: 2, text: 'Delivering…', hint: 'Stay still' },
+      { type: 'goto', at: A.fraternidad, r: 6, car: true, text: 'Third drop: Parque de la Fraternidad', hint: '' },
+      { type: 'wait', at: A.fraternidad, r: 7, time: 2, text: 'Delivering…', hint: 'Stay still' },
     ],
   },
   {
-    title: 'SHIFT CHANGE', sub: 'Cambio de turno', reward: 1100, start: [-32.75, 10],
-    brief: ["Warehouse No. 7 in Cerro changes guards at six.", "You have eight seconds to load. Then the alarm goes off: disappear and get home."],
-    setup: (g) => g.putInCar(-32.75, 10, 0),
+    title: 'SHIFT CHANGE', sub: 'Cambio de turno', reward: 1100, start: A.neptuno,
+    brief: ["Warehouse No. 7 on the harbour changes guards at six.", "You have eight seconds to load. Then the alarm goes off: disappear and get home."],
+    setup: (g) => g.putInCar(...A.neptuno),
     steps: [
-      { type: 'goto', at: [140, 160], r: 7, car: true, text: 'Drive to warehouse No. 7 in Cerro', hint: '' },
-      { type: 'wait', at: [140, 160], r: 8, time: 8, text: 'Loading during the shift change…', hint: 'Stay still',
+      { type: 'goto', at: A.almacen, r: 7, car: true, text: 'Drive to warehouse No. 7 on the harbour', hint: '' },
+      { type: 'wait', at: A.almacen, r: 8, time: 8, text: 'Loading during the shift change…', hint: 'Stay still',
         done: (g, m) => { m.loadCargo(240, false); g.susp.value = 85; g.hud.toast('ALARM!', 'The police are looking for you', true); } },
       { type: 'escape', below: 25, text: 'Lose the police', hint: 'Lose all your wanted stars' },
-      { type: 'goto', at: [S.carX, S.carZ - 4], r: 7, cargo: true, text: 'Get back to the safehouse', hint: '' },
+      { type: 'goto', at: A.safe, r: 7, cargo: true, text: 'Get back to the safehouse', hint: '' },
     ],
   },
   {
-    title: 'PAPERS', sub: 'Papeles', reward: 800, start: [-60, -227], maxSuspicion: 50,
-    brief: ["A photographer in Vedado makes passports that don't exist.", "Collect them and bring them to Habana Vieja. If anyone gets suspicious, the deal is off."],
-    setup: (g) => g.putInCar(-60, -227, -Math.PI / 2),
+    title: 'PAPERS', sub: 'Papeles', reward: 800, start: A.malecon1, maxSuspicion: 50,
+    brief: ["A photographer in Chinatown makes passports that don't exist.", "Collect them and bring them to Plaza Vieja. If anyone gets suspicious, the deal is off."],
+    setup: (g) => g.putInCar(...A.malecon1),
     steps: [
-      { type: 'goto', at: [-240.4, -150], r: 7, car: true, text: 'Collect the papers in Vedado', hint: 'Mission fails at 2 wanted stars' },
-      { type: 'wait', at: [-240.4, -150], r: 8, time: 3, text: 'Waiting for the photographer…', hint: 'Stay still' },
-      { type: 'goto', at: [198, 46], r: 7, car: true, text: 'Deliver them to Habana Vieja', hint: 'Mission fails at 2 wanted stars' },
+      { type: 'goto', at: A.chinatown, r: 7, car: true, text: 'Collect the papers in Chinatown', hint: 'Mission fails at 2 wanted stars' },
+      { type: 'wait', at: A.chinatown, r: 8, time: 3, text: 'Waiting for the photographer…', hint: 'Stay still' },
+      { type: 'goto', at: A.plazaVieja, r: 7, car: true, text: 'Deliver them to Plaza Vieja', hint: 'Mission fails at 2 wanted stars' },
     ],
   },
   {
-    title: 'THE LAUNCH', sub: 'La lancha', reward: 900, start: [-287, -195],
-    brief: ["At dusk, a launch leaves something on the western rocks.", "Nobody asks what's in the crates. Get them to the harbour before somebody does."],
-    setup: (g) => g.putInCar(-287, -195, Math.PI),
+    title: 'THE LAUNCH', sub: 'La lancha', reward: 900, start: A.malecon0,
+    brief: ["At dusk, a launch leaves something on the Malecón rocks.", "Nobody asks what's in the crates. Get them to the harbour before somebody does."],
+    setup: (g) => g.putInCar(...A.malecon0),
     steps: [
-      { type: 'wait', at: [-287, -205], r: 8, time: 4, text: 'Loading from the boat…', hint: 'Stay still', done: (g, m) => m.loadCargo(180, false) },
-      { type: 'goto', at: [227, 215], r: 7, cargo: true, text: 'Take the crates to the harbour', hint: 'Hot cargo: police notice you faster' },
+      { type: 'wait', at: A.malecon0, r: 8, time: 4, text: 'Loading from the boat…', hint: 'Stay still', done: (g, m) => m.loadCargo(180, false) },
+      { type: 'goto', at: A.almacen, r: 7, cargo: true, text: 'Take the crates to the harbour', hint: 'Hot cargo: police notice you faster' },
     ],
   },
   {
-    title: 'THE LAST BOAT', sub: 'El último barco', reward: 1300, start: [S.x, S.z], floor: 30, final: true,
-    brief: ["The whole city is looking for you without knowing your name.", "Collect your papers in Vedado and reach the ferry before it casts off. There won't be another."],
+    title: 'THE LAST BOAT', sub: 'El último barco', reward: 1300, start: A.safe, floor: 30, final: true,
+    brief: ["The whole city is looking for you without knowing your name.", "Collect your papers in Chinatown and reach the ferry before it casts off. There won't be another."],
     setup: (g) => g.putInCar(S.carX, S.carZ, S.carH),
     steps: [
-      { type: 'goto', at: [-187.75, -95], r: 7, car: true, text: 'Collect your papers in Vedado', hint: 'The city is on alert' },
-      { type: 'wait', at: [-187.75, -95], r: 8, time: 3, text: 'Collecting…', hint: 'Stay still', done: (g, m) => m.startTimer(160) },
-      { type: 'goto', at: [325, 150], r: 9, car: true, text: 'Reach the ferry at the pier', hint: 'East side of the harbour' },
+      { type: 'goto', at: A.chinatown, r: 7, car: true, text: 'Collect your papers in Chinatown', hint: 'The city is on alert' },
+      { type: 'wait', at: A.chinatown, r: 8, time: 3, text: 'Collecting…', hint: 'Stay still', done: (g, m) => m.startTimer(160) },
+      { type: 'goto', at: A.ferry, r: 9, car: true, text: 'Reach the ferry at the pier', hint: 'The Terminal de Ferris, east side of the harbour' },
     ],
   },
 ];
-
 export const FAILS = {
   arrest: ['ARRESTED', 'The police stopped you.'],
   time: ['OUT OF TIME', 'You were too slow.'],
@@ -140,8 +140,8 @@ export class MissionRunner {
     this.waitT = 0; this.closeT = 0; this.farT = 0;
     if (s.type === 'follow') {
       const g = this.g, gr = g.graph;
-      this.courier = g.spawnAI({ model: 'sedan', colors: ['#1c1c1c', '#2b2b2b'], cruise: 12, from: gr.nearest(...s.from), to: gr.nearest(...s.to), t: 0.3 });
-      const ai = this.courier.ai; ai.goals = s.goals.slice(1).map((p) => gr.nearest(...p)); ai.setGoal(gr.nearest(...s.goals[0])); ai.stopAtGoal = true; ai.waitT = 3;
+      this.courier = g.spawnAI({ model: 'sedan', colors: ['#1c1c1c', '#2b2b2b'], cruise: 12, from: gr.nearest(s.from[0], s.from[1]), to: gr.nodes[gr.nearest(s.from[0], s.from[1])].adj[0].to, t: 0.3 });
+      const ai = this.courier.ai; ai.goals = s.goals.slice(1).map((p) => gr.nearest(p[0], p[1])); ai.setGoal(gr.nearest(s.goals[0][0], s.goals[0][1])); ai.stopAtGoal = true; ai.waitT = 3;
     }
     this.g.hud.objective(s.text, s.hint);
   }
