@@ -11,7 +11,7 @@ export const DISTRICTS = [
     id: 'vedado', name: 'VEDADO', style: 'vedado',
     xs: [L(-290, 12), L(-238, 11), L(-186, 11), L(-134, 11), L(-82, 11)],
     zs: [L(-223, 16), L(-171, 11), L(-119, 11), L(-67, 11), L(-15, 11), L(37, 11), L(89, 11), L(141, 11), L(193, 11), L(250, 12)],
-    special: { '2,7': 'monument', '3,7': 'plaza', '2,8': 'plaza', '3,8': 'plaza', '2,1': 'tower', '1,4': 'park', '3,3': 'park', '0,6': 'park' },
+    special: { '2,7': 'monument', '3,7': 'ministry', '2,8': 'plaza', '3,8': 'plaza', '2,1': 'tower', '3,1': 'focsa', '3,0': 'nacional', '1,4': 'park', '3,3': 'park', '0,6': 'park' },
   },
   {
     id: 'habana', name: 'CENTRO HABANA', style: 'habana',
@@ -24,13 +24,13 @@ export const DISTRICTS = [
     id: 'vieja', name: 'HABANA VIEJA', style: 'vieja',
     xs: [L(70, 18), L(96), L(122), L(148), L(174), L(200), L(226), L(252), L(284, 12)],
     zs: [L(-223, 16), L(-197), L(-171), L(-145), L(-119), L(-93), L(-67), L(-41), L(-15), L(11), L(36), L(60, 16)],
-    special: { '3,5': 'plaza', '4,1': 'cathedral', '0,10': 'park' },
+    special: { '3,5': 'plaza', '4,1': 'cathedral', '0,10': 'park', '6,1': 'park', '7,0': 'fuerza', '1,7': 'bacardi' },
   },
   {
     id: 'centro', name: 'CERRO', style: 'centro',
     xs: [L(70, 18), L(104, 8), L(140, 8), L(176, 10)],
     zs: [L(60, 16), L(100, 8), L(140, 8), L(180, 8), L(220, 8), L(250, 12)],
-    special: { '1,2': 'warehouse', '0,0': 'capitol' },
+    special: { '1,2': 'warehouse', '0,0': 'capitol', '0,1': 'teatro' },
   },
   {
     id: 'puerto', name: 'HARBOUR', style: 'puerto',
@@ -135,7 +135,7 @@ export function computeBlocks() {
         const a = d.xs[i], b = d.xs[i + 1], c = d.zs[j], e = d.zs[j + 1];
         blocks.push({
           x0: a.p + a.w / 2, x1: b.p - b.w / 2, z0: c.p + c.w / 2, z1: e.p - e.w / 2,
-          style: d.style, kind: d.special[`${i},${j}`] || 'normal', rw: { w: a.w, e: b.w, n: c.w, s: e.w },
+          style: d.style, kind: d.special[`${i},${j}`] || 'normal', rw: { w: a.w, e: b.w, n: c.w, s: e.w }, id: `${d.id}:${i},${j}`,
         });
       }
   // Malecón promenade between the road and the sea wall, in walkable segments.
