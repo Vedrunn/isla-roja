@@ -818,10 +818,7 @@ export function buildCity(scene, grid, graph) {
     }
     solid(x0 + 1.5, z0 + 14, x1 - 1.5, z1 - 3, 3, 3.6, '#5a4a3a', false);
   }
-  grid.add({ x0: -330, z0: -240, x1: -310, z1: 290, h: 30, small: true });
-  grid.add({ x0: -330, z0: 260, x1: 300, z1: 290, h: 30, small: true });
-  for (let x = -305; x < 290; x += 7) inst.tree.push([x, 259 + r() * 2, 1 + r() * 0.5]);
-  for (let z = -220; z < 258; z += 7) inst.tree.push([-304 - r() * 3, z, 1 + r() * 0.5]);
+  // the western and southern edges are open: see outskirts.js
 
   // -------------------------------------------------- merged meshes
   const add = (geos, material, cast = true) => {
