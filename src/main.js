@@ -13,6 +13,7 @@ import { HUD } from './hud.js';
 import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
+import { Combat } from './combat.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -52,6 +53,7 @@ G.player = new Player(scene);
 G.peds = new Pedestrians(scene, city.blocks, grid, 70);
 G.hud = new HUD(city);
 G.missions = new MissionRunner(G);
+G.combat = new Combat(G, camera);
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = localStorage.getItem('islaRoja.auto') !== '1';
 G.playerCar.owned = true;
@@ -132,7 +134,7 @@ G.putOnFoot = (x, z, h) => {
   const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.combat.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
@@ -172,10 +174,10 @@ G.missionEnded = (m, win, reason) => {
   setState('result');
 };
 
-function arrested() {
+function arrested(reason = 'arrest') {
   const m = G.missions.active;
-  if (m) { G.missions.end(false, 'arrest'); return; }
-  G.missionEnded(null, false, 'arrest');
+  if (m) { G.missions.end(false, reason); return; }
+  G.missionEnded(null, false, reason);
 }
 function afterResult(retry) {
   const m = G.lastMission;
@@ -208,7 +210,7 @@ function toggleCar() {
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
   } else if (!best.owned) report(14, 'BROKE INTO A CAR', '', wf);
   best.owned = true; best.driver = 'player'; best.auto = !G.manual; best.gear = 1; p.inCar = best; p.sync();
-  G.hud.toast(best.spec.label, G.manual ? 'Manual: E shift up · Q shift down · T automatic' : 'Automatic · T for manual');
+  G.hud.toast(best.spec.label, G.manual ? 'Manual: E shift up · Q shift down · S brake / reverse' : 'Automatic · T for manual');
 }
 
 function report(amount, es, en, wf) {
@@ -225,6 +227,7 @@ let recycleT = 0;
 function updatePlay(dt) {
   const p = G.player, I = Input;
   if (I.pressed('Escape') || I.pressed('KeyP')) return setState('pause');
+  dt *= G.combat.controls(dt, I); // the weapon wheel slows time
   if (I.pressed('KeyM')) { G.hud.drawBigMap($('bigmap-canvas'), G); return setState('bigmap'); }
   if (I.pressed('KeyC')) G.rig.far = !G.rig.far;
   if (I.pressed('KeyK')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
@@ -233,7 +236,7 @@ function updatePlay(dt) {
   if (I.pressed('KeyT')) {
     G.manual = !G.manual; localStorage.setItem('islaRoja.auto', G.manual ? '0' : '1');
     if (p.inCar) { p.inCar.auto = !G.manual; if (p.inCar.gear === 0) p.inCar.gear = 1; }
-    G.hud.toast(G.manual ? 'MANUAL GEARBOX' : 'AUTOMATIC GEARBOX', G.manual ? 'E shift up · Q shift down' : 'S reverses when stopped');
+    G.hud.toast(G.manual ? 'MANUAL GEARBOX' : 'AUTOMATIC GEARBOX', G.manual ? 'E shift up · Q shift down · S brake / reverse' : 'S brakes, then reverses');
   }
   if (p.inCar && G.manual) {
     const why = I.pressed('KeyE') ? p.inCar.shiftUp() : I.pressed('KeyQ') ? p.inCar.shiftDown() : null;
@@ -242,14 +245,15 @@ function updatePlay(dt) {
   }
 
   G.rig.free = !!document.pointerLockElement;
-  const mouse = I.mouse(); G.rig.orbit(mouse.x, mouse.y);
+  const mouse = I.mouse(), look = G.combat.lookScale; G.rig.orbit(mouse.x * look, mouse.y * look);
   
   const car = p.inCar;
   if (car) {
     car.setControls(I.any('KeyW', 'ArrowUp') ? 1 : 0, I.any('KeyS', 'ArrowDown') ? 1 : 0,
       (I.any('KeyA', 'ArrowLeft') ? 1 : 0) - (I.any('KeyD', 'ArrowRight') ? 1 : 0), I.down('Space'), dt);
   }
-  const world = { cars: G.cars, peds: G.peds.list, playerOnFoot: car ? null : p };
+  const onFoot = G.combat.officers.list.filter((o) => o.mode !== 'down'); // traffic brakes for officers too
+  const world = { cars: G.cars, peds: G.peds.list.concat(onFoot), playerOnFoot: car ? null : p };
   for (const ai of G.ais) ai.update(dt, world);
 
   for (const c of G.cars) c.impact = 0;
@@ -264,6 +268,7 @@ function updatePlay(dt) {
   const P = G.playerPos();
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
   G.copInfo = G.police.update(dt, G, P);
+  G.combat.update(dt, P);
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
   for (const hit of hits) if (hit.car === car) report(45, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf));
@@ -281,7 +286,8 @@ function updatePlay(dt) {
     onSidewalk: !!(car && city.sidewalks.pointIn(car.x, car.z)),
     pedsNear, copsSeeing: G.copInfo.seeing, nearestCop: G.copInfo.nearest,
   });
-  if (G.copInfo.arrested) return arrested();
+  if (G.combat.health <= 0) return arrested('killed');
+  if (G.copInfo.arrested && !G.combat.armed) return arrested(); // no arrest while a gun is drawn
 
   // keep traffic and patrols around the player
   recycleT -= dt;
@@ -306,7 +312,11 @@ function updatePlay(dt) {
   G.missions.update(dt);
 
   G.hud.districtName = districtAt(P.x, P.z);
-  G.rig.update(dt, { x: P.x, z: P.z, heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0 }, grid);
+  G.rig.update(dt, {
+    x: P.x, z: P.z, heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
+    lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: !car && G.combat.armed, zoom: G.combat.zoom,
+  }, grid);
+  G.combat.shoot(dt, I);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
   G.hud.update(G, dt);
 }
