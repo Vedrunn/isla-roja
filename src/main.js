@@ -14,6 +14,8 @@ import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
 import { Combat } from './combat.js';
+import { buildOutskirts } from './outskirts.js';
+import { Hideouts, HIDEOUTS } from './hideouts.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -42,6 +44,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 const grid = new Grid(16);
 const graph = new RoadGraph();
 const city = buildCity(scene, grid, graph);
+buildOutskirts(scene, grid, graph, city);
 const G = {
   scene, grid, city, graph, input: Input,
   cars: [], ais: [], state: 'title',
@@ -54,6 +57,7 @@ G.peds = new Pedestrians(scene, city.blocks, grid, 70);
 G.hud = new HUD(city);
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
+G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = localStorage.getItem('islaRoja.auto') !== '1';
 G.playerCar.owned = true;
@@ -108,8 +112,8 @@ function spawnTraffic(px, pz, min, max, police = false) {
 
 // Parked cars along the kerbs of the wide streets.
 {
-  const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
-  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'soviet', 'soviet', 'compact', 'pickup', 'jeep'];
+  const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => !N[a].rural && !N[b].rural && G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
+  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle'];
   for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
     let [a, b] = wide[(Math.random() * wide.length) | 0];
     if (Math.random() < 0.5) [a, b] = [b, a];
@@ -267,6 +271,7 @@ function updatePlay(dt) {
 
   const P = G.playerPos();
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
+  G.hidden = G.hideouts.check(P);
   G.copInfo = G.police.update(dt, G, P);
   G.combat.update(dt, P);
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
@@ -282,10 +287,12 @@ function updatePlay(dt) {
   }
 
   G.susp.update(dt, {
-    inCar: !!car, speed: P.speed, slip: car ? car.slip : 0,
+    inCar: !!car, slip: car ? car.slip : 0,
+    speed: P.x < -312 || P.z > 262 ? Math.min(P.speed, 20) : P.speed, // nobody minds speed out on the highway
     onSidewalk: !!(car && city.sidewalks.pointIn(car.x, car.z)),
     pedsNear, copsSeeing: G.copInfo.seeing, nearestCop: G.copInfo.nearest,
   });
+  G.hideouts.cool(dt);
   if (G.combat.health <= 0) return arrested('killed');
   if (G.copInfo.arrested && !G.combat.armed) return arrested(); // no arrest while a gun is drawn
 
@@ -301,7 +308,7 @@ function updatePlay(dt) {
     }
     const civ = G.ais.filter((a) => a.car.traffic && !a.car.police).length;
     if (civ < 32) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
-    if (G.police.cops.length < (G.missions.active?.floor ? 8 : 5)) spawnTraffic(P.x, P.z, 100, 220, true);
+    if (G.police.cops.length < (G.missions.active?.floor ? 4 : 2)) spawnTraffic(P.x, P.z, 100, 220, true);
   }
 
   // prompts
@@ -327,7 +334,7 @@ function startGame(fresh) {
   G.susp.reset();
   G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
   for (let i = 0; i < 20; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 25, 160);
-  for (let i = 0; i < 5; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 100, 230, true);
+  for (let i = 0; i < 2; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 100, 230, true);
   setState('play');
   G.hud.toast('HAVANA · 1970', 'Find the gold star and press E to start', false);
 }
