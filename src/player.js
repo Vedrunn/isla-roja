@@ -1,7 +1,7 @@
 // On-foot Calvin: camera-relative WASD (the mouse aims the camera), collides with buildings and cars.
 import * as THREE from 'three';
 import { circleContacts } from './world.js';
-import { angleWrap } from './util.js';
+import { angleWrap, damp } from './util.js';
 
 const tmp = [];
 export class Player {
@@ -17,6 +17,9 @@ export class Player {
     add(0.3, 0.3, 0.3, 0, 1.72, 0, m('#d8a47e'));          // head
     add(0.5, 0.05, 0.5, 0, 1.9, 0, m('#e6d7a8'));          // hat brim
     add(0.3, 0.16, 0.3, 0, 1.98, 0, m('#e6d7a8'));
+    this.y = 0; this.vy = 0; this.crouching = false; this.crouch = 0; this.aiming = false;
+    this.upper = g.children.filter((c) => c !== this.legL && c !== this.legR); // lowered when crouching
+    for (const u of this.upper) u.userData.y = u.position.y;
     scene.add(g);
   }
   update(dt, input, grid, cars, rig) {
@@ -24,8 +27,14 @@ export class Player {
     const fwd = (input.any('KeyW', 'ArrowUp') ? 1 : 0) - (input.any('KeyS', 'ArrowDown') ? 1 : 0);
     const moving = side !== 0 || fwd !== 0;
     const dir = rig.yaw + Math.atan2(side, fwd); // keys move relative to the camera; only the mouse turns it
-    if (moving) this.heading += angleWrap(dir - this.heading) * (1 - Math.exp(-12 * dt));
-    this.speed = moving ? (input.down('ShiftLeft') || input.down('ShiftRight') ? 5.6 : 2.5) : 0;
+    const run = input.down('ShiftLeft') || input.down('ShiftRight');
+    if (input.pressed('ControlLeft') || input.pressed('ControlRight')) this.crouching = !this.crouching;
+    if (run && moving) this.crouching = false;
+    if (input.pressed('Space') && this.y === 0) { this.vy = 4.8; this.crouching = false; }
+    if (this.y > 0 || this.vy > 0) { this.vy -= 13 * dt; this.y = Math.max(0, this.y + this.vy * dt); if (this.y === 0) this.vy = 0; }
+    const face = this.aiming ? rig.yaw : dir; // an armed player faces where the camera looks
+    if (moving || this.aiming) this.heading += angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt));
+    this.speed = !moving ? 0 : this.crouching ? 1.4 : this.aiming ? 2.4 : run ? 5.6 : 2.5;
     this.x += Math.sin(dir) * this.speed * dt;
     this.z += Math.cos(dir) * this.speed * dt;
     for (const c of circleContacts(grid, this.x, this.z, 0.35, tmp)) { this.x += c.nx * c.pen; this.z += c.nz * c.pen; }
@@ -39,8 +48,19 @@ export class Player {
     }
     this.phase += Math.abs(this.speed) * dt * 3;
     const swing = Math.abs(this.speed) > 0.1 ? Math.sin(this.phase) * 0.6 : 0;
-    this.legL.rotation.x = swing; this.legR.rotation.x = -swing;
+    const air = this.y > 0.05;
+    this.legL.rotation.x = air ? -0.75 : swing; this.legR.rotation.x = air ? 0.35 : -swing;
+    this.crouch = damp(this.crouch, this.crouching ? 1 : 0, 14, dt);
+    this.pose();
     this.sync();
   }
-  sync() { this.mesh.position.set(this.x, 0, this.z); this.mesh.rotation.y = this.heading; this.mesh.visible = !this.inCar; }
+  pose() {
+    const drop = this.crouch * 0.36;
+    for (const leg of [this.legL, this.legR]) { leg.position.y = 0.85 - drop; leg.scale.y = 1 - drop / 0.85; }
+    for (const u of this.upper) u.position.y = u.userData.y - drop;
+  }
+  sync() {
+    if (this.inCar) { this.y = 0; this.vy = 0; this.crouching = false; this.crouch = 0; this.aiming = false; this.pose(); }
+    this.mesh.position.set(this.x, this.y, this.z); this.mesh.rotation.y = this.heading; this.mesh.visible = !this.inCar;
+  }
 }
