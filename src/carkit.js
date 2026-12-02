@@ -18,10 +18,11 @@ function reflection() {
   return t;
 }
 
-let env = null, common = null;
+let env = null, common = null, sceneEnv = false;
+const reflective = new Set(); // every material that reflects env
 function shared() {
   if (common) return common;
-  env = reflection();
+  env = sceneEnv ? null : reflection();
   common = [ // draw groups 2..6
     std({ vertexColors: true, roughness: 0.55, metalness: 0.05, envMap: env, envMapIntensity: 0.1 }),
     std({ vertexColors: true, roughness: 0.16, metalness: 0.95, envMap: env, envMapIntensity: 1.15 }),
@@ -30,6 +31,14 @@ function shared() {
     std({ vertexColors: true, roughness: 0.2, metalness: 0.2, emissive: '#ff2020', emissiveIntensity: 0.35 }),
   ];
   return common;
+}
+
+/** The world has a real environment map now (sky.js sets scene.environment): the cars reflect the sky itself, not the painted gradient.
+ *  A material with no envMap of its own takes scene.environment at scene.environmentIntensity, so day and night take care of themselves. */
+export function useSceneEnv() {
+  if (sceneEnv) return;
+  sceneEnv = true; env = null;
+  for (const m of [...(common || []).slice(0, 3), ...reflective, ...twins.map((t) => t[1])]) if (m.envMap) { m.envMap = null; m.needsUpdate = true; }
 }
 
 /** After dark: brighter headlights and tail lamps, and the chrome stops reflecting a daytime sky. k is 0 by day, 1 at night. */
@@ -42,7 +51,7 @@ export function setKitGlow(k) {
 
 const cache = (map, key, make) => { if (!map.has(key)) map.set(key, make()); return map.get(key); };
 const paints = new Map(), pictures = new Map(), plates = new Map(), geometry = new Map();
-const paint = (color) => cache(paints, color, () => std({ color, roughness: 0.42, metalness: 0.05, envMap: env, envMapIntensity: 0.12 }));
+const paint = (color) => cache(paints, color, () => { const m = std({ color, roughness: 0.42, metalness: 0.05, envMap: env, envMapIntensity: 0.12 }); reflective.add(m); return m; });
 
 function texture(t) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; }
 const picture = (url) => cache(pictures, url, () => std({ map: texture(new THREE.TextureLoader().load(url)), roughness: 0.5 }));
