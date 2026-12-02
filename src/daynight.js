@@ -10,7 +10,7 @@ import { setKitGlow } from './carkit.js';
 
 export const SUNRISE = 6, SUNSET = 20; // Havana in July: a long day
 export const START_HOUR = 9;
-const DAY_MINUTES = 48;
+const DAY_MINUTES = 30;                // (was 48: a day goes by about a third faster)
 const DEG = Math.PI / 180;
 const SOUTH = 0.35;                    // the sun crosses the sky a little to the south of overhead
 
