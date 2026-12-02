@@ -3,25 +3,16 @@
 // material u8, skin bones u8x4, skin weights u8x4. The material table gives the shader's surf / pat / colour2 for each material id.
 // This turns a file into the same vertex arrays person.js builds, so the people material and the 21-bone skeleton work unchanged.
 
-import { gripHands } from './handgrip.js';
-
 const SRGB = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; t[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); } return t; })();
 
 const files = new Map();
 
-/** Fetch and parse a .pbin once. Resolves { json, lods: [arrays per level] }. A name ending in .b64 is the same file gzipped and written as base64 text. */
+/** Fetch and parse a .pbin once. Resolves { json, lods: [arrays per level] }. */
 export function loadAsset(url) {
   if (files.has(url)) return files.get(url);
-  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return url.split('?')[0].endsWith('.b64') ? unpack(r) : r.arrayBuffer(); }).then(parse);
+  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).then(parse);
   files.set(url, p);
   return p;
-}
-
-async function unpack(r) {
-  const bin = atob(await r.text());                          // (atob skips the line breaks)
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
 function parse(buf) {
@@ -50,8 +41,7 @@ function parse(buf) {
     const index = n > 65535 ? new Uint32Array(L.tris * 3) : new Uint16Array(L.tris * 3);
     const i16 = new Uint16Array(buf.slice(f(o.index), f(o.index) + L.tris * 6));
     index.set(i16);
-    // (the hands are modelled open: close the fingers so they can hold a gun, or hang relaxed when empty)
-    return gripHands({ position, normal, color, color2, surf, pat, clip, skinIndex, skinWeight, index, count: n });
+    return { position, normal, color, color2, surf, pat, clip, skinIndex, skinWeight, index, count: n };
   });
   return { json, lods };
 }
