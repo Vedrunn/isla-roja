@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import { Input } from './input.js';
 import { Grid, RoadGraph, districtAt, buildLayout, snapAnchors, ANCHORS } from './world.js';
 import { buildCity } from './city.js';
+import { loadIsland } from './island.js';
+import { registerTowns } from './islandTowns.js';
+import { buildLandmarks } from './landmarks.js';
+import { ground } from './ground.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
 import { AIDriver, Pedestrians, Police } from './ai.js';
 import { Player } from './player.js';
@@ -35,7 +39,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#e6c79a');
 scene.fog = new THREE.Fog('#e6c79a', 90, 430);
-const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1500);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.25, 3500);
 scene.add(new THREE.HemisphereLight('#fff1d6', '#6b5a48', 1.1));
 const sun = new THREE.DirectionalLight('#ffd7a0', 2.6);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -46,17 +50,21 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
+const island = await loadIsland(); // the whole of Cuba around Havana: terrain, sea, highways (its ground decides where the towns may build)
+registerTowns(); // Trinidad, Santiago and the Havana suburbs join the street plan
 const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
 const graph = new RoadGraph(layout.segments);
-const city = buildCity(scene, grid, graph, layout);
+const city = buildCity(scene, grid, graph, layout, { island: true });
 buildHavana(scene, grid, graph, city); // the far shore of the harbour, La Punta, the names on the map
 snapAnchors(graph); // mission places and the safehouse go onto the nearest street
+island.build(scene, grid, graph, city); // after the anchors: the highways must not capture them
+buildLandmarks(scene, grid); // the stadium, the airport, Torre Iznaga, the basilica...
 { // the safehouse: the taxi waits in the lane, you start beside it
   const [ax, az, h] = ANCHORS.safe;
   Object.assign(SAFEHOUSE, { carX: ax, carZ: az, carH: h, x: ax - Math.cos(h) * 2.8, z: az + Math.sin(h) * 2.8 });
 }
 const G = {
-  scene, grid, city, graph, input: Input,
+  scene, grid, city, graph, island, input: Input,
   cars: [], ais: [], state: 'title',
   susp: new Suspicion(), police: new Police(), rig: new CameraRig(camera), sound: new Sound(),
   copInfo: { seeing: 0, nearest: Infinity, arrested: false },
@@ -64,8 +72,8 @@ const G = {
 };
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
-G.peds = new Pedestrians(scene, city.blocks, grid, 70);
-G.hud = new HUD(city);
+G.peds = new Pedestrians(scene, city.blocks.filter((b) => !b.district || ['vieja', 'centro'].includes(b.district) && b.cx > -450 && b.cx < 500 && b.cz < 340), grid, 70);
+G.hud = new HUD(city, island);
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 // refuges: the safehouse and the parks of the old town and Centro Habana
@@ -352,9 +360,9 @@ function updatePlay(dt) {
   G.missions.update(dt);
   G.places.update(dt);
 
-  G.hud.districtName = districtAt(P.x, P.z);
+  { const dn = districtAt(P.x, P.z), core = P.x > -450 && P.x < 500 && P.z > -400 && P.z < 340; G.hud.districtName = core || !(dn.startsWith('HAVANA') || dn.startsWith('STRAITS')) ? dn : island.placeName(P.x, P.z); }
   G.rig.update(dt, {
-    x: P.x, z: P.z, heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
+    x: P.x, z: P.z, ground: ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
     scope: G.combat.scopeFov,
   }, grid);
@@ -392,7 +400,7 @@ function advance(dt) {
     case 'play': updatePlay(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
     case 'pause': G.gfx.menuKeys(I); if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
-    case 'bigmap': if (I.pressed('KeyM') || I.pressed('Escape')) setState('play'); break;
+    case 'bigmap': if (I.pressed('KeyM') || I.pressed('Escape')) setState('play'); if (I.pressed('KeyT')) G.hud.toggleBig($('bigmap-canvas'), G); break;
     case 'brief':
       if (I.pressed('Enter')) { setState('play'); G.missions.begin(G.pendingMission); }
       if (I.pressed('Escape')) setState('play');
@@ -402,7 +410,9 @@ function advance(dt) {
   }
   const P = G.playerPos();
   G.gfx.light(P);
+  if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
   city.update(dt, camera);
+  island.update(camera, dt, scene.fog.far * 1.05, G.state === 'title' ? 12 : 5);
   G.gfx.render(dt);
   Input.endFrame();
 }

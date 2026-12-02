@@ -1,6 +1,7 @@
 // On-foot Calvin: camera-relative WASD (the mouse aims the camera), collides with buildings and cars.
 import * as THREE from 'three';
 import { circleContacts } from './world.js';
+import { ground } from './ground.js';
 import { angleWrap, damp } from './util.js';
 import { createHuman } from './humans.js';
 
@@ -26,8 +27,10 @@ export class Player {
     const face = this.aiming ? rig.yaw : dir; // an armed player faces where the camera looks
     if (moving || this.aiming) this.heading += angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt));
     this.speed = !moving ? 0 : this.crouching ? 1.4 : this.aiming ? 2.4 : run ? 5.6 : 2.5;
+    const ox = this.x, oz = this.z;
     this.x += Math.sin(dir) * this.speed * dt;
     this.z += Math.cos(dir) * this.speed * dt;
+    if (ground.blocked(this.x, this.z)) { this.x = ox; this.z = oz; } // no swimming
     this.moveSign = Math.cos(dir - this.heading) < -0.3 ? -1 : 1; // walking backwards while aiming
     for (const c of circleContacts(grid, this.x, this.z, 0.35, tmp)) { this.x += c.nx * c.pen; this.z += c.nz * c.pen; }
     for (const car of cars) {
@@ -43,6 +46,6 @@ export class Player {
   }
   sync() {
     if (this.inCar) { this.y = 0; this.vy = 0; this.crouching = false; this.crouch = 0; this.aiming = false; }
-    this.mesh.position.set(this.x, this.y, this.z); this.mesh.rotation.y = this.heading; this.mesh.visible = !this.inCar;
+    this.mesh.position.set(this.x, ground.y(this.x, this.z) + this.y, this.z); this.mesh.rotation.y = this.heading; this.mesh.visible = !this.inCar;
   }
 }

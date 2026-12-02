@@ -17,9 +17,19 @@ A driving-first action game in a browser tab, set in Havana in July 1970. Calvin
 | Tab (hold) or 1–7 | weapon wheel: fists, pistol, revolver, Tommy gun, shotgun, AK-47, sniper |
 | R | reload on foot · reset the car |
 | Enter | start a mission at the gold star |
-| C · M · K · F3 · Esc | camera distance · city map · mute · show FPS · pause and settings |
+| C · M · K · F3 · Esc | camera distance · map (island map in the country, Havana plan in the city; **T** swaps) · mute · show FPS · pause and settings |
 
 Hold the right mouse button with the sniper rifle for the scope; scroll to zoom. From a car you can shoot with the pistol, revolver or Tommy gun: just click.
+
+## The island
+
+Havana now sits on a whole island: **Cuba shrunk Leonida-style**, 11.4 km long, with the old map you know exactly where the Malecón and the bay are on it.
+
+- **Land:** the Sierra de Guaniguanico with the Viñales mogotes, the Escambray, the Sierra de Cubitas, the Sierra Maestra with Pico Turquino, the Baracoa range and El Yunque; the Zapata swamp, sugar and cattle plains, red nickel earth, Isla de Pinos and the keys of Cayo Coco; beaches along Varadero and the Bay of Pigs. Terrain is streamed in chunks from baked height and colour maps (`assets/island/`).
+- **Cities:** Havana (the old map plus Vedado, Miramar, Cerro and 10 de Octubre), **Trinidad** (low colonial town, cobbles, red tile) and **Santiago de Cuba**.
+- **Roads:** the Autopista Nacional, Carretera Central, Vía Blanca (through the harbour tunnel from La Punta), Circuito Sur, Carretera Oriental and La Farola. They are cut into the land, climb with a 10 % grade limit, and traffic and police drive them.
+- **Landmarks:** the Estadio Latinoamericano, Plaza de la Revolución, Hotel Nacional, FOCSA, the airport, the Hershey mill, Varadero, the Zapata crocodile, Playa Girón, Torre Iznaga, Presidio Modelo, Pico Turquino, the Granma, Moncada, the Basílica del Cobre, Gran Piedra, Guantánamo Bay, Cayo Coco and a Camagüey ranch.
+- **Maps:** **M** shows the island map from out in the country and the Havana street plan from inside the city; **T** swaps them.
 
 ## The game
 

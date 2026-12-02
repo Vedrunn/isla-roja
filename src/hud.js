@@ -2,6 +2,7 @@
 import { BOUNDS } from './world.js';
 import { MAP_TINT } from './city.js';
 import { ROMAN } from './util.js';
+import { OX, OZ, GW, GH, SCALE, K, MARKS } from './islandData.js';
 
 const $ = (id) => document.getElementById(id);
 const MS = 1.5; // map canvas px per metre
@@ -9,7 +10,8 @@ const MS = 1.5; // map canvas px per metre
 const PLAN = { x0: -440, x1: 480, z0: -380, z1: 320, turn: 0 }; // north is up, as on the map of Havana the plan follows
 
 export class HUD {
-  constructor(city) {
+  constructor(city, island) {
+    this.island = island || null;
     this.el = {
       hud: $('hud'), tier: $('susp-tier'), tierEn: $('susp-en'), fill: $('susp-fill'), susp: $('suspicion'),
       card: $('mission-card'), num: $('mc-num'), title: $('mc-title'), obj: $('mc-obj'), objEn: $('mc-obj-en'),
@@ -27,7 +29,7 @@ export class HUD {
       const r = cv.getBoundingClientRect(), [x, z] = this.inv((e.clientX - r.left) * (cv.width / r.width), (e.clientY - r.top) * (cv.height / r.height));
       const i = this.marks.findIndex((m) => Math.hypot(m.x - x, m.z - z) < 14 / this.bigK);
       if (i >= 0) this.marks.splice(i, 1); else if (this.marks.length < 8) this.marks.push({ x, z });
-      this.drawBigMap(cv, this.lastG);
+      this.toggleBig(cv, this.lastG, this.bigMode || 'city');
     });
     const keys = document.querySelector('#bigmap .keys'); if (keys) keys.innerHTML += ' &nbsp; <b>CLICK</b> place / remove a mark';
   }
@@ -37,9 +39,11 @@ export class HUD {
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
     const X = (x) => (x - BOUNDS.minX + 30) * MS, Z = (z) => (z - BOUNDS.minZ + 30) * MS;
     // sea with engraved hatching
-    g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
-    g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
-    for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    if (!this.island) {
+      g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
+      g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
+      for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    }
     city.extras?.paint(g, X, Z, MS); // far shore, river, La Punta
     // land, then every street as a cream ribbon with a thin outline, then the blocks
     g.lineCap = 'butt';
@@ -100,6 +104,59 @@ export class HUD {
     }
   }
 
+  /** The island under the minimap: the baked terrain with the highways drawn over it (Havana's own plan is laid on top). */
+  drawIslandMini(ctx, P, phi, m, R) {
+    if (!this.islandBase) { // the terrain colours under a thin cream veil, like a printed map
+      const c = document.createElement('canvas'); c.width = GW; c.height = GH; const g = c.getContext('2d');
+      g.drawImage(this.island.colorImg, 0, 0); g.fillStyle = 'rgba(246,238,216,.2)'; g.fillRect(0, 0, GW, GH); this.islandBase = c;
+    }
+    ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m, m);
+    ctx.drawImage(this.islandBase, OX - P.x, OZ - P.z, GW * SCALE, GH * SCALE);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const pass of [0, 1]) {
+      ctx.strokeStyle = pass ? '#f6eed8' : 'rgba(60,45,30,.65)';
+      for (const r of this.island.roads) {
+        ctx.lineWidth = r.w + (pass ? 0 : 3); ctx.beginPath(); let on = false;
+        for (let i = 0; i < r.pts.length; i += 2) {
+          const p = r.pts[i], dx = p[0] - P.x, dz = p[1] - P.z;
+          if (Math.abs(dx) > 200 || Math.abs(dz) > 200) { on = false; continue; }
+          if (on) ctx.lineTo(dx, dz); else { ctx.moveTo(dx, dz); on = true; }
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    const cos = Math.cos(phi), sin = Math.sin(phi), CAT = { red: '#c8102e', gold: '#d99a14', teal: '#0d8f93' };
+    for (const [, kp, , cat] of MARKS) {
+      const [wx, wz] = K(...kp), dx = (wx - P.x) * m, dz = (wz - P.z) * m, x = R + dx * cos - dz * sin, y = R + dx * sin + dz * cos;
+      if (Math.hypot(x - R, y - R) > R - 8) continue;
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); ctx.fillStyle = CAT[cat]; ctx.beginPath(); ctx.arc(x, y, 4.3, 0, 7); ctx.fill();
+    }
+  }
+
+  /** Whole-island map (M, then T for the Havana street plan): the printed map, with the player on it. */
+  drawBigIsland(canvas, g) {
+    const W = (canvas.width = innerWidth * 0.86), H = (canvas.height = Math.min(innerHeight * 0.8, (innerWidth * 0.86 * GH) / GW)), ctx = canvas.getContext('2d');
+    const k = Math.min(W / (GW * SCALE), H / (GH * SCALE)), ox = (W - GW * SCALE * k) / 2, oy = (H - GH * SCALE * k) / 2;
+    ctx.fillStyle = '#0d4f94'; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(this.island.mapImg, ox, oy, GW * SCALE * k, GH * SCALE * k);
+    const to = (x, z) => [ox + (x - OX) * k, oy + (z - OZ) * k];
+    this.lastG = g; this.bigK = k; this.inv = (sx, sy) => [OX + (sx - ox) / k, OZ + (sy - oy) / k];
+    const tg = g.missions.target;
+    if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 11); ctx.fill(); ctx.stroke(); }
+    const P = g.playerPos(), [px, py] = to(P.x, P.z);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI - P.heading);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    this.marks.forEach((m, i) => { const [x, y] = to(m.x, m.z); pin(ctx, x, y, i + 1, 1.3); });
+  }
+
+  /** M opens the island map from out in the country, the Havana street plan from inside the city; T swaps them. */
+  toggleBig(canvas, g, mode) {
+    this.bigMode = mode || (this.bigMode === 'island' ? 'city' : 'island');
+    const t = document.querySelector('#bigmap .map-title'); if (t) t.textContent = this.bigMode === 'island' ? 'ISLA ROJA · CUBA 1970' : 'CITY PLAN OF HAVANA · 1970';
+    if (this.bigMode === 'island') this.drawBigIsland(canvas, g); else this.drawBigMap(canvas, g, true);
+  }
+
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
 
   update(g, dt) {
@@ -143,6 +200,7 @@ export class HUD {
     ctx.save(); ctx.clearRect(0, 0, 220, 220);
     ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
+    if (this.island) this.drawIslandMini(ctx, P, phi, m, R);
     ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m / MS, m / MS);
     ctx.drawImage(this.map, -this.X(P.x), -this.Z(P.z)); ctx.restore();
     const cos = Math.cos(phi), sin = Math.sin(phi);
@@ -235,7 +293,8 @@ export class HUD {
   }
 
   /** Full-screen city plan (M). */
-  drawBigMap(canvas, g) {
+  drawBigMap(canvas, g, forced) {
+    if (this.island && !forced) { const P = g.playerPos(), core = P.x > -450 && P.x < 500 && P.z > -400 && P.z < 340; return this.toggleBig(canvas, g, core ? 'city' : 'island'); }
     const W = (canvas.width = innerWidth * 0.8), H = (canvas.height = innerHeight * 0.8), ctx = canvas.getContext('2d');
     const { x0, x1, z0, z1, turn } = PLAN, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, c = Math.cos(turn), s = Math.sin(turn);
     const pw = (x1 - x0) * c + (z1 - z0) * s, ph = (x1 - x0) * s + (z1 - z0) * c; // the turned plan's bounding box, in metres

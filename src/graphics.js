@@ -82,7 +82,7 @@ export class Graphics {
       Object.assign(sun.shadow.camera, { left: -p.range, right: p.range, top: p.range, bottom: -p.range });
       sun.shadow.camera.updateProjectionMatrix();
     }
-    scene.fog.far = p.far;
+    scene.fog.far = p.far * 3.2; scene.fog.near = Math.max(90, p.far * 0.5); // the island has real distances
     this.usePost = !!(p.post && this.post);
     r.domElement.style.filter = this.usePost ? 'none' : ''; // the post pass does the colour grade itself
     const grade = document.getElementById('grade'); if (grade) grade.style.display = this.usePost ? 'none' : '';

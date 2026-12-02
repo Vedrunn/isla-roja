@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { DRIVE } from './config.js';
 import { circleContacts } from './world.js';
+import { ground } from './ground.js';
 import { clamp, damp } from './util.js';
 import { seatDriver } from './humans.js';
 import { buildTaxi, buildCabrio } from './taxi.js';
@@ -305,6 +306,10 @@ export class Car {
     if (this.handbrake) vF = slow(vF, 4 * dt);
     if (!this.driver) vF = slow(vF, 8 * dt);
     vF = slow(vF, (P.rolling + ((s.cda * 0.6) / s.mass) * vF * vF) * dt);
+    { // hills: uphill slows the car, downhill speeds it up, a side slope pulls it down the hill a little
+      const sx = ground.gx(this.x, this.z), sz = ground.gz(this.x, this.z);
+      if (sx || sz) { vF -= 9.81 * (sx * fx + sz * fz) * dt; vR -= 9.81 * 0.4 * (sx * rx + sz * rz) * dt; }
+    }
 
     // tyres
     let grip = s.grip;
@@ -329,6 +334,11 @@ export class Car {
     this.heading += this.yaw * dt;
     this.x += this.vx * dt; this.z += this.vz * dt;
     this.collideStatic(grid);
+    if (ground.blocked(this.x, this.z)) { // the sea is a wall
+      this.x -= this.vx * dt; this.z -= this.vz * dt;
+      const v = Math.hypot(this.vx, this.vz); if (v > 3) this.hit(v * 0.5, 'wall', null);
+      this.vx *= -0.25; this.vz *= -0.25; this.yaw *= 0.5;
+    }
   }
 
   collideStatic(grid) {
@@ -360,8 +370,12 @@ export class Car {
 
   syncMesh(dt) {
     const vF = this.vF;
-    this.group.position.set(this.x, 0, this.z);
-    this.group.rotation.y = this.heading;
+    { // sit on the ground: height from the four corners, tilted to the slope
+      const sp = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), L = sp.len * 0.4, Wd = sp.wid * 0.4;
+      const gF = ground.y(this.x + fx * L, this.z + fz * L), gR = ground.y(this.x - fx * L, this.z - fz * L), gL = ground.y(this.x + fz * Wd, this.z - fx * Wd), gT = ground.y(this.x - fz * Wd, this.z + fx * Wd);
+      this.group.position.set(this.x, (gF + gR + gL + gT) / 4, this.z);
+      this.group.rotation.set(Math.atan2(gR - gF, 2 * L), this.heading, Math.atan2(gL - gT, 2 * Wd), 'YXZ');
+    }
     if (dt > 0) {
       const aLong = (vF - this.prevVF) / dt; this.prevVF = vF;
       this.roll = this.spec.bike ? damp(this.roll, clamp(-vF * this.yaw * 0.05, -0.55, 0.55), 6, dt) : damp(this.roll, clamp(vF * this.yaw * 0.008, -0.08, 0.08), 7, dt); // bikes lean into the turn

@@ -298,7 +298,7 @@ function billboardTex(text, bg, fg) {
 }
 
 // ---------------------------------------------------------------- build
-export function buildCity(scene, grid, graph, layout) {
+export function buildCity(scene, grid, graph, layout, opts = {}) {
   const r = rng(1970);
   buildTextures();
   const blocks = layout.blocks;
@@ -578,13 +578,14 @@ export function buildCity(scene, grid, graph, layout) {
         let color = pick(r, PAL[st]);
         const ruin = r() < 0.07;
         if (ruin) { floors = Math.max(2, floors - 1); color = '#' + new THREE.Color(color).lerp(new THREE.Color('#8a8072'), 0.55).multiplyScalar(0.8).getHexString(); }
+        if (bl.low) floors = 1 + ((r() * 2) | 0); // a small town: one or two floors
         const anyCorner = corner.nw || corner.ne || corner.sw || corner.se;
         if (anyCorner && !ruin && st !== 'vieja' && r() < 0.5) floors++;           // corners often stand a floor taller
         const h = floors * fh + 0.6;
         let arcade = null;
         if (st !== 'vieja' && floors >= 2 && !ruin) { if (face === 's' && bl.rw.s >= 11) arcade = 's'; else if (face === 'n' && bl.rw.n >= 11 && r() < 0.7) arcade = 'n'; }
         const poly = chamf && anyCorner && !arcade && x1 - x0 > 5 && z1 - z0 > 5 ? chamfer(x0, z0, x1, z1, corner) : null;
-        const tileRoof = !ruin && !poly && floors <= 2 && r() < 0.35;
+        const tileRoof = !ruin && !poly && floors <= 2 && r() < (bl.low ? 0.92 : 0.35);
         addB({ x0, z0, x1, z1, h, color, style: st, faces, arcade, tileRoof, poly, parapet: !ruin && !tileRoof && r() < 0.6, cornice: !ruin, bands: !ruin && floors >= 2 });
         const out = face === 's' || face === 'e' ? 1 : -1;
         if (face === 'n' || face === 's') {
@@ -904,14 +905,25 @@ export function buildCity(scene, grid, graph, layout) {
     for (const zm of [z0 + 20, z0 + 30]) solid((x0 + x1) / 2 - 0.25, zm - 0.25, (x0 + x1) / 2 + 0.25, zm + 0.25, 3, 15, '#c9c3b4', false);
   }
   // the edges of the map: nobody drives off into the next sheet
-  grid.add({ x0: WORLD.x0 - 40, z0: -400, x1: WORLD.x0, z1: 340, h: 30, small: true });
-  grid.add({ x0: WORLD.x0, z0: WORLD.z1, x1: 480, z1: WORLD.z1 + 40, h: 30, small: true });
+  if (!opts.island) { // on the island the roads simply carry on
+    grid.add({ x0: WORLD.x0 - 40, z0: -400, x1: WORLD.x0, z1: 340, h: 30, small: true });
+    grid.add({ x0: WORLD.x0, z0: WORLD.z1, x1: 480, z1: WORLD.z1 + 40, h: 30, small: true });
+  }
 
   // -------------------------------------------------- merged meshes
   const add = (geos, material, cast = true) => {
     if (!geos.length) return;
-    const m = new THREE.Mesh(mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g))), material);
-    m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m;
+    const cells = new Map(); // one mesh per ~700 m cell: the towns far across the island are skipped by the camera
+    for (const g of geos) {
+      g.computeBoundingBox(); const b = g.boundingBox, key = `${Math.floor((b.min.x + b.max.x) / 1400)},${Math.floor((b.min.z + b.max.z) / 1400)}`;
+      (cells.get(key) || cells.set(key, []).get(key)).push(g.index ? g.toNonIndexed() : g);
+    }
+    let last = null;
+    for (const list of cells.values()) {
+      const m = new THREE.Mesh(mergeGeometries(list), material);
+      m.castShadow = cast; m.receiveShadow = true; scene.add(m); last = m;
+    }
+    return last;
   };
   for (const [k, list] of Object.entries(walls)) add(list, tinted(TEX[k]));
   add(plain, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
@@ -1009,7 +1021,7 @@ export function buildCity(scene, grid, graph, layout) {
 
   const wt = waterTex(); wt.repeat.set(60, 30);
   const waterMat = new THREE.MeshStandardMaterial({ color: '#2f8a92', map: wt, roughness: 0.25, metalness: 0.15 });
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), waterMat); sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.6, 0); scene.add(sea);
+  if (!opts.island) { const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), waterMat); sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.6, 0); scene.add(sea); } // the island has its own sea
   const foamMat = { opacity: 0 };
 
   const skyGeo = new THREE.SphereGeometry(1000, 32, 16), sc = [], top = new THREE.Color('#5e93b8'), hor = new THREE.Color('#f2d1a0'), low = new THREE.Color('#e6c79a');
@@ -1022,7 +1034,7 @@ export function buildCity(scene, grid, graph, layout) {
   scene.add(sunDisc);
   const sunDir = new V3(-0.55, 0.35, 0.45).normalize();
 
-  for (const d of DISTRICTS) { const c = d.poly.reduce((s, p) => [s[0] + p[0] / d.poly.length, s[1] + p[1] / d.poly.length], [0, 0]); labels.push({ text: d.name, x: c[0], z: c[1], kind: 'district' }); }
+  for (const d of layout.districts || DISTRICTS) { const c = d.poly.reduce((s, p) => [s[0] + p[0] / d.poly.length, s[1] + p[1] / d.poly.length], [0, 0]); labels.push({ text: d.name, x: c[0], z: c[1], kind: 'district' }); }
 
   const spray = [];
   let t = 0;

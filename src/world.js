@@ -8,6 +8,7 @@
 // avenues, plus the avenues themselves. Blocks are rotated rectangles; the road graph is built from every street segment
 // wherever they cross, so any angle works.
 
+import { ground } from './ground.js';
 export const SIDEWALK = 2.6;
 export const P = (x, y) => [x - 424, y - 330];
 const PP = (pts) => pts.map(([x, y]) => P(x, y));
@@ -62,6 +63,8 @@ export const DISTRICTS = [
   },
 ];
 
+/** Districts added by the island (Trinidad, Santiago, the Havana suburbs): same format as DISTRICTS. */
+export const EXTRA = [];
 const rotor = (o, a) => { const c = Math.cos(a), s = Math.sin(a); return (x, z) => [o[0] + x * c + z * s, o[1] - x * s + z * c]; };
 export const frameOf = (cx, cz, a) => ({ cx, cz, a, c: Math.cos(a), s: Math.sin(a) });
 /** Local → world for a frame (rotation about Y, then translation). */
@@ -108,7 +111,7 @@ function segmentNearRect(p, q, hx, hz, margin) {
 /** The whole plan: street segments and blocks. */
 export function buildLayout() {
   const segments = [], blocks = [];
-  const districts = DISTRICTS.map((d) => {
+  const districts = [...DISTRICTS, ...EXTRA].map((d) => {
     if (!d.merge) return d;
     const F = frameOf(d.origin[0], d.origin[1], d.angle); let xs = d.xs, zs = d.zs;
     for (const [x, z] of d.merge) {
@@ -120,8 +123,18 @@ export function buildLayout() {
   for (const av of AVENUES) for (let i = 0; i < av.pts.length - 1; i++) segments.push({ a: av.pts[i], b: av.pts[i + 1], w: av.w, median: !!av.median, name: av.name, owner: 'avenue', style: 'avenue', malecon: !!av.malecon });
   for (const d of districts) {
     const W = rotor(d.origin, d.angle), xr = [d.xs[0].p - 40, d.xs.at(-1).p + 40], zr = [d.zs[0].p - 40, d.zs.at(-1).p + 40];
-    for (const line of d.xs) if (!line.virtual) { const s = clipSegment(W(line.p, zr[0]), W(line.p, zr[1]), d.poly); if (s) segments.push({ a: s[0], b: s[1], w: line.w, median: !!line.median, name: line.name, owner: d.id, style: d.style }); }
-    for (const line of d.zs) if (!line.virtual) { const s = clipSegment(W(xr[0], line.p), W(xr[1], line.p), d.poly); if (s) segments.push({ a: s[0], b: s[1], w: line.w, median: !!line.median, name: line.name, owner: d.id, style: d.style }); }
+    const onLand = (x, z) => ground.y(x, z) > -0.35;
+    const pieces = (p, q) => { // the stretches of a street that are on dry land
+      if (!d.island) return [[p, q]];
+      const out = [], len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(len / 6)); let a0 = null;
+      for (let k = 0; k <= n; k++) {
+        const t = k / n, x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t, ok = onLand(x, z);
+        if (ok && a0 === null) a0 = [x, z]; if ((!ok || k === n) && a0 !== null) { const e = ok ? [x, z] : [p[0] + (q[0] - p[0]) * ((k - 1) / n), p[1] + (q[1] - p[1]) * ((k - 1) / n)]; if (Math.hypot(e[0] - a0[0], e[1] - a0[1]) > 24) out.push([a0, e]); a0 = null; }
+      }
+      return out;
+    };
+    for (const line of d.xs) if (!line.virtual) { const s = clipSegment(W(line.p, zr[0]), W(line.p, zr[1]), d.poly); if (s) for (const [pa, pb] of pieces(s[0], s[1])) segments.push({ a: pa, b: pb, w: line.w, median: !!line.median, name: line.name, owner: d.id, style: d.style }); }
+    for (const line of d.zs) if (!line.virtual) { const s = clipSegment(W(xr[0], line.p), W(xr[1], line.p), d.poly); if (s) for (const [pa, pb] of pieces(s[0], s[1])) segments.push({ a: pa, b: pb, w: line.w, median: !!line.median, name: line.name, owner: d.id, style: d.style }); }
   }
   // a street that stops short of the avenue it belongs to (the district outline is only a rough chord) is carried on to meet it
   const avenues = segments.filter((s) => s.owner === 'avenue');
@@ -148,6 +161,7 @@ export function buildLayout() {
       const [cx, cz] = W((x0 + x1) / 2, (z0 + z1) / 2), F = frameOf(cx, cz, d.angle), hw = (x1 - x0) / 2, hd = (z1 - z0) / 2;
       const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => toWorld(F, x, z));
       if (!corners.every(([x, z]) => polyInside(d.poly, x, z, margins))) continue;
+      if (d.island && !(corners.every(([x, z]) => ground.y(x, z) > -0.35) && ground.y(cx, cz) > -0.35)) continue; // not into the sea
       // a street of another district, or a diagonal avenue, may not cut through it
       let cut = false;
       for (const s of segments) {
@@ -156,7 +170,7 @@ export function buildLayout() {
       }
       if (cut) continue;
       found.push({
-        id: `${d.id}:${i},${j}`, district: d.id, style: d.style, kind: d.special[`${i},${j}`] || 'normal',
+        id: `${d.id}:${i},${j}`, district: d.id, style: d.style, low: !!d.low, kind: d.special[`${i},${j}`] || 'normal',
         ...F, hw, hd, rw: { w: A.w, e: B.w, n: C.w, s: E.w }, poly: corners,
         x0: Math.min(...corners.map((c) => c[0])), x1: Math.max(...corners.map((c) => c[0])), z0: Math.min(...corners.map((c) => c[1])), z1: Math.max(...corners.map((c) => c[1])),
       });
@@ -169,7 +183,7 @@ export function buildLayout() {
     }
     blocks.push(...found);
   }
-  return { segments, blocks };
+  return { segments, blocks, districts };
 }
 
 /** Ray-casting point-in-polygon for any polygon (the coast is not convex). */
@@ -197,6 +211,7 @@ export function snapAnchors(graph) {
 }
 export function districtAt(x, z) {
   for (const d of DISTRICTS) if (polyInside(d.poly, x, z)) return d.name;
+  for (const d of EXTRA) if (polyInside(d.poly, x, z)) return d.name;
   if (!pointInPoly(LAND, x, z)) return z < -100 ? 'STRAITS OF FLORIDA' : 'HAVANA HARBOUR';
   return 'HAVANA';
 }
