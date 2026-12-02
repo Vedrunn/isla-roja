@@ -105,6 +105,54 @@ function plasticMaps({ base, mottle, seed = 5 }) {
   return { map: c, normal: normalFrom(h, 1.0) };
 }
 
+/** Human skin, drawn big enough to be seen on the fist of the HUD picture: mottled warm tones, pores, fine crossing wrinkles and a few liver spots. */
+function skinMaps({ base = '#b98462', seed = 17 } = {}) {
+  const S = 512, c = canvas(S, S), g = c.getContext('2d'), r = seeded(seed), h = canvas(S, S), hg = h.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, S, S); hg.fillStyle = '#808080'; hg.fillRect(0, 0, S, S);
+  const blot = (rgb, n, rad0, rad1, a0, a1) => { // soft patches of colour (they wrap round the edges so the tile does not show)
+    for (let i = 0; i < n; i++) {
+      const x = r() * S, y = r() * S, rad = rad0 + r() * (rad1 - rad0), a = a0 + r() * (a1 - a0);
+      for (const [ox, oy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {
+        const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+        g.fillStyle = gr; g.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+      }
+    }
+  };
+  blot('196,106,88', 60, 18, 60, 0.05, 0.13);   // blood under the skin
+  blot('120,78,52', 50, 10, 40, 0.05, 0.12);    // sun
+  blot('226,170,140', 40, 14, 46, 0.05, 0.1);   // paler stretches
+  blot('96,58,34', 14, 3, 7, 0.18, 0.34);       // liver spots
+  for (let i = 0; i < 520; i++) { // the fine network of wrinkles: two crossing families of short lines
+    const x = r() * S, y = r() * S, len = 10 + r() * 36, a = (r() < 0.5 ? 0.6 : -0.6) + (r() - 0.5) * 0.5, dx = Math.cos(a) * len, dy = Math.sin(a) * len, al = 0.05 + r() * 0.12;
+    for (const [ox, oy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {
+      g.strokeStyle = `rgba(70,38,24,${al})`; g.lineWidth = 0.8 + r() * 0.7; g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + dx, y + oy + dy); g.stroke();
+      hg.strokeStyle = `rgba(0,0,0,${al * 2.6})`; hg.lineWidth = 1.3; hg.beginPath(); hg.moveTo(x + ox, y + oy); hg.lineTo(x + ox + dx, y + oy + dy); hg.stroke();
+    }
+  }
+  for (let i = 0; i < 7000; i++) { // pores
+    const x = r() * S, y = r() * S, a = 0.1 + r() * 0.22; g.fillStyle = `rgba(60,30,20,${a * 0.7})`; g.fillRect(x, y, 1.6, 1.6);
+    hg.fillStyle = `rgba(0,0,0,${a * 2.2})`; hg.fillRect(x - 0.4, y - 0.4, 2.4, 2.4);
+  }
+  for (let i = 0; i < 900; i++) { const x = r() * S, y = r() * S; hg.fillStyle = `rgba(255,255,255,${0.06 + r() * 0.1})`; hg.fillRect(x, y, 2.5, 2.5); }
+  return { map: c, normal: normalFrom(h, 2.4) };
+}
+
+/** Cotton shirt cloth: a plain weave, threads a little uneven, a faint soft sheen from the cloth fibres. */
+function clothMaps({ base = '#efe9d8', seed = 23 } = {}) {
+  const S = 256, c = canvas(S, S), g = c.getContext('2d'), r = seeded(seed), h = canvas(S, S), hg = h.getContext('2d');
+  const img = g.createImageData(S, S), himg = hg.createImageData(S, S), T = 4, col = new THREE.Color(base).convertLinearToSRGB();
+  const warp = new Float32Array(S / T), weft = new Float32Array(S / T);
+  for (let i = 0; i < S / T; i++) { warp[i] = 0.9 + r() * 0.16; weft[i] = 0.9 + r() * 0.16; } // some threads are a little darker or fatter
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const iu = Math.floor(x / T), iv = Math.floor(y / T), fu = (x % T) / T, fv = (y % T) / T, over = (iu + iv) & 1; // which thread is on top here
+    const hgt = over ? Math.sin(Math.PI * fu) : Math.sin(Math.PI * fv), k = (over ? warp[iu % (S / T)] : weft[iv % (S / T)]) * (0.8 + 0.2 * hgt), n = (r() - 0.5) * 0.06, i = (y * S + x) * 4;
+    img.data[i] = col.r * 255 * (k + n); img.data[i + 1] = col.g * 255 * (k + n); img.data[i + 2] = col.b * 255 * (k + n); img.data[i + 3] = 255;
+    himg.data[i] = himg.data[i + 1] = himg.data[i + 2] = 255 * (0.3 + 0.7 * hgt * k); himg.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); hg.putImageData(himg, 0, 0);
+  return { map: c, normal: normalFrom(h, 3.2) };
+}
+
 /** Stamped or etched lettering on a transparent plate (placed on the flat of a slide, a receiver or a barrel). */
 export function stampTexture(lines, { w = 512, h = 96, color = '#d9dcde', font = 'bold 34px "Courier New", monospace', ink = 0.85 } = {}) {
   const c = canvas(w, h), g = c.getContext('2d');
@@ -132,12 +180,14 @@ function drawMaps() {
     checkPlastic: checkerMaps({ base: '#1a1a1c', groove: 'rgba(0,0,0,0.9)', cell: 10 }),
     bake: plasticMaps({ base: '#6e2c14', mottle: '170,80,30', seed: 5 }),
     black: plasticMaps({ base: '#19191c', mottle: '70,70,76', seed: 9 }),
+    skin: skinMaps({ base: '#b98462', seed: 17 }),
+    cloth: clothMaps({ base: '#efe9d8', seed: 23 }),
   };
 }
 
 /** All the weapon materials, finished and ready to share between every gun. */
 export function gunMaterials() {
-  const { blue, park, bright, nick, walnut, walnutDark, ak, check, checkPlastic, bake, black } = drawMaps();
+  const { blue, park, bright, nick, walnut, walnutDark, ak, check, checkPlastic, bake, black, skin, cloth } = drawMaps();
 
   const T = (c, o) => texture(c, o), N = (c, rep) => texture(c, { srgb: false, repeat: rep });
   const metal = (m, o = {}) => std({ color: '#ffffff', map: T(m.map, { repeat: [0.2, 0.2] }), normalMap: N(m.normal, [0.2, 0.2]), roughnessMap: N(m.rough, [0.2, 0.2]), normalScale: new THREE.Vector2(0.6, 0.6), metalness: 0.95, roughness: 1, ...o });
@@ -154,8 +204,11 @@ export function gunMaterials() {
     brass: std({ color: '#d0a24a', metalness: 1, roughness: 0.28 }), copper: std({ color: '#b5602e', metalness: 1, roughness: 0.35 }),
     hull: std({ color: '#b3261e', metalness: 0, roughness: 0.55 }), lead: std({ color: '#8e9296', metalness: 0.9, roughness: 0.45 }),
     glass: std({ color: '#122033', metalness: 0.2, roughness: 0.05, emissive: '#0b2a55', emissiveIntensity: 0.6 }),
-    skin: std({ color: '#b98260', metalness: 0, roughness: 0.65 }), skinDark: std({ color: '#9d6a49', metalness: 0, roughness: 0.7 }),
-    cloth: std({ color: '#e8e1cf', metalness: 0, roughness: 0.9 }),
+    // the fist of the HUD picture (fist.js): skin with pores and wrinkles (the colour variations of the fist itself ride on its vertices) and cotton
+    skin: phys({ color: '#ffffff', vertexColors: true, map: T(skin.map, { repeat: [1, 1] }), normalMap: N(skin.normal, [1, 1]), normalScale: new THREE.Vector2(1.0, 1.0), metalness: 0, roughness: 0.52,
+      clearcoat: 0.16, clearcoatRoughness: 0.38, sheen: 0.25, sheenColor: new THREE.Color('#e88a70'), sheenRoughness: 0.55 }),
+    cloth: phys({ color: '#ffffff', vertexColors: true, map: T(cloth.map, { repeat: [1, 1] }), normalMap: N(cloth.normal, [1, 1]), normalScale: new THREE.Vector2(0.9, 0.9), metalness: 0, roughness: 0.9,
+      sheen: 0.7, sheenColor: new THREE.Color('#fff6e4'), sheenRoughness: 0.65, side: THREE.DoubleSide }),
   };
 }
 

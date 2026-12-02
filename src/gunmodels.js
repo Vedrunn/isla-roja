@@ -8,6 +8,7 @@
 //   grip     [x, y] of the middle of the shooting hand's grip, in cm
 import * as THREE from 'three';
 import { gunMaterials, stampPlate } from './guntex.js';
+import { buildFist } from './fist.js';
 
 // ---------------------------------------------------------------------------------------------------------------- shape helpers
 const V2 = (p) => new THREE.Vector2(p[0], p[1]);
@@ -276,13 +277,17 @@ function sniper(M) { // a bolt-action with a scope and a folded bipod
   return R;
 }
 
-function fists(M) { // a clenched fist and a shirt cuff
+function fists(M) { // a clenched fist, its shirt cuff and a gold cufflink (the hand and the cloth are modelled in fist.js)
   const R = root(), add = (...m) => R.add(...m);
-  add(box(-2.5, -3.6, 3.2, 3.6, 5.6, M.skin, { r: 1.4, bevel: 0.5 }));                                                                       // back of the hand
-  const cap = (x, y, len, r, mat, rotZ = 0) => { const m = mesh(new THREE.CapsuleGeometry(r, len, 8, 20), mat); m.position.set(x, y, 0); m.rotation.x = Math.PI / 2; m.rotation.z = rotZ; return m; };
-  [2.6, 0.9, -0.8, -2.5].forEach((y, i) => { add(cap(3.5, y, 4.2, 0.95, M.skin)); add(cap(1.3, y - 0.6, 3.8, 0.88, M.skinDark)); });          // fingers, curled
-  const th = mesh(new THREE.CapsuleGeometry(1.0, 3.6, 8, 20), M.skin); th.rotation.z = Math.PI / 2 + 0.1; th.position.set(2.5, -3.2, 0.2); add(th);          // thumb
-  add(cylX(-14.5, -3, 3.0, 0, 0, M.skin, 3.1), cylX(-15, -8.5, 3.55, 0, 0, M.cloth), cylX(-9, -8.4, 3.7, 0, 0, M.cloth));                     // wrist and cuff
+  add(buildFist(M));
+  R.rotation.y = -0.5;   // turned a little towards us, so that the knuckles and the thumb across the fingers show and not only the side of the hand
+  const link = (x, z) => { // the cufflink holding the cuff shut: a gold disc with a raised star, on the side that faces the camera
+    const star = [], n = 5; for (let i = 0; i < n * 2; i++) { const a = (i / (n * 2)) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.2 : 0.47; star.push([Math.cos(a) * r, Math.sin(a) * r]); }
+    const g = new THREE.Group();
+    g.add(cylZ(x, 0, 0.7, z - 0.1, z + 0.14, M.brass, 40), ring(x, 0, 0.66, 0.07, z + 0.14, M.brass), ext(star, 0.22, M.brass, { z: z + 0.2, bevel: 0.03 }));
+    g.children[2].position.x = x; return g;
+  };
+  add(link(-11.9, 3.84));
   return R;
 }
 
