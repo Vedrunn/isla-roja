@@ -21,7 +21,8 @@ export class CameraRig {
       if (Math.abs(this.cam.fov - t.scope) > 0.01) { this.cam.fov = t.scope; this.cam.updateProjectionMatrix(); }
       return;
     }
-    const armed = !!t.aim, side = t.inCar ? 0 : !armed ? 0.5 : t.zoom ? 0.62 : 0.78, py = (t.inCar ? 2.6 : 1.86 + lift) + (t.ground || 0);
+    // in a vehicle the camera slides over his shoulder as he leans out (t.shoulder is the eased 0..1 of that move), so the gun stays in view
+    const armed = !!t.aim, side = t.inCar ? 0.95 * (t.shoulder || 0) : !armed ? 0.5 : t.zoom ? 0.62 : 0.78, py = (t.inCar ? 2.6 : 1.86 + lift) + (t.ground || 0);
     const back = t.inCar ? (t.zoom ? 5.4 : 7.4) : !armed ? (this.far ? 5.4 : 3.6) : t.zoom ? 2.1 : 3.1; // unarmed on foot uses the same camera as armed, a little further back
     const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side);
     const k = open >= 1 ? 1 : Math.max(0, open - 0.25);

@@ -20,6 +20,7 @@ import { dist, ROMAN } from './util.js';
 import { Combat } from './combat.js';
 import { Ejected } from './ejected.js';
 import { Riders } from './riders.js';
+import { DriveBy } from './driveby.js';
 import { Doors } from './cardoors.js';
 import { Fx, surface } from './fx.js';
 import { Deaths, now, drivePose } from './deaths.js';
@@ -109,6 +110,7 @@ G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx;
 G.ejected = new Ejected(G); // drivers thrown out of the cars you take
 G.riders = new Riders(G);   // riders who come off their motorbikes (riders.js)
 G.doors = new Doors(G);     // the driver's door swings open and shut (cardoors.js)
+G.driveby = new DriveBy(G); // Calvin leaning out of a car window / turned round on a bike to shoot (driveby.js)
 // refuges: the safehouse and the parks of the old town and Centro Habana
 HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
 for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE LA FRATERNIDAD', ANCHORS.fraternidad], ['PLAZA DE ARMAS', ANCHORS.plazaArmas]]) {
@@ -272,6 +274,7 @@ function arrested(reason = 'arrest') {
 /** Health ran out: he goes down (on foot, in the same death animations as everybody else; in a car he slumps over the wheel), slowly, before WASTED. */
 const IDLE = { pressed: () => false, down: () => false, any: () => false, mouse: () => ({ x: 0, y: 0 }) };
 function startDying() {
+  G.driveby.release();
   const p = G.player, car = p.inCar, h = G.combat.lastHit || {}, dx = h.dx ?? -Math.sin(p.heading), dz = h.dz ?? -Math.cos(p.heading);
   if (G.dying?.thrown) { // he died while he was lying in the road after a crash: he drops back and goes limp
     G.dying.death?.relapse(); G.dying.thrown = false; G.dying.t = 0;
@@ -299,6 +302,7 @@ function startDying() {
 }
 /** A hard crash on two wheels: the rider is thrown off in one of the falls (deaths.js), lies stunned a moment and gets up again. */
 function throwRider(car, s) {
+  G.driveby.release();
   const p = G.player, vx = car.vx0 ?? car.vx, vz = car.vz0 ?? car.vz, sp = Math.hypot(vx, vz), fx = Math.sin(car.heading), fz = Math.cos(car.heading);
   const info = { kind: 'ride', power: Math.min(1.4, Math.max(0.5, s / 14)), dx: sp > 1 ? vx / sp : fx, dz: sp > 1 ? vz / sp : fz };   // he goes on the way the bike was going
   p.human.setLevel(1);
@@ -314,6 +318,7 @@ function throwRider(car, s) {
 const BAIL_MAX = 50 / 3.6;
 /** Out of a car (or off a bike) that is still rolling: the door flies open, he leaps, hits the road, rolls, and gets up again. Returns false if it could not be done. */
 function bailOut(car, speed) {
+  G.driveby.release();
   const p = G.player, bike = car.spec.bike, vx = car.vx, vz = car.vz, n = speed || 1;
   const info = { kind: 'ride', power: Math.min(1.2, 0.4 + speed / 16), dx: vx / n, dz: vz / n };
   p.human.setLevel(1);
@@ -360,6 +365,7 @@ function toggleCar() {
   const p = G.player;
   if (p.inCar) {
     const c = p.inCar;
+    G.driveby.release(); // (he is not leaning out of the window when he gets out)
     const sp = c.speed;
     if (sp > BAIL_MAX) { G.hud.toast('TOO FAST TO JUMP', 'Slow down below 50 km/h'); return; }
     if (sp > 3.5 && bailOut(c, sp)) return; // still rolling: jump out and roll
@@ -526,7 +532,7 @@ function updatePlay(dt) {
   G.rig.update(dt, {
     x: P.x, z: P.z, ground: ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
-    scope: G.combat.scopeFov,
+    scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);

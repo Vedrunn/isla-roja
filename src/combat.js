@@ -189,7 +189,7 @@ export class Combat {
     this.aimT -= dt;
     if (ready && (aim || fire)) this.aimT = 1.2;
     p.aiming = !car && this.armed && this.aimT > 0;
-    this.driveBy = !!car && ready && this.aimT > 0;
+    this.driveBy = !!car && ready && aim; // out of a car or off a bike you can only shoot aiming down the sights (driveby.js shows him leaning out)
     this.scopeFov = !car && this.zoom && this.weapon.id === 'sniper' && this.reloadT <= 0 ? SCOPE[this.scopeStep] : 0;
     return this.wheelOpen ? 0.2 : 1;
   }
@@ -256,9 +256,14 @@ export class Combat {
   shoot(dt, I) {
     this.cooldown -= dt;
     if (this.g.dying) { this.drawHUD(dt); return; } // he is dying: deaths.js poses him
-    const w = this.weapon, car = this.g.player.inCar;
-    if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable()))) {
+    const w = this.weapon, car = this.g.player.inCar, db = this.g.driveby;
+    // from a vehicle he fires only once he has turned and leaned out aiming down the sights (driveby.js)
+    if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
       if (w.auto ? I.down('Mouse0') : I.pressed('Mouse0')) { if (w.clip) this.fire(); else this.swing(); }
+    }
+    this.hintT = Math.max(0, (this.hintT || 0) - dt);
+    if (car && !this.driveBy && !this.wheelOpen && I.pressed('Mouse0') && this.hintT <= 0) { // (a click without aiming does nothing: say why, now and then)
+      this.hintT = 8; this.g.hud.toast('AIM TO SHOOT', 'Hold the right mouse button to lean out and aim', true);
     }
     this.pose(dt);
     this.drawHUD(dt);
@@ -269,7 +274,7 @@ export class Combat {
     if (a.clip <= 0) { this.g.sound.click(); return this.reload(); }
     this.recoil = 1;
     a.clip--; this.cooldown = w.rate; this.aimT = 1.2; this.shotT = 0;
-    if (!car) this.rigs.fired(w.id, { clip: a.clip });
+    if (!car || g.driveby.on) this.rigs.fired(w.id, { clip: a.clip });
     if (!car) { p.aiming = true; p.heading = g.rig.yaw; p.sync(); }
     const from = car || p;
     const origin = this.camera.position, aim = this.camera.getWorldDirection(new THREE.Vector3());
@@ -427,7 +432,10 @@ export class Combat {
   // ---------------------------------------------------------------- effects
   muzzle(aim) {
     const p = this.g.player, car = p.inCar;
-    if (car) return new THREE.Vector3(car.x + aim.x * 1.3, 1.35, car.z + aim.z * 1.3);
+    if (car) { // out of the vehicle: from the gun in his hand (driveby.js), else from the roof line
+      const db = this.g.driveby;
+      return db.on && db.k > 0.5 ? db.muzzle(aim) : new THREE.Vector3(car.x + aim.x * 1.3, 1.35, car.z + aim.z * 1.3);
+    }
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12);
   }
@@ -456,17 +464,20 @@ export class Combat {
     const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
     if (!this.armed) this.stepMelee(dt); else if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; p.faceLock = 0; } // (put the gun away mid-move: the move stops)
     const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0);
-    if (!p.inCar) {
+    const db = this.g.driveby, ride = !!p.inCar;
+    if (!ride) {
+      db.release();
       p.human.update(dt, {
         speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch,
         fight: fighting, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
         reload: this.reloadT > 0, recoil: this.recoil * 0.5,
       });
-    }
-    p.mesh.visible = !p.inCar && !this.scopeFov;
+    } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
+    const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
+    p.mesh.visible = (!ride || out) && !this.scopeFov;
     // the gun in hand: its moving parts, the left hand and the things that fall
     this.rigs.update(dt, {
-      show: !p.inCar && this.armed, id: w.id, index: this.index, clip: this.ammo[this.index].clip,
+      show: (!ride || out) && this.armed, id: w.id, index: this.index, clip: this.ammo[this.index].clip,
       reloadU: this.reloadT > 0 ? Math.min(1, 1 - this.reloadT / (this.reloadLen || w.reload)) : -1, reloadEmpty: this.reloadEmpty,
     });
   }

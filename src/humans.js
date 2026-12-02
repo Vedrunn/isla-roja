@@ -418,8 +418,15 @@ function reach(root, list, u, l, e, target, pole) {
  */
 const _q = new THREE.Quaternion();
 export function reachHand(human, side, target, pole, weight = 1) {
+  return reachLimb(human, side > 0 ? [B.LeftUpperArm, B.LeftForearm, B.LeftHand] : [B.RightUpperArm, B.RightForearm, B.RightHand], target, pole, weight);
+}
+/** The same for a leg: put one foot (the ankle) on a point, the knee bending towards `pole`. `side` 1 is the left leg. */
+export function reachFoot(human, side, target, pole, weight = 1) {
+  return reachLimb(human, side > 0 ? [B.LeftThigh, B.LeftShin, B.LeftFoot] : [B.RightThigh, B.RightShin, B.RightFoot], target, pole, weight);
+}
+function reachLimb(human, [u, l, e], target, pole, weight) {
   if (weight < 0.001) return 0;
-  const [u, l, e] = side > 0 ? [B.LeftUpperArm, B.LeftForearm, B.LeftHand] : [B.RightUpperArm, B.RightForearm, B.RightHand], list = human.list;
+  const list = human.list;
   const fk = [list[u].quaternion.clone(), list[l].quaternion.clone()];
   human.group.updateMatrixWorld(true);
   const miss = reach(human.group, list, u, l, e, target, pole.clone().applyQuaternion(human.group.getWorldQuaternion(_q)));
@@ -459,6 +466,11 @@ export function rideDriver(seat, P) {
   mesh.position.set(P.hips[0], P.hips[1] - 0.96 * k, P.hips[2]);
   seat.add(mesh);
   seat.userData.dress = (isPlayer, steer = 0) => { mesh.geometry = bakeFor(isPlayer ? 'calvin' : other, steer); };
+  // where the hands hold the grips, in the figure's own space (driveby.js keeps the off hand on the bar while he aims with the other)
+  const local = ([x, y, z]) => [(x - P.hips[0]) / k, (y - P.hips[1]) / k + 0.96, (z - P.hips[2]) / k];
+  seat.userData.grip = (steer = 0) => P.hands(steer).map(local);
+  seat.userData.feet = P.feet.map(local);                                                          // (the pegs)
+  seat.userData.pose = { spine: P.spine, chest: P.chest, head: P.head, toe: P.toe ?? 0.12 };      // (how he sits, so the live figure starts from the same pose)
 }
 
 /** Pedestrians: nearby ones are fully animated, distant ones are cheap standing copies. */

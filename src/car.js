@@ -469,7 +469,8 @@ export class Car {
       this.body.rotation.set(p, 0, this.roll + (this.wreckR || 0)); this.body.position.set(0, pz * Math.sin(p) + hop, pz * (1 - Math.cos(p)));
     } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (K.rt - K.l) * 0.04 + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -0.05 * Math.max(K.f, K.r) + hop; }
     if (this.seatHide > 0) this.seatHide -= dt;
-    if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0; this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
+    // (peek: Calvin himself is leaning out, see driveby.js)
+    if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.lights.length) {
