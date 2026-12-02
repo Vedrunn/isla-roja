@@ -1,0 +1,54 @@
+// Characters modelled in Blender (see blender/ in the project notes): a .pbin file per look holding every level of detail.
+// Format: "PEOP" | u32 version | u32 jsonLength | json | binary blob. Per vertex: position f32x3, normal i8x4, colour u8x4 (sRGB),
+// material u8, skin bones u8x4, skin weights u8x4. The material table gives the shader's surf / pat / colour2 for each material id.
+// This turns a file into the same vertex arrays person.js builds, so the people material and the 21-bone skeleton work unchanged.
+
+const SRGB = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; t[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); } return t; })();
+
+const files = new Map();
+
+/** Fetch and parse a .pbin once. Resolves { json, lods: [arrays per level] }. A name ending in .b64 is the same file gzipped and written as base64 text. */
+export function loadAsset(url) {
+  if (files.has(url)) return files.get(url);
+  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return url.split('?')[0].endsWith('.b64') ? unpack(r) : r.arrayBuffer(); }).then(parse);
+  files.set(url, p);
+  return p;
+}
+
+async function unpack(r) {
+  const bin = atob(await r.text());                          // (atob skips the line breaks)
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+function parse(buf) {
+  const head = new DataView(buf);
+  if (head.getUint32(0, true) !== 0x504f4550) throw new Error('not a PEOP file');   // "PEOP"
+  const jl = head.getUint32(8, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, jl)));
+  const base = 12 + jl, mats = json.materials;
+  const lods = json.lods.map((L) => {
+    const n = L.verts, o = L.off, f = (c) => base + c;
+    const position = new Float32Array(buf.slice(f(o.position), f(o.position) + n * 12));
+    const n8 = new Int8Array(buf, f(o.normal), n * 4), normal = new Float32Array(n * 3);
+    const c8 = new Uint8Array(buf, f(o.color), n * 4), color = new Float32Array(n * 3);
+    const m8 = new Uint8Array(buf, f(o.mat), n);
+    const si8 = new Uint8Array(buf, f(o.skinIndex), n * 4), sw8 = new Uint8Array(buf, f(o.skinWeight), n * 4);
+    const color2 = new Float32Array(n * 3), surf = new Float32Array(n * 4), pat = new Float32Array(n * 4), clip = new Float32Array(n).fill(-1);
+    const skinIndex = new Uint16Array(n * 4), skinWeight = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const x = n8[i * 4] / 127, y = n8[i * 4 + 1] / 127, z = n8[i * 4 + 2] / 127, l = Math.hypot(x, y, z) || 1;
+      normal[i * 3] = x / l; normal[i * 3 + 1] = y / l; normal[i * 3 + 2] = z / l;
+      color[i * 3] = SRGB[c8[i * 4]]; color[i * 3 + 1] = SRGB[c8[i * 4 + 1]]; color[i * 3 + 2] = SRGB[c8[i * 4 + 2]];
+      const m = mats[m8[i]] || mats[0];
+      color2[i * 3] = m.c2[0]; color2[i * 3 + 1] = m.c2[1]; color2[i * 3 + 2] = m.c2[2];
+      for (let k = 0; k < 4; k++) { surf[i * 4 + k] = m.surf[k]; pat[i * 4 + k] = m.pat[k]; skinIndex[i * 4 + k] = si8[i * 4 + k]; skinWeight[i * 4 + k] = sw8[i * 4 + k] / 255; }
+    }
+    const index = n > 65535 ? new Uint32Array(L.tris * 3) : new Uint16Array(L.tris * 3);
+    const i16 = new Uint16Array(buf.slice(f(o.index), f(o.index) + L.tris * 6));
+    index.set(i16);
+    return { position, normal, color, color2, surf, pat, clip, skinIndex, skinWeight, index, count: n };
+  });
+  return { json, lods };
+}
