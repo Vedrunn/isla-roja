@@ -28,7 +28,6 @@ import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
 import { Navigator } from './route.js';
 import { Comms } from './comms.js';
-import { Phone } from './phone.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -96,7 +95,6 @@ G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
 installHudStyle(); // the leather-and-brass "bullet belt" HUD
-G.phone = new Phone(G); // MB3 (the wheel button) pulls out the phone: it delivers a car next to you (phone.js)
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = true;
 G.playerCar.owned = true;
@@ -185,7 +183,6 @@ function clearArea(x, z) { G.combat.reset(); G.response.reset(); for (const a of
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
 function setState(s) {
   G.state = s;
-  if (s !== 'play') G.phone?.hide(true); // the phone goes away with the game
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
 }
@@ -299,8 +296,7 @@ function updatePlay(dt) {
   }
 
   G.rig.free = !!document.pointerLockElement;
-  G.phone.update(dt);
-  const mouse = I.mouse(), look = G.phone.open ? 0 : G.combat.lookScale; G.rig.orbit(mouse.x * look, mouse.y * look); // the mouse moves the cursor on the phone while it is out
+  const mouse = I.mouse(), look = G.combat.lookScale; G.rig.orbit(mouse.x * look, mouse.y * look);
   
   const car = p.inCar;
   if (car) {
