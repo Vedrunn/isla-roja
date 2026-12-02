@@ -5,6 +5,7 @@ import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
 import { trace, apply, hurtPed } from './ballistics.js';
 import { clamp, dist } from './util.js';
+import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 
 FAILS.killed = ['WASTED', 'They took you to the hospital.'];
 
@@ -20,24 +21,34 @@ export const WEAPONS = [
 const CAR_GUNS = new Set(['pistol', 'revolver', 'smg']); // what can be fired from the wheel
 const SCOPE = [22, 11, 5.5];                             // scope fields of view, in degrees
 
-// Side-view silhouettes for the wheel (viewBox 0 0 64 32).
-const ICONS = {
-  fists: 'M18 10h22q6 0 6 6v6q0 6-8 6H24q-8 0-8-8v-6q0-4 2-4zM22 10V6h5v4zm7 0V5h5v5zm7 0V6h5v4z',
-  pistol: 'M10 9h40v8H34l-3 4h-5l-3 9h-9l4-13h-8z',
-  revolver: 'M8 11h26V8h14v4h4v8H40l-4 4h-5l-2 7h-10l5-14H8z',
-  smg: 'M2 13h12V9h28v4h20v4H42v3h-4v9h-6v-9h-3a8 8 0 1 1-15 0l-12 6z',
-  shotgun: 'M2 20l14-8h46v4H40v4H28v-3h-8L6 28z',
-  rifle: 'M2 14l14-2h6V9h18v4h22v3H44v3h-6q1 7 6 11l-7 2q-7-6-7-16h-8l-4 6h-6l2-6-12 6z',
-  sniper: 'M2 18l14-4h6v-2h-2V6h22v6h-3v2h6v2h19v3H40v3h-8v7h-5v-7h-5l-5 4h-5l1-5-11 5zM24 8v2h14V8z',
-};
-
-const CSS = `
-#vitals { position: relative; margin: 8px 0 0 auto; width: 220px; text-align: right; text-shadow: 2px 2px 0 var(--ink); }
-#vitals .hp { height: 12px; background: rgba(28,26,22,.7); border: 2px solid var(--cream); }
-#vitals .hp span { display: block; height: 100%; background: #3f8a46; }
-#vitals .hp.low span { background: var(--red); }
-#weapon-name { margin-top: 6px; font-size: 20.7px; letter-spacing: 3px; }
-#weapon-ammo { font-size: 25.3px; letter-spacing: 2px; min-height: 30px; }
+const CSS = GUN_CSS + `
+/* the weapon panel, in the column at the top right */
+#vitals { padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+#vitals .v-gun { display: grid; grid-template-columns: 112px 1fr; gap: 10px; align-items: center; }
+#vitals .v-ic { height: 46px; color: var(--cream); }
+#weapon-name { font-size: 17px; letter-spacing: 3px; line-height: 1; }
+#weapon-ammo { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; min-height: 34px; }
+#weapon-ammo b { font-size: 34px; line-height: 1; letter-spacing: 1px; }
+#weapon-ammo span { font: 15px var(--type); opacity: .75; }
+#weapon-ammo.low b { color: #ff6a4d; }
+#vitals .v-mag { position: relative; height: 9px; background: rgba(239,227,198,.12); border: 1px solid rgba(239,227,198,.55); }
+#vitals .v-mag span { display: block; height: 100%; width: 0; background: var(--cream); }
+#vitals .v-mag.reload span { background: var(--gold); }
+#vitals .v-mag.empty span { background: var(--red); }
+#vitals .v-mag em { position: absolute; inset: -1px 0 0 0; font: 700 9px/9px var(--display); font-style: normal; letter-spacing: 3px; text-align: center; color: var(--ink); }
+#vitals .v-hp { display: grid; grid-template-columns: 54px 1fr 30px; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 2px; }
+#vitals .v-hp label { opacity: .75; }
+#vitals .v-hp b { text-align: right; font-size: 15px; letter-spacing: 0; }
+#vitals .hp { height: 11px; background: rgba(239,227,198,.12); border: 1px solid rgba(239,227,198,.55); }
+#vitals .hp span { display: block; height: 100%; background: #4fa557; transition: width .15s; }
+#vitals .hp.low span { background: var(--red); animation: blink .7s steps(2) infinite; }
+#vitals .v-slots { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+#vitals .v-slot { position: relative; height: 31px; padding: 6px 3px 2px; border: 1px solid rgba(239,227,198,.3); color: rgba(239,227,198,.85); --gun-dark: #1c1a16; }
+#vitals .v-slot i { position: absolute; left: 3px; top: 1px; font: 700 9px/9px var(--display); font-style: normal; color: var(--gold); }
+#vitals .v-slot.on { background: var(--red); border-color: var(--cream); color: #fff; --gun-dark: #7a0c1e; }
+#vitals .v-slot.on i { color: var(--cream); }
+#vitals .v-slot.locked { opacity: .28; }
+#vitals .v-slot.nocar { opacity: .5; }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
   border: 2px solid rgba(239,227,198,.85); box-shadow: 0 0 2px #000; }
 #crosshair::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--cream); }
@@ -50,22 +61,32 @@ const CSS = `
 #scope i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--red); z-index: 1; }
 #scope.hit i { width: 18px; height: 18px; margin: -9px; }
 #scope small { position: absolute; left: 50%; bottom: 8vmin; transform: translateX(-50%); font: 14px var(--type); color: var(--cream); }
-#topright, #vitals { z-index: 2; } /* stars and ammo stay readable through the scope */
 #hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(200,16,46,.85) 100%); }
-#wheel { position: absolute; inset: 0; background: rgba(20,14,10,.55); }
+
+/* the weapon wheel (hold TAB) */
+#wheel { position: absolute; inset: 0; z-index: 3; background: radial-gradient(circle at center, rgba(20,14,10,.45) 0, rgba(20,14,10,.82) 100%); }
 #wheel .ring { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scale(var(--k, 1)); }
-#wheel .slot { position: absolute; width: 128px; height: 90px; margin: -45px 0 0 -64px; pointer-events: auto; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  background: rgba(28,26,22,.92); border: 2px solid var(--cream); color: var(--cream); font: 600 14px var(--display); letter-spacing: 2px; }
-#wheel .slot svg { width: 64px; height: 32px; fill: currentColor; }
-#wheel .slot small { font: 12px var(--type); letter-spacing: 0; opacity: .8; }
-#wheel .slot.on { background: var(--red); transform: scale(1.12); }
-#wheel .slot.off { opacity: .35; }
-#wheel .hub { position: absolute; left: -80px; top: -34px; width: 160px; text-align: center; text-shadow: 2px 2px 0 #000; }
-#wheel .hub b { display: block; font-size: 22px; letter-spacing: 3px; }
+#wheel .slot { position: absolute; width: 158px; height: 102px; margin: -51px 0 0 -79px; padding: 8px 8px 6px; pointer-events: auto; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center;
+  background: rgba(28,26,22,.94); border: 2px solid var(--cream); box-shadow: 4px 4px 0 rgba(0,0,0,.45); color: var(--cream); transition: transform .08s; }
+#wheel .slot .num { position: absolute; left: -2px; top: -2px; background: var(--red); color: var(--cream); font: 700 14px/20px var(--display); width: 24px; text-align: center; }
+#wheel .slot .ic { width: 122px; height: 48px; }
+#wheel .slot b { font: 600 14px/1 var(--display); letter-spacing: 2px; }
+#wheel .slot small { font: 12px/1 var(--type); opacity: .85; }
+#wheel .slot .pips { display: flex; gap: 2px; height: 4px; width: 100%; }
+#wheel .slot .pips u { flex: 1; background: rgba(239,227,198,.18); }
+#wheel .slot .pips u.on { background: var(--cream); }
+#wheel .slot.on { background: var(--red); transform: scale(1.1); z-index: 1; --gun-dark: #7a0c1e; }
+#wheel .slot.on .num { background: var(--ink); }
+#wheel .slot.locked .ic { opacity: .3; }
+#wheel .slot.locked small { color: var(--gold); opacity: 1; letter-spacing: 2px; }
+#wheel .slot.off { opacity: .4; }
+#wheel .hub { position: absolute; left: -112px; top: -104px; width: 224px; height: 208px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; text-shadow: 2px 2px 0 #000; }
+#wheel .hub .hub-ic { width: 176px; height: 70px; color: var(--cream); }
+#wheel .hub b { display: block; font-size: 22px; letter-spacing: 3px; line-height: 1; }
+#wheel .hub .stats { width: 190px; text-align: left; }
 #wheel .hub span { font: 12px var(--type); opacity: .8; }
 `;
-
 export class Combat {
   constructor(g, camera) {
     this.g = g; this.camera = camera; this.tracers = []; this.wheelOpen = false;
@@ -171,13 +192,15 @@ export class Combat {
   select(i) {
     if (i === this.index || !this.has(i)) return;
     this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
+    if (i) this.g.sound.draw();
     if (this.ammo[i].clip === 0) this.reload();
   }
 
   reload() {
     const w = this.weapon, a = this.ammo[this.index];
     if (!w.clip || this.reloadT > 0 || a.clip >= w.clip || a.spare <= 0) return;
-    this.reloadT = w.reload;
+    this.reloadT = w.reload; this.reloadLen = w.reload;
+    this.g.sound.reload(w.id, w.reload);
   }
 
   // ---------------------------------------------------------------- weapon wheel
@@ -202,13 +225,19 @@ export class Combat {
   }
   drawWheel() {
     if (!this.wheelOpen) return;
-    this.el.wheel.style.setProperty('--k', Math.min(1, innerHeight / 540, innerWidth / 540));
+    this.el.wheel.style.setProperty('--k', Math.min(1, innerHeight / 650, innerWidth / 800));
     this.slots.forEach((s, i) => {
+      const w = WEAPONS[i], a = this.ammo[i];
       s.classList.toggle('on', i === this.hover);
-      s.classList.toggle('off', !this.usable(i));
-      s.querySelector('small').textContent = !this.has(i) ? 'GUN SHOP' : WEAPONS[i].clip ? `${this.ammo[i].clip} / ${this.ammo[i].spare}` : '—';
+      s.classList.toggle('off', this.has(i) && !this.usable(i));
+      s.classList.toggle('locked', !this.has(i));
+      s.querySelector('small').textContent = !this.has(i) ? 'GUN SHOP' : w.clip ? `${a.clip} / ${a.spare}` : 'MELEE';
+      const pips = s.querySelectorAll('.pips u'), full = w.clip && this.has(i) ? Math.round((a.clip / w.clip) * pips.length) : 0;
+      pips.forEach((u, n) => u.classList.toggle('on', n < full));
     });
-    this.el.hubName.textContent = WEAPONS[this.hover].name;
+    const h = WEAPONS[this.hover];
+    if (this.hubShown !== this.hover) { this.hubShown = this.hover; this.el.hubIcon.innerHTML = gunIcon(h.id); this.el.hubStats.innerHTML = statBars(h); }
+    this.el.hubName.textContent = h.name;
   }
 
   // ---------------------------------------------------------------- shooting
@@ -249,7 +278,7 @@ export class Combat {
       apply(g, this, hit, w.damage);
     }
     g.rig.pitch = clamp(g.rig.pitch - w.kick * (car ? 0.5 : 1), -0.5, 1);
-    this.bang(w.tone, 1);
+    this.g.sound.gunshot(w.id, 1);
     this.alarm();
     if (a.clip === 0) this.reload();
   }
@@ -261,11 +290,13 @@ export class Combat {
     const inReach = (q) => { const d = dist(p.x, p.z, q.x, q.z); return d < WEAPONS[0].range && ((q.x - p.x) * fx + (q.z - p.z) * fz) / (d || 1) > 0.4; };
     const cop = this.officers.list.find((c) => c.mode !== 'down' && inReach(c));
     if (cop) {
+      g.sound.punch(true);
       this.wanted(55, cop.soldier ? 'HIT A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.addHeat(0.6); this.officers.damage(cop, WEAPONS[0].damage);
       if (cop.mode === 'down') g.wanted.kill(cop.soldier ? 'soldier' : true);
       return;
     }
     const ped = g.peds.list.find((q) => q.b && !q.down && inReach(q));
+    g.sound.punch(!!ped);
     if (!ped) return;
     if (hurtPed(g, ped, WEAPONS[0].damage)) this.wanted(30, 'KILLED SOMEONE');
     else { g.susp.bump(30, 1); g.hud.toast('ASSAULT', '', true); }
@@ -327,13 +358,9 @@ export class Combat {
     this.tracers.push({ line, life: 0.06 });
   }
 
-  bang(tone, volume) {
-    const S = this.g.sound, C = S.ctx;
-    if (!C || volume <= 0.02) return;
-    const src = C.createBufferSource(), f = C.createBiquadFilter(), gain = C.createGain(), t = C.currentTime;
-    src.buffer = S.noise; f.type = 'lowpass'; f.frequency.setValueAtTime(tone * 3, t); f.frequency.exponentialRampToValueAtTime(tone * 0.25, t + 0.16);
-    gain.gain.setValueAtTime(0.45 * volume, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-    src.connect(f).connect(gain).connect(S.out); src.start(t, Math.random()); src.stop(t + 0.22);
+  /** A shot somebody else fired (police, soldiers, helicopters, tank shells, explosions). `volume` already includes the distance. */
+  bang(tone, volume, kind) {
+    this.g.sound.gunshot(kind || (tone < 400 ? 'boom' : tone >= 1650 ? 'rifle' : tone >= 1450 ? 'smg' : 'pistol'), volume);
   }
 
   // ---------------------------------------------------------------- the player's guns and animation
@@ -385,33 +412,63 @@ export class Combat {
   buildHUD() {
     const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
     const root = document.createElement('div');
+    const R = 240; // radius of the wheel
     root.innerHTML = `
       <div id="hurt"></div>
       <div id="scope" class="hidden"><i></i><small>mouse wheel: zoom</small></div>
-      <div id="vitals"><div class="hp"><span></span></div><div id="weapon-name"></div><div id="weapon-ammo"></div></div>
       <div id="crosshair" class="hidden"></div>
       <div id="wheel" class="hidden"><div class="ring">
-        <div class="hub"><b></b><span>release TAB to equip</span></div>
+        <div class="hub"><div class="hub-ic"></div><b></b><div class="hub-stats"></div><span>release TAB to equip</span></div>
         ${WEAPONS.map((w, i) => {
-          const a = (i / WEAPONS.length) * Math.PI * 2;
-          return `<div class="slot" style="left:${Math.round(Math.sin(a) * 185)}px;top:${Math.round(-Math.cos(a) * 185)}px">
-            <svg viewBox="0 0 64 32"><path d="${ICONS[w.id]}"/></svg>${i + 1} ${w.name}<small></small></div>`;
+          const a = (i / WEAPONS.length) * Math.PI * 2, pips = w.clip ? Math.min(10, w.clip) : 0;
+          return `<div class="slot" style="left:${Math.round(Math.sin(a) * R)}px;top:${Math.round(-Math.cos(a) * R)}px"><i class="num">${i + 1}</i>
+            <div class="ic">${gunIcon(w.id)}</div><b>${w.name}</b><small></small>
+            <div class="pips">${'<u></u>'.repeat(pips)}</div></div>`;
         }).join('')}
       </div></div>`;
     document.getElementById('hud').append(root);
-    const q = (s) => root.querySelector(s);
-    this.el = { hurt: q('#hurt'), scope: q('#scope'), hp: q('#vitals .hp'), bar: q('#vitals .hp span'), name: q('#weapon-name'), ammo: q('#weapon-ammo'), cross: q('#crosshair'), wheel: q('#wheel'), hubName: q('.hub b') };
+    // the weapon panel goes into the column at the top right, under the stars
+    const vitals = document.createElement('div'); vitals.id = 'vitals'; vitals.className = 'panel';
+    vitals.innerHTML = `
+      <div class="v-gun"><div class="v-ic"></div><div><div id="weapon-name"></div><div id="weapon-ammo"><b></b><span></span></div></div></div>
+      <div class="v-mag"><span></span><em></em></div>
+      <div class="v-hp"><label>HEALTH</label><div class="hp"><span></span></div><b>100</b></div>
+      <div class="v-slots">${WEAPONS.map((w, i) => `<div class="v-slot"><i>${i + 1}</i>${gunIcon(w.id)}</div>`).join('')}</div>`;
+    document.getElementById('vitals-slot').replaceWith(vitals);
+    const q = (s) => root.querySelector(s), v = (s) => vitals.querySelector(s);
+    this.el = {
+      hurt: q('#hurt'), scope: q('#scope'), cross: q('#crosshair'), wheel: q('#wheel'), hubName: q('.hub b'), hubIcon: q('.hub-ic'), hubStats: q('.hub-stats'),
+      panel: vitals, icon: v('.v-ic'), name: v('#weapon-name'), ammo: v('#weapon-ammo'), clip: v('#weapon-ammo b'), spare: v('#weapon-ammo span'),
+      mag: v('.v-mag'), magFill: v('.v-mag span'), magText: v('.v-mag em'), hp: v('.hp'), bar: v('.hp span'), hpNum: v('.v-hp b'),
+    };
+    this.vslots = [...vitals.querySelectorAll('.v-slot')];
     this.slots = [...root.querySelectorAll('.slot')];
     this.slots.forEach((s, i) => s.addEventListener('click', () => { this.hover = i; this.closeWheel(true); }));
+    this.shownWeapon = -1;
   }
 
   drawHUD(dt) {
     const el = this.el, w = this.weapon, a = this.ammo[this.index], car = this.g.player.inCar;
     this.flash = Math.max(0, this.flash - dt * 2.5); this.hitT = Math.max(0, this.hitT - dt);
     el.hurt.style.opacity = Math.min(0.9, this.flash * 0.6 + (this.health < 30 ? 0.3 : 0));
+    const hp = Math.round(this.health);
     el.bar.style.width = `${this.health}%`; el.hp.classList.toggle('low', this.health < 30);
-    el.name.textContent = w.name;
-    el.ammo.textContent = !w.clip ? '' : this.reloadT > 0 ? 'RELOADING' : `${a.clip} / ${a.spare}`;
+    if (el.hpNum.textContent !== String(hp)) el.hpNum.textContent = hp;
+    // the weapon: picture, name, rounds in the magazine / in the pocket, and the magazine bar (it fills up again while reloading)
+    if (this.shownWeapon !== this.index) { this.shownWeapon = this.index; el.icon.innerHTML = gunIcon(w.id); el.name.textContent = w.name; }
+    const reloading = this.reloadT > 0, empty = !!w.clip && a.clip === 0 && !reloading;
+    el.clip.textContent = !w.clip ? '—' : String(a.clip); el.spare.textContent = w.clip ? `/ ${a.spare}` : 'MELEE';
+    el.ammo.classList.toggle('low', !!w.clip && a.clip <= Math.max(1, Math.floor(w.clip * 0.25)));
+    const fill = !w.clip ? 0 : reloading ? 1 - this.reloadT / (this.reloadLen || w.reload) : a.clip / w.clip;
+    el.magFill.style.width = `${Math.round(fill * 100)}%`;
+    el.mag.classList.toggle('reload', reloading); el.mag.classList.toggle('empty', empty);
+    const text = reloading ? 'RELOADING' : empty ? (a.spare ? 'PRESS R' : 'NO AMMO') : '';
+    if (el.magText.textContent !== text) el.magText.textContent = text;
+    this.vslots.forEach((s, i) => {
+      s.classList.toggle('on', i === this.index);
+      s.classList.toggle('locked', !this.has(i));
+      s.classList.toggle('nocar', this.has(i) && !this.usable(i));
+    });
     el.scope.classList.toggle('hidden', !this.scopeFov);
     el.scope.classList.toggle('hit', this.hitT > 0);
     el.cross.classList.toggle('hidden', !this.armed || (!!car && !this.driveBy) || this.wheelOpen || !!this.scopeFov);

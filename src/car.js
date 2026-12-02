@@ -86,6 +86,12 @@ const mat = (color, o = {}) => {
   if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.15, ...o }));
   return mats.get(k);
 };
+/** After dark the simple cars' headlights and tail lamps glow brighter. k is 0 by day, 1 at night. */
+export function setCarGlow(k) {
+  for (const [key, m] of mats) { // the lamps are the materials made by lightsFB() below
+    if (key.startsWith('#fff6d0')) m.emissiveIntensity = 0.7 + 2.3 * k; else if (key.startsWith('#9e1b1b')) m.emissiveIntensity = 0.5 + 1.0 * k;
+  }
+}
 const GLASS = () => mat('#22323a', { roughness: 0.15, metalness: 0.4 });
 const CHROME = () => mat('#e2e2da', { metalness: 0.95, roughness: 0.2 });
 const geos = new Map();

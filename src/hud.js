@@ -1,70 +1,73 @@
-// 1970s HUD: paper mission card, suspicion "eye", printed-city minimap, cream speedometer.
+// 1970s HUD: paper mission card, printed-city minimap, cream speedometer, and the city plan (M): drag to move it, wheel to zoom,
+// click to put down numbered checkpoints, and the shortest way along the streets to them.
 import { BOUNDS } from './world.js';
 import { MAP_TINT } from './city.js';
 import { ROMAN } from './util.js';
+import { Navigator } from './route.js';
 
 const $ = (id) => document.getElementById(id);
-const MS = 1.5; // map canvas px per metre
-// What the city plan (M) shows, and how far it is turned: the Malecón runs about 14° off east-west, as on the real plan of Havana.
-const PLAN = { x0: -440, x1: 480, z0: -380, z1: 320, turn: 0 }; // north is up, as on the map of Havana the plan follows
+const MS = 1.5;   // minimap bitmap: px per metre
+const MSB = 3;    // city plan bitmap: px per metre (drawn the first time the plan is opened)
+// What the city plan (M) shows. North is up, as on the map of Havana the plan follows.
+const PLAN = { x0: -440, x1: 480, z0: -380, z1: 320 };
+const ZOOM_MAX = 7; // px per metre on screen at the closest zoom
 
 export class HUD {
   constructor(city) {
+    this.city = city;
     this.el = {
       hud: $('hud'), tier: $('susp-tier'), tierEn: $('susp-en'), fill: $('susp-fill'), susp: $('suspicion'),
       card: $('mission-card'), num: $('mc-num'), title: $('mc-title'), obj: $('mc-obj'), objEn: $('mc-obj-en'),
-      extra: $('mc-extra'), timer: $('mc-timer'), day: $('day'), pesos: $('pesos'), district: $('district'),
-      prompt: $('prompt'), toasts: $('toasts'),
+      extra: $('mc-extra'), timer: $('mc-timer'), day: $('day'), pesos: $('pesos'), passFill: $('pass-fill'), district: $('district'),
+      prompt: $('prompt'), toasts: $('toasts'), route: $('route-info'), mapRoute: $('map-route'),
     };
     this.mini = $('minimap').getContext('2d');
     this.gauge = $('gauge').getContext('2d');
-    this.map = this.renderMap(city);
+    this.map = this.renderMap(city, MS);
+    this.bigMap = null;
     this.promptSet = false;
-    this.marks = []; // waypoints the player puts on the plan
-    const cv = $('bigmap-canvas');
-    cv.addEventListener('click', (e) => {
-      if (!this.inv) return;
-      const r = cv.getBoundingClientRect(), [x, z] = this.inv((e.clientX - r.left) * (cv.width / r.width), (e.clientY - r.top) * (cv.height / r.height));
-      const i = this.marks.findIndex((m) => Math.hypot(m.x - x, m.z - z) < 14 / this.bigK);
-      if (i >= 0) this.marks.splice(i, 1); else if (this.marks.length < 8) this.marks.push({ x, z });
-      this.drawBigMap(cv, this.lastG);
-    });
-    const keys = document.querySelector('#bigmap .keys'); if (keys) keys.innerHTML += ' &nbsp; <b>CLICK</b> place / remove a mark';
+    this.nav = null;      // set by main.js once the game object exists
+    this.view = null;     // the city plan's centre (world metres) and zoom (screen px per metre)
+    this.listenMap();
   }
 
-  renderMap(city) {
-    const W = (BOUNDS.maxX - BOUNDS.minX + 60) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 60) * MS;
+  /** The printed map, as a bitmap with `ms` pixels to the metre. */
+  renderMap(city, ms) {
+    const W = Math.round((BOUNDS.maxX - BOUNDS.minX + 60) * ms), H = Math.round((BOUNDS.maxZ - BOUNDS.minZ + 60) * ms), k = ms / MS;
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-    const X = (x) => (x - BOUNDS.minX + 30) * MS, Z = (z) => (z - BOUNDS.minZ + 30) * MS;
+    const X = (x) => (x - BOUNDS.minX + 30) * ms, Z = (z) => (z - BOUNDS.minZ + 30) * ms;
     // sea with engraved hatching
     g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
-    g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
-    for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-    city.extras?.paint(g, X, Z, MS); // far shore, river, La Punta
+    g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2 * k;
+    for (let y = 0; y < H; y += 10 * k) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    city.extras?.paint(g, X, Z, ms); // far shore, river, La Punta
     // land, then every street as a cream ribbon with a thin outline, then the blocks
     g.lineCap = 'butt';
     for (const [pass, color, extra] of [[0, 'rgba(60,45,30,.55)', 1.6], [1, '#f6eed8', 0]]) {
       g.strokeStyle = color;
-      for (const rd of city.roads || []) { g.lineWidth = (rd.w + extra) * MS; g.beginPath(); g.moveTo(X(rd.ax), Z(rd.az)); g.lineTo(X(rd.bx), Z(rd.bz)); g.stroke(); }
+      for (const rd of city.roads || []) { g.lineWidth = (rd.w + extra) * ms; g.beginPath(); g.moveTo(X(rd.ax), Z(rd.az)); g.lineTo(X(rd.bx), Z(rd.bz)); g.stroke(); }
     }
     for (const b of city.blocks) {
       const open = b.kind === 'plaza' || b.kind === 'monument';
       g.fillStyle = open ? '#c9d3a3' : '#e4d6b4';
       g.beginPath(); b.poly.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); g.fill();
-      g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5; g.stroke();
-    }    for (const b of city.buildings) {
+      g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5 * k; g.stroke();
+    }
+    for (const b of city.buildings) {
       g.fillStyle = MAP_TINT[b.style] || '#cbb994';
-      g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = 1;
+      g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = k;
       g.beginPath();
       if (b.poly) { b.poly.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); }
-      else g.rect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+      else g.rect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * ms, (b.z1 - b.z0) * ms);
       g.fill(); g.stroke();
     }
     g.fillStyle = 'rgba(70,110,60,.55)';
-    for (const [x, z] of city.trees) { g.beginPath(); g.arc(X(x), Z(z), 2.4, 0, 7); g.fill(); }
-    this.X = X; this.Z = Z; this.labels = city.labels; this.pois = city.pois || [];
+    for (const [x, z] of city.trees) { g.beginPath(); g.arc(X(x), Z(z), 2.4 * k, 0, 7); g.fill(); }
+    this.labels = city.labels; this.pois = city.pois || [];
     return c;
   }
+  /** Pixel position of a world point on a bitmap drawn at `ms` px per metre. */
+  at(ms, x, z) { return [(x - BOUNDS.minX + 30) * ms, (z - BOUNDS.minZ + 30) * ms]; }
 
   /** Little round badges for the hospital, the gun shop and the cemetery. */
   drawPois(ctx, to, scale, clipR) {
@@ -88,6 +91,7 @@ export class HUD {
     for (const l of order) {
       const [x, y] = to(l.x, l.z);
       if (clipR && Math.hypot(x - clipR, y - clipR) > clipR - 10) continue;
+      if (!clipR && (x < -80 || y < -40 || x > ctx.canvas.width + 80 || y > ctx.canvas.height + 40)) continue;
       const size = l.kind === 'district' ? 15 : l.kind === 'water' ? 12 : 10;
       ctx.font = `${l.kind === 'water' ? 'italic ' : ''}700 ${Math.round(size * scale)}px Oswald, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -100,6 +104,25 @@ export class HUD {
     }
   }
 
+  /** The route to every mark, in blue: the way along the streets is solid, the walk onto and off the street is dashed. `w` is the line width. */
+  drawRoute(ctx, to, w, count = Infinity) {
+    const nav = this.nav; if (!nav) return;
+    ctx.save(); ctx.lineJoin = ctx.lineCap = 'round';
+    nav.legs.slice(0, count).forEach((leg, i) => {
+      if (!leg) return;
+      const pts = leg.pts.map(([x, z]) => to(x, z)), first = i === 0, last = pts.length - 1;
+      const path = (a, b) => { ctx.beginPath(); for (let j = a; j <= b; j++) (j === a ? ctx.moveTo(...pts[j]) : ctx.lineTo(...pts[j])); };
+      const a = !leg.direct && leg.walkStart > 3 && last > 2 ? 1 : 0, b = !leg.direct && leg.walkEnd > 3 && last > 2 ? last - 1 : last;
+      if (leg.direct) ctx.setLineDash([w * 1.6, w * 1.4]);
+      for (const [lw, color] of [[w + 4, 'rgba(18,22,40,.9)'], [w, first ? '#4f93ff' : '#9fbff2']]) { ctx.lineWidth = lw; ctx.strokeStyle = color; path(a, b); ctx.stroke(); }
+      ctx.setLineDash([w * 1.1, w * 1.1]); ctx.lineWidth = Math.max(2, w * 0.55); ctx.strokeStyle = first ? '#1f4f9a' : '#5e7fba';
+      if (a === 1) { path(0, 1); ctx.stroke(); }
+      if (b < last) { path(b, last); ctx.stroke(); }
+      ctx.setLineDash([]);
+    });
+    ctx.restore();
+  }
+
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
 
   update(g, dt) {
@@ -110,11 +133,23 @@ export class HUD {
     el.susp.className = `tier-${Math.min(4, Math.floor(s.value / 25))}${s.rising > 0 ? ' rising' : ''}${g.copInfo.seeing ? ' seen' : ''}`;
     el.day.textContent = Math.min(7, g.save.done + 1);
     el.pesos.textContent = '$' + g.save.pesos;
+    el.passFill.style.width = Math.min(100, (g.save.pesos / (g.passage || 6500)) * 100) + '%';
     el.district.textContent = this.districtName;
     if (!this.promptSet) el.prompt.classList.add('hidden');
     this.promptSet = false;
+    this.nav?.update(dt, P);
+    this.routeInfo();
     this.drawMini(g, P);
     this.drawGauge(g.player.inCar);
+  }
+
+  /** "next checkpoint 640 m · 1 min" under the minimap. */
+  routeInfo() {
+    const nav = this.nav, el = this.el.route; if (!el) return;
+    el.classList.toggle('hidden', !nav || !nav.marks.length);
+    if (!nav || !nav.marks.length) { this.routeText = ''; return; }
+    const text = `<b>1</b> ${Navigator.fmt(nav.remaining)} <small>≈ ${Navigator.eta(nav.remaining)}</small>${nav.marks.length > 1 ? `<span>${nav.marks.length} marks · ${Navigator.fmt(nav.total)}</span>` : ''}`;
+    if (text !== this.routeText) { this.routeText = text; el.innerHTML = text; }
   }
 
   prompt(key, text) { this.el.prompt.innerHTML = `<b>${key}</b> ${text}`; this.el.prompt.classList.remove('hidden'); this.promptSet = true; }
@@ -144,11 +179,12 @@ export class HUD {
     ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
     ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m / MS, m / MS);
-    ctx.drawImage(this.map, -this.X(P.x), -this.Z(P.z)); ctx.restore();
+    const [ox, oz] = this.at(MS, P.x, P.z); ctx.drawImage(this.map, -ox, -oz); ctx.restore();
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
     this.drawPois(ctx, to, 0.8, R);
+    if (this.nav?.legs[0]) this.drawRoute(ctx, to, 4, 1); // the way to the next checkpoint
     for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
       let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
       if (dd > R - 12) { if (g.susp.value < 50) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
@@ -175,10 +211,10 @@ export class HUD {
       ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
       star(ctx, x, y, 8); ctx.fill(); ctx.stroke();
     }
-    this.marks.forEach((m, i) => { // the player's marks, pinned to the rim when far away
-      let [x, y] = to(m.x, m.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
+    (this.nav?.marks || []).forEach((mk, i) => { // the player's marks, pinned to the rim when far away
+      let [x, y] = to(mk.x, mk.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
       if (dd > R - 14) { x = R + (dx / dd) * (R - 14); y = R + (dy / dd) * (R - 14); }
-      pin(ctx, x, y, i + 1, 0.8);
+      pin(ctx, x, y, i + 1, 0.8, i === 0);
     });
     ctx.restore();
     // player arrow
@@ -234,34 +270,141 @@ export class HUD {
     ctx.globalAlpha = 1;
   }
 
-  /** Full-screen city plan (M). */
+  // ================================================================ the city plan (M)
+  /** Mouse and buttons on the plan: drag to move, wheel to zoom, click to place a mark, click a mark (or right-click) to take it away. */
+  listenMap() {
+    const cv = $('bigmap-canvas');
+    let drag = null;
+    const px = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * (cv.width / r.width), (e.clientY - r.top) * (cv.height / r.height)]; };
+    cv.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      cv.setPointerCapture(e.pointerId);
+      drag = { sx: e.clientX, sy: e.clientY, cx: this.view.cx, cz: this.view.cz, moved: false };
+    });
+    cv.addEventListener('pointermove', (e) => {
+      this.cursor = px(e);
+      if (drag) {
+        const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+        if (!drag.moved && Math.hypot(dx, dy) > 5) { drag.moved = true; cv.style.cursor = 'grabbing'; }
+        if (drag.moved) { const r = cv.getBoundingClientRect(), f = cv.width / r.width / this.view.k; this.view.cx = drag.cx - dx * f; this.view.cz = drag.cz - dy * f; this.clampView(); }
+      } else cv.style.cursor = this.nav && this.markAt(this.cursor) >= 0 ? 'pointer' : 'crosshair';
+      this.redraw();
+    });
+    cv.addEventListener('pointerup', (e) => {
+      if (!drag || e.button !== 0) return;
+      const moved = drag.moved; drag = null; cv.style.cursor = 'crosshair';
+      if (moved || !this.nav) return;
+      const at = px(e), i = this.markAt(at);
+      if (i >= 0) this.nav.remove(i); else if (!this.nav.add(...this.inv(...at))) this.mapMsg('8 MARKS ALREADY · click a mark to take it away');
+      this.afterMarks();
+    });
+    cv.addEventListener('pointerleave', () => { this.cursor = null; this.redraw(); });
+    cv.addEventListener('contextmenu', (e) => { // right-click takes a mark away
+      e.preventDefault();
+      const i = this.nav ? this.markAt(px(e)) : -1;
+      if (i >= 0) { this.nav.remove(i); this.afterMarks(); }
+    });
+    cv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const [sx, sy] = px(e), [wx, wz] = this.inv(sx, sy), v = this.view, k = Math.min(ZOOM_MAX, Math.max(this.fitK() * 0.85, v.k * Math.exp(-e.deltaY * 0.0015)));
+      v.cx = wx - (sx - cv.width / 2) / k; v.cz = wz - (sy - cv.height / 2) / k; v.k = k; this.clampView(); this.redraw();
+    }, { passive: false });
+    $('bigmap').addEventListener('click', (e) => {
+      const act = e.target.closest('button')?.dataset.act; if (!act) return;
+      if (act === 'me') this.centerOnPlayer(); else if (act === 'fit') this.fitAll(); else if (act === 'clear') { this.nav?.clear(); this.afterMarks(); }
+      this.redraw();
+    });
+    addEventListener('resize', () => this.redraw());
+  }
+
+  /** Keys while the plan is open: X clears the marks, SPACE centres on the player, + and - zoom. */
+  mapKeys(I) {
+    if (I.pressed('KeyX')) { this.nav?.clear(); this.afterMarks(); }
+    if (I.pressed('Space')) this.centerOnPlayer();
+    if (I.pressed('KeyF')) this.fitAll();
+    const z = I.pressed('Equal') || I.pressed('NumpadAdd') ? 1.35 : I.pressed('Minus') || I.pressed('NumpadSubtract') ? 1 / 1.35 : 0;
+    if (z) { this.view.k = Math.min(ZOOM_MAX, Math.max(this.fitK() * 0.85, this.view.k * z)); this.clampView(); }
+    if (I.pressed('Space') || I.pressed('KeyX') || I.pressed('KeyF') || z) this.redraw();
+  }
+
+  /** A short message on the plan itself (toasts sit behind the plan's dimmed backdrop). */
+  mapMsg(text) {
+    const el = $('map-msg'); if (!el) return;
+    el.textContent = text; clearTimeout(this.msgT); this.msgT = setTimeout(() => { el.textContent = ''; }, 2600);
+  }
+  afterMarks() { if (this.nav && this.lastG) { this.nav.compute(this.lastG.playerPos()); } this.redraw(); }
+
+  fitK() { const cv = $('bigmap-canvas'); return Math.min(cv.width / (PLAN.x1 - PLAN.x0), cv.height / (PLAN.z1 - PLAN.z0)); }
+  fitAll() { this.view = { cx: (PLAN.x0 + PLAN.x1) / 2, cz: (PLAN.z0 + PLAN.z1) / 2, k: this.fitK() }; }
+  centerOnPlayer() { const P = this.lastG.playerPos(); this.view = { cx: P.x, cz: P.z, k: Math.max(this.fitK() * 2.6, Math.min(this.view?.k || 0, ZOOM_MAX) ) }; this.clampView(); }
+  clampView() { const v = this.view; v.cx = Math.min(PLAN.x1, Math.max(PLAN.x0, v.cx)); v.cz = Math.min(PLAN.z1, Math.max(PLAN.z0, v.cz)); }
+  /** Screen → world on the plan. */
+  inv(sx, sy) { const cv = $('bigmap-canvas'), v = this.view; return [v.cx + (sx - cv.width / 2) / v.k, v.cz + (sy - cv.height / 2) / v.k]; }
+  /** The mark under a screen point, or -1. */
+  markAt([sx, sy]) { const v = this.view, [x, z] = this.inv(sx, sy); return this.nav ? this.nav.find(x, z, 16 / v.k) : -1; }
+  redraw() { if (this.raf || $('bigmap').classList.contains('hidden')) return; this.raf = requestAnimationFrame(() => { this.raf = 0; if (this.lastG) this.drawBigMap($('bigmap-canvas'), this.lastG); }); }
+
+  /** Called when the plan opens. */
+  openMap(canvas, g) {
+    this.lastG = g;
+    this.sizeMap(canvas);
+    this.bigMap ??= this.renderMap(this.city, MSB); // drawn once, the first time
+    this.nav?.compute(g.playerPos());
+    if (!this.view) this.fitAll(); else { this.view.k = Math.max(this.view.k, this.fitK() * 0.85); this.clampView(); }
+    this.drawBigMap(canvas, g);
+  }
+  sizeMap(canvas) { canvas.width = Math.round(Math.min(innerWidth * 0.9, 1560)); canvas.height = Math.round(Math.max(280, innerHeight - 236)); }
+
+  /** The city plan: the printed map, the route, the marks, and everything on it. */
   drawBigMap(canvas, g) {
-    const W = (canvas.width = innerWidth * 0.8), H = (canvas.height = innerHeight * 0.8), ctx = canvas.getContext('2d');
-    const { x0, x1, z0, z1, turn } = PLAN, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, c = Math.cos(turn), s = Math.sin(turn);
-    const pw = (x1 - x0) * c + (z1 - z0) * s, ph = (x1 - x0) * s + (z1 - z0) * c; // the turned plan's bounding box, in metres
-    const k = Math.min(W / pw, H / ph);                                              // screen px per metre
+    this.lastG = g;
+    if (canvas.width !== Math.round(Math.min(innerWidth * 0.9, 1560)) || canvas.height !== Math.round(Math.max(280, innerHeight - 236))) this.sizeMap(canvas);
+    const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d'), v = this.view, k = v.k;
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H);
-    ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-turn); ctx.scale(k / MS, k / MS);
-    ctx.drawImage(this.map, -this.X(cx), -this.Z(cz)); ctx.restore();
-    const to = (x, z) => { const dx = (x - cx) * k, dz = (z - cz) * k; return [W / 2 + dx * c + dz * s, H / 2 - dx * s + dz * c]; };
-    this.lastG = g; this.bigK = k;
-    this.inv = (sx, sy) => { const a = sx - W / 2, b = sy - H / 2; return [cx + (a * c - b * s) / k, cz + (a * s + b * c) / k]; }; // screen → world, for placing marks
-    this.drawLabels(ctx, to, 1.1, 0);
-    this.drawPois(ctx, to, 1.4, 0);
-    // scale bar
-    ctx.fillStyle = '#1c1a16'; ctx.fillRect(24, H - 30, 200 * k, 5); ctx.fillRect(24, H - 36, 2, 17); ctx.fillRect(24 + 200 * k - 2, H - 36, 2, 17);
-    ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('200 m', 24, H - 42);
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(k / MSB, k / MSB);
+    ctx.imageSmoothingQuality = 'high';
+    const [ox, oz] = this.at(MSB, v.cx, v.cz); ctx.drawImage(this.bigMap, -ox, -oz); ctx.restore();
+    const to = (x, z) => [W / 2 + (x - v.cx) * k, H / 2 + (z - v.cz) * k];
+    const zoom = Math.min(1.7, Math.max(0.95, 0.95 + 0.4 * Math.log2(k / this.fitK()))), P = g.playerPos();
+    this.drawLabels(ctx, to, zoom, 0);
+    this.drawPois(ctx, to, 1.3 + (zoom - 0.95) * 0.5, 0);
+    this.drawRoute(ctx, to, 5);
+    // scale bar: the length of 100, 200 or 500 metres, whichever fits
+    const metres = [50, 100, 200, 500, 1000].find((m) => m * k > 90) || 1000, bar = metres * k;
+    ctx.fillStyle = 'rgba(246,238,216,.85)'; ctx.fillRect(14, H - 50, bar + 20, 38);
+    ctx.fillStyle = '#1c1a16'; ctx.fillRect(24, H - 26, bar, 5); ctx.fillRect(24, H - 32, 2, 17); ctx.fillRect(24 + bar - 2, H - 32, 2, 17);
+    ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(`${metres} m`, 24, H - 36);
     // compass rose
-    ctx.save(); ctx.translate(W - 60, H - 70); ctx.fillStyle = '#c8102e'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
-    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(7, 0); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#c8102e' : '#efe3c6'; ctx.fill(); ctx.stroke(); }
-    ctx.fillStyle = '#1c1a16'; ctx.font = '700 14px Oswald, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', 0, -40); ctx.restore();
+    ctx.save(); ctx.translate(W - 56, H - 66); ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#c8102e' : '#efe3c6'; ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = '#1c1a16'; ctx.font = '700 14px Oswald, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', 0, -36); ctx.restore();
+    // the gold or red mission star, the police, the green hideouts
     const tg = g.missions.target;
-    if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 12); ctx.fill(); ctx.stroke(); }
+    if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 13); ctx.fill(); ctx.stroke(); }
     for (const cop of g.police.cops) { const [x, y] = to(cop.car.x, cop.car.z); ctx.fillStyle = '#1f4f9a'; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
     for (const h of g.hideouts.list) refuge(ctx, ...to(h.x, h.z), 8);
-    const P = g.playerPos(), [px, py] = to(P.x, P.z);
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, 7, 0, 7); ctx.fill(); ctx.stroke();
-    this.marks.forEach((m, i) => { const [x, y] = to(m.x, m.z); pin(ctx, x, y, i + 1, 1.3); const d = Math.round(Math.hypot(m.x - P.x, m.z - P.z)); ctx.fillStyle = '#1c1a16'; ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(` m`, x + 12, y - 4); });
+    // the player: an arrow that points the way they face
+    const [px, py] = to(P.x, P.z);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI - P.heading);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#1c1a16'; ctx.strokeStyle = 'rgba(246,238,216,.95)'; ctx.lineWidth = 3;
+    ctx.strokeText('YOU', px + 13, py + 16); ctx.fillText('YOU', px + 13, py + 16);
+    // the marks, with the length of the way to each
+    const nav = this.nav, hover = this.cursor && nav ? this.markAt(this.cursor) : -1;
+    (nav?.marks || []).forEach((m, i) => {
+      const [x, y] = to(m.x, m.z); pin(ctx, x, y, i + 1, hover === i ? 1.55 : 1.3, i === 0);
+      const leg = nav.legs[i]; if (!leg) return;
+      const text = `${Navigator.fmt(leg.length)} · ${Navigator.eta(leg.length)}${hover === i ? '  ✕ remove' : ''}`;
+      ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(text).width + 12;
+      ctx.fillStyle = 'rgba(28,26,22,.88)'; ctx.fillRect(x + 12, y - 36, w, 20); ctx.fillStyle = '#efe3c6'; ctx.fillText(text, x + 18, y - 26);
+    });
+    // header line: the route in numbers
+    if (this.el.mapRoute) {
+      const n = nav?.marks.length || 0;
+      this.el.mapRoute.innerHTML = n ? `NEXT MARK <b>${Navigator.fmt(nav.remaining)}</b> · ${Navigator.eta(nav.remaining)} by car${n > 1 ? ` · ALL ${n} <b>${Navigator.fmt(nav.total)}</b>` : ''}` : 'click the plan to put down a mark: the shortest route appears';
+    }
   }
 }
 
@@ -279,9 +422,9 @@ function star(ctx, x, y, r) {
   ctx.closePath();
 }
 
-/** A blue map pin with its number. */
-function pin(ctx, x, y, n, k) {
-  ctx.fillStyle = '#2f6fd0'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
+/** A map pin with its number; the next checkpoint is bright blue, the later ones a duller blue. */
+function pin(ctx, x, y, n, k, next = false) {
+  ctx.fillStyle = next ? '#2f6fd0' : '#5d83c4'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 9 * k, y - 10 * k, x - 9 * k, y - 22 * k, x, y - 22 * k); ctx.bezierCurveTo(x + 9 * k, y - 22 * k, x + 9 * k, y - 10 * k, x, y); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.font = `700 ${Math.round(11 * k)}px Oswald, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(n), x, y - 14 * k);
 }

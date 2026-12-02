@@ -14,7 +14,7 @@ const SLOW_MS = 27;        // average frame time that counts as too slow (about 
 const WINDOW_MS = 2500;    // how long each measurement lasts
 
 const CSS = `
-#mission-card, #topright, #minimap-wrap, #gauge, #vitals, #prompt, #toasts { zoom: var(--ui, 1); }
+#topright, #minimap-wrap, #route-info, #gauge, #prompt, #toasts { zoom: var(--ui, 1); } /* the mission card and weapon panel sit inside #topright, which scales them */
 #pause .result-card { max-width: min(660px, 94vw); }
 #pause-extra { margin-top: 16px; text-align: left; }
 #pause-extra h4 { font: 600 15px var(--display); letter-spacing: 3px; color: var(--red); margin: 12px 0 6px; }
@@ -24,7 +24,7 @@ const CSS = `
 #gfx-note { font: 12px var(--type); opacity: .7; margin-top: 4px; }
 #pause-extra .help { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 22px; font: 13px var(--type); }
 #pause-extra .help b { font-family: var(--display); background: var(--ink); color: var(--cream); padding: 0 6px; margin-right: 6px; letter-spacing: 1px; font-weight: 600; }
-#fps { position: fixed; left: 8px; top: 8px; z-index: 5; font: 12px monospace; color: #9f9; background: rgba(0,0,0,.65); padding: 3px 7px; pointer-events: none; }
+#fps { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 5; white-space: nowrap; font: 12px monospace; color: #9f9; background: rgba(0,0,0,.65); padding: 3px 7px; pointer-events: none; }
 #lookhint { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; font: 600 13px var(--display); letter-spacing: 2px; white-space: nowrap;
   color: var(--cream); background: rgba(28,26,22,.75); padding: 4px 12px; pointer-events: none; }
 `;
@@ -107,12 +107,13 @@ export class Graphics {
   /** Frame the sun's shadow around the player, in whole shadow-map texels so shadows do not shimmer. */
   light(P) {
     const sun = this.sun, texel = (2 * this.preset.range) / (this.preset.shadow || 2048);
-    const dir = (this.dir ??= new THREE.Vector3(-90, 140, 70).normalize());
-    const right = (this.right ??= new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize());
-    const up = (this.up ??= new THREE.Vector3().crossVectors(dir, right));
+    // the sun's direction comes from the day/night clock (a fixed afternoon sun before it exists)
+    const dir = (this.dir ??= new THREE.Vector3()).copy(this.g.clock?.lightDir ?? this.fixedDir ?? (this.fixedDir = new THREE.Vector3(-90, 140, 70).normalize()));
+    const right = (this.right ??= new THREE.Vector3()).crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
+    const up = (this.up ??= new THREE.Vector3()).crossVectors(dir, right);
     const a = Math.round((right.x * P.x + right.z * P.z) / texel) * texel, b = Math.round((up.x * P.x + up.z * P.z) / texel) * texel, c = dir.x * P.x + dir.z * P.z;
     const x = right.x * a + up.x * b + dir.x * c, y = right.y * a + up.y * b + dir.y * c, z = right.z * a + up.z * b + dir.z * c;
-    sun.position.set(x - 90, y + 140, z + 70); sun.target.position.set(x, y, z);
+    sun.position.set(x + dir.x * 181, y + dir.y * 181, z + dir.z * 181); sun.target.position.set(x, y, z);
   }
 
   /** Called once per frame, instead of renderer.render(). */

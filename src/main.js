@@ -20,6 +20,8 @@ import { Places, START_CASH } from './places.js';
 import { Graphics } from './graphics.js';
 import { buildHavana } from './havana.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
+import { DayNight, START_HOUR } from './daynight.js';
+import { Navigator } from './route.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -36,7 +38,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#e6c79a');
 scene.fog = new THREE.Fog('#e6c79a', 90, 430);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1500);
-scene.add(new THREE.HemisphereLight('#fff1d6', '#6b5a48', 1.1));
+const hemi = new THREE.HemisphereLight('#fff1d6', '#6b5a48', 1.1);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight('#ffd7a0', 2.6);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 400 });
@@ -66,6 +69,8 @@ G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.peds = new Pedestrians(scene, city.blocks, grid, 70);
 G.hud = new HUD(city);
+G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
+G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 // refuges: the safehouse and the parks of the old town and Centro Habana
@@ -77,6 +82,7 @@ for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE 
 G.wanted = new Wanted(G);
 G.response = new Response(G);
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
+G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = true;
 G.playerCar.owned = true;
@@ -264,7 +270,8 @@ function updatePlay(dt) {
   const p = G.player, I = Input;
   if (I.pressed('Escape') || I.pressed('KeyP')) return setState('pause');
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
-  if (I.pressed('KeyM')) { G.hud.drawBigMap($('bigmap-canvas'), G); return setState('bigmap'); }
+  G.dtPlay = dt;                   // ... and the clock with it
+  if (I.pressed('KeyM')) { G.hud.openMap($('bigmap-canvas'), G); setState('bigmap'); document.exitPointerLock?.(); return; }
   if (I.pressed('KeyC')) G.rig.far = !G.rig.far;
   if (I.pressed('KeyK')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
   if (I.pressed('KeyF')) toggleCar();
@@ -365,7 +372,7 @@ function updatePlay(dt) {
 
 // ---------------------------------------------------------------- loop
 function startGame(fresh) {
-  if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); writeSave(); }
+  if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); G.clock.set(START_HOUR); writeSave(); }
   G.susp.reset(); G.wanted.reset();
   G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
   for (let i = 0; i < 20; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 25, 160);
@@ -392,7 +399,10 @@ function advance(dt) {
     case 'play': updatePlay(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
     case 'pause': G.gfx.menuKeys(I); if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
-    case 'bigmap': if (I.pressed('KeyM') || I.pressed('Escape')) setState('play'); break;
+    case 'bigmap':
+      G.hud.mapKeys(I);
+      if (I.pressed('KeyM') || I.pressed('Escape')) { setState('play'); try { $('game').requestPointerLock()?.catch?.(() => {}); } catch { /* a click will do it */ } }
+      break;
     case 'brief':
       if (I.pressed('Enter')) { setState('play'); G.missions.begin(G.pendingMission); }
       if (I.pressed('Escape')) setState('play');
@@ -401,6 +411,7 @@ function advance(dt) {
     case 'ending': if (I.pressed('Enter')) setState('play'); break;
   }
   const P = G.playerPos();
+  G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   city.update(dt, camera);
   G.gfx.render(dt);
