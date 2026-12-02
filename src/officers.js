@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { createHuman, LOOKS } from './humans.js';
+import { staticGun } from './weaponrig.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const CROWD = 6;       // most officers around at once
@@ -12,21 +13,7 @@ const tmp = [];
 
 function buildOfficer(soldier, look) {
   const human = createHuman(look && LOOKS[look] ? look : soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);
-  if (!buildOfficer.gun) {
-    const steel = new THREE.MeshStandardMaterial({ color: '#222428', metalness: 0.7, roughness: 0.35 });
-    const wood = new THREE.MeshStandardMaterial({ color: '#7a4a28', roughness: 0.8 });
-    buildOfficer.gun = { steel, wood, slide: new THREE.BoxGeometry(0.036, 0.2, 0.052), grip: new THREE.BoxGeometry(0.032, 0.05, 0.1) };
-  }
-  const { steel, wood, slide, grip } = buildOfficer.gun, gun = new THREE.Group();
-  if (soldier) { // an AK-47, held the way the player holds one
-    const part = (w, h, d, x, y, z, m) => { const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); p.position.set(x, y, z); gun.add(p); };
-    part(0.055, 0.08, 0.44, 0, 0, -0.02, steel); part(0.03, 0.03, 0.38, 0, 0.025, 0.38, steel); part(0.065, 0.065, 0.2, 0, -0.005, 0.17, wood);
-    part(0.045, 0.1, 0.06, 0, -0.08, -0.2, wood); part(0.05, 0.095, 0.3, 0, -0.03, -0.36, wood);
-    gun.rotation.x = Math.PI / 2; gun.position.set(0, -0.26, 0.09);
-  } else {
-    const a = new THREE.Mesh(slide, steel); a.position.set(0, -0.14, 0.04); gun.add(a);
-    const b = new THREE.Mesh(grip, steel); b.position.set(0, -0.06, -0.02); gun.add(b);
-  }
+  const gun = staticGun(soldier ? 'rifle' : 'pistol'); // an AK-47 or a .45, the same detailed models the player carries, held the same way
   human.bones.RightHand.add(gun);
   return { group: human.group, human, gun };
 }

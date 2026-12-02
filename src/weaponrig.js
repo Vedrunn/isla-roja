@@ -332,10 +332,33 @@ const ANIM = {
   },
 };
 
+// ------------------------------------------------------------------------------------------------------------- guns for everybody else
+let SHARED = null;
+/** One set of weapon materials for the whole game. */
+export const gunMats = () => (SHARED ??= gunMaterials());
+const STATIC = {};
+/**
+ * The same detailed gun for people who never reload (police and soldiers): returns a group to hang on a hand bone, the gun held the way the player
+ * holds it, standing still. All of them share one merged geometry per gun.
+ */
+export function staticGun(id) {
+  const M = gunMats();
+  if (!STATIC[id]) {
+    const model = consolidate(MODELS[id](M), mergeGeometries), grip = model.userData.grip;
+    model.userData = {}; // (the parts and anchors are not needed, and cloning would copy them)
+    STATIC[id] = { model, grip };
+  }
+  const { model, grip } = STATIC[id], palm = new THREE.Group(), holder = new THREE.Group();
+  palm.rotation.x = Math.PI / 2; palm.position.set(0, -0.06, 0.03);
+  holder.rotation.y = -Math.PI / 2; holder.scale.setScalar(0.01); holder.position.set(0, -grip[1] * 0.01, -grip[0] * 0.01);
+  holder.add(model.clone(true)); palm.add(holder);
+  return palm;
+}
+
 // ------------------------------------------------------------------------------------------------------------- the set of guns
 export class WeaponRigs {
   constructor(g, human) {
-    this.g = g; this.human = human; this.M = gunMaterials();
+    this.g = g; this.human = human; this.M = gunMats();
     const fx = this.fx = { flashT: flashTextures(), protos: {}, props: new Props(g.scene) };
     fx.proto = (kind) => (fx.protos[kind] ??= consolidate(cartridge(this.M, kind), mergeGeometries));
     fx.casing = (kind) => (fx.protos['c' + kind] ??= consolidate(casing(this.M, kind), mergeGeometries));

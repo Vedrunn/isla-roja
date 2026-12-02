@@ -205,7 +205,7 @@ export class Combat {
     const w = this.weapon, a = this.ammo[this.index];
     if (!w.clip || this.reloadT > 0 || a.clip >= w.clip || a.spare <= 0) return;
     this.reloadT = w.reload; this.reloadLen = w.reload; this.reloadEmpty = a.clip === 0;
-    this.g.sound.reload(w.id, w.reload);
+    this.g.sound.reload(w.id, w.reload, a.clip === 0);
   }
 
   // ---------------------------------------------------------------- weapon wheel

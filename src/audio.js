@@ -224,25 +224,42 @@ export class Sound {
     }
   }
 
-  /** Reloading: magazine out, in, and the slide / bolt / pump, shaped per weapon. `duration` is how long the reload lasts. */
-  reload(kind = 'pistol', duration = 1.5) {
+  /**
+   * Reloading, timed to the animation in weaponrig.js (every moment below is a fraction of the reload): the magazine release and the magazine landing,
+   * the hand at the belt, the magazine seating, the slap, and the slide, bolt, charging handle or pump. `empty` says the gun was dry (the slide is racked).
+   */
+  reload(kind = 'pistol', duration = 1.5, empty = true) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    const click = (at, f = 1900, level = 0.11, len = 0.035) => this.burst(t + at, { type: 'bandpass', freq: f, level, length: len, q: 4, to: f * 0.7 });
-    const clunk = (at, f = 260, level = 0.2) => this.tone(t + at, { type: 'triangle', from: f, to: f * 0.5, level, length: 0.07 });
-    const d = Math.max(0.6, duration);
-    if (kind === 'shotgun') { // shells go in one by one, then the pump
-      const n = 4; for (let i = 0; i < n; i++) { click(0.1 + (i * (d - 0.9)) / n, 1500, 0.1); clunk(0.12 + (i * (d - 0.9)) / n, 210, 0.12); }
-      clunk(d - 0.5, 170, 0.22); click(d - 0.5, 1200, 0.16, 0.06); clunk(d - 0.22, 150, 0.24); click(d - 0.2, 1000, 0.14, 0.06);
-    } else if (kind === 'revolver') { // cylinder out, rounds in, cylinder shut
-      click(0.1, 1400, 0.1, 0.05); for (let i = 0; i < 3; i++) click(0.35 + i * 0.22, 2100 - i * 150, 0.07, 0.025);
-      clunk(d - 0.3, 220, 0.2); click(d - 0.3, 1700, 0.13, 0.05);
-    } else if (kind === 'sniper') { // magazine, then a long bolt
-      clunk(0.15, 280, 0.16); click(0.2, 1800, 0.1); clunk(d * 0.55, 300, 0.2); click(d * 0.55, 1900, 0.12);
-      click(d - 0.7, 1300, 0.12, 0.08); clunk(d - 0.55, 190, 0.2); click(d - 0.3, 1100, 0.12, 0.07); clunk(d - 0.2, 220, 0.22);
-    } else { // pistol, Tommy gun and AK: magazine out, magazine in, slide or bolt
-      clunk(0.12, 300, 0.14); click(0.14, 1800, 0.09); clunk(d * 0.58, 330, 0.22); click(d * 0.58, 2100, 0.12);
-      const bolt = kind === 'pistol' ? 1500 : 1200; click(d - 0.28, bolt, 0.15, 0.06); clunk(d - 0.22, 230, 0.2); click(d - 0.12, bolt * 1.3, 0.1, 0.03);
+    const t = this.ctx.currentTime, d = Math.max(0.6, duration), r = Math.random;
+    const click = (u, f = 1900, level = 0.11, len = 0.035) => this.burst(t + u * d, { type: 'bandpass', freq: f, level, length: len, q: 4, to: f * 0.7 });
+    const clunk = (u, f = 260, level = 0.2) => this.tone(t + u * d, { type: 'triangle', from: f, to: f * 0.5, level, length: 0.07 });
+    const cloth = (u, level = 0.05) => this.burst(t + u * d, { type: 'lowpass', freq: 900, to: 400, level, length: 0.09, q: 0.5 });   // a hand at the belt
+    const land = (u, level = 0.09) => { clunk(u + 0.2 / d, 190, level); this.tink(t + u * d + 0.2, 3800 + r() * 800, level * 0.12, 0.02); };  // something dropped lands
+    if (kind === 'pistol') {
+      click(0.16, 1500, 0.1); land(0.16); cloth(0.3); click(0.34, 1300, 0.05, 0.03);
+      clunk(0.6, 330, 0.2); click(0.61, 2100, 0.12); click(0.7, 1700, 0.08, 0.03);
+      if (empty) { click(0.85, 1500, 0.15, 0.06); clunk(0.86, 240, 0.12); clunk(0.9, 230, 0.22); click(0.9, 1900, 0.14, 0.04); }
+    } else if (kind === 'smg') {
+      click(0.16, 1100, 0.11, 0.05); clunk(0.25, 200, 0.16); land(0.26, 0.12); cloth(0.42); click(0.45, 1200, 0.05, 0.03);
+      clunk(0.7, 280, 0.24); click(0.71, 1600, 0.12); click(0.79, 1300, 0.08, 0.03);
+      click(0.89, 1200, 0.15, 0.06); clunk(0.9, 220, 0.14); clunk(0.92, 230, 0.24); click(0.92, 1700, 0.13, 0.04);
+    } else if (kind === 'rifle') {
+      click(0.17, 1200, 0.12, 0.05); clunk(0.3, 210, 0.15); land(0.3, 0.13); cloth(0.44); click(0.47, 1300, 0.05, 0.03);
+      click(0.66, 1500, 0.1, 0.03); clunk(0.76, 310, 0.24); click(0.77, 1800, 0.12); click(0.82, 1400, 0.07, 0.03);
+      click(0.9, 1100, 0.15, 0.06); clunk(0.92, 200, 0.14); clunk(0.94, 220, 0.26); click(0.94, 1500, 0.14, 0.05);
+    } else if (kind === 'revolver') { // cylinder out, rod, cases fall, rounds in one by one, cylinder shut and spun
+      click(0.12, 1400, 0.11, 0.05); clunk(0.2, 240, 0.12); click(0.34, 1800, 0.1, 0.03);
+      for (let i = 0; i < 5; i++) this.tink(t + 0.34 * d + 0.18 + i * 0.07 + r() * 0.04, 4200 + r() * 1400, 0.01 * (1 - i * 0.12), 0.03);
+      cloth(0.48); for (let i = 0; i < 6; i++) click(0.62 + i * 0.025, 2100 - i * 90, 0.07, 0.025);
+      clunk(0.85, 230, 0.22); click(0.86, 1700, 0.14, 0.05); for (let i = 0; i < 8; i++) click(0.88 + i * 0.015, 2400 + i * 40, 0.04, 0.012);
+    } else if (kind === 'shotgun') { // shells go in one by one, then the pump
+      for (let i = 0; i < 4; i++) { const b = 0.1 + i * 0.19; cloth(b + 0.05, 0.04); click(b + 0.17, 1500, 0.1); clunk(b + 0.175, 210, 0.13); }
+      click(0.9, 1200, 0.16, 0.06); clunk(0.9, 170, 0.22); click(0.94, 1000, 0.14, 0.06); clunk(0.94, 150, 0.26);
+    } else if (kind === 'sniper') { // bolt up and back, the case, rounds in, bolt forward and down
+      click(0.11, 1300, 0.1, 0.05); clunk(0.2, 190, 0.18); click(0.22, 1500, 0.12, 0.06);
+      this.tink(t + 0.27 * d + 0.2, 4600, 0.012, 0.03);
+      for (let i = 0; i < 3; i++) { cloth(0.32 + i * 0.14, 0.04); click(0.42 + i * 0.14, 1900, 0.09, 0.03); }
+      clunk(0.84, 210, 0.22); click(0.85, 1100, 0.13, 0.07); click(0.92, 1600, 0.1, 0.04); clunk(0.93, 220, 0.2);
     }
   }
   /** Swapping to another gun: a short handling rattle. */
