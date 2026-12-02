@@ -8,11 +8,7 @@ const BEAT = 2;        // officers patrolling around the player
 const CROWD = 6;       // most officers around at once
 const tmp = [];
 
-// The army wears olive drab and carries a rifle.
-const SOLDIER = { shirt: '#59693a', sleeves: 'long', pants: '#4b5a2e', belt: '#1a1810', shoes: '#14110c', hat: { type: 'cap', color: '#46552a', band: '#2f3a1c' } };
-LOOKS.soldier0 = { ...SOLDIER, skin: '#b98260', hair: '#15100c' };
-LOOKS.soldier1 = { ...SOLDIER, skin: '#7a4c32', hair: '#15100c', moustache: true };
-LOOKS.soldier2 = { ...SOLDIER, skin: '#dcae88' };
+// The army (looks.js: soldier0-2) wears olive drab and carries a rifle.
 
 function buildOfficer(soldier) {
   const human = createHuman(soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);

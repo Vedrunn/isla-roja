@@ -9,7 +9,7 @@ const tmp = [];
 export class Player {
   constructor(scene) {
     this.x = 0; this.z = 0; this.heading = 0; this.speed = 0; this.inCar = null; this.phase = 0;
-    this.human = createHuman('calvin'); // animated every frame by combat.js, which knows what the hands hold
+    this.human = createHuman('calvin', 0); // animated every frame by combat.js, which knows what the hands hold
     const g = (this.mesh = this.human.group);
     this.y = 0; this.vy = 0; this.crouching = false; this.crouch = 0; this.aiming = false; this.moveSign = 1;
     scene.add(g);

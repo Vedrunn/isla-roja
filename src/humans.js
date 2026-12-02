@@ -1,35 +1,16 @@
-// Animated people: one smooth skinned body on a 21-bone skeleton, dressed by colour, posed in code.
+// Animated people: one skinned body on a 21-bone skeleton, posed in code.
+// The bodies themselves (skin, face, hair, clothes) are modelled by person.js in web workers, see people.js. Until a person's real model has
+// been built, a cheap low-poly stand-in (made below) is drawn in its place.
 // Bone names and rest positions follow the user's HumanoidRig_21Bones, so a model on that rig can replace the body.
 import * as THREE from 'three';
-
-// name, parent index, offset from the parent. The character faces +z; its left is +x.
-const RIG = [
-  ['Hips', -1, 0, 0.96, 0], ['Spine', 0, 0, 0.12, 0], ['Chest', 1, 0, 0.18, 0], ['Neck', 2, 0, 0.2, 0], ['Head', 3, 0, 0.08, 0.01],
-  ['LeftShoulder', 2, 0.1, 0.15, 0], ['LeftUpperArm', 5, 0.11, -0.02, 0], ['LeftForearm', 6, 0.03, -0.26, 0.02], ['LeftHand', 7, 0.02, -0.24, 0.03],
-  ['RightShoulder', 2, -0.1, 0.15, 0], ['RightUpperArm', 9, -0.11, -0.02, 0], ['RightForearm', 10, -0.03, -0.26, 0.02], ['RightHand', 11, -0.02, -0.24, 0.03],
-  ['LeftThigh', 0, 0.1, -0.03, 0], ['LeftShin', 13, 0.01, -0.43, 0.01], ['LeftFoot', 14, 0, -0.42, 0.01], ['LeftToeBase', 15, 0, -0.06, 0.12],
-  ['RightThigh', 0, -0.1, -0.03, 0], ['RightShin', 17, -0.01, -0.43, 0.01], ['RightFoot', 18, 0, -0.42, 0.01], ['RightToeBase', 19, 0, -0.06, 0.12],
-];
-const B = Object.fromEntries(RIG.map(([name], i) => [name, i]));
+import { RIG, B } from './rig.js';
+import { peopleMaterial } from './peopleshader.js';
+import { personGeometry, decorate } from './people.js';
 
 // ---------------------------------------------------------------- wardrobe
 const BASE = { skin: '#c08a62', shirt: '#f2efe6', sleeves: 'short', pants: '#3a3a40', belt: '#2a1c14', shoes: '#241a14', hair: '#2b1b12', style: 'short', hat: null };
-const POLICE = { shirt: '#5a7296', sleeves: 'long', pants: '#1c2740', belt: '#101010', shoes: '#0e0e0e', hat: { type: 'police', color: '#1c2740', band: '#101010' }, police: true };
-export const LOOKS = {
-  calvin: { skin: '#c98e66', shirt: '#f6f2e6', pants: '#3b3b44', shoes: '#4a2e1c', hat: { type: 'straw', color: '#e6d3a0', band: '#5a3a24' }, pleats: true },
-  police0: { ...POLICE, skin: '#b98260' }, police1: { ...POLICE, skin: '#7a4c32', hair: '#15100c' }, police2: { ...POLICE, skin: '#dcae88', moustache: true },
-  civ0: { skin: '#8d5a3b', shirt: '#f2efe6', pants: '#596037', hair: '#15100c', pleats: true },
-  civ1: { skin: '#e0b48c', shirt: '#c8102e', skirt: '#c8102e', style: 'long', hair: '#3a2216', female: true, sleeves: 'short' },
-  civ2: { skin: '#c08a62', shirt: '#8aa7c4', pants: '#4a4038', hat: { type: 'straw', color: '#d9c48e', band: '#2a2a2a' }, moustache: true },
-  civ3: { skin: '#5c3a24', shirt: '#d9a441', skirt: '#2f6f6a', style: 'bun', hair: '#100c0a', female: true },
-  civ4: { skin: '#a8714c', shirt: '#3f8f8a', pants: '#2c2c34', hat: { type: 'beret', color: '#2a2a22' } },
-  civ5: { skin: '#e0b48c', shirt: '#e9e2cf', pants: '#7a6a52', hair: '#8a8a86', style: 'bald', sleeves: 'long' },
-  civ6: { skin: '#8d5a3b', shirt: '#e8a598', skirt: '#f2e6c9', style: 'long', hair: '#15100c', female: true, hat: { type: 'scarf', color: '#c8102e' } },
-  civ7: { skin: '#c08a62', shirt: '#596037', pants: '#3b3a2c', sleeves: 'long', hat: { type: 'cap', color: '#596037', band: '#3b3a2c' } },
-  civ8: { skin: '#a8714c', shirt: '#4a6fa0', pants: '#cfc3a4', hair: '#20140c' },
-  civ9: { skin: '#dcae88', shirt: '#f7d9d0', skirt: '#4a4a8a', style: 'bun', hair: '#6a4020', female: true },
-};
-export const CIVILIANS = Object.keys(LOOKS).filter((k) => k.startsWith('civ'));
+import { LOOKS, CIVILIANS } from './looks.js';
+export { LOOKS, CIVILIANS };
 
 // ---------------------------------------------------------------- body builder
 const colors = new Map();
@@ -193,10 +174,11 @@ function buildBody(look) {
   return b.geometry();
 }
 
-const bodies = new Map();
-const body = (look) => { if (!bodies.has(look)) bodies.set(look, buildBody(LOOKS[look])); return bodies.get(look); };
-let skinMaterial = null;
-const material = () => (skinMaterial ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02, side: THREE.DoubleSide }));
+const stands = new Map();
+const stand = (look) => { if (!stands.has(look)) stands.set(look, decorate(buildBody(LOOKS[look]))); return stands.get(look); };
+/** The model of a look at a level of detail (0 the player's own, 1 near, 2 middle, 3 far): the stand-in until the real one is built. */
+const body = (look, level = 1) => personGeometry(look, LOOKS[look], level, () => stand(look));
+const material = () => peopleMaterial();
 
 // ---------------------------------------------------------------- posing
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -297,9 +279,9 @@ function skeleton() {
 const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0 });
 
 /** A person to place in the scene: move `group`, then call update() with what they are doing. */
-export function createHuman(look = 'calvin') {
+export function createHuman(look = 'calvin', level = 1) {
   const group = new THREE.Group(), list = skeleton();
-  const mesh = new THREE.SkinnedMesh(body(look), material());
+  const mesh = new THREE.SkinnedMesh(body(look, level), material());
   mesh.add(list[0]);
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
@@ -308,8 +290,10 @@ export function createHuman(look = 'calvin') {
   group.add(mesh);
   const w = blank(), pose = list.map(() => [0, 0, 0]);
   const human = {
-    group, mesh, look, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
+    group, mesh, look, level, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
     phase: Math.random() * 6.28, time: Math.random() * 20,
+    /** Switch to a coarser or finer model (the skeleton stays the same). */
+    setLevel(n) { if (n !== this.level) { this.level = n; mesh.geometry = body(look, n); } },
     /** s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, punch 0-1, reload, recoil 0-1, down } */
     update(dt, s = {}) {
       const speed = s.speed || 0, v = Math.abs(speed);
@@ -335,8 +319,8 @@ export function createHuman(look = 'calvin') {
 // ---------------------------------------------------------------- frozen poses (far crowds, drivers)
 const frozen = new Map();
 /** A plain (unskinned) copy of a look in one pose, for things that never move their limbs. */
-function bake(look, name, rotations) {
-  const key = `${look}:${name}`;
+function bake(look, name, rotations, level = 2) {
+  const key = `${look}:${name}:${level}`;
   if (frozen.has(key)) return frozen.get(key);
   const list = skeleton(), root = new THREE.Group(); root.add(list[0]); root.updateMatrixWorld(true);
   const inverse = list.map((bone) => bone.matrixWorld.clone().invert());
@@ -344,21 +328,34 @@ function bake(look, name, rotations) {
   else for (const [bone, [x, y, z]] of Object.entries(rotations)) list[B[bone]].rotation.set(x, y, z);
   root.updateMatrixWorld(true);
   const matrices = list.map((bone, i) => bone.matrixWorld.clone().multiply(inverse[i]));
-  const source = body(look), geo = new THREE.BufferGeometry();
-  const P = source.attributes.position, I = source.attributes.skinIndex, W = source.attributes.skinWeight;
-  const out = new Float32Array(P.count * 3), v = new THREE.Vector3(), sum = new THREE.Vector3(), t = new THREE.Vector3();
-  for (let i = 0; i < P.count; i++) {
-    v.fromBufferAttribute(P, i); sum.set(0, 0, 0);
-    for (let k = 0; k < 4; k++) {
-      const weight = W.getComponent(i, k);
-      if (weight) sum.addScaledVector(t.copy(v).applyMatrix4(matrices[I.getComponent(i, k)]), weight);
+  const geo = new THREE.BufferGeometry(), v = new THREE.Vector3(), sum = new THREE.Vector3(), t = new THREE.Vector3(), nsum = new THREE.Vector3();
+  // pose the model; done again when the real model replaces the stand-in
+  const fill = (source) => {
+    const P = source.attributes.position, N = source.attributes.normal, I = source.attributes.skinIndex, W = source.attributes.skinWeight;
+    const out = new Float32Array(P.count * 3), nor = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i); sum.set(0, 0, 0); nsum.set(0, 0, 0);
+      const n = N ? t.fromBufferAttribute(N, i).clone() : null;
+      for (let k = 0; k < 4; k++) {
+        const weight = W.getComponent(i, k);
+        if (!weight) continue;
+        const m = matrices[I.getComponent(i, k)];
+        sum.addScaledVector(t.copy(v).applyMatrix4(m), weight);
+        if (n) nsum.addScaledVector(t.copy(n).transformDirection(m), weight);
+      }
+      sum.toArray(out, i * 3); if (n) nsum.normalize().toArray(nor, i * 3);
     }
-    sum.toArray(out, i * 3);
-  }
-  geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
-  geo.setAttribute('color', source.attributes.color);
-  geo.setIndex(source.index);
-  geo.computeVertexNormals();
+    geo.dispose();
+    geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+    if (N) geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    for (const name of ['color', 'color2', 'surf', 'pat', 'clip']) geo.setAttribute(name, source.attributes[name]);
+    geo.setIndex(source.index);
+    if (!N) geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+  };
+  const source = body(look, level);
+  fill(source);
+  if (!source.userData.ready) source.userData.listeners.push(fill);
   frozen.set(key, geo);
   return geo;
 }
@@ -376,12 +373,12 @@ export function seatDriver(seat) {
   seat.clear();
   const men = CIVILIANS.filter((k) => !LOOKS[k].female);
   const other = men[(Math.random() * men.length) | 0];
-  const mesh = new THREE.Mesh(bake(other, 'seat', SEATED), material());
+  const mesh = new THREE.Mesh(bake(other, 'seat', SEATED, 2), material());
   const k = 0.95;
   mesh.scale.setScalar(k);
   mesh.position.set(at.x, at.y - 0.25 - 0.96 * k, at.z);
   seat.add(mesh);
-  seat.userData.dress = (isPlayer) => { mesh.geometry = bake(isPlayer ? 'calvin' : other, 'seat', SEATED); };
+  seat.userData.dress = (isPlayer) => { mesh.geometry = bake(isPlayer ? 'calvin' : other, 'seat', SEATED, isPlayer ? 1 : 2); };
 }
 
 // ---------------------------------------------------------------- riders
@@ -431,7 +428,7 @@ export function rideDriver(seat, P) {
       [[B.LeftUpperArm, B.LeftForearm, B.LeftHand, hands[0], 1], [B.RightUpperArm, B.RightForearm, B.RightHand, hands[1], -1]].forEach(([u, l, e, h, s]) => {
         P.miss = Math.max(P.miss || 0, reach(root, list, u, l, e, at(h), new THREE.Vector3(1.0 * s, -0.55, -0.35)));
       });
-    });
+    }, 2);
   };
   const mesh = new THREE.Mesh(bakeFor(other, 0), material());
   mesh.scale.setScalar(k);
@@ -446,7 +443,7 @@ export class Crowd {
     this.scene = scene; this.near = []; this.last = [];
     this.dummy = new THREE.Object3D();
     this.far = CIVILIANS.map((look) => {
-      const m = new THREE.InstancedMesh(bake(look, 'stand', STAND), material(), Math.ceil(count / CIVILIANS.length));
+      const m = new THREE.InstancedMesh(bake(look, 'stand', STAND, 3), material(), Math.ceil(count / CIVILIANS.length));
       m.frustumCulled = false; m.count = 0; scene.add(m); return m;
     });
   }
@@ -462,10 +459,11 @@ export class Crowd {
       if (dt > 0) was.speed += ((step < 1.5 ? Math.min(5.5, step / dt) : 0) - was.speed) * (1 - Math.exp(-8 * dt));
       was.x = q.x; was.z = q.z;
       if (away < 48) {
-        if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant]); this.scene.add(h.group); }
+        if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant], 2); this.scene.add(h.group); }
         h.group.visible = true;
         h.group.position.set(q.x, 0, q.z); h.group.rotation.y = q.heading;
         h.mesh.castShadow = away < 32;
+        if (away < 12) h.setLevel(1); else if (away > 16) h.setLevel(2);   // the detailed model only when they are close
         h.update(dt, { speed: q.down ? 0 : was.speed, down: q.down });
         return;
       }
