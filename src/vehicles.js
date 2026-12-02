@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { rideDriver } from './humans.js';
 import {
   std, chrome, steel, black, lens, amber, tail, leather, cache,
-  put, box, ball, tube, torus, rod, pipe, loft, plate, plane, lamp, mirror, bikeWheel,
+  put, box, ball, tube, torus, rod, pipe, loft, plate, plane, lamp, mirror, bikeWheel, bake,
 } from './vehkit.js';
 
 const alu = () => std('#a9aeb3', { roughness: 0.4, metalness: 0.5, emissive: '#1c1e20' });
@@ -42,7 +42,7 @@ function flames(c1, c2) {
     g.fillStyle = grad; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(70, y - 18, 120, y + 22, 200 - (i % 3) * 20, y - 6); g.bezierCurveTo(130, y + 6, 70, y + 14, 0, y + 12); g.fill();
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.center.set(0.5, 0.5); t.rotation = Math.PI / 2; // flames run along the tank
-  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.28, metalness: 0.2 }); flameCache.set(key, m); return m;
+  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.28, metalness: 0.2 }); m.userData.far = new THREE.Color(c1); flameCache.set(key, m); return m; // the far model paints the tank c1
 }
 function newBike() { const group = new THREE.Group(), body = new THREE.Group(); group.add(body); return { group, body, wheels: [], pivots: [], lights: [] }; }
 function bikeWheels(v, { rz, fz, Rr, Rf, rearW, frontW, headY, headZ, white = false }) {
@@ -98,7 +98,7 @@ export function buildChopper(c1, c2) {
     hands: (a) => [1, -1].map((s) => { const [gx, gz] = rotY(0.35 * s, -0.32, a); return [gx, headY + 0.53, headZ + gz]; }),
     feet: [[0.2, 0.36, 0.45], [-0.2, 0.36, 0.45]],
   });
-  return v;
+  return bake(v, 'chopper'); // ~125 parts merged by material into a couple of dozen draw calls
 }
 
 // ---------------------------------------------------------------- roadster
@@ -151,5 +151,5 @@ export function buildRoadster(c1, c2) {
     hands: (a) => [1, -1].map((s) => { const [gx, gz] = rotY(0.42 * s, -0.31, a); return [gx, headY + 0.17, headZ + gz]; }),
     feet: [[0.31, 0.33, 0.2], [-0.31, 0.33, 0.2]],
   });
-  return v;
+  return bake(v, 'roadster');
 }
