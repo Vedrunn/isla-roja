@@ -86,6 +86,7 @@ export function findRoute(graph, ax, az, bx, bz) {
 export class Navigator {
   constructor(G) {
     this.g = G; this.marks = []; this.legs = []; this.last = null; this.dirty = true; this.t = 0;
+    this.guide = null; this.guideTo = null; this.guideFrom = null; this.gt = 1; // the way to the mission objective, while the player has no mark of their own
     // a pillar of blue light with a ring on the ground, at the next mark
     const glow = new THREE.MeshBasicMaterial({ color: '#4f93ff', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
     const edge = new THREE.MeshBasicMaterial({ color: '#8dbbff', transparent: true, opacity: 0.85, depthWrite: false });
@@ -121,6 +122,18 @@ export class Navigator {
     const m = this.marks[0];
     this.beacon.visible = !!m;
     if (m) { this.beacon.position.set(m.x, 0, m.z); this.ring.rotation.y += dt * 0.8; }
+    this.updateGuide(dt, P);
+  }
+
+  /** Without a mark of their own the player is going to the mission objective (the gold or red star): keep the way there up to date for the minimap. */
+  updateGuide(dt, P) {
+    const tg = this.marks.length ? null : this.g.missions?.target;
+    this.gt += dt;
+    if (!tg || Math.hypot(tg[0] - P.x, tg[1] - P.z) < 28) { this.guide = null; this.guideTo = null; return; } // already there, or nowhere to go
+    const stale = !this.guide || Math.hypot(this.guideTo[0] - tg[0], this.guideTo[1] - tg[1]) > 12 || Math.hypot(this.guideFrom[0] - P.x, this.guideFrom[1] - P.z) > 12;
+    if (!stale || this.gt < 0.5) return;
+    this.gt = 0; this.guideTo = [tg[0], tg[1]]; this.guideFrom = [P.x, P.z];
+    this.guide = findRoute(this.g.graph, P.x, P.z, tg[0], tg[1]);
   }
 
   compute(P) {

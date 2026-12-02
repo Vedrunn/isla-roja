@@ -77,6 +77,7 @@ b { font-weight: 700; }
 #route-info { position: absolute; left: 226px; bottom: 26px; display: flex; align-items: baseline; gap: 6px; padding: 3px 10px; font-size: 15px; letter-spacing: 2px;
   background: rgba(28,26,22,.92); border: 2px solid #4f93ff; box-shadow: 4px 4px 0 rgba(0,0,0,.4); white-space: nowrap; }
 #route-info b { background: #2f6fd0; color: #fff; padding: 0 8px; margin-right: 2px; }
+#route-info b.obj { background: #c8102e; color: #fff3d0; }
 #route-info small { font: 12px var(--type); letter-spacing: 0; opacity: .75; }
 #route-info span { font: 12px var(--type); letter-spacing: 0; opacity: .7; padding-left: 8px; border-left: 1px solid rgba(239,227,198,.4); }
 

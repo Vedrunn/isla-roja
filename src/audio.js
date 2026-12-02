@@ -7,8 +7,8 @@
 //   rumble   - the dark, rolling tail as the report fades into the street
 // The four are summed and driven through a soft clipper (a loud bang is a clipped one), then played back as a ready-made
 // sample. Every weapon has its own recipe (GUNS) and three slightly different takes, so a burst never sounds like a loop.
-// Around the sample: echoes off the buildings (a few distinct, duller and quieter each time), a little reverb, the brass
-// hitting the pavement, and for the shotgun and the sniper rifle the pump and the bolt.
+// Around the sample: a soft, smeared echo off the buildings that melts into a dark tail (one impulse response, quiet next to the
+// shot), the casing dropping and bouncing on the pavement, and for the shotgun and the sniper rifle the pump and the bolt.
 const GUNS = {
   // crack: [highpass Hz, length s, level]   blast: [lowpass Hz at the start, at the end, length s, level]   thump: [Hz at the start, at the end, length s, level]
   // rumble: [lowpass Hz, length s, level]   drive: how hard the clipper is hit   len: sample length s   gain: loudness   echo: send to the room   pan: stereo-ish spread is not used
@@ -107,30 +107,30 @@ export class Sound {
   }
 
   /**
-   * The "street": what a gunshot does between old buildings. A few separate echoes, each later, quieter and duller than the one
-   * before (sound bouncing off the walls), plus a short generated reverb. Guns send into `this.room`; everything stays well below the shot.
+   * The "street": what a gunshot does between old buildings, as one impulse response. Real echoes in a street are not a clean
+   * repeat of the shot: the first bounces off the nearest facades are soft, smeared by a few milliseconds and much duller than the
+   * shot; they melt into a dense tail that loses its highs first (the air and the walls take them) and dies in about a second.
+   * Guns send into `this.room`; the whole thing sits far below the shot.
    */
   buildRoom(C) {
-    const room = (this.room = C.createGain());
-    const taps = [[0.062, 0.50, 3400], [0.148, 0.34, 2400], [0.262, 0.23, 1700], [0.41, 0.14, 1200], [0.6, 0.08, 800]]; // [delay s, level, lowpass Hz]
-    for (const [d, level, f] of taps) {
-      const delay = C.createDelay(1), tone = C.createBiquadFilter(), g = C.createGain();
-      delay.delayTime.value = d; tone.type = 'lowpass'; tone.frequency.value = f; g.gain.value = level * 0.34;
-      room.connect(delay); delay.connect(tone); tone.connect(g).connect(this.out);
-    }
-    // reverb: an impulse of decaying noise, darker as it fades
-    const len = Math.floor(C.sampleRate * 1.7), ir = C.createBuffer(2, len, C.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = ir.getChannelData(ch); let lowpass = 0;
-      for (let i = 0; i < len; i++) {
-        const t = i / len, k = 0.55 + 0.4 * t; // each sample leans on the one before: the tail loses its highs
-        lowpass += (Math.random() * 2 - 1 - lowpass) * (1 - k);
-        data[i] = lowpass * Math.pow(1 - t, 3.2) * 1.8;
+    const room = (this.room = C.createGain()), sr = C.sampleRate, len = Math.floor(sr * 1.5), ir = C.createBuffer(2, len, sr);
+    const bounces = [[0.047, 0.55], [0.086, 0.42], [0.133, 0.46], [0.196, 0.30], [0.271, 0.24], [0.352, 0.16]]; // [time s, level] off nearer and farther walls
+    for (let ch = 0; ch < 2; ch++) { // two channels with different noise, so the room has some width
+      const data = ir.getChannelData(ch); let tail = 0;
+      for (let i = 0; i < len; i++) { // the tail: noise that fades (about 60 dB in a second) and darkens as it goes, and fades in rather than starting at once
+        const t = i / sr, k = 0.5 + 0.46 * (1 - Math.exp(-t / 0.45)), rise = Math.min(1, Math.max(0, (t - 0.02) / 0.05));
+        tail += (Math.random() * 2 - 1 - tail) * (1 - k);
+        data[i] = tail * rise * Math.exp(-t * 6.9) * 1.5;
+      }
+      for (const [at, level] of bounces) { // each bounce: a short burst of duller noise (never a single click), darker the later it comes
+        const n = Math.floor(sr * 0.009), start = Math.floor(at * sr * (1 + (ch ? 0.04 : 0))), a = 1 - Math.exp((-6.2832 * (3200 - at * 3200)) / sr); let lp = 0;
+        for (let i = 0; i < n && start + i < len; i++) { lp += (Math.random() * 2 - 1 - lp) * a; data[start + i] += lp * Math.sin((Math.PI * i) / n) * level * 1.6; }
       }
     }
-    const verb = C.createConvolver(); verb.buffer = ir;
-    const verbOut = C.createGain(); verbOut.gain.value = 0.2;
-    room.connect(verb); verb.connect(verbOut).connect(this.out);
+    const verb = C.createConvolver(); verb.normalize = false; verb.buffer = ir;
+    const low = C.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 160; // a facade does not return the boom, only the crack
+    const verbOut = C.createGain(); verbOut.gain.value = 0.0055; // the impulse response is not normalised, so this is its true level (about 6 dB under the old echo)
+    room.connect(verb); verb.connect(low).connect(verbOut).connect(this.out);
   }
 
   toggleMute() { if (this.out) this.out.gain.value = this.out.gain.value > 0 ? 0 : 0.5; return this.out?.gain.value === 0; }
@@ -186,21 +186,28 @@ export class Sound {
     if (near > 0.45) this.gunExtras(G, t, near); // the brass on the road, the pump, the bolt: only for shots you are close to
   }
 
-  /** The little sounds after a shot: a casing ringing on the pavement, the slide or bolt, the pump of a shotgun, the bolt of a sniper rifle. */
+  /** One empty casing landing on the ground: a click, a very short ring of three inharmonic modes (a tiny brass tube), and the tap of the pavement. */
+  tink(at, f, level, ring = 0.03) {
+    this.burst(at, { type: 'highpass', freq: 2600, level: level * 0.7, length: 0.004 });
+    for (const [m, a, d] of [[1, 1, 1], [1.62, 0.55, 0.7], [2.41, 0.3, 0.5]]) this.tone(at, { type: 'sine', from: f * m, to: f * m * 0.995, level: level * a, length: ring * d });
+    this.burst(at, { type: 'bandpass', freq: 950, level: level * 0.35, length: 0.012, q: 1.2 });
+  }
+  /** A shotgun hull landing: a hollow, dull knock. */
+  knock(at, f, level) {
+    this.tone(at, { type: 'sine', from: f, to: f * 0.62, level, length: 0.05 });
+    this.burst(at, { type: 'bandpass', freq: f * 2.2, level: level * 0.5, length: 0.018, q: 1.5 });
+  }
+
+  /** The little sounds after a shot: a casing dropping on the pavement, the slide or bolt, the pump of a shotgun, the bolt of a sniper rifle. */
   gunExtras(G, t, near) {
     const r = Math.random, l = near * near;
-    if (G.casing === 'brass') { // brass: a bright ring with a couple of bounces
-      const t0 = t + 0.22 + r() * 0.25, f = 3300 + r() * 1700;
-      for (let b = 0; b < 3; b++) {
-        const at = t0 + b * (0.085 - b * 0.02), lv = 0.05 * l * Math.pow(0.55, b);
-        this.tone(at, { type: 'sine', from: f * (1 + b * 0.04), to: f * (0.99 + b * 0.04), level: lv, length: 0.16 - b * 0.03 });
-        this.tone(at, { type: 'sine', from: f * 1.51, to: f * 1.5, level: lv * 0.5, length: 0.09 });
-        this.burst(at, { type: 'bandpass', freq: f, level: lv * 0.7, length: 0.012, q: 5 });
-      }
-    } else if (G.casing === 'hull') { // a plastic shotgun shell: a dull knock
-      const at = t + 0.3 + r() * 0.2;
-      this.tone(at, { type: 'triangle', from: 640, to: 330, level: 0.07 * l, length: 0.05 });
-      this.tone(at + 0.09, { type: 'triangle', from: 560, to: 300, level: 0.04 * l, length: 0.04 });
+    if (G.casing === 'brass') { // brass falls for a third of a second, hits, and bounces on a few times, each hop shorter and softer than the one before
+      let at = t + 0.32 + r() * 0.16, gap = 0.09 + r() * 0.03, level = 0.008 * l;
+      const f = 4300 + r() * 1700;
+      for (let b = 0; b < 4; b++) { this.tink(at, f * (1 + (r() - 0.5) * 0.1), level, 0.03 - b * 0.004); at += gap; gap *= 0.56; level *= 0.5; }
+    } else if (G.casing === 'hull') { // a shotgun hull: a dull knock and a smaller one
+      const at = t + 0.34 + r() * 0.2, f = 480 + r() * 140;
+      this.knock(at, f, 0.011 * l); this.knock(at + 0.085, f * 0.9, 0.005 * l); this.knock(at + 0.14, f * 0.85, 0.002 * l);
     }
     const clunk = (at, f, level) => this.tone(at, { type: 'triangle', from: f, to: f * 0.5, level: level * l, length: 0.06 });
     const snap = (at, f, level, len = 0.03) => this.burst(at, { type: 'bandpass', freq: f, level: level * l, length: len, q: 4, to: f * 0.7 });

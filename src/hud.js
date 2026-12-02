@@ -158,6 +158,28 @@ export class HUD {
     ctx.restore();
   }
 
+  /**
+   * The way to where the player is going, as one line from the player's own position: along the streets to their next mark or, with no mark,
+   * to the mission objective (gold for the next mission, red while one is running). Arrowheads show which way to drive; the part of the
+   * route already behind the player is cut off, so the line shortens as they go. `onlyObjective` skips the marks (the city plan draws those itself).
+   */
+  drawGoalRoute(ctx, to, P, w, onlyObjective = false) {
+    const nav = this.nav; if (!nav) return;
+    const marked = nav.marks.length > 0, leg = marked ? (onlyObjective ? null : nav.legs[0]) : nav.guide;
+    if (!leg || leg.pts.length < 2) return;
+    const { pts: world, walkIn } = trimRoute(leg.pts, P), pts = world.map(([x, z]) => to(x, z));
+    const fill = marked ? '#4f93ff' : this.lastG?.missions?.active ? '#ff6b5b' : '#f2c14e';
+    const path = (a) => { ctx.beginPath(); for (let j = a; j < pts.length; j++) (j === a ? ctx.moveTo(...pts[j]) : ctx.lineTo(...pts[j])); };
+    ctx.save(); ctx.lineJoin = ctx.lineCap = 'round';
+    if (leg.direct) ctx.setLineDash([w * 1.6, w * 1.4]);
+    const from = walkIn && !leg.direct ? 1 : 0; // the step from the player onto the street is drawn thin and dashed
+    for (const [lw, color] of [[w + 4, 'rgba(18,22,40,.9)'], [w, fill]]) { ctx.lineWidth = lw; ctx.strokeStyle = color; path(from); ctx.stroke(); }
+    ctx.setLineDash([]);
+    if (from) { ctx.setLineDash([w * 0.9, w * 0.9]); ctx.lineWidth = Math.max(2, w * 0.55); ctx.strokeStyle = fill; ctx.beginPath(); ctx.moveTo(...pts[0]); ctx.lineTo(...pts[1]); ctx.stroke(); ctx.setLineDash([]); }
+    chevrons(ctx, pts.slice(from), w * 5.5, w * 0.85);
+    ctx.restore();
+  }
+
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
 
   update(g, dt) {
@@ -173,17 +195,21 @@ export class HUD {
     if (!this.promptSet) el.prompt.classList.add('hidden');
     this.promptSet = false;
     this.nav?.update(dt, P);
+    this.lastG = g;
     this.routeInfo();
-    this.drawMini(g, P);
+    this.drawMini(g, P, dt);
     this.drawGauge(g.player.inCar);
   }
 
-  /** "next checkpoint 640 m · 1 min" under the minimap. */
+  /** "next checkpoint 640 m · 1 min" beside the minimap: the player's next mark, or else the mission objective. */
   routeInfo() {
     const nav = this.nav, el = this.el.route; if (!el) return;
-    el.classList.toggle('hidden', !nav || !nav.marks.length);
-    if (!nav || !nav.marks.length) { this.routeText = ''; return; }
-    const text = `<b>1</b> ${Navigator.fmt(nav.remaining)} <small>≈ ${Navigator.eta(nav.remaining)}</small>${nav.marks.length > 1 ? `<span>${nav.marks.length} marks · ${Navigator.fmt(nav.total)}</span>` : ''}`;
+    const marked = !!nav && nav.marks.length > 0, goal = !marked && nav?.guide;
+    el.classList.toggle('hidden', !marked && !goal);
+    if (!marked && !goal) { this.routeText = ''; return; }
+    const text = marked
+      ? `<b>1</b> ${Navigator.fmt(nav.remaining)} <small>≈ ${Navigator.eta(nav.remaining)}</small>${nav.marks.length > 1 ? `<span>${nav.marks.length} marks · ${Navigator.fmt(nav.total)}</span>` : ''}`
+      : `<b class="obj">★</b> ${Navigator.fmt(goal.length)} <small>≈ ${Navigator.eta(goal.length)}</small><span>objective</span>`;
     if (text !== this.routeText) { this.routeText = text; el.innerHTML = text; }
   }
 
@@ -208,8 +234,11 @@ export class HUD {
     while (this.el.toasts.children.length > 4) this.el.toasts.firstChild.remove();
   }
 
-  drawMini(g, P) {
-    const ctx = this.mini, R = 110, m = 0.9, phi = g.rig.yaw - Math.PI;
+  drawMini(g, P, dt = 0.016) {
+    // the faster the car, the further the minimap looks ahead (about 120 m across on foot, about 210 m at 30 m/s)
+    const car = g.player.inCar, want = 0.9 - Math.min(1, (car ? Math.abs(car.vF) : 0) / 30) * 0.4;
+    this.zoom = (this.zoom ?? want) + (want - (this.zoom ?? want)) * Math.min(1, dt * 1.6);
+    const ctx = this.mini, R = 110, m = this.zoom, phi = g.rig.yaw - Math.PI;
     ctx.save(); ctx.clearRect(0, 0, 220, 220);
     ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
@@ -220,7 +249,7 @@ export class HUD {
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
     this.drawPois(ctx, to, 0.8, R);
-    if (this.nav?.legs[0]) this.drawRoute(ctx, to, 4, 1); // the way to the next checkpoint
+    this.drawGoalRoute(ctx, to, P, 5); // the way to the next mark, or to the mission objective
     for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
       let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
       if (dd > R - 12) { if (g.susp.value < 50) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
@@ -253,9 +282,11 @@ export class HUD {
       pin(ctx, x, y, i + 1, 0.8, i === 0);
     });
     ctx.restore();
-    // player arrow
+    // player arrow, with a soft cone ahead of it: where the player is facing
     const a = P.heading - g.rig.yaw;
     ctx.save(); ctx.translate(R, R); ctx.rotate(-a);
+    const cone = ctx.createRadialGradient(0, 0, 8, 0, 0, 64); cone.addColorStop(0, 'rgba(255,255,255,.42)'); cone.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 64, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
@@ -411,6 +442,7 @@ export class HUD {
     const zoom = Math.min(1.7, Math.max(0.95, 0.95 + 0.4 * Math.log2(k / this.fitK()))), P = g.playerPos();
     if (cityA > 0.5) { this.drawLabels(ctx, to, zoom, 0); this.drawPois(ctx, to, 1.3 + (zoom - 0.95) * 0.5, 0); }
     this.drawRoute(ctx, to, k < 0.3 ? 3 : 5);
+    this.drawGoalRoute(ctx, to, P, k < 0.3 ? 3 : 5, true); // with no marks: the way to the mission objective
     // scale bar: the length of 100, 200 or 500 metres, whichever fits
     const metres = [50, 100, 200, 500, 1000, 2000, 5000].find((m) => m * k > 90) || 5000, bar = metres * k;
     ctx.fillStyle = 'rgba(246,238,216,.85)'; ctx.fillRect(14, H - 50, bar + 20, 38);
@@ -445,9 +477,43 @@ export class HUD {
     // header line: the route in numbers
     if (this.el.mapRoute) {
       const n = nav?.marks.length || 0;
-      this.el.mapRoute.innerHTML = n ? `NEXT MARK <b>${Navigator.fmt(nav.remaining)}</b> · ${Navigator.eta(nav.remaining)} by car${n > 1 ? ` · ALL ${n} <b>${Navigator.fmt(nav.total)}</b>` : ''}` : 'click the plan to put down a mark: the shortest route appears';
+      this.el.mapRoute.innerHTML = !n && nav?.guide ? `OBJECTIVE <b>${Navigator.fmt(nav.guide.length)}</b> · ${Navigator.eta(nav.guide.length)} by car · click the plan to put down a mark of your own` : n ?`NEXT MARK <b>${Navigator.fmt(nav.remaining)}</b> · ${Navigator.eta(nav.remaining)} by car${n > 1 ? ` · ALL ${n} <b>${Navigator.fmt(nav.total)}</b>` : ''}` : 'click the plan to put down a mark: the shortest route appears';
     }
   }
+}
+
+/**
+ * A route (world points) cut down to what is still ahead of `P`: the player is projected onto the first few segments and the line starts there.
+ * `walkIn` is true when the player is off the street (more than 3 m from it), so the first step is the walk onto the street.
+ */
+function trimRoute(pts, P) {
+  let bi = 0, bd = Infinity, bx = pts[0][0], bz = pts[0][1];
+  for (let i = 0; i < Math.min(pts.length - 1, 8); i++) {
+    const [ax, az] = pts[i], ex = pts[i + 1][0] - ax, ez = pts[i + 1][1] - az, l2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((P.x - ax) * ex + (P.z - az) * ez) / l2)), px = ax + ex * t, pz = az + ez * t, d = (px - P.x) ** 2 + (pz - P.z) ** 2;
+    if (d < bd) { bd = d; bi = i; bx = px; bz = pz; }
+  }
+  const walkIn = bd > 9, out = [[P.x, P.z]];
+  if (walkIn) out.push([bx, bz]);
+  out.push(...pts.slice(bi + 1));
+  return { pts: out, walkIn };
+}
+
+/** Small arrowheads along a screen-space line, pointing the way it runs. */
+function chevrons(ctx, pts, gap, s) {
+  ctx.save(); ctx.lineJoin = ctx.lineCap = 'round'; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.6, s * 0.45);
+  let next = gap * 0.5, drawn = 0;
+  for (let i = 1; i < pts.length && drawn < 300; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 0.5) continue;
+    const ang = Math.atan2(y1 - y0, x1 - x0);
+    for (; next < len; next += gap, drawn++) {
+      ctx.save(); ctx.translate(x0 + ((x1 - x0) * next) / len, y0 + ((y1 - y0) * next) / len); ctx.rotate(ang);
+      ctx.beginPath(); ctx.moveTo(-s * 0.6, -s); ctx.lineTo(s * 0.6, 0); ctx.lineTo(-s * 0.6, s); ctx.stroke(); ctx.restore();
+    }
+    next -= len;
+  }
+  ctx.restore();
 }
 
 /** Green house: a hideout. */

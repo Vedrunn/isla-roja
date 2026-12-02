@@ -466,7 +466,7 @@ export class Combat {
     const fill = !w.clip ? 0 : reloading ? 1 - this.reloadT / (this.reloadLen || w.reload) : a.clip / w.clip;
     el.magFill.style.width = `${Math.round(fill * 100)}%`;
     el.mag.classList.toggle('reload', reloading); el.mag.classList.toggle('empty', empty);
-    // a row of cartridges (one per round, up to 30; the HUD styles that use it show it, the others hide it)
+    // a row of cartridges (one per round, up to 30; the bullet-belt HUD shows it, see hudstyle.js)
     const shown = w.clip ? Math.min(30, w.clip) : 0, lit = w.clip ? Math.ceil((fill * shown) - 1e-6) : 0;
     if (el.bullets.childElementCount !== shown) el.bullets.innerHTML = '<u></u>'.repeat(shown);
     if (this.litShown !== lit || this.litFor !== this.index) {
