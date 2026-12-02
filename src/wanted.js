@@ -1,11 +1,11 @@
 // Wanted stars. What you do decides how hard the city hits back:
-//   ★    shots fired, a pedestrian run over, a car stolen: the police follow you
+//   ★    shots fired, a pedestrian run over, a car stolen: patrol cars that see you give chase with their sirens on (and arrest you if you stop)
 //   ★★   a policeman attacked, or a few people dead: patrols chase, officers draw if blood was spilled
 //   ★★★  a real shootout (two officers down, or a massacre): helicopter, armed officers everywhere
 //   ★★★★ the shootout goes on: the army arrives, with more helicopters
-//   ★★★★★ all-out war: tanks, gunships and soldiers until you are dead or gone
+//   ★★★★★ all-out war: tanks, gunships and soldiers until you are dead or gone (hard, but a little thinner than it was: two gunships, fewer troops)
 // "Heat" is the running score of violence. It only falls while nobody can see you.
-export const HEAT_FOR = [0, 0.01, 2, 6, 12, 24]; // heat that earns each star (an officer killed is 3, a soldier 3.5, a civilian 1)
+export const HEAT_FOR = [0, 0.01, 2, 6, 12, 26]; // heat that earns each star (an officer killed is 3, a soldier 3.5, a civilian 1)
 const SUSPICION = [0, 25, 50, 75, 100, 100];       // what the suspicion meter shows for each star
 const MESSAGES = ['', 'NOTICED', 'POLICE CHASE', 'HELICOPTER INBOUND', 'THE ARMY IS COMING', 'ALL-OUT WAR'];
 
@@ -37,7 +37,7 @@ export class Wanted {
 
   /** Officers shoot when blood has been spilled, or whenever the city is at three stars or more. */
   get armed() { return this.level >= 3 || (this.level >= 2 && this.heat > 0); }
-  get helicopters() { return this.level >= 3 ? (this.level >= 5 ? 3 : this.level >= 4 ? 2 : 1) : 0; }
+  get helicopters() { return this.level >= 3 ? (this.level >= 4 ? 2 : 1) : 0; }   // (two at four stars and at five: the fifth star brings tanks, not more gunships)
   get army() { return this.level >= 4; }
 
   addHeat(amount) { this.heat = Math.min(30, this.heat + amount); }

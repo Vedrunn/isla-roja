@@ -19,6 +19,7 @@ import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
 import { Combat } from './combat.js';
 import { Ejected } from './ejected.js';
+import { Riders } from './riders.js';
 import { Doors } from './cardoors.js';
 import { Fx, surface } from './fx.js';
 import { Deaths, now } from './deaths.js';
@@ -106,6 +107,7 @@ G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
 G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx;
 G.ejected = new Ejected(G); // drivers thrown out of the cars you take
+G.riders = new Riders(G);   // riders who come off their motorbikes (riders.js)
 G.doors = new Doors(G);     // the driver's door swings open and shut (cardoors.js)
 // refuges: the safehouse and the parks of the old town and Centro Habana
 HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
@@ -203,7 +205,7 @@ G.putOnFoot = (x, z, h) => {
   const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { G.combat.reset(); G.ejected.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.combat.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
@@ -271,7 +273,21 @@ function arrested(reason = 'arrest') {
 const IDLE = { pressed: () => false, down: () => false, any: () => false, mouse: () => ({ x: 0, y: 0 }) };
 function startDying() {
   const p = G.player, car = p.inCar, h = G.combat.lastHit || {}, dx = h.dx ?? -Math.sin(p.heading), dz = h.dz ?? -Math.cos(p.heading);
+  if (G.dying?.thrown) { // he died while he was lying in the road after a crash: he drops back and goes limp
+    G.dying.death?.relapse(); G.dying.thrown = false; G.dying.t = 0;
+    G.fx.hit(p.x, 0.3, p.z, { x: dx, y: 0.3, z: dz }, 1, false);
+    return;
+  }
   G.dying = { t: 0 };
+  if (car?.spec.bike) { // shot off his bike: he goes over in one of the falls, at the speed he was doing
+    p.human.setLevel(1);
+    const e = G.riders.fall(car, { dead: true, human: p.human, info: { kind: 'bullet', power: h.power ?? 0.8, dx, dz, head: false, time: now.t } });
+    p.inCar = null; p.mesh.visible = true; car.throttle = 0; car.auto = true; car.gear = 1; car.wheelie = false;
+    G.rig.snap({ heading: p.heading, inCar: false });
+    G.dying.death = e.death; p.x = e.death.bx; p.z = e.death.bz;
+    G.fx.hit(p.x, 1.2, p.z, { x: dx, y: 0.1, z: dz }, 1.2, false);
+    return;
+  }
   if (car) {
     const body = car.seat?.children[0]; if (body) body.rotation.x = 0.5;
     G.fx.hit(car.x, 1.2, car.z, { x: dx, y: 0.1, z: dz }, 1.2, false);
@@ -280,6 +296,19 @@ function startDying() {
   p.human.setLevel(1);
   G.dying.death = G.deaths.start(p.human, { x: p.x, z: p.z, heading: p.heading, lethal: true, vx: Math.sin(p.heading) * p.speed, vz: Math.cos(p.heading) * p.speed, info: { kind: 'bullet', power: h.power ?? 0.8, dx, dz, head: false, time: now.t } });
   G.fx.hit(p.x, 1.3, p.z, { x: dx, y: 0.1, z: dz }, 1.2, false);
+}
+/** A hard crash on two wheels: the rider is thrown off in one of the falls (deaths.js), lies stunned a moment and gets up again. */
+function throwRider(car, s) {
+  const p = G.player, vx = car.vx0 ?? car.vx, vz = car.vz0 ?? car.vz, sp = Math.hypot(vx, vz), fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  const info = { kind: 'ride', power: Math.min(1.4, Math.max(0.5, s / 14)), dx: sp > 1 ? vx / sp : fx, dz: sp > 1 ? vz / sp : fz };   // he goes on the way the bike was going
+  p.human.setLevel(1);
+  const e = G.riders.fall(car, { dead: false, human: p.human, info, vx, vz, lie: 3.2 });
+  if (!e) return;
+  p.inCar = null; p.mesh.visible = true; car.throttle = 0; car.auto = true; car.gear = 1; car.wheelie = false;
+  p.heading = car.heading; p.x = e.death.bx; p.z = e.death.bz;
+  G.rig.snap({ heading: p.heading, inCar: false });
+  G.dying = { t: 0, thrown: true, death: e.death };
+  G.combat.hurt((s - 6) * 2.2); G.hud.toast('THROWN FROM THE BIKE', '', true);
 }
 function endDying() {
   if (!G.dying) return;
@@ -323,8 +352,13 @@ function toggleCar() {
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
     if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
-    G.doors.open(best, 1.1); // the door is yanked open ...
-    G.ejected.eject(best);   // ... and the man at the wheel is dragged out and thrown into the road
+    if (best.spec.bike) { // a rider is hauled off his bike on the side you stand, and lands in the road
+      const sx = (p.x - best.x) * Math.cos(best.heading) - (p.z - best.z) * Math.sin(best.heading); // + : you are on its left
+      G.riders.fall(best, { dead: false, fall: 'rideSide', side: sx > 0 ? -1 : 1, vx: best.vx * 0.6, vz: best.vz * 0.6, lie: 3.2, info: { kind: 'ride', power: 0.6 } });
+    } else {
+      G.doors.open(best, 1.1); // the door is yanked open ...
+      G.ejected.eject(best);   // ... and the man at the wheel is dragged out and thrown into the road
+    }
     best.seatHide = 0.36;    // you slide into the seat once he is out of it
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
   } else {
@@ -353,9 +387,9 @@ function resetCar(c) {
 
 let recycleT = 0;
 function updatePlay(dt) {
-  const p = G.player, I = G.dying ? IDLE : Input;                  // nobody drives a dead man
+  const p = G.player, I = G.dying ? IDLE : Input;                  // nobody drives a dead man (or one lying in the road after a crash)
   if (Input.pressed('Escape') || Input.pressed('KeyP')) return setState('pause');
-  if (G.dying) { G.dying.t += dt; dt *= 0.45; }                  // the last seconds go by in slow motion
+  if (G.dying) { G.dying.t += dt; if (!G.dying.thrown) dt *= 0.45; } // the last seconds go by in slow motion
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
   dt *= G.timeScale ?? 1;         // debugging: G.timeScale = 0.1 in the console plays the game in slow motion
   G.dtPlay = dt;                   // ... and the clock with it
@@ -388,7 +422,7 @@ function updatePlay(dt) {
   const world = { cars: G.cars, peds: G.peds.list.concat(onFoot, G.ejected.list), playerOnFoot: car ? null : p };
   for (const ai of G.ais) ai.update(dt, world);
 
-  for (const c of G.cars) c.impact = 0;
+  for (const c of G.cars) { c.impact = 0; c.vx0 = c.vx; c.vz0 = c.vz; } // (the speed before a crash: a thrown rider keeps it)
   const n = Math.ceil(dt / (1 / 120)), h = dt / n;
   for (let s = 0; s < n; s++) {
     for (const c of G.cars) c.step(h, grid);
@@ -396,6 +430,7 @@ function updatePlay(dt) {
   }
   for (const c of G.cars) c.syncMesh(dt);
   if (!car && !G.dying) p.update(dt, I, grid, G.cars, G.rig);
+  else if (!car && G.dying.death) { p.x = G.dying.death.bx; p.z = G.dying.death.bz; } // the camera follows a body that slides on
 
   const P = G.playerPos();
   for (const c of G.cars) if (Math.abs(c.x - P.x) < 70 && Math.abs(c.z - P.z) < 70) G.fx.car(c, dt); // exhaust, tyre smoke, skid marks
@@ -405,7 +440,8 @@ function updatePlay(dt) {
   G.combat.update(dt, P);
   G.ejected.update(dt, P);
   G.doors.update(dt);
-  G.deaths.update(dt); G.fx.update(dt);
+  G.deaths.update(dt); G.riders.update(dt, P); G.fx.update(dt);
+  if (G.dying?.thrown && G.dying.death.done) { p.heading = G.dying.death.yaw; endDying(); } // he is back on his feet
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
@@ -417,14 +453,7 @@ function updatePlay(dt) {
     else if (car.impactKind === 'car') report((s - 2) * 2, 'CRASH', '', wf);
     else if (s > 6) report((s - 3) * 1.4, 'CRASH', '', wf);
     if (car.health <= 0) G.hud.toast('CAR WRECKED', 'Find another one', true);
-    if (car.spec.bike && s > 7) { // a hard crash on two wheels throws the rider off
-      const fx = Math.sin(car.heading), fz = Math.cos(car.heading), lx = Math.cos(car.heading), lz = -Math.sin(car.heading);
-      p.x = car.x + fx * 1.4 + lx * 0.7; p.z = car.z + fz * 1.4 + lz * 0.7;
-      if (grid.pointIn(p.x, p.z)) { p.x = car.x; p.z = car.z; }
-      p.heading = car.heading; car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1; car.wheelie = false; p.inCar = null; p.sync();
-      G.rig.snap({ heading: p.heading, inCar: false });
-      G.combat.hurt((s - 6) * 2.2); G.hud.toast('THROWN FROM THE BIKE', '', true);
-    }
+    if (car.spec.bike && s > 7) throwRider(car, s); // a hard crash on two wheels throws the rider off
   }
 
   G.susp.update(dt, {
@@ -454,11 +483,11 @@ function updatePlay(dt) {
     }
     const civ = G.ais.filter((a) => a.car.traffic && !a.car.police).length;
     if (civ < G.gfx.traffic) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
-    if (G.police.cops.filter((c) => !c.car.army).length < Math.max(G.missions.active?.floor ? 4 : 2, [2, 2, 3, 4, 5, 6][G.wanted.level])) spawnTraffic(P.x, P.z, 100, 220, true);
+    if (G.police.cops.filter((c) => !c.car.army).length < Math.max(G.missions.active?.floor ? 4 : 2, [2, 3, 3, 4, 5, 6][G.wanted.level])) spawnTraffic(P.x, P.z, 100, 220, true);
   }
 
   // prompts
-  if (!car) {
+  if (!car && !G.dying) {   // (nobody climbs on a bike while he is flat on the road)
     const near = G.cars.find((c) => Math.abs(c.x - p.x) < 12 && Math.abs(c.z - p.z) < 12 && c.distTo(p.x, p.z) < 2.2);
     if (near) G.hud.prompt('F', near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
   }
@@ -472,7 +501,7 @@ function updatePlay(dt) {
     scope: G.combat.scopeFov,
   }, grid);
   G.combat.shoot(dt, I);
-  G.screenfx.update(dt, G.combat.health, !!G.dying);
+  G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
   G.hud.update(G, dt);
 }

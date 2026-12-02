@@ -321,15 +321,16 @@ export class Police {
       if (g.hidden) cop.state = 'patrol'; // the player is in a hideout
       else if (L >= 4 || (cop.car.army && L >= 3)) { cop.state = 'pursue'; cop.lastX = P.x; cop.lastZ = P.z; }
       else if (L >= 2 && (sees || cop.lostT < (L >= 3 ? 10 : 6))) cop.state = 'pursue';
-      else if (L >= 1 && sees) cop.state = 'tail';
+      else if (L >= 1 && sees) cop.state = d < 45 ? 'pursue' : 'tail';           // one star: a patrol that has you in sight and close gives chase, one further off closes in
+      else if (L === 1 && cop.state === 'pursue' && cop.lostT < 4) cop.state = 'pursue'; // ... and does not give up at the first corner
       else if (cop.state !== 'patrol') cop.state = cop.lostT < 14 && s >= 25 ? 'search' : 'patrol';
       if (cop.car.army && L < 4) cop.state = 'patrol'; // the army goes home
 
       const drv = cop.driver, wasChasing = !!drv.chase;
       if (cop.state === 'pursue' || cop.state === 'tail') {
         const tail = cop.state === 'tail';
-        drv.cruise = tail ? 16 : 30;
-        const stand = tail ? 16 : cop.car.armyKind === 'tank' ? 34 : cop.car.army ? 11 : 3;
+        drv.cruise = tail ? 21 : L === 1 ? 26 : 30;
+        const stand = tail ? 12 : cop.car.armyKind === 'tank' ? 34 : cop.car.army ? 11 : 3;
         if (sees && d < 45 || (cop.car.army && d < 80 && cop.sees)) drv.chase = { x: P.x, z: P.z, standoff: stand, speed: P.speed, car: g.player.inCar };
         else { drv.chase = null; cop.repath -= dt; if (cop.repath <= 0) { drv.setGoal(g.graph.nearest(cop.lastX, cop.lastZ)); cop.repath = 1; } }
       } else if (cop.state === 'search') {

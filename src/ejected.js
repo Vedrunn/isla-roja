@@ -76,6 +76,20 @@ export class Ejected {
     this.apply(e, 0);
     return e;
   }
+  /** A man who has picked himself up after a fall (riders.js): he takes over `h` (a person standing at x, z) and runs from the player. */
+  adopt(h, x, z, heading, look) {
+    const wrap = new THREE.Group();
+    h.group.position.set(0, -HIP, 0); h.group.quaternion.identity(); h.group.rotation.set(0, 0, 0); wrap.add(h.group); this.g.scene.add(wrap);
+    const P = this.g.playerPos();
+    const e = {
+      h, wrap, look, cop: false, dead: false, x, z, y: HIP, heading, vx: 0, vz: 0, vy: 0, side: -1, state: 'run', wait: 0, kick: 0, t: 0, roll: 0, lieT: 0, car: null, down: false,
+      phase: Math.random() * 6, outX: 0, outZ: 0, speed: 0, away: Math.atan2(x - P.x, z - P.z) + (Math.random() - 0.5) * 0.8,
+    };
+    this.list.push(e);
+    this.g.comms?.bark('flee', e);
+    this.apply(e, 0);
+    return e;
+  }
   /** Where the driver's hips are: x, z, and the hip height above the ground. */
   seatAt(car) {
     const body = car.seat.children[0];

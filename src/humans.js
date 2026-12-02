@@ -10,6 +10,7 @@ import { personGeometry, decorate } from './people.js';
 // ---------------------------------------------------------------- wardrobe
 const BASE = { skin: '#c08a62', shirt: '#f2efe6', sleeves: 'short', pants: '#3a3a40', belt: '#2a1c14', shoes: '#241a14', hair: '#2b1b12', style: 'short', hat: null };
 import { LOOKS, CIVILIANS } from './looks.js';
+import { fightPose } from './melee.js';
 import { now } from './deaths.js';
 export { LOOKS, CIVILIANS };
 
@@ -259,12 +260,8 @@ function compose(p, w, phase, time, s) {
     to(p, B.LeftUpperArm, -0.65, -0.75, 0, k); to(p, B.LeftForearm, -1.2, 0, 0, k);
     p[B.Head][0] += 0.28 * k; p[B.Spine][0] += 0.05 * k;
   }
-  if (s.punch > 0) {
-    const jab = Math.sin(Math.min(1, s.punch) * Math.PI);
-    to(p, B.RightUpperArm, lerp(-0.5, -1.55, jab), 0.2, -0.12, 1); to(p, B.RightForearm, lerp(-1.9, -0.05, jab), 0, 0, 1);
-    to(p, B.LeftUpperArm, -0.75, -0.35, 0.1, 0.9); to(p, B.LeftForearm, -1.85, 0, 0, 0.9);
-    p[B.Chest][1] = 0.42 * jab; p[B.Spine][0] += 0.1 * jab;
-  }
+  // fists up: the guard, and the punches and kicks of a fight (melee.js)
+  if (w.fight > 0.001) hips += fightPose(p, w.fight, s.cur, s.from, s.mix ?? 1, move);
   if (s.recoil > 0) { p[B.RightUpperArm][0] -= 0.2 * s.recoil; p[B.LeftUpperArm][0] -= 0.14 * s.recoil; p[B.Chest][0] -= 0.06 * s.recoil; }
 
   // knocked down: limbs go slack (the body itself is tipped over by the caller)
@@ -282,7 +279,7 @@ function skeleton() {
   RIG.forEach(([, parent], i) => { if (parent >= 0) bones[parent].add(bones[i]); });
   return bones;
 }
-const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0 });
+const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0 });
 
 /** A person to place in the scene: move `group`, then call update() with what they are doing. */
 export function createHuman(look = 'calvin', level = 1) {
@@ -300,14 +297,14 @@ export function createHuman(look = 'calvin', level = 1) {
     phase: Math.random() * 6.28, time: Math.random() * 20,
     /** Switch to a coarser or finer model (the skeleton stays the same). */
     setLevel(n) { if (n !== this.level) { this.level = n; mesh.geometry = body(look, n); } },
-    /** s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, punch 0-1, reload, recoil 0-1, down } */
+    /** s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, fight (guard up), cur / from / mix (the move that is going, see melee.js), reload, recoil 0-1, down } */
     update(dt, s = {}) {
       const speed = s.speed || 0, v = Math.abs(speed);
       const ease = (key, target, rate) => { w[key] += (target - w[key]) * (1 - Math.exp(-rate * dt)); };
       ease('move', clamp01(v / 1.1), 10); ease('run', clamp01((v - 2.9) / 2.2), 8);
       ease('crouch', s.crouch || 0, 16); ease('air', s.air ? 1 : 0, 16);
       ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18);
-      ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7);
+      ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7); ease('fight', s.fight ? 1 : 0, s.fight ? 14 : 6);
       // longer strides when running, so the feet keep pace with the ground
       this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);
       this.time += dt;

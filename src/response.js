@@ -9,7 +9,7 @@ import { now } from './deaths.js';
 const HELI_HP = 260, GUNSHIP_HP = 380; // a few magazines bring one down
 const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
 const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks]
-  4: [2, 1, 0], 5: [3, 2, 2],
+  4: [2, 1, 0], 5: [2, 2, 1],
 };
 
 const mats = {};
@@ -137,14 +137,15 @@ export class Response {
       if (h.mode !== 'leave' && !want) { h.mode = 'leave'; h.t = 0; }
       const arriving = h.mode === 'arrive' && dist(h.x, h.z, P.x, P.z) > 90;
       if (h.mode === 'arrive' && !arriving) h.mode = 'hunt';
-      let gx, gy, gz, k = 2.1, vmax = 44;
-      if (h.mode === 'leave') { const away = Math.atan2(h.x - P.x, h.z - P.z); gx = h.x + Math.sin(away) * 200; gz = h.z + Math.cos(away) * 200; gy = 95; vmax = 36; if (h.t > 22) h.mode = 'gone'; }
-      else if (h.mode === 'arrive') { gx = P.x; gz = P.z; gy = 38; vmax = 52; }
+      // (slow, heavy machines: they climb to the chase and swing after a car in wide curves instead of darting after it)
+      let gx, gy, gz, k = 1.35, vmax = 29;
+      if (h.mode === 'leave') { const away = Math.atan2(h.x - P.x, h.z - P.z); gx = h.x + Math.sin(away) * 200; gz = h.z + Math.cos(away) * 200; gy = 95; vmax = 24; if (h.t > 26) h.mode = 'gone'; }
+      else if (h.mode === 'arrive') { gx = P.x; gz = P.z; gy = 38; vmax = 36; }
       else {
         // circle the player, keeping a little ahead of a moving target
-        const R = 34 + h.slot * 10 - (level >= 5 ? 6 : 0);
-        h.theta += (h.dir * 0.55 * dt) * (30 / R);
-        gx = P.x + P.vF * Math.sin(P.heading) * 1.1 + Math.cos(h.theta) * R; gz = P.z + P.vF * Math.cos(P.heading) * 1.1 + Math.sin(h.theta) * R;
+        const R = 34 + h.slot * 10;
+        h.theta += (h.dir * 0.36 * dt) * (30 / R);
+        gx = P.x + P.vF * Math.sin(P.heading) * 0.7 + Math.cos(h.theta) * R; gz = P.z + P.vF * Math.cos(P.heading) * 0.7 + Math.sin(h.theta) * R;
         gy = 22 + h.slot * 4 + Math.sin(h.t * 0.7) * 2; // low enough to shoot at
       }
       const ax = (gx - h.x) * k - h.vx * 2.4, ay = (gy - h.y) * 1.6 - h.vy * 2.2, az = (gz - h.z) * k - h.vz * 2.4;
@@ -152,8 +153,8 @@ export class Response {
       const sp = Math.hypot(h.vx, h.vz); if (sp > vmax) { h.vx *= vmax / sp; h.vz *= vmax / sp; }
       h.x += h.vx * dt; h.y += h.vy * dt; h.z += h.vz * dt;
       const face = h.mode === 'leave' || h.mode === 'arrive' ? Math.atan2(h.vx, h.vz) : Math.atan2(P.x - h.x, P.z - h.z);
-      h.heading += angleWrap(face - h.heading) * (1 - Math.exp(-2.5 * dt));
-      h.pitch += (clamp(sp * 0.012, 0, 0.3) - h.pitch) * Math.min(1, dt * 3);
+      h.heading += angleWrap(face - h.heading) * (1 - Math.exp(-1.8 * dt));
+      h.pitch += (clamp(sp * 0.014, 0, 0.3) - h.pitch) * Math.min(1, dt * 3);
       h.roll += (clamp(-(ax * Math.cos(h.heading) - az * Math.sin(h.heading)) * 0.02, -0.4, 0.4) - h.roll) * Math.min(1, dt * 3);
 
       // the crew look for you, and fire when they have a clear shot
@@ -165,7 +166,7 @@ export class Response {
         if (h.fireT <= 0 && g.combat.health > 0) {
           h.burst++;
           const size = h.army ? 6 : 5;
-          if (h.burst >= size) { h.burst = 0; h.fireT = h.army ? 2.4 + Math.random() : 3.6 + Math.random() * 1.5; } else h.fireT = 0.085;
+          if (h.burst >= size) { h.burst = 0; h.fireT = (h.army ? 2.4 + Math.random() : 3.6 + Math.random() * 1.5) * (level >= 5 ? 1.25 : 1); } else h.fireT = 0.085;
           this.fireHeli(h, P, d);
         }
       } else h.seesT += dt;
@@ -182,7 +183,7 @@ export class Response {
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * spread * 2, 1.0 + Math.random() * 0.5, P.z + (Math.random() - 0.5) * spread * 2);
     g.combat.tracer(from, to);
     g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140), 'smg');
-    let chance = h.army ? 0.13 : 0.08;
+    let chance = (h.army ? 0.13 : 0.08) * (g.wanted.level >= 5 ? 0.8 : 1);   // all-out war is fierce, but it is not meant to be hopeless
     if (car && car.speed > 12) chance *= 0.7;
     if (g.player.crouching) chance *= 0.6;
     if (Math.random() > chance) return;
@@ -210,7 +211,7 @@ export class Response {
     t.reload -= dt;
     if (t.reload > 0 || car.health <= 0 || cop.state !== 'pursue' || d > 100 || d < 8 || g.hidden || g.combat.health <= 0) return;
     if (raycast(g.grid, car.x, 2.2, car.z, P.x, 1.2, P.z) < 0.97) return;
-    t.reload = g.wanted.level >= 5 ? 4.2 : 6;
+    t.reload = g.wanted.level >= 5 ? 5 : 6;
     const from = new THREE.Vector3(car.x + Math.sin(t.aim) * 3.5, 2.1, car.z + Math.cos(t.aim) * 3.5), err = 2 + d * 0.05;
     const hx = P.x + P.vF * Math.sin(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2, hz = P.z + P.vF * Math.cos(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2;
     g.combat.tracer(from, new THREE.Vector3(hx, 1, hz));
@@ -258,12 +259,12 @@ export class Response {
     if (want) {
       this.armyT -= dt;
       if (this.armyT <= 0) {
-        this.armyT = level >= 5 ? 3 : 5;
+        this.armyT = level >= 5 ? 4 : 5;
         const have = (kind) => g.police.cops.filter((c) => c.car.armyKind === kind && c.car.health > 0).length;
         for (const [i, kind] of ['truck', 'jeep', 'tank'].entries()) if (have(kind) < want[i]) { this.spawnArmy(kind); break; }
       }
       this.soldierT -= dt;
-      if (this.soldierT <= 0 && g.combat.officers.alert) { this.soldierT = level >= 5 ? 2.5 : 6; g.combat.officers.spawnBackup(P, true); }
+      if (this.soldierT <= 0 && g.combat.officers.alert) { this.soldierT = level >= 5 ? 3.5 : 6; g.combat.officers.spawnBackup(P, true); }
     } else {
       for (const cop of [...g.police.cops]) { // the army pulls out
         if (cop.car.army && dist(cop.car.x, cop.car.z, P.x, P.z) > 100) g.removeAI(cop.car);

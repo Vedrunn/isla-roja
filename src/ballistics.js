@@ -1,4 +1,5 @@
 // What a bullet meets and what it does: heads, bodies, car windows and the drivers behind them.
+import * as THREE from 'three';
 import { raycast } from './world.js';
 import { FAILS } from './missions.js';
 import { clamp } from './util.js';
@@ -38,18 +39,39 @@ export function driverHead(car) {
   return { x: car.x + x * c + z * s, y: body.position.y + 1.64 * body.scale.y, z: car.z - x * s + z * c };
 }
 
-/** First thing a ray meets. Returns { t, kind, target, head }. Windows do not stop bullets. */
+// What a lying body is made of, for a bullet: spheres on the joints of the skeleton as it lies (the pose deaths.js gives it).
+// [bone, radius, lift along the bone, head?]
+const BODY = [['Head', 0.14, 0.1, true], ['Chest', 0.2, 0.14, false], ['Spine', 0.19, 0.05, false], ['Hips', 0.19, 0, false], ['LeftThigh', 0.12, 0.1, false], ['RightThigh', 0.12, 0.1, false],
+  ['LeftShin', 0.1, 0.12, false], ['RightShin', 0.1, 0.12, false], ['LeftUpperArm', 0.08, 0.1, false], ['RightUpperArm', 0.08, 0.1, false]];
+const _b = new THREE.Vector3();
+/** Distance to the first part of a body lying on the ground (a Death in progress or finished) that a ray meets, and whether it was the head. */
+function lyingBody(o, d, death, max) {
+  const dx = death.bx - o.x, dz = death.bz - o.z;
+  if (dx * dx + dz * dz > (max + 3) * (max + 3) || sphere(o, d, death.bx, 0.4, death.bz, 1.7, max) === Infinity) return null;
+  death.group.updateMatrixWorld(true);
+  let best = null;
+  for (const [name, r, lift, head] of BODY) {
+    const bone = death.human.bones[name]; if (!bone) continue;
+    _b.set(0, lift, 0).applyMatrix4(bone.matrixWorld);
+    const k = sphere(o, d, _b.x, _b.y, _b.z, r, best ? best.t : max);
+    if (k !== Infinity) best = { t: k, head };
+  }
+  return best;
+}
+
+/** First thing a ray meets. Returns { t, kind, target, head, lying }. Windows do not stop bullets. */
 export function trace(g, officers, o, d, range) {
   let t = range * raycast(g.grid, o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range);
   if (d.y < 0) t = Math.min(t, Math.max(0, -o.y / d.y));
-  const hit = { t, kind: null, target: null, head: false };
-  const take = (k, kind, target, head = false) => { if (k < hit.t) Object.assign(hit, { t: k, kind, target, head }); };
+  const hit = { t, kind: null, target: null, head: false, lying: false };
+  const take = (k, kind, target, head = false, lying = false) => { if (k < hit.t) Object.assign(hit, { t: k, kind, target, head, lying }); };
   const person = (kind, q) => {
     take(sphere(o, d, q.x, HEAD_Y, q.z, HEAD_R, hit.t), kind, q, true);
     take(cylinder(o, d, q.x, q.z, 0.36, NECK_Y, hit.t), kind, q);
   };
-  for (const c of officers.list) if (c.mode !== 'down') person('officer', c);
-  for (const q of g.peds.list) if (q.b && !q.down) person('ped', q);
+  const lying = (kind, q) => { const k = q.death && !q.death.gone ? lyingBody(o, d, q.death, hit.t) : null; if (k) take(k.t, kind, q, k.head, true); };
+  for (const c of officers.list) { if (c.mode !== 'down') person('officer', c); else lying('officer', c); }
+  for (const q of g.peds.list) if (q.b) { if (!q.down) person('ped', q); else lying('ped', q); }
   for (const h of g.response.helis) if (h.mode !== 'wreck') take(sphere(o, d, h.x, h.y, h.z, 4.2, hit.t), 'heli', h);
   for (const car of g.cars) {
     if (car === g.player.inCar || Math.abs(car.x - o.x) > range + 8 || Math.abs(car.z - o.z) > range + 8) continue;
@@ -77,25 +99,30 @@ export function hitInfo(prev, hit, damage, kind = 'bullet') {
   return { kind, power, head: !!hit?.head, dx: d ? d.x : undefined, dz: d ? d.z : undefined, x: hit?.x, y: hit?.y, z: hit?.z, time: now.t };
 }
 
-/** A driver dies: the car rolls to a stop and can be taken. */
-export function killDriver(g, car) {
+/** A driver dies: the car rolls to a stop and can be taken. A man on a motorbike is thrown off it instead (riders.js). */
+export function killDriver(g, car, info = null) {
   const police = car.police;
   if (g.missions.courier && car === g.missions.courier.car) g.missions.end(false, 'courier');
   g.ais = g.ais.filter((a) => a.car !== car);
   g.police.remove(car);
   Object.assign(car, { driver: null, slumped: true, abandoned: true, traffic: false, siren: false, throttle: 0, brake: 0, steer: 0 });
   const body = car.seat?.children[0];
-  if (body) body.rotation.x = 0.45; // slumped over the wheel
   const head = driverHead(car); if (head) g.fx?.hit(head.x, head.y - 0.1, head.z, { x: Math.sin(car.heading), y: 0.1, z: Math.cos(car.heading) }, 1, false);
+  if (car.spec.bike) g.riders.fall(car, { dead: true, info, head: !!info?.head });
+  else if (body) body.rotation.x = 0.45; // slumped over the wheel
   g.wanted.kill(car.army ? 'soldier' : police);
 }
 
 /** A pedestrian is hurt. Returns true if that killed them. */
 export function hurtPed(g, q, damage, info = null) {
+  const power = clamp(damage / 45, 0.3, 1.3);
+  if (q.dead) { q.death?.struck(info, true, power); return false; }               // a body on the ground is only hit again
+  const lying = q.down && q.death && !q.death.gone;                              // knocked down and still on the ground: a kick or a bullet finds him there
   q.hp = (q.hp ?? 100) - damage;
   const dead = q.hp <= 0;
-  if (!q.down || q.hitInfo) q.hitInfo = info || q.hitInfo || null;
-  q.down = true; q.dead = dead; q.downT = dead ? 45 : 3;
+  if (lying) { q.hitInfo = null; q.death.struck(info, dead, power); }
+  else if (!q.down || q.hitInfo) q.hitInfo = info || q.hitInfo || null;
+  q.down = true; q.dead = dead; q.downT = dead ? 45 : lying ? Math.max(q.downT, q.death.eta() + 0.3) : 3;
   if (dead) { g.wanted.kill(false); g.places.drop(q.x, q.z, 8); }
   return dead;
 }
@@ -106,18 +133,20 @@ export function apply(g, combat, hit, damage) {
   const t = hit.target, harm = hit.head ? LETHAL : damage;
   combat.hitT = 0.12; combat.headshot = hit.head; g.sound.tick(hit.head);
   if (hit.kind === 'officer' || hit.kind === 'ped' || hit.kind === 'driver') g.fx?.hit(hit.x, hit.y, hit.z, hit.d, clamp(damage / 40, 0.3, 1.5), hit.head); // blood
-  if (hit.kind === 'officer') {
+  if (hit.kind === 'officer' && t.mode === 'down') {
+    t.death?.struck(hitInfo(null, hit, damage), true, clamp(damage / 45, 0.3, 1.2));              // a body on the ground is only hit again
+  } else if (hit.kind === 'officer') {
     combat.wanted(55, t.soldier ? 'SHOT A SOLDIER' : 'SHOT A POLICE OFFICER');
     g.wanted.addHeat(hit.head ? 1 : 0.5);
     combat.officers.damage(t, harm, hitInfo(t.hitInfo, hit, damage));
     if (t.mode === 'down') g.wanted.kill(t.soldier ? 'soldier' : true);
   } else if (hit.kind === 'ped') {
-    combat.wanted(30, 'SHOT SOMEONE');
+    if (!t.dead) combat.wanted(30, 'SHOT SOMEONE');
     hurtPed(g, t, harm, hitInfo(t.hitInfo, hit, damage));
   } else if (hit.kind === 'driver') {
     combat.wanted(t.police || t.army ? 55 : 30, t.police ? 'SHOT A POLICE OFFICER' : t.army ? 'SHOT A SOLDIER' : 'SHOT A DRIVER');
     t.driverHp = (t.driverHp ?? 100) - harm;
-    if (t.driverHp <= 0) killDriver(g, t);
+    if (t.driverHp <= 0) killDriver(g, t, hitInfo(null, hit, damage));
     else if (t.driver?.cruise) t.driver.cruise = 18; // wounded: floors it
   } else if (hit.kind === 'heli') {
     combat.wanted(55, 'SHOT AT A HELICOPTER');

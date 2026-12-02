@@ -83,8 +83,8 @@ export class Officers {
 
   get cops() { return this.list.reduce((n, o) => n + (o.soldier ? 0 : 1), 0); }
   get soldiers() { return this.list.reduce((n, o) => n + (o.soldier ? 1 : 0), 0); }
-  get crowd() { return [6, 6, 6, 7, 8, 10][this.g.wanted?.level || 0]; }
-  get soldierCap() { return [0, 0, 0, 0, 10, 18][this.g.wanted?.level || 0]; } // four stars brings the army
+  get crowd() { return [6, 6, 6, 7, 8, 9][this.g.wanted?.level || 0]; }
+  get soldierCap() { return [0, 0, 0, 0, 10, 14][this.g.wanted?.level || 0]; } // four stars brings the army
 
   /** `info` says how he was hit (see ballistics.hitInfo), so he can fall the right way. */
   damage(o, amount, info = null) {
@@ -118,8 +118,8 @@ export class Officers {
       const active = this.list.filter((o) => o.mode === 'chase' && !o.soldier && dist(o.x, o.z, P.x, P.z) < 75).length;
       // No reinforcements once they have lost track of you.
       if (this.backupT <= 0) {
-        this.backupT = [9, 9, 8, 6, 5, 4][stars];
-        if (this.unseenT < 8 && active < [0, 0, 2, 4, 5, 6][stars]) this.spawnBackup(P);
+        this.backupT = [9, 9, 8, 6, 5, 4.8][stars];
+        if (this.unseenT < 8 && active < [0, 0, 2, 4, 5, 5][stars]) this.spawnBackup(P);
       }
     }
     this.deploy(P);

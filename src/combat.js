@@ -8,6 +8,9 @@ import { clamp, dist } from './util.js';
 import { now } from './deaths.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 import { WeaponRigs } from './weaponrig.js';
+import { MOVES } from './melee.js';
+
+const COMBO = ['jab', 'cross', 'hook'], FINISH = ['uppercut', 'kick', 'roundhouse'];
 
 FAILS.killed = ['WASTED', 'They took you to the hospital.'];
 
@@ -125,7 +128,8 @@ export class Combat {
   }
 
   reset() {
-    this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.punchT = 0; this.lastHit = null;
+    this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.lastHit = null;
+    this.melee = { id: null, t: 0, hitDone: false, combo: 0, queue: false, idle: 9, from: null, mix: 1, target: null, fightT: 0 }; // the move that is going (see melee.js)
     if (this.g?.screenfx) this.g.screenfx.splats.length = 0;
     this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.shotT = 99;
     this.zoom = false; this.driveBy = false; this.scopeFov = 0; this.scopeStep = 0;
@@ -254,7 +258,7 @@ export class Combat {
     if (this.g.dying) { this.drawHUD(dt); return; } // he is dying: deaths.js poses him
     const w = this.weapon, car = this.g.player.inCar;
     if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable()))) {
-      if (w.auto ? I.down('Mouse0') : I.pressed('Mouse0')) { if (w.clip) this.fire(); else this.punch(); }
+      if (w.auto ? I.down('Mouse0') : I.pressed('Mouse0')) { if (w.clip) this.fire(); else this.swing(); }
     }
     this.pose(dt);
     this.drawHUD(dt);
@@ -292,24 +296,88 @@ export class Combat {
     if (a.clip === 0) this.reload();
   }
 
-  punch() {
-    const g = this.g, p = g.player;
-    this.cooldown = this.weapon.rate || 0.45; this.punchT = 0.38; this.shotT = 0;
-    const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-    const inReach = (q) => { const d = dist(p.x, p.z, q.x, q.z); return d < WEAPONS[0].range && ((q.x - p.x) * fx + (q.z - p.z) * fz) / (d || 1) > 0.4; };
-    const cop = this.officers.list.find((c) => c.mode !== 'down' && inReach(c));
-    if (cop) {
-      g.sound.punch(true);
-      this.wanted(55, cop.soldier ? 'HIT A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.addHeat(0.6); this.officers.damage(cop, WEAPONS[0].damage, { kind: 'melee', power: 0.6, dx: fx, dz: fz, time: now.t });
+  // ---------------------------------------------------------------- fists and feet
+  /** The nearest man within `reach` in front of the player: standing (a blow) or lying (a stomp). { q, kind: 'cop' | 'ped', lying, x, z, d } or null. */
+  meleeTarget(reach = 1.9, lying = false) {
+    const g = this.g, p = g.player, fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+    let best = null;
+    const test = (q, kind, x, z, isLying) => {
+      const d = dist(p.x, p.z, x, z); if (d > reach) return;
+      const dot = ((x - p.x) * fx + (z - p.z) * fz) / (d || 1);
+      if (dot < (isLying ? -0.1 : 0.4)) return;
+      if (!best || d < best.d) best = { q, kind, lying: isLying, x, z, d };
+    };
+    if (!lying) {
+      for (const c of this.officers.list) if (c.mode !== 'down') test(c, 'cop', c.x, c.z, false);
+      for (const q of g.peds.list) if (q.b && !q.down) test(q, 'ped', q.x, q.z, false);
+      if (best) return best;
+    }
+    // nobody on his feet: somebody on the ground (a corpse too)
+    for (const c of this.officers.list) if (c.mode === 'down' && c.death && !c.death.gone) test(c, 'cop', c.death.bx, c.death.bz, true);
+    for (const q of g.peds.list) if (q.b && q.down && q.death && !q.death.gone) test(q, 'ped', q.death.bx, q.death.bz, true);
+    return best;
+  }
+  /** Mouse 0 with the fists: start the next move of the combo, or ask for it as soon as the one that is going lets it. */
+  swing() {
+    const m = this.melee;
+    this.cooldown = 0.03;
+    if (m.id) { m.queue = true; return; }
+    this.startMove(this.nextMove(this.meleeTarget(2.4)));
+  }
+  /** Jab, cross, hook, then a finisher; a man on the ground gets stamped on. */
+  nextMove(target) {
+    const m = this.melee;
+    if (target?.lying) return 'stomp';
+    const n = m.combo; m.combo = n >= 3 ? 0 : n + 1;
+    return n >= 3 ? FINISH[(Math.random() * FINISH.length) | 0] : COMBO[n];
+  }
+  startMove(id) {
+    const m = this.melee, p = this.g.player, prev = m.id && MOVES[m.id];
+    m.from = prev ? { id: m.id, u: Math.min(1, m.t / prev.len) } : null; m.mix = prev ? 0 : 1;
+    m.id = id; m.t = 0; m.hitDone = false; m.queue = false; m.fightT = 1.8; m.idle = 0;
+    this.shotT = 0;
+    const t = this.meleeTarget(2.6, id === 'stomp');
+    m.target = t;
+    if (t) p.heading = Math.atan2(t.x - p.x, t.z - p.z);   // he squares up to the man he is hitting
+    p.faceLock = MOVES[id].len * 0.85; p.sync();
+  }
+  /** Advance the move that is going: the lunge, the moment the blow lands, the next move in the combo. */
+  stepMelee(dt) {
+    const m = this.melee, p = this.g.player;
+    m.fightT = Math.max(0, m.fightT - dt);
+    if (m.mix < 1) m.mix = Math.min(1, m.mix + dt / 0.13);
+    if (!m.id) { m.idle += dt; if (m.idle > 0.9) m.combo = 0; return; }
+    const mv = MOVES[m.id]; m.t += dt;
+    const u = m.t / mv.len;
+    if (mv.lunge && m.target && u < mv.hit) {         // a step in to the man
+      const t = m.target, d = dist(p.x, p.z, t.x, t.z);
+      if (d > 1.05) { const s = Math.min((mv.lunge / (mv.hit * mv.len)) * dt, d - 1.05), fx = Math.sin(p.heading), fz = Math.cos(p.heading); p.x += fx * s; p.z += fz * s; }
+    }
+    if (!m.hitDone && u >= mv.hit) { m.hitDone = true; this.landBlow(m.id); }
+    if (m.queue && u >= mv.cancel) this.startMove(this.nextMove(this.meleeTarget(2.4)));
+    else if (u >= 1) { m.id = null; m.from = null; m.mix = 1; m.idle = 0; p.faceLock = 0; }
+  }
+  /** The blow arrives: whoever is there takes it. */
+  landBlow(id) {
+    const g = this.g, p = g.player, mv = MOVES[id], fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+    const t = this.meleeTarget(mv.reach, id === 'stomp');
+    if (!t) { g.sound.punch(false); return; }
+    const info = { kind: 'melee', power: mv.power, dx: fx, dz: fz, time: now.t, head: id === 'uppercut' };
+    g.sound.punch(true); g.rig.shake = Math.max(g.rig.shake, 0.08 + mv.power * 0.1);
+    const y = id === 'stomp' || t.lying ? 0.25 : id === 'kick' ? 1.15 : 1.45;
+    g.fx?.hit(t.x - fx * 0.2, y, t.z - fz * 0.2, { x: fx, y: 0.1, z: fz }, 0.3 + mv.power * 0.25, false);   // a split lip
+    if (t.kind === 'cop') {
+      const cop = t.q;
+      if (cop.mode === 'down') { cop.death?.struck(info, true, mv.power); return; }                        // a body on the ground is only stamped on
+      this.wanted(55, cop.soldier ? 'HIT A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.addHeat(0.6);
+      this.officers.damage(cop, mv.dmg, info);
       if (cop.mode === 'down') g.wanted.kill(cop.soldier ? 'soldier' : true);
       return;
     }
-    const ped = g.peds.list.find((q) => q.b && !q.down && inReach(q));
-    g.sound.punch(!!ped);
-    if (!ped) return;
-    g.fx?.hit(ped.x + fx * -0.2, 1.45, ped.z + fz * -0.2, { x: fx, y: 0.1, z: fz }, 0.4, false); // a split lip
-    if (hurtPed(g, ped, WEAPONS[0].damage, { kind: 'melee', power: 0.6, dx: fx, dz: fz, time: now.t })) this.wanted(30, 'KILLED SOMEONE');
-    else { g.susp.bump(30, 1); g.hud.toast('ASSAULT', '', true); }
+    const ped = t.q, was = ped.dead;
+    if (hurtPed(g, ped, mv.dmg, info)) this.wanted(30, 'KILLED SOMEONE');
+    else if (!was && !t.lying) { g.susp.bump(30, 1); g.hud.toast('ASSAULT', '', true); }
+    else if (!was) g.susp.bump(8, 1);
   }
 
   /** Raise suspicion to at least `level`. */
@@ -384,12 +452,15 @@ export class Combat {
   /** Animate Calvin: walking, crouching, jumping and whatever the hands are doing. */
   pose(dt) {
     const p = this.g.player, w = this.weapon;
-    this.punchT = Math.max(0, this.punchT - dt); this.recoil = Math.max(0, this.recoil - dt * 7);
+    this.recoil = Math.max(0, this.recoil - dt * 7);
     const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
+    if (!this.armed) this.stepMelee(dt); else if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; p.faceLock = 0; } // (put the gun away mid-move: the move stops)
+    const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0);
     if (!p.inCar) {
       p.human.update(dt, {
         speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch,
-        punch: this.punchT > 0 ? 1 - this.punchT / 0.38 : 0, reload: this.reloadT > 0, recoil: this.recoil * 0.5,
+        fight: fighting, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
+        reload: this.reloadT > 0, recoil: this.recoil * 0.5,
       });
     }
     p.mesh.visible = !p.inCar && !this.scopeFov;

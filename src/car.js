@@ -222,6 +222,7 @@ export class Car {
     this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
     this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
     this.wheelie = false; this.wAngle = 0; // bikes: CTRL asks for a wheelie, wAngle is how far the front wheel is up (rad)
+    this.downSide = 0;                     // bikes: ±1 once the rider has come off and it lies on that side
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
     this.paint = [c1, c2]; this.seatHide = 0; this.door = null;
     Object.assign(this, buildMesh(model, s, c1, c2));
@@ -407,7 +408,9 @@ export class Car {
       if (sp.bike) {
         // the whole machine, wheels and rider included, leans into the turn by the angle that balances the sideways pull (tan = v·ω/g)
         const upright = this.driver || this.speed > 1;
-        this.roll = damp(this.roll, upright ? -clamp(Math.atan((vF * this.yaw) / 9.81), -0.8, 0.8) : -0.15, upright ? 8 : 3, dt); // parked, it rests on its side stand
+        if (this.driver) this.downSide = 0;                                                                                          // somebody picked it up
+        if (this.downSide) this.roll = damp(this.roll, this.downSide * 1.3, 4.5, dt);                                                  // a bike whose rider came off goes over on its side
+        else this.roll = damp(this.roll, upright ? -clamp(Math.atan((vF * this.yaw) / 9.81), -0.8, 0.8) : -0.15, upright ? 8 : 3, dt); // parked, it rests on its side stand
         this.pitch = damp(this.pitch, clamp(-aLong * 0.0075, -0.08, 0.11), 8, dt);                                                   // forks dive under braking, the tail squats when accelerating
       } else {
         this.roll = damp(this.roll, clamp(vF * this.yaw * (sp.rollK ?? 0.008), -(sp.rollMax ?? 0.08), sp.rollMax ?? 0.08), 7, dt);
