@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P } from './world.js';
 import { rng, pick } from './util.js';
+import { surfaceMaps, wearTexture } from './surfaces.js';
 
 const PAL = {
   vieja: ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#c97b63', '#9fc5a8', '#f0e2c8', '#d98c8c', '#86b3c9', '#e3b16f', '#b5d1a0', '#f4b183', '#d7c3e0'],
@@ -269,16 +270,47 @@ function shopKind(gr, x, z) {
 }
 /** 0 by day, 1 at night: the day/night clock drives it, and the facades light some of their windows with it. */
 export const NIGHT = { value: 0 };
-function tinted(map) {
-  const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.92 });
+const WEAR = { value: null }; // the weathering noise (surfaces.js), shared by every facade
+/** Height of a facade texel for its relief: the rooms behind shop glass sit deep, everything else by brightness (dark openings sink). */
+const facadeHeight = (r, g, b, a) => (a === 40 ? 0.08 : r * 0.2126 + g * 0.7152 + b * 0.0722);
+/** A facade material. `ground`: a ground-floor kind (shops, lobbies): its tiles are one storey from the pavement up, so it gets splash grime at the foot. */
+function tinted(map, ground = false) {
+  const { normalMap } = surfaceMaps(map, { normal: 2.5, base: 128, soften: 1, height: facadeHeight });
+  WEAR.value ??= wearTexture();
+  const m = new THREE.MeshStandardMaterial({ map, normalMap, vertexColors: true, roughness: 0.92 });
+  if (ground) m.defines = { FACADE_GROUND: '' };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uNight = NIGHT;
-    sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', 'vec4 fTex = texture2D( map, vMapUv ); diffuseColor.rgb *= fTex.rgb;')
+    sh.uniforms.uNight = NIGHT; sh.uniforms.uWear = WEAR;
+    sh.fragmentShader = 'uniform float uNight;\nuniform sampler2D uWear;\n' + sh.fragmentShader
+      // the glass is found from a blurred copy of the texture (a mip level): dark, and no speckle to make the panes flicker
+      .replace('#include <map_fragment>', `vec4 fTex = texture2D( map, vMapUv ); diffuseColor.rgb *= fTex.rgb;
+        float fLum = dot( textureLod( map, vMapUv, 2.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );`)
       // alpha: 1 wall (tinted), 0.5 detail, 0.16 the room behind a shop window (see facade())
       .replace('#include <color_fragment>', `float fMask = smoothstep( 0.62, 0.9, fTex.a );
         float fRoom = 1.0 - smoothstep( 0.2, 0.4, fTex.a );
-        diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );`)
+        float fGlass = ( 1.0 - smoothstep( 0.022, 0.05, fLum ) ) * ( 1.0 - fRoom ) * ( 1.0 - fMask );
+        diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );
+        // weathering, on the street faces only (roofs and blank sides have a single texture coordinate, so no derivative): blotches of grime over
+        // a few bays and floors, rain streaks, splash grime at the foot of the shops, and bare grey plaster where the paint has peeled off
+        vec2 fd = fwidth( vMapUv );
+        float fFace = step( 1e-6, fd.x + fd.y );
+        vec3 fW = texture2D( uWear, vMapUv * vec2( 0.31, 0.137 ) ).rgb;
+        float fStreak = texture2D( uWear, vMapUv * vec2( 1.73, 0.19 ) ).g;
+        float fDirt = smoothstep( 0.45, 0.95, fW.r ) * 0.22 + smoothstep( 0.55, 1.0, fStreak ) * 0.16;
+        #ifdef FACADE_GROUND
+          fDirt += ( 1.0 - smoothstep( 0.0, 0.3, fract( vMapUv.y ) ) ) * 0.25;
+        #endif
+        fDirt *= fFace;
+        // peeling: small ragged patches (about half a metre), mostly inside the dirty blotches, with a dark rim of lifted paint round them
+        float fP = texture2D( uWear, vMapUv * vec2( 0.83, 0.71 ) ).b * 0.65 + fW.r * 0.45;
+        float fPeel = smoothstep( 0.86, 0.88, fP ) * fMask * fFace;
+        diffuseColor.rgb *= 1.0 - smoothstep( 0.8, 0.86, fP ) * ( 1.0 - fPeel ) * 0.18 * fMask * fFace;
+        diffuseColor.rgb = mix( diffuseColor.rgb, fTex.rgb * vec3( 0.6, 0.57, 0.52 ), fPeel );
+        diffuseColor.rgb *= 1.0 - fDirt * ( 0.45 + 0.55 * fMask ) * ( 1.0 - fGlass );`)
+      // plaster matt, painted wood and iron satin, glass smooth (it mirrors the sky); the shop rooms are seen through glass too
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix( 0.6, roughness, fMask );
+        roughnessFactor = mix( roughnessFactor, 0.05, max( fGlass, fRoom * 0.9 ) );
+        roughnessFactor = min( 1.0, roughnessFactor + fDirt * 0.15 * ( 1.0 - fGlass ) );`)
       // at night some rooms have the light on. Which tiles is a hash of the tile alone: the building's own offset in the texture coordinates
       // makes every wall different, and nothing that varies smoothly (vertex colour, position) goes into it, so it cannot turn into static
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -289,12 +321,7 @@ function tinted(map) {
           // the rooms behind the shop windows: a little light by day, and most of the shops are lit after dark
           float shopLit = lit < 0.82 ? 1.0 : 0.0;
           totalEmissiveRadiance += fRoom * fTex.rgb * ( 0.08 + uNight * shopLit * 1.25 );
-          if ( uNight > 0.01 ) {
-            // the glass of the upper windows is found from a blurred copy of the texture (a mip level), so the speckle cannot make the panes flicker
-            float lum = dot( textureLod( map, vMapUv, 2.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-            float glass = ( 1.0 - smoothstep( 0.022, 0.05, lum ) ) * ( 1.0 - fRoom );
-            if ( lit < 0.34 ) totalEmissiveRadiance += glass * uNight * mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.1;
-          }
+          if ( uNight > 0.01 && lit < 0.34 ) totalEmissiveRadiance += fGlass * uNight * mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.1;
         }`);
   };
   return m;
@@ -342,6 +369,20 @@ function signTex(text, bg = '#c8102e', fg = '#efe3c6', w = 512, h = 160) {
   g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
   g.fillStyle = fg; g.font = `700 ${Math.round(h * 0.5)}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 4);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+/** A shop sign with neon tubes round its border and letters (the letters are painted in the tube's colour by day), lit after dark by NIGHT. */
+function neonSign(text, bg, tube, w = 512, h = 160) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = tube; g.shadowColor = tube; g.shadowBlur = 12; g.lineWidth = 5; g.strokeRect(10, 10, w - 20, h - 20);
+  g.font = `700 ${Math.round(h * 0.5)}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 4; g.strokeText(text, w / 2, h / 2 + 4);
+  const glow = new THREE.CanvasTexture(c); glow.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshStandardMaterial({ map: signTex(text, bg, tube, w, h), emissive: '#ffffff', emissiveMap: glow, emissiveIntensity: 6, roughness: 0.4, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = NIGHT;
+    sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 0.04 + uNight;');
+  };
+  return m;
 }
 
 // ---------------------------------------------------------------- geometry helpers
@@ -1023,6 +1064,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   }  {
     // the ribbons themselves
     const asphalt = asphaltTex(), cobble = cobbleTex();
+    // relief and shine (surfaces.js): rough: [the highest points, the lowest]. Asphalt: grit and sunken cracks; cobbles: rounded stones with polished tops, rough joints
+    const RELIEF = new Map([[asphalt, { normal: 3, soften: 1, rough: [0.93, 0.78] }], [cobble, { normal: 7, soften: 2, rough: [0.55, 1] }]]);
     const make = (list, map, discs) => {
       const pos = [], uv = [], idx = [];
       list.forEach(([x0, z0, x1, z1, w, len], i) => {
@@ -1033,7 +1076,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       });
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(mergeGeometries([g, ...discs]), new THREE.MeshStandardMaterial({ map, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      const { normalMap, roughnessMap } = surfaceMaps(map, RELIEF.get(map));
+      const m = new THREE.Mesh(mergeGeometries([g, ...discs]), new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
       m.receiveShadow = true; scene.add(m);
     };
     const discs = { asphalt: [], cobble: [] };
@@ -1112,9 +1156,10 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     }
     return last;
   };
-  for (const [k, list] of Object.entries(walls)) add(list, tinted(TEX[k]));
+  for (const [k, list] of Object.entries(walls)) add(list, tinted(TEX[k], k.startsWith('shop') || k.startsWith('lobby')));
   add(plain, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
-  add(paved, new THREE.MeshStandardMaterial({ map: pavingTex(), vertexColors: true, roughness: 1 }), false);
+  const paving = pavingTex(), slabs = surfaceMaps(paving, { normal: 3, soften: 1, rough: [0.8, 1] }); // pavement slabs: sunken joints
+  add(paved, new THREE.MeshStandardMaterial({ map: paving, normalMap: slabs.normalMap, roughnessMap: slabs.roughnessMap, vertexColors: true, roughness: 1 }), false);
   add(grass, new THREE.MeshStandardMaterial({ map: grassTex(), vertexColors: true, roughness: 1 }), false);
 
   // -------------------------------------------------- instanced details
@@ -1213,8 +1258,9 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   instanced(new THREE.BoxGeometry(1.1, 0.55, 1.1).translate(0, 0.27, 0), std('#6f6a60'), tankM);
   instanced(new THREE.BoxGeometry(2, 1.2, 2).translate(0, 0.6, 0), std('#9a7a4c'), inst.crate.map(([x, z, h]) => M4(x, 0, z, 1, h, 1)));
   // hanging shop signs
-  const WORDS = [['BODEGA', '#c8102e'], ['FARMACIA', '#2f6f6a'], ['CAFÉ', '#3b2a1c'], ['BARBERÍA', '#1f4f9a'], ['PANADERÍA', '#b5701c'], ['LIBRERÍA', '#596037'], ['C.D.R.', '#c8102e']];
-  const signMats = WORDS.map(([w, c]) => new THREE.MeshStandardMaterial({ map: signTex(w, c), side: THREE.DoubleSide }));
+  // the pharmacy and the café keep their neon (sparse: by 1970 most of the old signs were painted boards, and much of the neon was dark)
+  const WORDS = [['BODEGA', '#c8102e'], ['FARMACIA', '#1d3533', '#5dffb4'], ['CAFÉ', '#2a1d14', '#ff5c8a'], ['BARBERÍA', '#1f4f9a'], ['PANADERÍA', '#b5701c'], ['LIBRERÍA', '#596037'], ['C.D.R.', '#c8102e']];
+  const signMats = WORDS.map(([w, c, neon]) => (neon ? neonSign(w, c, neon) : new THREE.MeshStandardMaterial({ map: signTex(w, c), side: THREE.DoubleSide })));
   const signGeo = new THREE.PlaneGeometry(1.7, 0.55);
   signs.forEach((s, i) => { const m = new THREE.Mesh(signGeo, signMats[i % signMats.length]); m.position.set(s.x, s.y, s.z); m.rotation.y = Math.PI / 2 + (s.a || 0); scene.add(m); });
 
