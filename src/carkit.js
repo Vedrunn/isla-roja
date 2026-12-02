@@ -1,6 +1,7 @@
 // Shared assembly for the detailed cars: materials, geometry unpacking, two detail levels,
 // police lamps and a driver. Each car module supplies only data.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const FAR = 28; // metres from the camera where the simpler model takes over
 const IMAGE_KEYS = ['plate', 'taxi', 'flag', 'policia', 'pnr', 'polplate']; // draw groups 10+
@@ -213,6 +214,45 @@ function carve(palette, packed, s) {
   });
 }
 
+// ---------------------------------------------------------------- the far model
+// One mesh per car past FAR: the far body and the four far wheels merged, every part's colour in its vertices (paint from the car's two colours,
+// glass darkened as it reads from a distance). Head and tail lamps (they glow at night) and pictures (plates, signs) stay separate meshes.
+const KEPT_APART = (group) => group === 5 || group === 6 || group >= 10;
+const farGeos = new WeakMap(), F_M = new THREE.Matrix4(), F_Q = new THREE.Quaternion(), F_V = new THREE.Vector3(), F_S = new THREE.Vector3(), F_UP = new THREE.Vector3(0, 1, 0);
+let farMat = null;
+const farMaterial = () => {
+  if (!farMat) { farMat = std({ vertexColors: true, roughness: 0.4, metalness: 0.1, envMap: env, envMapIntensity: 0.12 }); reflective.add(farMat); }
+  return farMat;
+};
+function farShape(data, c1, c2) {
+  let byPaint = farGeos.get(data);
+  if (!byPaint) farGeos.set(data, (byPaint = new Map()));
+  return cache(byPaint, c1 + '|' + c2, () => {
+    const out = [], paintRGB = [new THREE.Color(c1), new THREE.Color(c2)];
+    const add = ({ group, geo }, matrix) => {
+      if (KEPT_APART(group)) return;
+      const n = geo.attributes.position.count, col = new Float32Array(n * 3), g = new THREE.BufferGeometry();
+      if (group < 2) for (let i = 0; i < n; i++) paintRGB[group].toArray(col, i * 3);
+      else { col.set(geo.attributes.color.array); if (group === 4) for (let i = 0; i < col.length; i++) col[i] *= 0.2; }
+      g.setAttribute('position', geo.attributes.position.clone()); g.setAttribute('normal', geo.attributes.normal.clone());
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(Array.from(geo.index.array));
+      if (matrix) g.applyMatrix4(matrix);
+      out.push(g);
+    };
+    for (const part of unpack(data.palette, data.far)) add(part, null);
+    for (const [x, z] of [[data.hubX, data.axleF], [-data.hubX, data.axleF], [data.hubX, data.axleR], [-data.hubX, data.axleR]]) {
+      F_M.compose(F_V.set(x, data.hubY, z), F_Q.setFromAxisAngle(F_UP, x > 0 ? Math.PI : 0), F_S.set(z < 0 ? data.rearWidth : 1, 1, 1)); // as the wheel's pivot and flip
+      for (const part of unpack(data.palette, data.farWheel)) add(part, F_M);
+    }
+    const geo = mergeGeometries(out, false); geo.computeBoundingSphere(); return geo;
+  });
+}
+/** The body's detail levels; the near wheels follow the body's level, so a wheel is never shown twice or missing at the switch. */
+class CarLOD extends THREE.LOD {
+  constructor() { super(); this.wheels = []; }
+  update(camera) { super.update(camera); const near = this.getCurrentLevel() === 0; for (const w of this.wheels) w.visible = near; }
+}
+
 const TUB = new THREE.MeshStandardMaterial({ color: '#5c4a3a', roughness: 0.95, side: THREE.BackSide }); // worn upholstery brown
 
 /** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }. */
@@ -247,15 +287,15 @@ export function makeCar(data, c1, c2) {
     door = { pivot, tub, max: cut.max, angle: 0, vel: 0, target: 0, hold: 0, x: xh, z: cut.zf, len: cut.zf - cut.zr, y0: cut.y0, top: cut.top };
     return g;
   };
-  const levels = (near, far, cut = null) => {
-    const lod = new THREE.LOD();
-    lod.addLevel(meshes(near, cut), 0); lod.addLevel(meshes(far), FAR);
-    return lod;
-  };
+  // past FAR the car is one merged mesh (wheels included) plus its lamps and pictures: ~4 draws instead of ~20
+  const lod = new CarLOD(), far = new THREE.Group(), whole = new THREE.Mesh(farShape(data, c1, c2), farMaterial());
+  whole.castShadow = true; far.add(whole);
+  for (const part of unpack(data.palette, data.far)) if (KEPT_APART(part.group)) far.add(new THREE.Mesh(part.geo, materialFor(part.group)));
+  lod.addLevel(meshes(data.body, spec), 0); lod.addLevel(far, FAR, 0.08);
 
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
-  body.add(levels(data.body, data.far, spec));
+  body.add(lod);
   const seat = driverFigure(data.driver); body.add(seat);
 
   const lights = []; // roof lamps: left red, right blue; each car flashes its own
@@ -271,7 +311,7 @@ export function makeCar(data, c1, c2) {
     const pivot = new THREE.Group(); pivot.position.set(x, data.hubY, z); group.add(pivot);
     const spin = new THREE.Group(); pivot.add(spin);
     const flip = new THREE.Group(); flip.rotation.y = x > 0 ? Math.PI : 0; flip.scale.x = z < 0 ? data.rearWidth : 1; spin.add(flip);
-    flip.add(levels(data.wheel, data.farWheel));
+    const near = meshes(data.wheel); flip.add(near); lod.wheels.push(near); // hidden while the far model (which has its own wheels) is shown
     wheels.push(spin);
     if (z > 0) pivots.push(pivot);
   }
