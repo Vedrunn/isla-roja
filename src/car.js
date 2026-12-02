@@ -8,6 +8,7 @@ import { buildTaxi, buildCabrio } from './taxi.js';
 import { buildCoupe, buildSedan } from './classics.js';
 import { buildMuscle } from './muscle.js';
 import { buildPolice } from './police.js';
+import { buildFiat, buildKombi, buildEconoline, buildTruck, buildBus, buildChopper, buildRoadster } from './vehicles.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
@@ -40,11 +41,24 @@ export const MODELS = {
              colors: [['#4a5a2c', '#5b6b36']] },
   tank:    { label: 'TANK', len: 6.6, wid: 3.2, mass: 30000, torque: 2400, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 16, wheelR: 0.55, wheelbase: 4.0, brake: 7, latMax: 4.5, grip: 9, cda: 6,
              colors: [['#4a5a2c', '#394622']] },
-};
+  fiat:    { label: "'64 FIAT 850", len: 3.65, wid: 1.5, mass: 720, torque: 75, redline: 5800, ratios: [3.8, 2.2, 1.4, 1.0], top: 33, wheelR: 0.29, wheelbase: 2.04, brake: 9, latMax: 9, grip: 8.5, cda: 0.7,
+             colors: [['#c8281e', '#c8281e'], ['#e8d9a8', '#e8d9a8'], ['#3b6fb0', '#3b6fb0'], ['#2f7a5a', '#2f7a5a'], ['#e8b520', '#e8b520'], ['#f0ece0', '#f0ece0']] },
+  kombi:   { label: 'VW SAMBA', len: 4.4, wid: 1.75, mass: 1250, torque: 120, redline: 4200, ratios: [3.8, 2.2, 1.4, 1.0], top: 28, wheelR: 0.33, wheelbase: 2.4, brake: 8, latMax: 7, grip: 7.5, cda: 1.5,
+             colors: [['#d9541e', '#e0d3b4'], ['#2f6a8c', '#e8e2cf'], ['#6a9a5a', '#e8e2cf'], ['#e8c94a', '#efe8d4'], ['#b3202a', '#efe8d4']] },
+  econoline: { label: 'ECONOLINE PICKUP', len: 4.65, wid: 1.8, mass: 1150, torque: 150, redline: 4400, ratios: [3.4, 2.0, 1.3, 1.0], top: 30, wheelR: 0.34, wheelbase: 2.35, brake: 8, latMax: 7.5, grip: 7.5, cda: 1.4,
+             colors: [['#7f9bbd', '#e9e6dc'], ['#b6513a', '#e9e6dc'], ['#6f8f6a', '#e9e6dc'], ['#d8c27a', '#e9e6dc']] },
+  truck50: { label: 'STAKE TRUCK', len: 6.3, wid: 2.1, mass: 3400, torque: 300, redline: 3200, ratios: [5.2, 2.9, 1.7, 1.0], top: 24, wheelR: 0.45, wheelbase: 3.6, brake: 6.5, latMax: 5, grip: 6, cda: 3,
+             colors: [['#4d7a4a', '#1c1c1c'], ['#a8442c', '#1c1c1c'], ['#c9a24f', '#2a2a2a'], ['#3f6a8f', '#1c1c1c']] },
+  bus50:   { label: 'GUAGUA', len: 8.7, wid: 2.45, mass: 7500, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, wheelbase: 4.7, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
+             colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6'], ['#4c8a5a', '#efe3c6']] },
+  chopper: { label: 'CHOPPER', bike: true, len: 2.5, wid: 0.8, mass: 330, torque: 110, redline: 6500, ratios: [3.2, 2.1, 1.5, 1.0], top: 38, wheelR: 0.36, wheelbase: 2.05, brake: 9, latMax: 11, grip: 9, cda: 0.5,
+             colors: [['#8c1010', '#ffd23a']] },
+  roadster: { label: 'ROADSTER', bike: true, len: 2.2, wid: 0.8, mass: 280, torque: 95, redline: 6800, ratios: [3.2, 2.1, 1.5, 1.0], top: 42, wheelR: 0.34, wheelbase: 1.5, brake: 9, latMax: 11, grip: 9, cda: 0.45,
+             colors: [['#2a6db0', '#f0eadb'], ['#b0201a', '#f0eadb'], ['#2f6a4a', '#e8e2cf'], ['#17181a', '#d8d3c4']] },};
 // Regular cars have five forward gears and muscle cars six. Buses and trucks keep their own.
 const FIVE = [2.94, 2.05, 1.55, 1.22, 1.0], FIVE_SHORT = [3.6, 2.45, 1.75, 1.3, 1.0], SIX = [2.94, 2.12, 1.62, 1.28, 1.0, 0.82];
 for (const [key, s] of Object.entries(MODELS)) {
-  if (key === 'bus' || key === 'truck' || key === 'armytruck' || key === 'tank') continue;
+  if (key === 'bus' || key === 'truck' || key === 'armytruck' || key === 'tank' || key === 'truck50' || key === 'bus50') continue;
   if (s.muscle || /muscle/i.test(`${key} ${s.label}`)) { if (s.ratios.length !== 6) s.ratios = SIX; }
   else if (s.ratios.length < 5) s.ratios = s.ratios[0] > 3.2 ? FIVE_SHORT : FIVE;
 }
@@ -57,7 +71,7 @@ for (const s of Object.values(MODELS)) {
   const n = Math.max(2, Math.round(s.len / 2));
   s.offs = Array.from({ length: n }, (_, i) => -(s.len / 2 - s.r) + (i * (s.len - 2 * s.r)) / (n - 1));
 }
-export const TRAFFIC_MIX = [['sedan', 24], ['coupe', 20], ['cabrio', 20], ['muscle', 18], ['taxi', 10]];
+export const TRAFFIC_MIX = [['sedan', 22], ['coupe', 18], ['cabrio', 18], ['muscle', 14], ['taxi', 10], ['fiat', 14], ['kombi', 8], ['econoline', 7], ['roadster', 7], ['chopper', 5], ['truck50', 3], ['bus50', 2]];
 export function randomModel() {
   let t = Math.random() * TRAFFIC_MIX.reduce((sum, [, w]) => sum + w, 0);
   for (const [m, w] of TRAFFIC_MIX) if ((t -= w) < 0) return m;
@@ -164,7 +178,7 @@ const BUILD = {
   },
 };
 
-const DETAILED = { taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
+const DETAILED = { fiat: buildFiat, kombi: buildKombi, econoline: buildEconoline, truck50: buildTruck, bus50: buildBus, chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
 
 function buildMesh(model, s, c1, c2) {
   if (DETAILED[model]) return DETAILED[model](c1, c2);
@@ -350,7 +364,7 @@ export class Car {
     this.group.rotation.y = this.heading;
     if (dt > 0) {
       const aLong = (vF - this.prevVF) / dt; this.prevVF = vF;
-      this.roll = damp(this.roll, clamp(vF * this.yaw * 0.008, -0.08, 0.08), 7, dt);
+      this.roll = this.spec.bike ? damp(this.roll, clamp(-vF * this.yaw * 0.05, -0.55, 0.55), 6, dt) : damp(this.roll, clamp(vF * this.yaw * 0.008, -0.08, 0.08), 7, dt); // bikes lean into the turn
       this.pitch = damp(this.pitch, clamp(-aLong * 0.006, -0.06, 0.06), 7, dt);
       this.spin += (vF * dt) / this.spec.wheelR;
     }

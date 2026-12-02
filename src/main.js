@@ -134,7 +134,7 @@ function spawnTraffic(px, pz, min, max, police = false) {
 // Parked cars along the kerbs of the wide streets.
 {
   const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => !N[a].rural && !N[b].rural && G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
-  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle'];
+  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'fiat', 'fiat', 'kombi', 'econoline', 'roadster', 'chopper'];
   for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
     let [a, b] = wide[(Math.random() * wide.length) | 0];
     if (Math.random() < 0.5) [a, b] = [b, a];

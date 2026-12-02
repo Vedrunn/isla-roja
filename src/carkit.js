@@ -86,7 +86,7 @@ function unpack(palette, base64) {
 const SHIRTS = ['#7d93a8', '#a85f4c', '#6f8a63', '#c9a24f', '#5b5f73', '#b7b2a6'];
 const cloth = new Map(), boxes = new Map();
 /** The driver, visible whenever someone is at the wheel. The player is Calvin in his white guayabera. */
-function driverFigure({ x, y, z, hat }) {
+export function driverFigure({ x, y, z, hat }) {
   const g = new THREE.Group(), clothes = [];
   const mat = (color) => cache(cloth, color, () => std({ color, roughness: 0.8 }));
   const own = mat('#f4f0e4'), other = mat(SHIRTS[(Math.random() * SHIRTS.length) | 0]), shirt = own;
