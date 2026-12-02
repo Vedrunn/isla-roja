@@ -18,6 +18,7 @@ import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
 import { Combat } from './combat.js';
+import { Ejected } from './ejected.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { Places, START_CASH } from './places.js';
@@ -95,6 +96,7 @@ G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the r
 G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
+G.ejected = new Ejected(G); // drivers thrown out of the cars you take
 // refuges: the safehouse and the parks of the old town and Centro Habana
 HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
 for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE LA FRATERNIDAD', ANCHORS.fraternidad], ['PLAZA DE ARMAS', ANCHORS.plazaArmas]]) {
@@ -191,7 +193,7 @@ G.putOnFoot = (x, z, h) => {
   const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { G.combat.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.combat.reset(); G.ejected.clear(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
@@ -288,8 +290,12 @@ function toggleCar() {
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
     if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
+    G.ejected.eject(best); // the man at the wheel is dragged out and thrown into the road
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
-  } else if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
+  } else {
+    if (best.slumped) G.ejected.eject(best, { dead: true }); // a driver who was shot at the wheel is pulled out too
+    if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
+  }
   best.slumped = false; best.abandoned = false; best.driverHp = 100;
   if (best.seat) best.seat.children[0].rotation.x = 0;
   best.owned = true; best.driver = 'player'; best.steerMul = 1; best.auto = !best.manualBox; best.gear = 1; p.inCar = best; p.sync();
@@ -312,6 +318,7 @@ function updatePlay(dt) {
   const p = G.player, I = Input;
   if (I.pressed('Escape') || I.pressed('KeyP')) return setState('pause');
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
+  dt *= G.timeScale ?? 1;         // debugging: G.timeScale = 0.1 in the console plays the game in slow motion
   G.dtPlay = dt;                   // ... and the clock with it
   if (I.pressed('KeyM')) { G.hud.openMap($('bigmap-canvas'), G); setState('bigmap'); document.exitPointerLock?.(); return; }
   if (I.pressed('KeyC')) G.rig.far = !G.rig.far;
@@ -339,7 +346,7 @@ function updatePlay(dt) {
     }
   }
   const onFoot = G.combat.officers.list.filter((o) => o.mode !== 'down'); // traffic brakes for officers too
-  const world = { cars: G.cars, peds: G.peds.list.concat(onFoot), playerOnFoot: car ? null : p };
+  const world = { cars: G.cars, peds: G.peds.list.concat(onFoot, G.ejected.list), playerOnFoot: car ? null : p };
   for (const ai of G.ais) ai.update(dt, world);
 
   for (const c of G.cars) c.impact = 0;
@@ -356,6 +363,7 @@ function updatePlay(dt) {
   G.hidden = G.hideouts.check(P);
   G.copInfo = G.police.update(dt, G, P);
   G.combat.update(dt, P);
+  G.ejected.update(dt, P);
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 

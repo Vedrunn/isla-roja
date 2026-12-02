@@ -18,6 +18,7 @@ const FLOOR_H = { vieja: 4.3, habana: 3.9, centro: 3.7, vedado: 3.3, puerto: 5 }
 const UPPER = { vieja: ['green', 'blue', 'wood', 'green'], habana: ['green', 'blue', 'wood', 'deco'], centro: ['deco', 'wood', 'blue'], vedado: ['deco', 'modern', 'modern'], puerto: ['warehouse'] };
 const GROUND = { vieja: ['shopArch', 'shopArch', 'shopAwning'], habana: ['shopArch', 'shopAwning'], centro: ['shopAwning', 'shopArch'], vedado: ['lobby'], puerto: ['warehouse'] };
 const BAY = 4;
+const MEDIAN_H = 0.16; // the Prado's palm island: low enough to drive over
 const V3 = THREE.Vector3;
 
 // ---------------------------------------------------------------- facade tiles (1 bay × 1 floor)
@@ -956,11 +957,19 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         const m0 = s0 + 4, m1 = s1 - 4;
         if (m1 > m0) {
           const [mx, mz] = at((m0 + m1) / 2, 0), ml = m1 - m0;
-          plain.push(colorize(new THREE.BoxGeometry(4, 0.3, ml).rotateY(ang).translate(mx, 0.15, mz), '#ddd0b0'));
-          grid.add({ cx: mx, cz: mz, hx: 2, hz: ml / 2, a: ang, h: 0.35, small: true });
+          // A low, chamfered island you can drive straight over: no collision box at all, so cars, bikes and people cross it anywhere
+          // (the palms, lamps and benches on it are still solid). Its ends are tapered as well, so it never stops in a square-cut block at a crossing.
+          const slab = new THREE.BoxGeometry(4, MEDIAN_H, ml, 1, 1, 6), ip = slab.attributes.position;
+          for (let i = 0; i < ip.count; i++) {
+            const top = ip.getY(i) > 0, end = Math.abs(ip.getZ(i)) > ml / 2 - 0.01;
+            if (top) ip.setX(i, ip.getX(i) * 0.7);
+            if (end) { ip.setX(i, ip.getX(i) * 0.82); if (top) ip.setY(i, ip.getY(i) - MEDIAN_H * 0.55); }
+          }
+          slab.computeVertexNormals();
+          plain.push(colorize(slab.rotateY(ang).translate(mx, MEDIAN_H / 2, mz), '#ddd0b0'));
           for (let s = m0 + 3; s < m1 - 2; s += 9) { const [x, z] = at(s, 0); inst.palm.push([x, z]); }
           for (let s = m0 + 7.5; s < m1 - 2; s += 18) { const [x, z] = at(s, 0.9); lampAt(x, z, px, pz); }
-          for (let s = m0 + 12; s < m1 - 2; s += 18) { const [x, z] = at(s, -1.2); benchAt(x, z, px, pz, 0.3); }
+          for (let s = m0 + 12; s < m1 - 2; s += 18) { const [x, z] = at(s, -1.2); benchAt(x, z, px, pz, MEDIAN_H); }
         }
       } else if (w >= 16) for (const o of [-0.18, 0.18]) strip(inst.yellow, (s0 + s1) / 2, o, 0.12, Math.max(0, s1 - s0 - 8));
       else for (let s = s0 + 5; s < s1 - 5; s += 7) strip(inst.white, s + 1.5, 0, 0.15, 3);

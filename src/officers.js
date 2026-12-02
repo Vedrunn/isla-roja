@@ -10,8 +10,8 @@ const tmp = [];
 
 // The army (looks.js: soldier0-2) wears olive drab and carries a rifle.
 
-function buildOfficer(soldier) {
-  const human = createHuman(soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);
+function buildOfficer(soldier, look) {
+  const human = createHuman(look && LOOKS[look] ? look : soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);
   if (!buildOfficer.gun) {
     const steel = new THREE.MeshStandardMaterial({ color: '#222428', metalness: 0.7, roughness: 0.35 });
     const wood = new THREE.MeshStandardMaterial({ color: '#7a4a28', roughness: 0.8 });
@@ -38,7 +38,7 @@ export class Officers {
   }
 
   add(x, z, extra = {}) {
-    const mesh = buildOfficer(extra.soldier);
+    const mesh = buildOfficer(extra.soldier, extra.look);
     const o = {
       x, z, heading: Math.random() * 6.28, hp: extra.soldier ? 140 : 100, mode: 'patrol', b: null, s: 0, dir: Math.random() < 0.5 ? 1 : -1,
       fireT: 0.3 + Math.random(), aimT: 0, way: -1, stuckT: 0, downT: 0, phase: Math.random() * 6, mesh, burst: 0, ...extra,

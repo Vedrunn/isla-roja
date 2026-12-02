@@ -365,14 +365,19 @@ const SEATED = {
   LeftUpperArm: [-0.85, -0.12, 0.08], RightUpperArm: [-0.85, 0.12, -0.08], LeftForearm: [-0.55, 0, 0], RightForearm: [-0.55, 0, 0],
 };
 
-/** Swap a car's box-built driver for a seated person. `seat` keeps its dress(isPlayer) hook. */
-export function seatDriver(seat) {
+/**
+ * Swap a car's box-built driver for a seated person. `seat` keeps its dress(isPlayer) hook and remembers who is at the wheel in
+ * seat.userData.look (so he can be thrown out of the door when the car is taken). `look` picks the man: a police car's driver is
+ * always an officer; with no look given it is a random civilian.
+ */
+export function seatDriver(seat, look = null) {
   const torso = seat.children[0]?.position;
   if (!torso) return;
   const at = torso.clone();
   seat.clear();
   const men = CIVILIANS.filter((k) => !LOOKS[k].female);
-  const other = men[(Math.random() * men.length) | 0];
+  const other = look && LOOKS[look] ? look : men[(Math.random() * men.length) | 0];
+  seat.userData.look = other;
   const mesh = new THREE.Mesh(bake(other, 'seat', SEATED, 2), material());
   const k = 0.95;
   mesh.scale.setScalar(k);
@@ -411,6 +416,7 @@ const ridePoses = new Map();
 export function rideDriver(seat, P) {
   seat.clear();
   const men = CIVILIANS.filter((k) => !LOOKS[k].female), other = men[(Math.random() * men.length) | 0], k = P.scale || 1;
+  seat.userData.look = other;
   const bakeFor = (look, steer) => {
     const bucket = Math.max(-3, Math.min(3, Math.round(steer / 0.14))), key = `${P.id}:${bucket}`;
     return bake(look, `ride:${key}`, (list, root) => {

@@ -212,7 +212,8 @@ export class Car {
     this.wheelie = false; this.wAngle = 0; // bikes: CTRL asks for a wheelie, wAngle is how far the front wheel is up (rad)
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
     Object.assign(this, buildMesh(model, s, c1, c2));
-    if (this.seat && !s.bike) seatDriver(this.seat); // bikes seat their rider themselves, posed on the bars and pegs
+    // a police car always has a police officer at the wheel; bikes seat their rider themselves, posed on the bars and pegs
+    if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : null);
     scene.add(this.group);
   }
   get len() { return this.spec.len; }
