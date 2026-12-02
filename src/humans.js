@@ -10,6 +10,7 @@ import { personGeometry, decorate } from './people.js';
 // ---------------------------------------------------------------- wardrobe
 const BASE = { skin: '#c08a62', shirt: '#f2efe6', sleeves: 'short', pants: '#3a3a40', belt: '#2a1c14', shoes: '#241a14', hair: '#2b1b12', style: 'short', hat: null };
 import { LOOKS, CIVILIANS } from './looks.js';
+import { now } from './deaths.js';
 export { LOOKS, CIVILIANS };
 
 // ---------------------------------------------------------------- body builder
@@ -487,13 +488,22 @@ export class Crowd {
       if (away < 48) {
         if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant], 2); this.scene.add(h.group); }
         h.group.visible = true;
-        h.group.position.set(q.x, 0, q.z); h.group.rotation.y = q.heading;
         h.mesh.castShadow = away < 32;
         if (away < 12) h.setLevel(1); else if (away > 16) h.setLevel(2);   // the detailed model only when they are close
+        // somebody who goes down in front of us is handed to deaths.js, which plays the fall (and the getting up); a body that was
+        // already lying when we came near simply appears in its final pose
+        const D = this.deaths;
+        if (q.death && (q.death.gone || q.death.human !== h)) q.death = null;
+        if (q.down && !q.death && D) {
+          const info = q.hitInfo; q.hitInfo = null;
+          q.death = D.start(h, { x: q.x, z: q.z, heading: q.heading, lethal: !!q.dead, lie: q.downT, info, instant: !info || now.t - info.time > 0.6, vx: info?.vx, vz: info?.vz });
+        } else if (!q.down && q.death) { q.death.release(); q.death = null; }
+        if (q.death) return;
+        h.group.position.set(q.x, 0, q.z); h.group.rotation.y = q.heading;
         h.update(dt, { speed: q.down ? 0 : was.speed, down: q.down });
         return;
       }
-      if (h) h.group.visible = false;
+      if (h) { if (q.death) { q.death.release(); q.death = null; } h.group.visible = false; }
       if (away > 150) return;
       const m = this.far[variant];
       if (q.down) { d.position.set(q.x, 0.15, q.z); d.rotation.set(-Math.PI / 2, q.heading, 0, 'YXZ'); }

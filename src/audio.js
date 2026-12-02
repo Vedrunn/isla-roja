@@ -319,6 +319,35 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(0.001, C.currentTime + 0.4);
     s.connect(f).connect(g).connect(this.out); s.start(); s.stop(C.currentTime + 0.5);
   }
+  /** A body hitting the ground: a dull thump and a rustle of cloth (`s` is how hard, 0..1.5). */
+  thud(s = 1) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, k = Math.min(1, 0.35 + s * 0.45);
+    this.tone(t, { type: 'sine', from: 110, to: 42, level: 0.34 * k, length: 0.2 });
+    this.burst(t, { type: 'lowpass', freq: 1100, to: 220, level: 0.22 * k, length: 0.14, q: 0.5 });
+    this.burst(t + 0.05, { type: 'bandpass', freq: 2400, level: 0.05 * k, length: 0.12, q: 0.8 });
+  }
+  /** A heartbeat (the low-health warning): two soft thumps. `k` 0..1 is how close to death. */
+  heartbeat(k = 0.5) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, v = 0.22 + k * 0.2;
+    this.tone(t, { type: 'sine', from: 78, to: 44, level: v, length: 0.16 });
+    this.tone(t + 0.19, { type: 'sine', from: 70, to: 40, level: v * 0.72, length: 0.14 });
+  }
+  /** A car door: `open` with a latch click and a creak, otherwise a solid slam. */
+  door(open = true, force = 1) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (open) {
+      this.burst(t, { type: 'bandpass', freq: 2800, level: 0.09, length: 0.025, q: 4, to: 1800 });
+      this.tone(t + 0.02, { type: 'triangle', from: 190, to: 120, level: 0.1, length: 0.06 });
+      this.tone(t + 0.07, { type: 'sawtooth', from: 330, to: 410, level: 0.012, length: 0.28 }); // the hinge
+    } else {
+      this.tone(t, { type: 'sine', from: 150, to: 52, level: 0.34 * force, length: 0.17 });
+      this.burst(t, { type: 'lowpass', freq: 1500, to: 260, level: 0.26 * force, length: 0.13, q: 0.6 });
+      this.burst(t + 0.015, { type: 'bandpass', freq: 3200, level: 0.1 * force, length: 0.03, q: 3 });
+    }
+  }
   /** Night is quieter in the street: the murmur follows the time of day. */
   setNight(k) { if (this.murmur) this.murmur.gain.setTargetAtTime(0.06 - 0.03 * k, this.ctx.currentTime, 1); }
 }

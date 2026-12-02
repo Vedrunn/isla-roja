@@ -37,6 +37,7 @@ export function setKitGlow(k) {
   if (!common) return;
   common[3].emissiveIntensity = 0.45 + 2.4 * k; common[4].emissiveIntensity = 0.35 + 1.1 * k;
   common[0].envMapIntensity = 0.1 * (1 - 0.9 * k); common[1].envMapIntensity = 1.15 * (1 - 0.88 * k); common[2].envMapIntensity = 1 - 0.9 * k;
+  for (const [from, copy] of twins) { copy.envMapIntensity = from.envMapIntensity; copy.emissiveIntensity = from.emissiveIntensity; } // the doors' two-sided copies
 }
 
 const cache = (map, key, make) => { if (!map.has(key)) map.set(key, make()); return map.get(key); };
@@ -115,10 +116,102 @@ export function driverFigure({ x, y, z, hat }) {
   return g;
 }
 
-/** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat }. */
+// ---------------------------------------------------------------- the driver's door
+// The driver's door is cut out of the car's own close-up mesh (panel, window, handle, lettering: every triangle inside the door's box) and hung on a hinge
+// at its front edge, so it swings open for real and the hole it leaves shows a dark cabin. The far model keeps the door painted on.
+let doorHint = null;
+/** car.js says which door the next makeCar() should carve: { x0, zf, zr, y0, top, max } in car coordinates (+x is the driver's side). */
+export function useDoor(spec) { doorHint = spec; }
+
+const carved = new Map(), twoSided = new Map(), twins = [];
+/** A copy of a material that is drawn from both sides: the inside of an open door is painted too. */
+function both(material) {
+  if (!twoSided.has(material)) { const m = material.clone(); m.side = THREE.DoubleSide; twoSided.set(material, m); twins.push([material, m]); }
+  return twoSided.get(material);
+}
+/** Splits a convex polygon (vertices are flat arrays: position first) by the plane coordinate[axis] = value into [at or below, above]. */
+function clipPoly(poly, axis, value) {
+  const lo = [], hi = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], da = a[axis] - value, db = b[axis] - value;
+    (da <= 0 ? lo : hi).push(a);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) { const t = da / (da - db), m = a.map((v, k) => v + (b[k] - v) * t); lo.push(m); hi.push(m); }
+  }
+  return [lo, hi];
+}
+/** One draw group's geometry rebuilt from whole triangles `tris` (original vertex numbers) and clipped pieces `polys`; `compact` drops unused vertices. */
+function assemble(geo, tris, polys, compact, shift) {
+  const names = Object.keys(geo.attributes), sizes = names.map((n) => geo.attributes[n].itemSize);
+  let order = null, count = geo.attributes.position.count;
+  if (compact) {
+    const map = new Map(); order = [];
+    tris = tris.map((v) => { if (!map.has(v)) { map.set(v, order.length); order.push(v); } return map.get(v); });
+    count = order.length;
+  }
+  const extra = [], index = tris.slice();
+  for (const poly of polys) { const base = count + extra.length; extra.push(...poly); for (let i = 1; i < poly.length - 1; i++) index.push(base, base + i, base + i + 1); }
+  const out = new THREE.BufferGeometry(), total = count + extra.length;
+  names.forEach((name, a) => {
+    const size = sizes[a], src = geo.attributes[name].array, off = sizes.slice(0, a).reduce((p, q) => p + q, 0), arr = new Float32Array(total * size);
+    for (let j = 0; j < count; j++) { const v = order ? order[j] : j; for (let k = 0; k < size; k++) arr[j * size + k] = src[v * size + k]; }
+    extra.forEach((v, j) => { for (let k = 0; k < size; k++) arr[(count + j) * size + k] = v[off + k]; });
+    if (shift && name === 'position') for (let j = 0; j < total; j++) { arr[j * 3] -= shift[0]; arr[j * 3 + 2] -= shift[2]; }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  });
+  out.setIndex(index);
+  return out;
+}
+/**
+ * Splits the close-up mesh into the body (with a hole where the door was) and the door, whose vertices are relative to its hinge. Triangles that cross
+ * the door's edges are cut exactly along them, so the door and the hole have clean outlines.
+ */
+function carve(palette, packed, s) {
+  return cache(carved, packed, () => {
+    const parts = unpack(palette, packed), planes = [[2, s.zf, 0], [2, s.zr, 1], [1, s.y0, 1], [1, s.top, 0]]; // keep: z<=zf, z>zr, y>y0, y<=top
+    let xh = 0;
+    const cut = parts.map(({ geo }) => {
+      const names = Object.keys(geo.attributes), sizes = names.map((n) => geo.attributes[n].itemSize);
+      const vertex = (i) => { const v = []; names.forEach((n, a) => { for (let k = 0; k < sizes[a]; k++) v.push(geo.attributes[n].array[i * sizes[a] + k]); }); return v; };
+      const P = geo.attributes.position, I = geo.index.array, rest = [], take = [], restPoly = [], takePoly = [];
+      for (let i = 0; i < I.length; i += 3) {
+        const a = I[i], b = I[i + 1], c = I[i + 2], tri = [a, b, c];
+        const xs = tri.map((v) => P.getX(v)), ys = tri.map((v) => P.getY(v)), zs = tri.map((v) => P.getZ(v));
+        const [x0, x1, y0, y1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
+        if (x0 <= s.x0 || z1 <= s.zr || z0 > s.zf || y1 <= s.y0 || y0 > s.top) { rest.push(a, b, c); continue; } // nowhere near the door
+        if (z0 > s.zr && z1 <= s.zf && y0 > s.y0 && y1 <= s.top) { take.push(a, b, c); xh = Math.max(xh, x1); continue; } // wholly in the door
+        let pieces = [[vertex(a), vertex(b), vertex(c)]];
+        for (const [axis, value, keepAbove] of planes) { // clip against each edge of the door, the outside bits going back to the body
+          const next = [];
+          for (const poly of pieces) {
+            const [lo, hi] = clipPoly(poly, axis, value), [inn, out] = keepAbove ? [hi, lo] : [lo, hi];
+            if (out.length >= 3) restPoly.push(out);
+            if (inn.length >= 3) next.push(inn);
+          }
+          pieces = next;
+        }
+        for (const poly of pieces) { takePoly.push(poly); for (const v of poly) xh = Math.max(xh, v[0]); }
+      }
+      return { rest, take, restPoly, takePoly };
+    });
+    xh -= 0.005; // the hinge pin sits in the outer skin, so the front edge stays against the wing as the door swings
+    const body = [], door = [];
+    parts.forEach(({ group, geo }, n) => {
+      const c = cut[n];
+      body.push({ group, geo: assemble(geo, c.rest, c.restPoly, false, null) });
+      if (c.take.length || c.takePoly.length) door.push({ group, geo: assemble(geo, c.take, c.takePoly, true, [xh, 0, s.zf]) });
+    });
+    return { body, door, xh };
+  });
+}
+
+const TUB = new THREE.MeshStandardMaterial({ color: '#5c4a3a', roughness: 0.95, side: THREE.BackSide }); // worn upholstery brown
+
+/** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }. */
 export function makeCar(data, c1, c2) {
   const [matte, chrome, glass, head, tail] = shared();
   const number = data.randomPlate ? plate((Math.random() * 24) | 0) : null;
+  const spec = doorHint; doorHint = null;
+  let door = null;
   const materialFor = (group) => {
     if (group === 0) return paint(c1);
     if (group === 1) return paint(c2);
@@ -126,24 +219,34 @@ export function makeCar(data, c1, c2) {
     if (group >= 10) return picture(data.images[IMAGE_KEYS[group - 10]]);
     return [matte, chrome, glass, head, tail][group - 2];
   };
-  const meshes = (packed) => {
-    const g = new THREE.Group();
-    for (const { group, geo } of unpack(data.palette, packed)) {
-      const m = new THREE.Mesh(geo, materialFor(group));
-      m.castShadow = group !== 4;
-      g.add(m);
-    }
+  const meshes = (packed, cut = null) => {
+    const g = new THREE.Group(), add = (parent, { group, geo }, material) => {
+      const m = new THREE.Mesh(geo, material); m.castShadow = group !== 4; parent.add(m); return m;
+    };
+    if (!cut) { for (const part of unpack(data.palette, packed)) add(g, part, materialFor(part.group)); return g; }
+    const { body, door: panel, xh } = carve(data.palette, packed, cut);
+    for (const part of body) add(g, part, materialFor(part.group));
+    // the door: hinged at its front edge, swinging outwards (negative turn about the vertical axis)
+    const pivot = new THREE.Group(); pivot.position.set(xh, 0, cut.zf); g.add(pivot);
+    for (const part of panel) add(pivot, part, both(materialFor(part.group)));
+    // the doorway: a dark cabin behind the hole (only its inside faces are drawn), with a seat cushion; shown only while the door is not shut
+    const x1 = 0.08, x2 = xh - 0.07, y1 = cut.y0 + 0.03, y2 = cut.top - 0.03, z1 = cut.zr + 0.03, z2 = cut.zf - 0.03;
+    const tub = new THREE.Group();
+    const room = new THREE.Mesh(cache(boxes, `tub${x2 - x1},${y2 - y1},${z2 - z1}`, () => new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1)), TUB);
+    room.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2); tub.add(room);
+    tub.visible = false; g.add(tub);
+    door = { pivot, tub, max: cut.max, angle: 0, vel: 0, target: 0, hold: 0, x: xh, z: cut.zf, len: cut.zf - cut.zr, y0: cut.y0, top: cut.top };
     return g;
   };
-  const levels = (near, far) => {
+  const levels = (near, far, cut = null) => {
     const lod = new THREE.LOD();
-    lod.addLevel(meshes(near), 0); lod.addLevel(meshes(far), FAR);
+    lod.addLevel(meshes(near, cut), 0); lod.addLevel(meshes(far), FAR);
     return lod;
   };
 
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
-  body.add(levels(data.body, data.far));
+  body.add(levels(data.body, data.far, spec));
   const seat = driverFigure(data.driver); body.add(seat);
 
   const lights = []; // roof lamps: left red, right blue; each car flashes its own
@@ -163,5 +266,5 @@ export function makeCar(data, c1, c2) {
     wheels.push(spin);
     if (z > 0) pivots.push(pivot);
   }
-  return { group, body, wheels, pivots, lights, seat };
+  return { group, body, wheels, pivots, lights, seat, door };
 }

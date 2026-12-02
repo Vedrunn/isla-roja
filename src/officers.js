@@ -35,7 +35,7 @@ export class Officers {
     this.draw(o, 0);
     return o;
   }
-  remove(o) { this.g.scene.remove(o.mesh.group); o.mesh.human.mesh.skeleton.dispose(); o.gone = true; }
+  remove(o) { o.death?.release(); this.g.scene.remove(o.mesh.group); o.mesh.human.mesh.skeleton.dispose(); o.gone = true; }
   clear() {
     for (const o of this.list) this.remove(o);
     this.list = []; this.alert = false; this.beatT = 0; this.backupT = 0;
@@ -86,12 +86,19 @@ export class Officers {
   get crowd() { return [6, 6, 6, 7, 8, 10][this.g.wanted?.level || 0]; }
   get soldierCap() { return [0, 0, 0, 0, 10, 18][this.g.wanted?.level || 0]; } // four stars brings the army
 
-  damage(o, amount) {
+  /** `info` says how he was hit (see ballistics.hitInfo), so he can fall the right way. */
+  damage(o, amount, info = null) {
+    if (info) o.hitInfo = info;
     o.hp -= amount;
     if (o.hp <= 0 && o.mode !== 'down') this.knockDown(o);
     else if (o.mode !== 'down') this.g.comms?.bark('cover', o); // wounded and still standing: he shouts for cover
   }
-  knockDown(o) { o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25); }
+  knockDown(o) {
+    o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25);
+    // the fall is played by deaths.js on his own skeleton, his gun still in his hand
+    o.death = this.g.deaths?.start(o.mesh.human, { x: o.x, z: o.z, heading: o.heading, lethal: true, info: o.hitInfo });
+    o.mesh.gun.visible = true;
+  }
 
   update(dt, P) {
     this.dt = dt;
@@ -246,12 +253,13 @@ export class Officers {
     this.combat.tracer(from, to);
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol');
     if (!hit) return;
-    if (car) { car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5); }
-    else this.combat.hurt(o.soldier ? 6 : 7);
+    if (car) { car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o); }
+    else { this.combat.hurt(o.soldier ? 6 : 7, o); this.g.fx?.hit(P.x, 1.3, P.z, { x: Math.sin(o.heading), y: 0.1, z: Math.cos(o.heading) }, 0.8, false); } // he is hit: blood
   }
 
   draw(o, speed) {
     const { group, human, gun } = o.mesh, dt = this.dt || 0, chasing = o.mode === 'chase';
+    if (o.death && !o.death.gone) return; // falling or lying: deaths.js poses him
     group.position.set(o.x, 0, o.z); group.rotation.y = o.heading;
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);

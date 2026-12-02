@@ -1,6 +1,8 @@
 // What a bullet meets and what it does: heads, bodies, car windows and the drivers behind them.
 import { raycast } from './world.js';
 import { FAILS } from './missions.js';
+import { clamp } from './util.js';
+import { now } from './deaths.js';
 
 FAILS.courier = ['COURIER DOWN', 'You killed the man you were following.'];
 
@@ -63,7 +65,16 @@ export function trace(g, officers, o, d, range) {
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
     for (const off of car.spec.offs) take(cylinder(o, d, car.x + fx * off, car.z + fz * off, car.spec.r * 0.85, belt, hit.t), 'car', car);
   }
+  hit.x = o.x + d.x * hit.t; hit.y = o.y + d.y * hit.t; hit.z = o.z + d.z * hit.t; hit.d = d; // where it landed, and which way it was going
   return hit;
+}
+
+/** What a hit did to a body, as deaths.js wants to hear it: which way he is pushed, how hard, where the wound is. Pellets of one blast add up. */
+export function hitInfo(prev, hit, damage, kind = 'bullet') {
+  const power = clamp(damage / 45, 0.25, 1.7) * (hit?.head ? 1.3 : 1);
+  if (prev && now.t - prev.time < 0.12 && prev.kind === kind) { prev.power += power * 0.7; prev.head ||= !!hit?.head; return prev; }
+  const d = hit?.d;
+  return { kind, power, head: !!hit?.head, dx: d ? d.x : undefined, dz: d ? d.z : undefined, x: hit?.x, y: hit?.y, z: hit?.z, time: now.t };
 }
 
 /** A driver dies: the car rolls to a stop and can be taken. */
@@ -75,13 +86,15 @@ export function killDriver(g, car) {
   Object.assign(car, { driver: null, slumped: true, abandoned: true, traffic: false, siren: false, throttle: 0, brake: 0, steer: 0 });
   const body = car.seat?.children[0];
   if (body) body.rotation.x = 0.45; // slumped over the wheel
+  const head = driverHead(car); if (head) g.fx?.hit(head.x, head.y - 0.1, head.z, { x: Math.sin(car.heading), y: 0.1, z: Math.cos(car.heading) }, 1, false);
   g.wanted.kill(car.army ? 'soldier' : police);
 }
 
 /** A pedestrian is hurt. Returns true if that killed them. */
-export function hurtPed(g, q, damage) {
+export function hurtPed(g, q, damage, info = null) {
   q.hp = (q.hp ?? 100) - damage;
   const dead = q.hp <= 0;
+  if (!q.down || q.hitInfo) q.hitInfo = info || q.hitInfo || null;
   q.down = true; q.dead = dead; q.downT = dead ? 45 : 3;
   if (dead) { g.wanted.kill(false); g.places.drop(q.x, q.z, 8); }
   return dead;
@@ -92,14 +105,15 @@ export function apply(g, combat, hit, damage) {
   if (!hit.kind) return;
   const t = hit.target, harm = hit.head ? LETHAL : damage;
   combat.hitT = 0.12; combat.headshot = hit.head; g.sound.tick(hit.head);
+  if (hit.kind === 'officer' || hit.kind === 'ped' || hit.kind === 'driver') g.fx?.hit(hit.x, hit.y, hit.z, hit.d, clamp(damage / 40, 0.3, 1.5), hit.head); // blood
   if (hit.kind === 'officer') {
     combat.wanted(55, t.soldier ? 'SHOT A SOLDIER' : 'SHOT A POLICE OFFICER');
     g.wanted.addHeat(hit.head ? 1 : 0.5);
-    combat.officers.damage(t, harm);
+    combat.officers.damage(t, harm, hitInfo(t.hitInfo, hit, damage));
     if (t.mode === 'down') g.wanted.kill(t.soldier ? 'soldier' : true);
   } else if (hit.kind === 'ped') {
     combat.wanted(30, 'SHOT SOMEONE');
-    hurtPed(g, t, harm);
+    hurtPed(g, t, harm, hitInfo(t.hitInfo, hit, damage));
   } else if (hit.kind === 'driver') {
     combat.wanted(t.police || t.army ? 55 : 30, t.police ? 'SHOT A POLICE OFFICER' : t.army ? 'SHOT A SOLDIER' : 'SHOT A DRIVER');
     t.driverHp = (t.driverHp ?? 100) - harm;

@@ -5,6 +5,7 @@ import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
 import { trace, apply, hurtPed } from './ballistics.js';
 import { clamp, dist } from './util.js';
+import { now } from './deaths.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 import { WeaponRigs } from './weaponrig.js';
 
@@ -124,7 +125,8 @@ export class Combat {
   }
 
   reset() {
-    this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.punchT = 0;
+    this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.punchT = 0; this.lastHit = null;
+    if (this.g?.screenfx) this.g.screenfx.splats.length = 0;
     this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.shotT = 99;
     this.zoom = false; this.driveBy = false; this.scopeFov = 0; this.scopeStep = 0;
     this.closeWheel(false);
@@ -249,6 +251,7 @@ export class Combat {
   /** Called after the camera has moved, so shots go where the crosshair is. */
   shoot(dt, I) {
     this.cooldown -= dt;
+    if (this.g.dying) { this.drawHUD(dt); return; } // he is dying: deaths.js poses him
     const w = this.weapon, car = this.g.player.inCar;
     if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable()))) {
       if (w.auto ? I.down('Mouse0') : I.pressed('Mouse0')) { if (w.clip) this.fire(); else this.punch(); }
@@ -297,14 +300,15 @@ export class Combat {
     const cop = this.officers.list.find((c) => c.mode !== 'down' && inReach(c));
     if (cop) {
       g.sound.punch(true);
-      this.wanted(55, cop.soldier ? 'HIT A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.addHeat(0.6); this.officers.damage(cop, WEAPONS[0].damage);
+      this.wanted(55, cop.soldier ? 'HIT A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.addHeat(0.6); this.officers.damage(cop, WEAPONS[0].damage, { kind: 'melee', power: 0.6, dx: fx, dz: fz, time: now.t });
       if (cop.mode === 'down') g.wanted.kill(cop.soldier ? 'soldier' : true);
       return;
     }
     const ped = g.peds.list.find((q) => q.b && !q.down && inReach(q));
     g.sound.punch(!!ped);
     if (!ped) return;
-    if (hurtPed(g, ped, WEAPONS[0].damage)) this.wanted(30, 'KILLED SOMEONE');
+    g.fx?.hit(ped.x + fx * -0.2, 1.45, ped.z + fz * -0.2, { x: fx, y: 0.1, z: fz }, 0.4, false); // a split lip
+    if (hurtPed(g, ped, WEAPONS[0].damage, { kind: 'melee', power: 0.6, dx: fx, dz: fz, time: now.t })) this.wanted(30, 'KILLED SOMEONE');
     else { g.susp.bump(30, 1); g.hud.toast('ASSAULT', '', true); }
   }
 
@@ -332,9 +336,12 @@ export class Combat {
     else if (heard && g.susp.value < 30) g.susp.bump(6, 1);
   }
 
-  hurt(amount) {
+  /** The player takes damage. `from` ({ x, z }, optional) is where it came from, so he falls the right way if it kills him. */
+  hurt(amount, from = null) {
     this.health = Math.max(0, this.health - amount); this.hurtT = 0; this.flash = 1;
     this.g.rig.shake = Math.max(this.g.rig.shake, 0.25);
+    this.g.screenfx?.hit(amount);
+    if (from) { const P = this.g.playerPos(), d = Math.hypot(P.x - from.x, P.z - from.z) || 1; this.lastHit = { dx: (P.x - from.x) / d, dz: (P.z - from.z) / d, power: clamp(amount / 40, 0.4, 1.5) }; }
   }
 
   /** Per-frame: officers, health recovery and tracer fade. */
@@ -436,7 +443,7 @@ export class Combat {
   drawHUD(dt) {
     const el = this.el, w = this.weapon, a = this.ammo[this.index], car = this.g.player.inCar;
     this.flash = Math.max(0, this.flash - dt * 2.5); this.hitT = Math.max(0, this.hitT - dt);
-    el.hurt.style.opacity = Math.min(0.9, this.flash * 0.6 + (this.health < 30 ? 0.3 : 0));
+    el.hurt.style.opacity = Math.min(0.9, this.flash * 0.6); // (low health is shown by screenfx.js)
     const hp = Math.round(this.health);
     el.bar.style.width = `${this.health}%`; el.hp.classList.toggle('low', this.health < 30);
     if (el.hpNum.textContent !== String(hp)) el.hpNum.textContent = hp;

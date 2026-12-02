@@ -19,6 +19,10 @@ import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
 import { Combat } from './combat.js';
 import { Ejected } from './ejected.js';
+import { Doors } from './cardoors.js';
+import { Fx, surface } from './fx.js';
+import { Deaths, now } from './deaths.js';
+import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { Places, START_CASH } from './places.js';
@@ -96,7 +100,13 @@ G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the r
 G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
+surface.sidewalks = city.sidewalks;
+G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
+G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
+G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
+G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx;
 G.ejected = new Ejected(G); // drivers thrown out of the cars you take
+G.doors = new Doors(G);     // the driver's door swings open and shut (cardoors.js)
 // refuges: the safehouse and the parks of the old town and Centro Habana
 HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
 for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE LA FRATERNIDAD', ANCHORS.fraternidad], ['PLAZA DE ARMAS', ANCHORS.plazaArmas]]) {
@@ -193,7 +203,7 @@ G.putOnFoot = (x, z, h) => {
   const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { G.combat.reset(); G.ejected.clear(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.combat.reset(); G.ejected.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
@@ -257,7 +267,28 @@ function arrested(reason = 'arrest') {
   if (m) { G.missions.end(false, reason); return; }
   G.missionEnded(null, false, reason);
 }
+/** Health ran out: he goes down (on foot, in the same death animations as everybody else; in a car he slumps over the wheel), slowly, before WASTED. */
+const IDLE = { pressed: () => false, down: () => false, any: () => false, mouse: () => ({ x: 0, y: 0 }) };
+function startDying() {
+  const p = G.player, car = p.inCar, h = G.combat.lastHit || {}, dx = h.dx ?? -Math.sin(p.heading), dz = h.dz ?? -Math.cos(p.heading);
+  G.dying = { t: 0 };
+  if (car) {
+    const body = car.seat?.children[0]; if (body) body.rotation.x = 0.5;
+    G.fx.hit(car.x, 1.2, car.z, { x: dx, y: 0.1, z: dz }, 1.2, false);
+    return;
+  }
+  p.human.setLevel(1);
+  G.dying.death = G.deaths.start(p.human, { x: p.x, z: p.z, heading: p.heading, lethal: true, vx: Math.sin(p.heading) * p.speed, vz: Math.cos(p.heading) * p.speed, info: { kind: 'bullet', power: h.power ?? 0.8, dx, dz, head: false, time: now.t } });
+  G.fx.hit(p.x, 1.3, p.z, { x: dx, y: 0.1, z: dz }, 1.2, false);
+}
+function endDying() {
+  if (!G.dying) return;
+  G.dying.death?.release();
+  const car = G.player.inCar; if (car?.seat?.children[0]) car.seat.children[0].rotation.x = 0;
+  G.dying = null; G.player.human.setLevel(0); G.player.sync();
+}
 function afterResult(retry) {
+  endDying();
   const m = G.lastMission;
   if (retry && m && !G.lastWin) { setState('play'); G.missions.begin(m); return; }
   if (G.lastWin && m && m.final) { setState('ending'); return; }
@@ -275,9 +306,11 @@ function toggleCar() {
   if (p.inCar) {
     const c = p.inCar;
     if (Math.abs(c.vF) > 4) { G.hud.toast('STOP THE CAR FIRST'); return; }
-    const lx = Math.cos(c.heading), lz = -Math.sin(c.heading);
-    p.x = c.x + lx * 2; p.z = c.z + lz * 2;
-    if (grid.pointIn(p.x, p.z)) { p.x = c.x - lx * 2; p.z = c.z - lz * 2; }
+    const lx = Math.cos(c.heading), lz = -Math.sin(c.heading), fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+    // he steps out behind the open door (the door swings out ahead of him, so he stands a little back from it)
+    p.x = c.x + lx * 1.75 - fx * 0.35; p.z = c.z + lz * 1.75 - fz * 0.35;
+    if (grid.pointIn(p.x, p.z)) { p.x = c.x - lx * 2; p.z = c.z - lz * 2; } // blocked on the driver's side: out of the other door, no animation
+    else G.doors.open(c, 0.85);
     p.heading = c.heading; c.driver = null; c.throttle = 0; c.auto = true; c.gear = 1; p.inCar = null; p.sync();
     return;
   }
@@ -290,12 +323,17 @@ function toggleCar() {
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
     if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
-    G.ejected.eject(best); // the man at the wheel is dragged out and thrown into the road
+    G.doors.open(best, 1.1); // the door is yanked open ...
+    G.ejected.eject(best);   // ... and the man at the wheel is dragged out and thrown into the road
+    best.seatHide = 0.36;    // you slide into the seat once he is out of it
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
   } else {
-    if (best.slumped) G.ejected.eject(best, { dead: true }); // a driver who was shot at the wheel is pulled out too
+    G.doors.open(best, best.slumped ? 1.3 : 0.7);
+    if (best.slumped) { G.ejected.eject(best, { dead: true }); best.seatHide = 0.44; } // a driver who was shot at the wheel is pulled out too
+    else best.seatHide = 0.22;
     if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
   }
+  G.fx.startup?.(best);
   best.slumped = false; best.abandoned = false; best.driverHp = 100;
   if (best.seat) best.seat.children[0].rotation.x = 0;
   best.owned = true; best.driver = 'player'; best.steerMul = 1; best.auto = !best.manualBox; best.gear = 1; p.inCar = best; p.sync();
@@ -315,8 +353,9 @@ function resetCar(c) {
 
 let recycleT = 0;
 function updatePlay(dt) {
-  const p = G.player, I = Input;
-  if (I.pressed('Escape') || I.pressed('KeyP')) return setState('pause');
+  const p = G.player, I = G.dying ? IDLE : Input;                  // nobody drives a dead man
+  if (Input.pressed('Escape') || Input.pressed('KeyP')) return setState('pause');
+  if (G.dying) { G.dying.t += dt; dt *= 0.45; }                  // the last seconds go by in slow motion
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
   dt *= G.timeScale ?? 1;         // debugging: G.timeScale = 0.1 in the console plays the game in slow motion
   G.dtPlay = dt;                   // ... and the clock with it
@@ -356,14 +395,17 @@ function updatePlay(dt) {
     for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
   }
   for (const c of G.cars) c.syncMesh(dt);
-  if (!car) p.update(dt, I, grid, G.cars, G.rig);
+  if (!car && !G.dying) p.update(dt, I, grid, G.cars, G.rig);
 
   const P = G.playerPos();
+  for (const c of G.cars) if (Math.abs(c.x - P.x) < 70 && Math.abs(c.z - P.z) < 70) G.fx.car(c, dt); // exhaust, tyre smoke, skid marks
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
   G.hidden = G.hideouts.check(P);
   G.copInfo = G.police.update(dt, G, P);
   G.combat.update(dt, P);
   G.ejected.update(dt, P);
+  G.doors.update(dt);
+  G.deaths.update(dt); G.fx.update(dt);
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
@@ -393,8 +435,8 @@ function updatePlay(dt) {
   });
   G.hideouts.cool(dt);
   G.wanted.update(dt);
-  if (G.combat.health <= 0) return arrested('killed');
-  if (G.copInfo.arrested && !G.combat.armed) return arrested(); // no arrest while a gun is drawn
+  if (G.combat.health <= 0) { if (!G.dying) startDying(); else if (G.dying.t > 2.9) return arrested('killed'); }
+  if (G.copInfo.arrested && !G.combat.armed && !G.dying) return arrested(); // no arrest while a gun is drawn
 
   // keep traffic and patrols around the player
   recycleT -= dt;
@@ -430,6 +472,7 @@ function updatePlay(dt) {
     scope: G.combat.scopeFov,
   }, grid);
   G.combat.shoot(dt, I);
+  G.screenfx.update(dt, G.combat.health, !!G.dying);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
   G.hud.update(G, dt);
 }

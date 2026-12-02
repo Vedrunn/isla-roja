@@ -1,6 +1,7 @@
 // Traffic drivers, pedestrians and police — kept simple on purpose.
 import * as THREE from 'three';
 import { clamp, dist } from './util.js';
+import { now } from './deaths.js';
 import { circleContacts, lineOfSight } from './world.js';
 import { Crowd } from './humans.js';
 import { DRIVE } from './config.js';
@@ -263,7 +264,12 @@ export class Pedestrians {
           const d = dist(c.x, c.z, p.x, p.z), sp = c.speed;
           if (d > c.spec.len / 2 + 12) continue;
           const edge = c.distTo(p.x, p.z);
-          if (edge < 0.35 && sp > 3) { p.down = true; p.dead = sp > 9; p.downT = p.dead ? 45 : 9; hits.push({ ped: p, car: c }); c.vx *= 0.95; c.vz *= 0.95; break; }
+          if (edge < 0.35 && sp > 3) {
+            p.down = true; p.dead = sp > 9; p.downT = p.dead ? 45 : 9; hits.push({ ped: p, car: c }); c.vx *= 0.95; c.vz *= 0.95;
+            p.hitInfo = { kind: 'car', power: Math.min(1.7, sp / 14), speed: sp, dx: c.vx / (sp || 1), dz: c.vz / (sp || 1), vx: c.vx, vz: c.vz, time: now.t };
+            if (p.dead) this.fx?.hit(p.x, 0.9, p.z, { x: p.hitInfo.dx, y: 0.4, z: p.hitInfo.dz }, 1.1, false); // blood on the bonnet
+            break;
+          }
           if (edge < 0.4) { const k = (0.4 - edge) / (d || 1); p.ox += (p.x - c.x) * k; p.oz += (p.z - c.z) * k; }
           if (sp > 6 && d < 11 && p.fleeT <= 0) { p.fleeT = 1.4; p.fvx = (p.x - c.x) / (d || 1); p.fvz = (p.z - c.z) / (d || 1); }
         }

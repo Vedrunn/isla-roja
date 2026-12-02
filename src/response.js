@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { raycast } from './world.js';
 import { hurtPed } from './ballistics.js';
 import { clamp, dist, angleWrap } from './util.js';
+import { now } from './deaths.js';
 
 const HELI_HP = 260, GUNSHIP_HP = 380; // a few magazines bring one down
 const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
@@ -91,9 +92,10 @@ export class Response {
       const k = (1 - dc / radius) * 6 / Math.sqrt(c.mass), nx = (c.x - x) / (dc || 1), nz = (c.z - z) / (dc || 1);
       c.vx += nx * k * 4; c.vz += nz * k * 4;
     }
-    for (const p of g.peds.list) if (p.b && !p.down && dist(x, z, p.x, p.z) < radius * 0.8) hurtPed(g, p, 200);
+    const thrown = (q) => { const dq = dist(x, z, q.x, q.z) || 1; return { kind: 'blast', power: 1.5, dx: (q.x - x) / dq, dz: (q.z - z) / dq, time: now.t }; }; // away from the centre
+    for (const p of g.peds.list) if (p.b && !p.down && dist(x, z, p.x, p.z) < radius * 0.8) { hurtPed(g, p, 200, thrown(p)); g.fx?.hit(p.x, 1.2, p.z, { x: 0, y: 1, z: 0 }, 1.3, false); }
     for (const o of g.combat.officers.list) if (o.mode !== 'down' && dist(x, z, o.x, o.z) < radius * 0.8) {
-      g.combat.officers.damage(o, damage * 1.5);
+      g.combat.officers.damage(o, damage * 1.5, thrown(o));
       if (o.mode === 'down') g.wanted.kill(o.soldier ? 'soldier' : true);
     }
   }

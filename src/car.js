@@ -10,6 +10,7 @@ import { buildCoupe, buildSedan } from './classics.js';
 import { buildMuscle } from './muscle.js';
 import { buildPolice } from './police.js';
 import { buildChopper, buildRoadster } from './vehicles.js';
+import { useDoor } from './carkit.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
@@ -177,8 +178,19 @@ const BUILD = {
 
 const DETAILED = { chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
 
+// The driver's door of each detailed model, in car coordinates (+x is the driver's side): it is cut out of the close-up mesh between the front edge zf
+// (the hinge) and the rear edge zr, from the sill y0 to the roof line, and swings up to `max` radians. Bikes and the box-built cars have none.
+const DOORS = {
+  sedan: { x0: 0.5, zf: 0.92, zr: -0.3, y0: 0.4, top: 1.45, max: 1.2 },
+  coupe: { x0: 0.5, zf: 0.87, zr: -0.455, y0: 0.36, top: 1.38, max: 1.05 },
+  cabrio: { x0: 0.5, zf: 0.88, zr: -0.44, y0: 0.36, top: 1.3, max: 1.1 },
+  taxi: { x0: 0.5, zf: 0.88, zr: -0.44, y0: 0.36, top: 1.3, max: 1.1 },
+  muscle: { x0: 0.5, zf: 0.67, zr: -0.49, y0: 0.33, top: 1.2, max: 1.0 },
+  police: { x0: 0.5, zf: 0.86, zr: -0.02, y0: 0.32, top: 1.4, max: 1.15 },
+};
+
 function buildMesh(model, s, c1, c2) {
-  if (DETAILED[model]) return DETAILED[model](c1, c2);
+  if (DETAILED[model]) { useDoor(DOORS[model] || null); return DETAILED[model](c1, c2); }
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
   BUILD[model](body, s, c1, c2);
@@ -211,6 +223,7 @@ export class Car {
     this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
     this.wheelie = false; this.wAngle = 0; // bikes: CTRL asks for a wheelie, wAngle is how far the front wheel is up (rad)
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
+    this.paint = [c1, c2]; this.seatHide = 0; this.door = null;
     Object.assign(this, buildMesh(model, s, c1, c2));
     // a police car always has a police officer at the wheel; bikes seat their rider themselves, posed on the bars and pegs
     if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : null);
@@ -407,7 +420,8 @@ export class Car {
       const p = this.pitch - this.wAngle, pz = p > 0 ? this.spec.wheelbase / 2 : -this.spec.wheelbase / 2;
       this.body.rotation.set(p, 0, this.roll); this.body.position.set(0, pz * Math.sin(p), pz * (1 - Math.cos(p)));
     } else this.body.rotation.set(this.pitch, 0, this.roll);
-    if (this.seat) { this.seat.visible = !!this.driver || !!this.slumped; this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
+    if (this.seatHide > 0) this.seatHide -= dt;
+    if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0; this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.lights.length) {
