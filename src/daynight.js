@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { clamp } from './util.js';
 import { NIGHT } from './city.js';
 import { setCarGlow } from './car.js';
-import { setKitGlow } from './carkit.js';
+import { setKitGlow, useSceneEnv } from './carkit.js';
+import { Sky } from './sky.js';
 
 export const SUNRISE = 6, SUNSET = 20; // Havana in July: a long day
 export const START_HOUR = 9;
@@ -29,6 +30,9 @@ const STOPS = [
 ];
 const COLORS = ['hor', 'top', 'fog', 'sun', 'hs', 'hg'], NUMBERS = ['sunI', 'hi', 'moon', 'lamps', 'stars', 'exp'];
 for (const s of STOPS) for (const k of COLORS) s[k] = new THREE.Color(s[k]);
+// With the sky's environment map (sky.js) the ambient light comes from the sky itself (image-based light, about 3x the hemisphere light
+// for the same colours), so the hemisphere light is only a small fill and the sun is a little stronger: harder, warmer contrast.
+const ENV = { env: 1, hemi: 0.2, hemiNight: 0.8, sun: 1.25 };
 
 const WHITE = new THREE.Color('#fff3d0');
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
@@ -86,6 +90,16 @@ export class DayNight {
     this.sunHalo = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), new THREE.MeshBasicMaterial({ map: glow, color: '#ffb56a', fog: false, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
     for (const m of [this.moonDisc, this.moonHalo, this.sunHalo]) { m.renderOrder = 0; m.frustumCulled = false; scene.add(m); }
 
+    // the sky with its photograph, sun and moon, and the environment map (sky.js); without float render targets, the old painted dome
+    const r = renderer, floats = r.capabilities.isWebGL2 && (r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float'));
+    try { this.sky = floats && !q.has('oldsky') ? new Sky(renderer, scene) : null; } catch (e) { console.warn(e); this.sky = null; }
+    if (this.sky) {
+      for (const m of [city.sky, city.sunDisc, this.moonDisc, this.moonHalo, this.sunHalo]) { m.visible = false; m.layers.disableAll(); } // (layers: nothing turns them back on)
+      this.stars.renderOrder = -2; // before the sky, which lets them through where the night is clear
+      scene.background = null;
+      useSceneEnv();
+    }
+
     // the clock on screen
     const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
     const el = (this.el = document.createElement('div')); el.id = 'clock';
@@ -135,10 +149,12 @@ export class DayNight {
     this.moonVec.copy(v).multiplyScalar(-1);
     // the light that casts shadows keeps off the horizon, so dawn and dusk shadows stay inside the shadow map
     this.lightDir.copy(v); this.lightDir.y = Math.max(this.lightDir.y, 0.25); this.lightDir.normalize();
-    sun.color.copy(c.sun); sun.intensity = c.sunI;
+    const sky = this.sky;
+    sun.color.copy(c.sun); sun.intensity = c.sunI * (sky ? ENV.sun : 1);
     this.moon.color.set('#9db4ff'); this.moon.intensity = c.moon; this.moon.position.copy(this.moonVec).multiplyScalar(100); this.moon.target.position.set(0, 0, 0);
-    this.hemi.color.copy(c.hs); this.hemi.groundColor.copy(c.hg); this.hemi.intensity = c.hi;
-    scene.fog.color.copy(c.fog); scene.background.copy(c.fog);
+    // (at night the dark sky gives the walls almost nothing, so the moonlit fill comes back as the sun goes down)
+    this.hemi.color.copy(c.hs); this.hemi.groundColor.copy(c.hg); this.hemi.intensity = c.hi * (sky ? ENV.hemi + (ENV.hemiNight - ENV.hemi) * clamp(1 - (e + 12) / 20, 0, 1) : 1);
+    scene.fog.color.copy(c.fog); if (!sky) scene.background.copy(c.fog);
     this.setExposure(c.exp);
     this.lamps = c.lamps; this.night = clamp(1 - (e + 12) / 20, 0, 1); // 1 when the sun is 12° below the horizon
     if (force || Math.abs(this.lamps - this.glowShown) > 0.004) { // only touch the materials when the night's lights have really changed
@@ -151,6 +167,15 @@ export class DayNight {
     this.stars.material.opacity = c.stars;
     this.stars.visible = c.stars > 0.01;
     const cam = this.camera;
+    if (sky) {
+      this.city.sunDir.copy(v);
+      sky.set(c, e, v, this.moonVec);
+      if (cam) { sky.follow(cam); this.stars.position.copy(cam.position); }
+      // the environment is redone every few minutes of game time (and when the sky picture arrives), not every frame
+      if (force || sky.dirty || Math.abs(this.hour - this.skyT) > 0.04 || this.hour < this.skyT) { this.skyT = this.hour; scene.environmentIntensity = ENV.env; sky.refresh(); }
+      if (P) this.nightLights(P);
+      return;
+    }
     if (cam) {
       this.city.sunDir.copy(v);
       const disc = this.city.sunDisc; disc.visible = e > -4; disc.material.color.copy(c.sun).lerp(WHITE, clamp(e / 25, 0, 1));
@@ -166,9 +191,9 @@ export class DayNight {
     if (P) this.nightLights(P);
   }
 
+  /** The clock's exposure for this time of day, times the player's brightness setting (graphics.js, in stops). */
   setExposure(v) {
-    this.r.toneMappingExposure = v;
-    const u = this.g.gfx?.post?.m.final.uniforms.exposure; if (u) u.value = v;
+    this.r.toneMappingExposure = v * Math.pow(2, this.g.gfx?.ev ?? 0);
   }
 
   paintSky(sv) {
