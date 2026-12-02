@@ -137,7 +137,7 @@ export class Combat {
       if (this.wheelOpen && !document.pointerLockElement) this.point(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2);
     });
     addEventListener('wheel', (e) => {
-      if (this.g.state !== 'play' || !e.deltaY) return;
+      if (this.g.state !== 'play' || !e.deltaY || this.g.phone?.open) return; // the wheel scrolls the phone while it is out
       if (this.scopeFov) { this.scopeStep = clamp(this.scopeStep - Math.sign(e.deltaY), 0, SCOPE.length - 1); return; }
       let i = this.index;
       do i = (i + Math.sign(e.deltaY) + WEAPONS.length) % WEAPONS.length; while (i && !this.usable(i));
