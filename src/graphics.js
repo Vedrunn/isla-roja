@@ -12,6 +12,7 @@ export const PRESETS = {
   ultra: { name: 'ULTRA', pixel: 2, shadow: 4096, range: 85, far: 520, traffic: 40, bloom: 0.45, bloomScale: 1, ao: false, aoScale: 1, msaa: 4 },
 };
 const CHOICES = ['auto', 'low', 'medium', 'high', 'ultra'];
+const EV_STEPS = [-1, -0.5, 0, 0.5, 1]; // the brightness setting: exposure in stops on top of the clock's own
 const SLOW_MS = 27;        // average frame time that counts as too slow (about 37 fps)
 const WINDOW_MS = 2500;    // how long each measurement lasts
 
@@ -35,8 +36,8 @@ const TITLE_TARGET = new THREE.Vector3(150, 0, -80); // where the main menu's ca
 export class Graphics {
   constructor(G, renderer, camera, sun, scene) {
     Object.assign(this, { g: G, r: renderer, camera, sun, scene });
-    this.post = null; // (the old hand-written chain; daynight.js looks for it)
     this.fx = attempt(() => PostFX.create(renderer, scene, camera));
+    this.ev = Number(attempt(() => localStorage.getItem('islaRoja.ev'))) || 0; if (!EV_STEPS.includes(this.ev)) this.ev = 0;
     if (new URLSearchParams(location.search).has('nopost')) this.fx = null; // testing: straight to the screen
     const forced = new URLSearchParams(location.search).get('gfx');
     const saved = forced || attempt(() => localStorage.getItem('islaRoja.gfx'));
@@ -165,13 +166,22 @@ export class Graphics {
       card.append(box);
     }
     if (!slot) return;
-    slot.innerHTML = `<div class="pills" id="gfx-buttons" style="justify-content:flex-start">${CHOICES.map((c, i) => `<button class="pill" data-q="${c}">${i + 1} ${c.toUpperCase()}</button>`).join('')}</div><div id="gfx-note"></div>`;
-    slot.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => this.choose(b.dataset.q)));
-    this.buttons = [...slot.querySelectorAll('button')]; this.note = slot.querySelector('#gfx-note');
+    slot.innerHTML = `<div class="pills" id="gfx-buttons" style="justify-content:flex-start">${CHOICES.map((c, i) => `<button class="pill" data-q="${c}">${i + 1} ${c.toUpperCase()}</button>`).join('')}</div><div id="gfx-note"></div>
+      <div class="set-row"><span>BRIGHTNESS<small>exposure, on top of the time of day</small></span><div class="pills" id="gfx-ev">${EV_STEPS.map((v) => `<button class="pill" data-ev="${v}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) === 0.5 ? '½' : Math.abs(v)}</button>`).join('')}</div></div>`;
+    slot.querySelectorAll('button[data-q]').forEach((b) => b.addEventListener('click', () => this.choose(b.dataset.q)));
+    slot.querySelectorAll('button[data-ev]').forEach((b) => b.addEventListener('click', () => this.setEv(Number(b.dataset.ev))));
+    this.buttons = [...slot.querySelectorAll('button[data-q]')]; this.evButtons = [...slot.querySelectorAll('button[data-ev]')]; this.note = slot.querySelector('#gfx-note');
+  }
+  /** The brightness setting, in stops (-1 to +1); the clock applies it with its own exposure. */
+  setEv(v) {
+    this.ev = v; attempt(() => localStorage.setItem('islaRoja.ev', String(v)));
+    this.g.clock?.setExposure(this.g.clock.cur.exp);
+    this.drawMenu();
   }
   drawMenu() {
     if (!this.buttons) return;
     this.buttons.forEach((b) => b.classList.toggle('on', b.dataset.q === this.choice));
+    this.evButtons.forEach((b) => b.classList.toggle('on', Number(b.dataset.ev) === this.ev));
     this.note.textContent = this.choice === 'auto'
       ? `Auto picks the best level your computer keeps smooth. Now: ${this.preset.name}.`
       : `${this.preset.name}: ${this.preset.shadow ? 'shadows, ' : 'no shadows, '}${this.usePost ? `${this.preset.ao ? 'ambient occlusion, ' : ''}${this.preset.bloom ? 'bloom, ' : ''}colour grading, ` : ''}${this.preset.traffic} cars of traffic.`;
