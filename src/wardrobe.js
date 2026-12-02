@@ -250,7 +250,7 @@ function trousersPart(P, L, T) {
   a.above(rise).below(hem); b.above(rise);
   const pa = a.part('trousers', 0, 0, null), pb = b.part('trousers', 0, 0, null);
   const clip = (x, y, z) => Math.max(y - rise, hem - y);
-  return [{ name: 'trousers', F: (x, y, z) => Math.min(pa.F(x, y, z), pb.F(x, y, z)), Fm: (x, y, z) => Math.min(pa.Fm(x, y, z), pb.Fm(x, y, z)), Fc: (x, y, z) => Math.min(pa.Fc(x, y, z), pb.Fc(x, y, z)), clip, order: T.layer ?? 2, box: [-0.5, 0.0, -0.32, 0.5, 1.08, 0.32], bone: -1, shade: plainShade(T.color, T.color2, surfOf(T, 0.85, 0.5, 3), patOf(T, 0.012)) }];
+  return [{ name: 'trousers', F: (x, y, z) => Math.min(pa.F(x, y, z), pb.F(x, y, z)), Fm: (x, y, z) => Math.min(pa.Fm(x, y, z), pb.Fm(x, y, z)), Fc: (x, y, z) => Math.min(pa.Fc(x, y, z), pb.Fc(x, y, z)), clip, order: T.layer ?? 2, box: [-0.5, 0.0, -0.32, 0.5, 1.08, 0.32], bone: -1, arms: false, shade: plainShade(T.color, T.color2, surfOf(T, 0.85, 0.5, 3), patOf(T, 0.012)) }];
 }
 
 function skirtPart(P, L, T) {
@@ -260,7 +260,7 @@ function skirtPart(P, L, T) {
     [0.9, 0, 0, 0.198 * hp, 0.135 * hp], [0.96, 0, -0.004, 0.17 * hp, 0.116], [1.02, 0, 0, 0.143 * P.waist, 0.1],
   ], 0.04));
   g.above(T.rise ?? 1.0).below(hem);
-  return [g.part('skirt', 2, [-0.5, hem - 0.12, -0.32, 0.5, 1.08, 0.32], plainShade(T.color, T.color2, surfOf(T, 0.85), patOf(T, 0.03)), { legPull: T.legPull ?? 0.55 })];
+  return [g.part('skirt', 2, [-0.5, hem - 0.12, -0.32, 0.5, 1.08, 0.32], plainShade(T.color, T.color2, surfOf(T, 0.85), patOf(T, 0.03)), { legPull: T.legPull ?? 0.55, arms: false })];
 }
 
 function jacketPart(P, L, T) {

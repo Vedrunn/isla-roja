@@ -97,7 +97,7 @@ export function buildPerson(look, level = 1, stats = null) {
         if (dl > lim) { const k = lim / dl; x = px + dx * k; y = py + dy * k; z = pz + dz * k; }
         const nx = tmp[3], ny = tmp[4], nz = tmp[5];
         part.shade(x, y, z, nx, ny, nz, ao(x, y, z, nx, ny, nz), S);
-        if (part.bone >= 0) { bi[0] = part.bone; bi[1] = bi[2] = bi[3] = 0; bw[0] = 1; bw[1] = bw[2] = bw[3] = 0; } else boneWeights(x, y, z, bi, bw, part.legPull ?? 1);
+        if (part.bone >= 0) { bi[0] = part.bone; bi[1] = bi[2] = bi[3] = 0; bw[0] = 1; bw[1] = bw[2] = bw[3] = 0; } else boneWeights(x, y, z, bi, bw, part.legPull ?? 1, part.arms !== false);
         map[v] = out.vertex(x, y, z, nx, ny, nz, S, bi, bw, part.clip ? part.clip(x, y, z) : -1);
       }
       for (let t = 0; t < tris.length; t += 3) out.idx.push(map[tris[t]], map[tris[t + 1]], map[tris[t + 2]]);

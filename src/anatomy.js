@@ -166,15 +166,23 @@ export function legsField(P, inflate) { const f = new Field().inflate(inflate); 
 // ---------------------------------------------------------------- skin weights
 /** Where a point is attached: up to four bones with weights, written to `idx` and `w` (arrays of 4). */
 const tmpI = new Int32Array(14), tmpW = new Float32Array(14);
-export function boneWeights(x, y, z, idx, w, legPull = 1) {
+export function boneWeights(x, y, z, idx, w, legPull = 1, arms = true) {
   const ax = x < 0 ? -x : x, left = x >= 0;
   let n = 0; const put = (bone, wt) => { if (wt > 1e-4) { tmpI[n] = bone; tmpW[n] = wt; n++; } };
   const s1 = smooth(1.01, 1.15, y), s2 = smooth(1.19, 1.33, y), s3 = smooth(1.42, 1.49, y), s4 = smooth(1.515, 1.565, y);
   // arms
-  const wArm = smooth(0.125, 0.185, ax) * (1 - smooth(1.40, 1.50, y)) * smooth(0.55, 0.75, y);
+  // The arm hangs beside the body: its inner edge is at |x| ~0.2 from the elbow down, and the hip and thigh reach about as far (trousers
+  // included). So the arm may only claim points beyond that outline there; closer in (shoulder joint, armpit) it starts at the torso's side.
+  // Starting at 0.125 everywhere made the sides of the trousers and the shirt hem follow the swinging arms while running.
+  const armEdge = 0.2 - 0.035 * smooth(0.95, 1.09, y) - 0.04 * smooth(1.12, 1.30, y), armSoft = 0.022 + 0.028 * smooth(1.1, 1.3, y);
+  // `arms` is false for what never covers an arm (trousers, skirts, belts): a skirt flared out to the hands must not be swung by them.
+  const wArm = !arms ? 0 : smooth(armEdge, armEdge + armSoft, ax) * (1 - smooth(1.40, 1.50, y)) * smooth(0.55, 0.75, y);
   // legs: each leg takes over from the hips below the seat, split down the middle
-  const wL = smooth(0.99, 0.86, y) * smooth(-0.025, 0.03, x) * (1 - smooth(0.18, 0.22, ax)) * legPull;
-  const wR = smooth(0.99, 0.86, y) * smooth(-0.025, 0.03, -x) * (1 - smooth(0.18, 0.22, ax)) * legPull;
+  // trousers split hard between the legs; a skirt (legPull < 1) shares the middle between both, otherwise it tears open down the front
+  // and back whenever one leg swings forward and the other back
+  const split = legPull < 1 ? 0.16 : 0.03;
+  const wL = smooth(0.99, 0.86, y) * smooth(-split * 0.9, split, x) * (1 - smooth(0.18, 0.22, ax)) * legPull;
+  const wR = smooth(0.99, 0.86, y) * smooth(-split * 0.9, split, -x) * (1 - smooth(0.18, 0.22, ax)) * legPull;
   let wArmL = left ? wArm : 0, wArmR = left ? 0 : wArm, total = wArmL + wArmR + wL + wR;
   let spineK = 1;
   if (total > 1) { const k = 1 / total; wArmL *= k; wArmR *= k; spineK = 0; } else spineK = 1 - total;
