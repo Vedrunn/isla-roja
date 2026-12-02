@@ -258,7 +258,7 @@ export class Officers {
     const from = new THREE.Vector3(o.x + fx * 0.72 - fz * 0.1, 1.36, o.z + fz * 0.72 + fx * 0.1);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * miss * 2, aimY + (Math.random() - 0.5) * miss, P.z + (Math.random() - 0.5) * miss * 2);
     this.combat.tracer(from, to);
-    this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70));
+    this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol');
     if (!hit) return;
     if (car) { car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5); }
     else this.combat.hurt(o.soldier ? 6 : 7);

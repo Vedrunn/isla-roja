@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { dist, clamp } from './util.js';
 import { toWorld } from './world.js';
+import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 
 export const START_CASH = 600;
 const BILL = 50;     // what the hospital charges for taking you in
@@ -13,25 +14,47 @@ const STOCK = [
   ['pistol', 0, 12, 12], ['revolver', 140, 6, 12], ['smg', 320, 50, 45], ['shotgun', 210, 8, 16], ['rifle', 480, 30, 42], ['sniper', 650, 5, 35],
 ];
 
-const CSS = `
-#cash { margin-top: 2px; font-size: 18px; letter-spacing: 1px; text-shadow: 2px 2px 0 var(--ink); color: #b9e4a4; }
+const DESC = {
+  pistol: 'Semi-automatic .45. Light, quick and dependable: your first gun.',
+  revolver: 'Six-shot magnum revolver. Slow, but every bullet counts.',
+  smg: "The Chicago typewriter. Sprays a whole street, from a car too.",
+  shotgun: 'Pump-action, eight pellets a shot. Terrible up close for the other fellow.',
+  rifle: 'Soviet assault rifle. Loud, rugged, fully automatic, long reach.',
+  sniper: 'Scoped bolt-action rifle. Hold the right mouse button to look through it.',
+};
+
+const CSS = GUN_CSS + `
+#cash { margin: 6px 12px 0; font-size: 20px; letter-spacing: 1px; color: #b9e4a4; display: flex; align-items: baseline; gap: 8px; }
+#cash::before { content: 'CASH'; font-size: 13px; letter-spacing: 3px; color: var(--cream); opacity: .75; }
 #cash.flash { color: #fff; }
-#shop { background: rgba(20,14,10,.7); }
-.shop-card { background: var(--paper); color: var(--ink); padding: 26px 34px 22px; min-width: 560px; max-width: 94vw; box-shadow: 10px 10px 0 rgba(0,0,0,.45); border-top: 14px solid var(--red); transform: rotate(-.4deg); }
+#shop { background: rgba(20,14,10,.74); }
+.shop-card { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; background: var(--paper); color: var(--ink); padding: 22px 28px 16px; box-shadow: 10px 10px 0 rgba(0,0,0,.45); border-top: 14px solid var(--red); }
+.shop-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding-bottom: 8px; margin-bottom: 14px; border-bottom: 2px solid var(--ink); }
 .shop-card h3 { font-size: 34px; letter-spacing: 3px; line-height: 1; }
-.shop-card .sub { font-family: var(--type); opacity: .6; margin: 4px 0 12px; }
-.shop-card .cash { font-size: 22px; letter-spacing: 2px; margin-bottom: 10px; color: #2d6b2d; }
-.shop-row { display: flex; align-items: center; gap: 14px; padding: 7px 0; border-bottom: 1px dashed rgba(28,26,22,.35); font-size: 19px; letter-spacing: 1px; }
-.shop-row .n { width: 22px; color: var(--red); font-weight: 700; }
-.shop-row .name { flex: 1; font-weight: 600; }
-.shop-row .have { font-family: var(--type); font-size: 13px; opacity: .7; width: 110px; text-align: right; }
-.shop-row button { font: 600 15px var(--display); letter-spacing: 2px; padding: 4px 12px; background: var(--ink); color: var(--cream); border: 2px solid var(--ink); cursor: pointer; min-width: 128px; }
-.shop-row button:hover:not(:disabled) { background: var(--red); border-color: var(--red); }
-.shop-row button:disabled { opacity: .35; cursor: default; }
+.shop-card .sub { font-family: var(--type); opacity: .6; margin-top: 4px; }
+.shop-card .cash { font-size: 26px; letter-spacing: 2px; color: #2d6b2d; white-space: nowrap; }
+.shop-card .cash small { display: block; font: 11px var(--type); letter-spacing: 0; color: var(--ink); opacity: .55; text-align: right; }
+.shop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (max-width: 880px) { .shop-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 580px) { .shop-grid { grid-template-columns: 1fr; } }
+.gcard { position: relative; display: flex; flex-direction: column; gap: 7px; padding: 10px 12px 12px; background: #f3e9cf; border: 2px solid var(--ink); box-shadow: 3px 3px 0 rgba(0,0,0,.22); }
+.gcard.owned { background: #e6ecd2; }
+.gcard .top { display: flex; align-items: center; gap: 8px; }
+.gcard .n { background: var(--red); color: var(--cream); font-weight: 700; font-size: 15px; padding: 0 8px; }
+.gcard .gname { font-size: 20px; font-weight: 700; letter-spacing: 2px; }
+.gcard .tag { margin-left: auto; font: 11px var(--type); letter-spacing: 1px; padding: 1px 6px; border: 1px solid currentColor; opacity: .75; }
+.gcard.owned .tag { color: #2d6b2d; opacity: 1; }
+.gcard .pic { height: 74px; padding: 4px 6px; color: var(--ink); --gun-wood: #8a5a2c; --gun-dark: #f3e9cf; background: radial-gradient(ellipse at center, rgba(28,26,22,.1), transparent 70%); }
+.gcard.owned .pic { --gun-dark: #e6ecd2; }
+.gcard .desc { font: 12px/1.35 var(--type); opacity: .75; min-height: 32px; }
+.gcard .stats { color: var(--red); }
+.gcard .have { font: 12px var(--type); opacity: .8; min-height: 16px; }
+.gcard button { font: 600 15px var(--display); letter-spacing: 2px; padding: 6px 10px; background: var(--ink); color: var(--cream); border: 2px solid var(--ink); cursor: pointer; }
+.gcard button:hover:not(:disabled) { background: var(--red); border-color: var(--red); }
+.gcard button:disabled { opacity: .35; cursor: default; }
 .shop-card .keys b { color: var(--cream); }
 .shop-card .keys .leave { font: 600 14px var(--display); letter-spacing: 2px; padding: 2px 12px; background: var(--red); color: var(--cream); border: 0; cursor: pointer; margin-left: 8px; }
 `;
-
 function canvasTexture(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -70,7 +93,7 @@ export class Places {
     this.g = g; this.t = 0; this.near = null; this.shopOpen = false; this.pending = 0; this.pendingT = 0;
     const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
     this.cashEl = document.createElement('div'); this.cashEl.id = 'cash';
-    document.getElementById('topright').append(this.cashEl);
+    document.getElementById('status').append(this.cashEl);
     this.buildShopUI();
     this.spots = [];
     const blocks = g.city.blocks;
@@ -177,10 +200,10 @@ export class Places {
   // ---------------------------------------------------------------- the shop window
   buildShopUI() {
     const el = document.createElement('div'); el.id = 'shop'; el.className = 'screen hidden';
-    el.innerHTML = `<div class="shop-card"><h3>ARMERÍA EL CAZADOR</h3><div class="sub">Caza, pesca y defensa personal · se habla inglés</div>
-      <div class="cash"></div><div class="list"></div><div class="keys"><b>ESC</b> LEAVE &nbsp; <b>1–6</b> BUY &nbsp; <button class="leave">LEAVE</button></div></div>`;
+    el.innerHTML = `<div class="shop-card"><div class="shop-head"><div><h3>ARMERÍA EL CAZADOR</h3><div class="sub">Caza, pesca y defensa personal · se habla inglés</div></div><div class="cash"></div></div>
+      <div class="shop-grid"></div><div class="keys"><b>ESC</b> LEAVE &nbsp; <b>1–6</b> BUY &nbsp; <button class="leave">LEAVE</button></div></div>`;
     document.body.append(el);
-    this.shopEl = el; this.listEl = el.querySelector('.list'); this.shopCash = el.querySelector('.cash');
+    this.shopEl = el; this.listEl = el.querySelector('.shop-grid'); this.shopCash = el.querySelector('.cash');
     this.listEl.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (b && !b.disabled) this.buy(+b.dataset.i);
     });
@@ -190,17 +213,18 @@ export class Places {
 
   render() {
     const c = this.g.combat;
-    this.shopCash.textContent = `CASH $${this.cash}`;
+    this.shopCash.innerHTML = `$${this.cash}<small>CASH IN YOUR POCKET</small>`;
     this.listEl.innerHTML = STOCK.map(([id, price, box, boxPrice], n) => {
       const idx = c.weaponIndex(id), w = c.weapons[idx], owned = c.has(idx), a = c.ammo[idx];
       const full = a.spare + a.clip >= w.spare * 2;
       const action = owned
-        ? `<button data-i="${n}" ${this.cash < boxPrice || full ? 'disabled' : ''}>+${box} ROUNDS · $${boxPrice}</button>`
+        ? `<button data-i="${n}" ${this.cash < boxPrice || full ? 'disabled' : ''}>${full ? 'AMMO FULL' : `+${box} ROUNDS · $${boxPrice}`}</button>`
         : `<button data-i="${n}" ${this.cash < price ? 'disabled' : ''}>BUY · $${price}</button>`;
-      return `<div class="shop-row"><span class="n">${n + 1}</span><span class="name">${w.name}</span><span class="have">${owned ? `${a.clip} / ${a.spare}` : ''}</span>${action}</div>`;
+      return `<div class="gcard${owned ? ' owned' : ''}"><div class="top"><span class="n">${n + 1}</span><span class="gname">${w.name}</span><span class="tag">${owned ? 'OWNED' : `$${price}`}</span></div>
+        <div class="pic">${gunIcon(id)}</div><div class="desc">${DESC[id] || ''}</div>${statBars(w)}
+        <div class="have">${owned ? `${a.clip} in the magazine · ${a.spare} spare rounds` : `${w.clip} rounds a magazine`}</div>${action}</div>`;
     }).join('');
   }
-
   open() {
     this.shopOpen = true; this.render(); this.g.setState('shop'); document.exitPointerLock?.();
   }
@@ -210,11 +234,11 @@ export class Places {
     const [id, price, box, boxPrice] = STOCK[n], c = this.g.combat, idx = c.weaponIndex(id), w = c.weapons[idx];
     if (!c.has(idx)) {
       if (this.cash < price) return;
-      this.cash -= price; c.give(idx); this.g.sound.ding();
+      this.cash -= price; c.give(idx); this.g.sound.coin(); this.g.sound.draw();
     } else {
       const a = c.ammo[idx];
       if (this.cash < boxPrice || a.spare + a.clip >= w.spare * 2) return;
-      this.cash -= boxPrice; a.spare += box; this.g.sound.tick(false);
+      this.cash -= boxPrice; a.spare += box; this.g.sound.coin();
     }
     c.saveArms(); this.render();
   }
@@ -239,7 +263,7 @@ export class Places {
   update(dt) {
     const g = this.g, p = g.player;
     this.t += dt;
-    this.cashEl.textContent = `CASH $${Math.round(this.cash)}`;
+    this.cashEl.textContent = `$${Math.round(this.cash)}`;
     if (this.pending && (this.pendingT -= dt) <= 0) { g.hud.toast(`+$${Math.round(this.pending)}`, 'CASH'); this.pending = 0; }
     for (const s of this.spots) {
       const o = 0.14 + Math.sin(this.t * 2.5) * 0.05; s.glow.opacity = o;

@@ -24,6 +24,8 @@ import { Places, START_CASH } from './places.js';
 import { Graphics } from './graphics.js';
 import { buildHavana } from './havana.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
+import { DayNight, START_HOUR } from './daynight.js';
+import { Navigator } from './route.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -40,7 +42,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#e6c79a');
 scene.fog = new THREE.Fog('#e6c79a', 90, 430);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.25, 3500);
-scene.add(new THREE.HemisphereLight('#fff1d6', '#6b5a48', 1.1));
+const hemi = new THREE.HemisphereLight('#fff1d6', '#6b5a48', 1.1);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight('#ffd7a0', 2.6);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 400 });
@@ -74,6 +77,8 @@ G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.peds = new Pedestrians(scene, city.blocks.filter((b) => !b.district || ['vieja', 'centro'].includes(b.district) && b.cx > -450 && b.cx < 500 && b.cz < 340), grid, 70);
 G.hud = new HUD(city, island);
+G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
+G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 // refuges: the safehouse and the parks of the old town and Centro Habana
@@ -85,6 +90,7 @@ for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE 
 G.wanted = new Wanted(G);
 G.response = new Response(G);
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
+G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = true;
 G.playerCar.owned = true;
@@ -142,7 +148,7 @@ function spawnTraffic(px, pz, min, max, police = false) {
 // Parked cars along the kerbs of the wide streets.
 {
   const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => !N[a].rural && !N[b].rural && G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
-  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'fiat', 'fiat', 'kombi', 'econoline', 'roadster', 'chopper'];
+  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'roadster', 'chopper'];
   for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
     let [a, b] = wide[(Math.random() * wide.length) | 0];
     if (Math.random() < 0.5) [a, b] = [b, a];
@@ -272,7 +278,8 @@ function updatePlay(dt) {
   const p = G.player, I = Input;
   if (I.pressed('Escape') || I.pressed('KeyP')) return setState('pause');
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
-  if (I.pressed('KeyM')) { G.hud.drawBigMap($('bigmap-canvas'), G); return setState('bigmap'); }
+  G.dtPlay = dt;                   // ... and the clock with it
+  if (I.pressed('KeyM')) { G.hud.openMap($('bigmap-canvas'), G); setState('bigmap'); document.exitPointerLock?.(); return; }
   if (I.pressed('KeyC')) G.rig.far = !G.rig.far;
   if (I.pressed('KeyK')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
   if (I.pressed('KeyF')) toggleCar();
@@ -290,6 +297,12 @@ function updatePlay(dt) {
   if (car) {
     car.setControls(I.any('KeyW', 'ArrowUp') ? 1 : 0, I.any('KeyS', 'ArrowDown') ? 1 : 0,
       (I.any('KeyA', 'ArrowLeft') ? 1 : 0) - (I.any('KeyD', 'ArrowRight') ? 1 : 0), I.down('Space'), dt);
+    // CTRL on a bike: pop a wheelie (hold W in a low gear to keep it; brake or let go of W to drop it)
+    if (car.spec.bike && (I.pressed('ControlLeft') || I.pressed('ControlRight'))) {
+      if (car.wheelie) car.wheelie = false;
+      else if (car.vF > 1.5) { car.wheelie = true; G.hud.toast('WHEELIE', 'Hold W · brake to drop it'); }
+      else G.hud.toast('WHEELIE', 'Get moving first, then CTRL');
+    }
   }
   const onFoot = G.combat.officers.list.filter((o) => o.mode !== 'down'); // traffic brakes for officers too
   const world = { cars: G.cars, peds: G.peds.list.concat(onFoot), playerOnFoot: car ? null : p };
@@ -320,6 +333,14 @@ function updatePlay(dt) {
     else if (car.impactKind === 'car') report((s - 2) * 2, 'CRASH', '', wf);
     else if (s > 6) report((s - 3) * 1.4, 'CRASH', '', wf);
     if (car.health <= 0) G.hud.toast('CAR WRECKED', 'Find another one', true);
+    if (car.spec.bike && s > 7) { // a hard crash on two wheels throws the rider off
+      const fx = Math.sin(car.heading), fz = Math.cos(car.heading), lx = Math.cos(car.heading), lz = -Math.sin(car.heading);
+      p.x = car.x + fx * 1.4 + lx * 0.7; p.z = car.z + fz * 1.4 + lz * 0.7;
+      if (grid.pointIn(p.x, p.z)) { p.x = car.x; p.z = car.z; }
+      p.heading = car.heading; car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1; car.wheelie = false; p.inCar = null; p.sync();
+      G.rig.snap({ heading: p.heading, inCar: false });
+      G.combat.hurt((s - 6) * 2.2); G.hud.toast('THROWN FROM THE BIKE', '', true);
+    }
   }
 
   G.susp.update(dt, {
@@ -373,7 +394,7 @@ function updatePlay(dt) {
 
 // ---------------------------------------------------------------- loop
 function startGame(fresh) {
-  if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); writeSave(); }
+  if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); G.clock.set(START_HOUR); writeSave(); }
   G.susp.reset(); G.wanted.reset();
   G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
   for (let i = 0; i < 20; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 25, 160);
@@ -400,7 +421,10 @@ function advance(dt) {
     case 'play': updatePlay(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
     case 'pause': G.gfx.menuKeys(I); if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
-    case 'bigmap': if (I.pressed('KeyM') || I.pressed('Escape')) setState('play'); if (I.pressed('KeyT')) G.hud.toggleBig($('bigmap-canvas'), G); break;
+    case 'bigmap':
+      G.hud.mapKeys(I);
+      if (I.pressed('KeyM') || I.pressed('Escape')) { setState('play'); try { $('game').requestPointerLock()?.catch?.(() => {}); } catch { /* a click will do it */ } }
+      break;
     case 'brief':
       if (I.pressed('Enter')) { setState('play'); G.missions.begin(G.pendingMission); }
       if (I.pressed('Escape')) setState('play');
@@ -409,6 +433,7 @@ function advance(dt) {
     case 'ending': if (I.pressed('Enter')) setState('play'); break;
   }
   const P = G.playerPos();
+  G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
   city.update(dt, camera);

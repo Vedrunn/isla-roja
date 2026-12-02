@@ -24,17 +24,23 @@
       <div class="label"><b id="susp-tier">CALM</b><span id="susp-en">nobody is looking</span></div>
     </div>
 
-    <div id="mission-card" class="hidden">
-      <div class="mc-head">OPERATION <span id="mc-num">I</span><span id="mc-timer"></span></div>
-      <div id="mc-title"></div>
-      <div id="mc-obj"></div>
-      <div id="mc-obj-en"></div>
-      <div id="mc-extra"></div>
-    </div>
-
+    <!-- The clock (top left) is added by daynight.js. Everything else sits in one column at the top right, so nothing overlaps. -->
     <div id="topright">
-      <div class="date">JULY 1970 · DAY <span id="day">1</span>/7</div>
-      <div class="pesos">PASSAGE <span id="pesos">$0</span> / $6500</div>
+      <div id="status" class="panel">
+        <div class="date">JULY 1970 · DAY <span id="day">1</span>/7</div>
+        <div class="passage"><span class="lbl">PASSAGE</span><b id="pesos">$0</b><i>/ $6500</i></div>
+        <div class="pbar"><span id="pass-fill"></span></div>
+        <!-- places.js adds the cash line here -->
+      </div>
+      <div id="heat"></div>
+      <div id="vitals-slot"></div>
+      <div id="mission-card" class="hidden">
+        <div class="mc-head">OPERATION <span id="mc-num">I</span><span id="mc-timer"></span></div>
+        <div id="mc-title"></div>
+        <div id="mc-obj"></div>
+        <div id="mc-obj-en"></div>
+        <div id="mc-extra"></div>
+      </div>
     </div>
 
     <div id="minimap-wrap">
@@ -42,6 +48,7 @@
       <div class="north">N</div>
       <div id="district">HABANA VIEJA</div>
     </div>
+    <div id="route-info" class="hidden"></div>
     <canvas id="gauge" width="504" height="504"></canvas>
     <div id="prompt" class="hidden"></div>
     <div id="toasts"></div>
@@ -96,9 +103,13 @@
 
   <div id="bigmap" class="screen hidden">
     <div class="map-frame">
-      <div class="map-title">CITY PLAN OF HAVANA · 1970</div>
+      <div class="map-head"><div class="map-title">MAP OF ISLA ROJA · CUBA 1970</div><div id="map-route"></div></div>
       <canvas id="bigmap-canvas"></canvas>
-      <div class="keys"><b>M</b> CLOSE &nbsp; <b>T</b> ISLAND / CITY &nbsp; <span class="leg gold">★</span> mission &nbsp; <span class="leg red">★</span> objective &nbsp; <span class="leg blue">●</span> police</div>
+      <div class="map-tools">
+        <button data-act="me">◎ CENTER ON ME</button><button data-act="fit">▣ WHOLE ISLAND</button><button data-act="clear">✕ CLEAR MARKS</button><span id="map-msg"></span>
+      </div>
+      <div class="keys"><b>DRAG</b> move &nbsp; <b>WHEEL</b> zoom &nbsp; <b>CLICK</b> put down / take away a mark &nbsp; <b>SPACE</b> centre &nbsp; <b>X</b> clear &nbsp; <b>M</b> close
+        &nbsp; <span class="leg gold">★</span> mission &nbsp; <span class="leg red">★</span> objective &nbsp; <span class="leg blue">●</span> police</div>
     </div>
   </div>
 

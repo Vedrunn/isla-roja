@@ -32,6 +32,13 @@ function shared() {
   return common;
 }
 
+/** After dark: brighter headlights and tail lamps, and the chrome stops reflecting a daytime sky. k is 0 by day, 1 at night. */
+export function setKitGlow(k) {
+  if (!common) return;
+  common[3].emissiveIntensity = 0.45 + 2.4 * k; common[4].emissiveIntensity = 0.35 + 1.1 * k;
+  common[0].envMapIntensity = 0.1 * (1 - 0.9 * k); common[1].envMapIntensity = 1.15 * (1 - 0.88 * k); common[2].envMapIntensity = 1 - 0.9 * k;
+}
+
 const cache = (map, key, make) => { if (!map.has(key)) map.set(key, make()); return map.get(key); };
 const paints = new Map(), pictures = new Map(), plates = new Map(), geometry = new Map();
 const paint = (color) => cache(paints, color, () => std({ color, roughness: 0.42, metalness: 0.05, envMap: env, envMapIntensity: 0.12 }));

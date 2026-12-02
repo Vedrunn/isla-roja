@@ -118,12 +118,22 @@ function buildTextures() {
     det('#bdb6a6', (g) => g.fillRect(0, 114, 128, 14));
   });
 }
+/** 0 by day, 1 at night: the day/night clock drives it, and the facades light some of their windows with it. */
+export const NIGHT = { value: 0 };
 function tinted(map) {
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.92 });
   m.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader
+    sh.uniforms.uNight = NIGHT;
+    sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', 'vec4 fTex = texture2D( map, vMapUv ); diffuseColor.rgb *= fTex.rgb;')
-      .replace('#include <color_fragment>', 'float fMask = smoothstep( 0.62, 0.9, fTex.a ); diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );');
+      .replace('#include <color_fragment>', 'float fMask = smoothstep( 0.62, 0.9, fTex.a ); diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );')
+      // at night some rooms have the light on: the dark glass of a window tile glows warm (which tiles is a hash of the tile and the building's tint)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if ( uNight > 0.01 && fMask < 0.5 && dot( fTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) < 0.035 ) {
+          float lit = fract( sin( dot( floor( vMapUv ), vec2( 12.9898, 78.233 ) ) + dot( vColor.rgb, vec3( 37.7, 17.3, 53.1 ) ) ) * 43758.5453 );
+          float warm = fract( lit * 7.13 );
+          if ( lit < 0.34 ) totalEmissiveRadiance += uNight * mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.5;
+        }`);
   };
   return m;
 }
@@ -992,7 +1002,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const lampM = inst.lamp.map(([x, z, ry, y = 0]) => M4(x, y, z, 1, 1, 1, ry));
   instanced(new THREE.CylinderGeometry(0.07, 0.11, 5, 6).translate(0, 2.5, 0), std('#2d2f2c', { metalness: 0.5 }), lampM);
   instanced(new THREE.BoxGeometry(0.08, 0.08, 0.9).translate(0, 4.95, 0.4), std('#2d2f2c', { metalness: 0.5 }), lampM);
-  instanced(new THREE.BoxGeometry(0.34, 0.4, 0.34).translate(0, 4.75, 0.85), std('#fff1c4', { emissive: '#ffd27a', emissiveIntensity: 0.35 }), lampM, false);
+  const lampHead = instanced(new THREE.BoxGeometry(0.34, 0.4, 0.34).translate(0, 4.75, 0.85), std('#fff1c4', { emissive: '#ffd27a', emissiveIntensity: 0.35 }), lampM, false);
   // traffic lights
   const tlM = inst.tlight.map(([x, z, ry]) => M4(x, 0, z, 1, 1, 1, ry));
   instanced(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 6).translate(0, 1.7, 0), std('#2b2d2a', { metalness: 0.4 }), tlM);
@@ -1032,7 +1042,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   sky.renderOrder = -1; scene.add(sky);
   const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(38, 32), new THREE.MeshBasicMaterial({ color: '#fff3d0', fog: false }));
   scene.add(sunDisc);
-  const sunDir = new V3(-0.55, 0.35, 0.45).normalize();
+  const sunDir = new V3(-0.55, 0.35, 0.45).normalize(); // the day/night clock moves this every frame
 
   for (const d of layout.districts || DISTRICTS) { const c = d.poly.reduce((s, p) => [s[0] + p[0] / d.poly.length, s[1] + p[1] / d.poly.length], [0, 0]); labels.push({ text: d.name, x: c[0], z: c[1], kind: 'district' }); }
 
@@ -1061,5 +1071,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     sunDisc.position.copy(cam.position).addScaledVector(sunDir, 900); sunDisc.lookAt(cam.position);
   }
   const roads = graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; });
-  return { blocks, buildings, sidewalks, labels, trees, update, roads };
+  // what the day/night clock needs: the sky dome, the sun, the street lamps (their positions and glowing bulbs)
+  const lamps = inst.lamp.map(([x, z, ry]) => [x + Math.sin(ry) * 0.85, z + Math.cos(ry) * 0.85]); // the bulb hangs out over the street
+  return { blocks, buildings, sidewalks, labels, trees, update, roads, sky, sunDisc, sunDir, lamps, lampMat: lampHead ? lampHead.material : null };
 }

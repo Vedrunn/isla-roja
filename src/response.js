@@ -179,7 +179,7 @@ export class Response {
     const from = new THREE.Vector3(h.x + fx * 3 + (h.army ? Math.cos(h.heading) * 1.3 * (h.burst % 2 ? 1 : -1) : 0), h.y - 0.9, h.z + fz * 3);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * spread * 2, 1.0 + Math.random() * 0.5, P.z + (Math.random() - 0.5) * spread * 2);
     g.combat.tracer(from, to);
-    g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140));
+    g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140), 'smg');
     let chance = h.army ? 0.13 : 0.08;
     if (car && car.speed > 12) chance *= 0.7;
     if (g.player.crouching) chance *= 0.6;

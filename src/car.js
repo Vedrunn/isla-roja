@@ -9,7 +9,7 @@ import { buildTaxi, buildCabrio } from './taxi.js';
 import { buildCoupe, buildSedan } from './classics.js';
 import { buildMuscle } from './muscle.js';
 import { buildPolice } from './police.js';
-import { buildFiat, buildKombi, buildEconoline, buildTruck, buildBus, buildChopper, buildRoadster } from './vehicles.js';
+import { buildChopper, buildRoadster } from './vehicles.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
@@ -42,24 +42,14 @@ export const MODELS = {
              colors: [['#4a5a2c', '#5b6b36']] },
   tank:    { label: 'TANK', len: 6.6, wid: 3.2, mass: 30000, torque: 2400, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 16, wheelR: 0.55, wheelbase: 4.0, brake: 7, latMax: 4.5, grip: 9, cda: 6,
              colors: [['#4a5a2c', '#394622']] },
-  fiat:    { label: "'64 FIAT 850", len: 3.65, wid: 1.5, mass: 720, torque: 75, redline: 5800, ratios: [3.8, 2.2, 1.4, 1.0], top: 33, wheelR: 0.29, wheelbase: 2.04, brake: 9, latMax: 9, grip: 8.5, cda: 0.7,
-             colors: [['#c8281e', '#c8281e'], ['#e8d9a8', '#e8d9a8'], ['#3b6fb0', '#3b6fb0'], ['#2f7a5a', '#2f7a5a'], ['#e8b520', '#e8b520'], ['#f0ece0', '#f0ece0']] },
-  kombi:   { label: 'VW SAMBA', len: 4.4, wid: 1.75, mass: 1250, torque: 120, redline: 4200, ratios: [3.8, 2.2, 1.4, 1.0], top: 28, wheelR: 0.33, wheelbase: 2.4, brake: 8, latMax: 7, grip: 7.5, cda: 1.5,
-             colors: [['#d9541e', '#e0d3b4'], ['#2f6a8c', '#e8e2cf'], ['#6a9a5a', '#e8e2cf'], ['#e8c94a', '#efe8d4'], ['#b3202a', '#efe8d4']] },
-  econoline: { label: 'ECONOLINE PICKUP', len: 4.65, wid: 1.8, mass: 1150, torque: 150, redline: 4400, ratios: [3.4, 2.0, 1.3, 1.0], top: 30, wheelR: 0.34, wheelbase: 2.35, brake: 8, latMax: 7.5, grip: 7.5, cda: 1.4,
-             colors: [['#7f9bbd', '#e9e6dc'], ['#b6513a', '#e9e6dc'], ['#6f8f6a', '#e9e6dc'], ['#d8c27a', '#e9e6dc']] },
-  truck50: { label: 'STAKE TRUCK', len: 6.3, wid: 2.1, mass: 3400, torque: 300, redline: 3200, ratios: [5.2, 2.9, 1.7, 1.0], top: 24, wheelR: 0.45, wheelbase: 3.6, brake: 6.5, latMax: 5, grip: 6, cda: 3,
-             colors: [['#4d7a4a', '#1c1c1c'], ['#a8442c', '#1c1c1c'], ['#c9a24f', '#2a2a2a'], ['#3f6a8f', '#1c1c1c']] },
-  bus50:   { label: 'GUAGUA', len: 8.7, wid: 2.45, mass: 7500, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, wheelbase: 4.7, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
-             colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6'], ['#4c8a5a', '#efe3c6']] },
-  chopper: { label: 'CHOPPER', bike: true, len: 2.5, wid: 0.8, mass: 330, torque: 110, redline: 6500, ratios: [3.2, 2.1, 1.5, 1.0], top: 38, wheelR: 0.36, wheelbase: 2.05, brake: 9, latMax: 11, grip: 9, cda: 0.5,
+  chopper: { label: 'CHOPPER', bike: true, len: 2.5, wid: 0.8, mass: 330, torque: 110, redline: 6500, ratios: [3.2, 2.1, 1.5, 1.0], top: 38, wheelR: 0.36, wheelbase: 1.9, brake: 9, latMax: 11, grip: 9, cda: 0.5, yawResp: 8, steerRate: 1.15, steerLow: 0.62, steerHigh: 0.06,
              colors: [['#8c1010', '#ffd23a']] },
-  roadster: { label: 'ROADSTER', bike: true, len: 2.2, wid: 0.8, mass: 280, torque: 95, redline: 6800, ratios: [3.2, 2.1, 1.5, 1.0], top: 42, wheelR: 0.34, wheelbase: 1.5, brake: 9, latMax: 11, grip: 9, cda: 0.45,
+  roadster: { label: 'ROADSTER', bike: true, len: 2.2, wid: 0.8, mass: 280, torque: 95, redline: 6800, ratios: [3.2, 2.1, 1.5, 1.0], top: 42, wheelR: 0.34, wheelbase: 1.62, brake: 9, latMax: 11, grip: 9, cda: 0.45, yawResp: 9, steerRate: 1.2, steerLow: 0.6, steerHigh: 0.07,
              colors: [['#2a6db0', '#f0eadb'], ['#b0201a', '#f0eadb'], ['#2f6a4a', '#e8e2cf'], ['#17181a', '#d8d3c4']] },};
 // Regular cars have five forward gears and muscle cars six. Buses and trucks keep their own.
 const FIVE = [2.94, 2.05, 1.55, 1.22, 1.0], FIVE_SHORT = [3.6, 2.45, 1.75, 1.3, 1.0], SIX = [2.94, 2.12, 1.62, 1.28, 1.0, 0.82];
 for (const [key, s] of Object.entries(MODELS)) {
-  if (key === 'bus' || key === 'truck' || key === 'armytruck' || key === 'tank' || key === 'truck50' || key === 'bus50') continue;
+  if (key === 'bus' || key === 'truck' || key === 'armytruck' || key === 'tank') continue;
   if (s.muscle || /muscle/i.test(`${key} ${s.label}`)) { if (s.ratios.length !== 6) s.ratios = SIX; }
   else if (s.ratios.length < 5) s.ratios = s.ratios[0] > 3.2 ? FIVE_SHORT : FIVE;
 }
@@ -72,7 +62,7 @@ for (const s of Object.values(MODELS)) {
   const n = Math.max(2, Math.round(s.len / 2));
   s.offs = Array.from({ length: n }, (_, i) => -(s.len / 2 - s.r) + (i * (s.len - 2 * s.r)) / (n - 1));
 }
-export const TRAFFIC_MIX = [['sedan', 22], ['coupe', 18], ['cabrio', 18], ['muscle', 14], ['taxi', 10], ['fiat', 14], ['kombi', 8], ['econoline', 7], ['roadster', 7], ['chopper', 5], ['truck50', 3], ['bus50', 2]];
+export const TRAFFIC_MIX = [['sedan', 22], ['coupe', 18], ['cabrio', 18], ['muscle', 14], ['taxi', 10], ['roadster', 6], ['chopper', 4]];
 export function randomModel() {
   let t = Math.random() * TRAFFIC_MIX.reduce((sum, [, w]) => sum + w, 0);
   for (const [m, w] of TRAFFIC_MIX) if ((t -= w) < 0) return m;
@@ -87,6 +77,12 @@ const mat = (color, o = {}) => {
   if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.15, ...o }));
   return mats.get(k);
 };
+/** After dark the simple cars' headlights and tail lamps glow brighter. k is 0 by day, 1 at night. */
+export function setCarGlow(k) {
+  for (const [key, m] of mats) { // the lamps are the materials made by lightsFB() below
+    if (key.startsWith('#fff6d0')) m.emissiveIntensity = 0.7 + 2.3 * k; else if (key.startsWith('#9e1b1b')) m.emissiveIntensity = 0.5 + 1.0 * k;
+  }
+}
 const GLASS = () => mat('#22323a', { roughness: 0.15, metalness: 0.4 });
 const CHROME = () => mat('#e2e2da', { metalness: 0.95, roughness: 0.2 });
 const geos = new Map();
@@ -179,7 +175,7 @@ const BUILD = {
   },
 };
 
-const DETAILED = { fiat: buildFiat, kombi: buildKombi, econoline: buildEconoline, truck50: buildTruck, bus50: buildBus, chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
+const DETAILED = { chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
 
 function buildMesh(model, s, c1, c2) {
   if (DETAILED[model]) return DETAILED[model](c1, c2);
@@ -213,9 +209,10 @@ export class Car {
     this.health = 100; this.driver = null;
     this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
     this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
+    this.wheelie = false; this.wAngle = 0; // bikes: CTRL asks for a wheelie, wAngle is how far the front wheel is up (rad)
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
     Object.assign(this, buildMesh(model, s, c1, c2));
-    if (this.seat) seatDriver(this.seat);
+    if (this.seat && !s.bike) seatDriver(this.seat); // bikes seat their rider themselves, posed on the bars and pegs
     scene.add(this.group);
   }
   get len() { return this.spec.len; }
@@ -234,7 +231,7 @@ export class Car {
 
   setControls(throttle, brake, steerTarget, handbrake, dt, noReverse = false) {
     this.throttle = throttle; this.brake = brake; this.handbrake = handbrake; this.noReverse = noReverse;
-    const rate = steerTarget === 0 || Math.sign(steerTarget) !== Math.sign(this.steer) ? DRIVE.steerOut : DRIVE.steerIn;
+    const rate = (steerTarget === 0 || Math.sign(steerTarget) !== Math.sign(this.steer) ? DRIVE.steerOut : DRIVE.steerIn) * (this.spec.steerRate ?? 1); // buses turn the wheel slowly, bikes flick
     const d = steerTarget - this.steer, step = rate * dt;
     this.steer += Math.abs(d) < step ? d : Math.sign(d) * step;
   }
@@ -280,6 +277,14 @@ export class Car {
     let thr = alive ? this.throttle : 0, brk = this.brake;
     if ((this.auto || this.driver === 'player') && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
 
+    // wheelie: with the throttle open in a low gear the weight goes to the back and the front wheel comes up; brakes or throttle off drop it
+    if (s.bike) {
+      const up = alive && this.driver && this.wheelie && vF > 1.5 && thr > 0.25 && brk === 0 && this.gear >= 1 && this.gear <= 3;
+      const target = up ? 0.8 : 0;
+      this.wAngle += (target - this.wAngle) * (1 - Math.exp(-(target > this.wAngle ? 3.2 : 4.5) * dt));
+      if (this.wheelie && !up && this.wAngle < 0.03) this.wheelie = false;
+    }
+
     // engine & clutch
     const drive = this.ratio(this.gear) * s.final;
     this.shiftT -= dt; this.wheelspin = 0;
@@ -322,12 +327,18 @@ export class Car {
     this.slip = Math.abs(vR);
 
     const sp = Math.abs(vF), sf = Math.min(1, sp / P.steerSpeedRef);
-    this.steerAngle = this.steer * (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * sf) * this.steerMul;
+    const lo = s.steerLow ?? P.maxSteerLow, hi = s.steerHigh ?? P.maxSteerHigh;
+    this.steerAngle = this.steer * (lo + (hi - lo) * sf) * this.steerMul;
     let yawT = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
+    if (s.bike) { // a bike turns by leaning: full lock asks for ~40 degrees of lean at walking pace, less and less as it gets faster
+      const g = 9.81, leanCap = 0.72 - 0.2 * sf, yawLean = (vF >= 0 ? 1 : -1) * this.steer * this.steerMul * ((g * Math.tan(leanCap)) / Math.max(sp, 2.5));
+      yawT = Math.abs(yawT) < Math.abs(yawLean) ? yawT : yawLean;
+      yawT *= 1 - 0.55 * (this.wAngle / 0.8); // hard to steer with the front wheel in the air
+    }
     const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4))) / Math.max(sp, 1);
     yawT = clamp(yawT, -cap, cap);
     if (this.handbrake && sp > 5) yawT *= P.handbrakeYaw;
-    this.yaw += (yawT - this.yaw) * Math.min(1, (this.spinT > 0 ? 2.5 : P.yawResponse) * dt);
+    this.yaw += (yawT - this.yaw) * Math.min(1, (this.spinT > 0 ? 2.5 : s.yawResp ?? P.yawResponse) * dt);
     this.spinT -= dt;
 
     this.vx = fx * vF + rx * vR; this.vz = fz * vF + rz * vR;
@@ -378,12 +389,24 @@ export class Car {
     }
     if (dt > 0) {
       const aLong = (vF - this.prevVF) / dt; this.prevVF = vF;
-      this.roll = this.spec.bike ? damp(this.roll, clamp(-vF * this.yaw * 0.05, -0.55, 0.55), 6, dt) : damp(this.roll, clamp(vF * this.yaw * 0.008, -0.08, 0.08), 7, dt); // bikes lean into the turn
-      this.pitch = damp(this.pitch, clamp(-aLong * 0.006, -0.06, 0.06), 7, dt);
+      const sp = this.spec;
+      if (sp.bike) {
+        // the whole machine, wheels and rider included, leans into the turn by the angle that balances the sideways pull (tan = v·ω/g)
+        const upright = this.driver || this.speed > 1;
+        this.roll = damp(this.roll, upright ? -clamp(Math.atan((vF * this.yaw) / 9.81), -0.8, 0.8) : -0.15, upright ? 8 : 3, dt); // parked, it rests on its side stand
+        this.pitch = damp(this.pitch, clamp(-aLong * 0.0075, -0.08, 0.11), 8, dt);                                                   // forks dive under braking, the tail squats when accelerating
+      } else {
+        this.roll = damp(this.roll, clamp(vF * this.yaw * (sp.rollK ?? 0.008), -(sp.rollMax ?? 0.08), sp.rollMax ?? 0.08), 7, dt);
+        this.pitch = damp(this.pitch, clamp(-aLong * (sp.pitchK ?? 0.006), -0.06 - (sp.pitchK ?? 0) * 3, 0.06 + (sp.pitchK ?? 0) * 3), 7, dt);
+      }
       this.spin += (vF * dt) / this.spec.wheelR;
     }
-    this.body.rotation.set(this.pitch, 0, this.roll);
-    if (this.seat) { this.seat.visible = !!this.driver || !!this.slumped; this.seat.userData.dress(this.driver === 'player'); } // show who is driving
+    if (this.spec.bike) {
+      // pitch about the tyre that stays on the ground, roll about the line the tyres run on
+      const p = this.pitch - this.wAngle, pz = p > 0 ? this.spec.wheelbase / 2 : -this.spec.wheelbase / 2;
+      this.body.rotation.set(p, 0, this.roll); this.body.position.set(0, pz * Math.sin(p), pz * (1 - Math.cos(p)));
+    } else this.body.rotation.set(this.pitch, 0, this.roll);
+    if (this.seat) { this.seat.visible = !!this.driver || !!this.slumped; this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.lights.length) {
