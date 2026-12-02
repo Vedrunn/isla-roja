@@ -18,6 +18,7 @@ A driving-first action game in a browser tab, set in Havana in July 1970. Calvin
 | R | reload on foot · reset the car |
 | Enter | start a mission at the gold star |
 | C · M · K · F3 · Esc | camera distance · map of the whole island (zoom in for the Havana street plan) · mute · show FPS · pause and settings |
+| J · V | subtitles on / off · voice volume (off, low, medium, high); **K** still mutes everything |
 
 **Island map (M):** one map of the whole island; zoom in with the wheel and it turns into the Havana street plan. Drag to move the map, mouse wheel (or **+** / **-**) to zoom, **click** to place a numbered mark (up to eight), **right-click** or click a mark to remove it. The map draws the shortest street route to your marks, with distance and driving time; the same route shows on the minimap and in a small panel beside it. **Space** centres on you, **F** fits the route, **X** clears all marks.
 
@@ -46,6 +47,10 @@ Havana now sits on a whole island: **Cuba shrunk Leonida-style**, 11.4 km long, 
 - **Time of day:** a real 24-hour clock at the top left (a day lasts 48 minutes of play; the game starts at 09:00 and the hour is saved). The sun and moon cross the sky, with dawn and dusk colours, stars, street lamps, lit windows and headlights after dark. Add `?time=22:30` to start at an hour and `?daylen=10` to make a day last 10 minutes (`?daylen=0` freezes the clock).
 - **HUD:** compact, in one column at the top right so nothing overlaps: the date and passage, the stars, the weapon panel (picture, clip, health and the seven weapon slots) and the mission card; the clock is small at the top left. The look is leather and brass (the "bullet belt"): every round in the magazine is a cartridge. The weapon wheel (**Tab**) and the gun shop use the same gun pictures, which are renders of real 3D models of the weapons (a 1911, a revolver, a Thompson with a drum, a pump shotgun, an AK, a scoped bolt-action rifle, a fist), built in code and drawn once at start-up.
 - **Sound:** every weapon has its own shot, built the way a real one is: the muzzle crack (and a rifle's supersonic snap), the burst of gas, the low thump and the rolling tail, driven through a clipper so it hits hard, in three slightly different takes. Around it: echoes bouncing off the buildings, brass ringing on the road, the pump of the shotgun and the bolt of the sniper rifle, and a metal click when you pull the trigger on an empty gun. Reload, draw and punch sounds too.
+
+- **Dialogue and radio:** a typewriter banner at the bottom of the screen (a page from a spy dossier, with a speaker tag such as `[HANDLER]`, `[HAVANA PD]`, `[CONTACT]`, `[CALVIN]`) types out what people say, and they say it out loud. The police scanner calls out your district and your vehicle as the heat rises; the handler and contacts brief you, warn you mid-mission, and react when you shoot people while an operation is running and when the $6,500 passage fund is complete; officers and pedestrians shout above their heads. Speech is real text-to-speech (`radio.js`, the browser's own voices: each speaker gets a different installed voice, and Spanish shouts use a Spanish voice if the computer has one), keyed with a radio squelch. Encrypted lines are sent as morse beeps. A line can point at a recording (`clip: 'audio/handler_01.ogg'`) and it is played through a 1970s AM-radio filter instead.
+
+**Writing lines:** everything people say is in `src/lines.js`. Add an object to a list, for example `{ who: 'HANDLER', text: 'Keep your head down, {district} is hot.' }` (`{district}`, `{vehicle}` and `{a_vehicle}` are filled in from the game; `when: 'car'` or `'foot'` limits a line; `mode: 'morse'` sends it as beeps). Lists hold alternatives and the game picks one at random. The file's header explains every field; mission lines are keyed by mission title. Which voice and pitch each speaker has is in `SPEAKERS` at the top of the same file.
 
 ## Graphics
 
@@ -81,6 +86,7 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `response.js` | helicopters, the army (trucks, jeeps, tanks, soldiers), explosions and burning wrecks |
 | `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore of the harbour, La Punta, street names and what the map draws |
 | `missions.js`, `hud.js`, `audio.js` | missions, the 1970s HUD and the pan-and-zoom map, synthesised sound (`GUNS` in `audio.js` is the recipe for each weapon's shot) |
+| `comms.js`, `lines.js`, `radio.js` | dialogue: the subtitle banner, scanner, mission radio and barks (`comms.js`); every line of text and the speakers (`lines.js`); text-to-speech, radio squelch, morse and recorded clips (`radio.js`) |
 | `graphics.js`, `post.js` | quality presets, post-processing, shadow framing, FPS overlay |
 
 Good starting points: `MODELS` in `car.js` (mass, torque, gearing, grip), `config.js` (handling constants), `MISSIONS` in `missions.js`, `PRESETS` in `graphics.js`, `WEAPONS` in `combat.js`.
