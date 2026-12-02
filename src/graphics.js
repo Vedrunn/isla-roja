@@ -1,0 +1,170 @@
+// Graphics: quality presets (with an automatic mode), post-processing, sun shadow framing, an FPS overlay,
+// UI scaling and the pause-screen menu. Everything that decides how the game looks lives here, so new looks are one-file changes.
+import * as THREE from 'three';
+import { Post } from './post.js';
+
+export const PRESETS = {
+  low: { name: 'LOW', pixel: 1, shadow: 0, range: 45, far: 300, traffic: 14, post: false },
+  medium: { name: 'MEDIUM', pixel: 1.25, shadow: 1024, range: 55, far: 380, traffic: 24, post: false },
+  high: { name: 'HIGH', pixel: 1.75, shadow: 2048, range: 70, far: 430, traffic: 32, post: true, bloom: 0.3 },
+  ultra: { name: 'ULTRA', pixel: 2, shadow: 4096, range: 85, far: 520, traffic: 40, post: true, bloom: 0.45 },
+};
+const CHOICES = ['auto', 'low', 'medium', 'high', 'ultra'];
+const SLOW_MS = 27;        // average frame time that counts as too slow (about 37 fps)
+const WINDOW_MS = 2500;    // how long each measurement lasts
+
+const CSS = `
+#mission-card, #topright, #minimap-wrap, #gauge, #vitals, #prompt, #toasts { zoom: var(--ui, 1); }
+#pause .result-card { max-width: min(660px, 94vw); }
+#pause-extra { margin-top: 16px; text-align: left; }
+#pause-extra h4 { font: 600 15px var(--display); letter-spacing: 3px; color: var(--red); margin: 12px 0 6px; }
+#gfx-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+#gfx-buttons button { font: 600 14px var(--display); letter-spacing: 2px; padding: 4px 10px; background: var(--ink); color: var(--cream); border: 2px solid var(--ink); cursor: pointer; }
+#gfx-buttons button.on { background: var(--red); border-color: var(--red); }
+#gfx-note { font: 12px var(--type); opacity: .7; margin-top: 4px; }
+#pause-extra .help { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 22px; font: 13px var(--type); }
+#pause-extra .help b { font-family: var(--display); background: var(--ink); color: var(--cream); padding: 0 6px; margin-right: 6px; letter-spacing: 1px; font-weight: 600; }
+#fps { position: fixed; left: 8px; top: 8px; z-index: 5; font: 12px monospace; color: #9f9; background: rgba(0,0,0,.65); padding: 3px 7px; pointer-events: none; }
+#lookhint { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; font: 600 13px var(--display); letter-spacing: 2px; white-space: nowrap;
+  color: var(--cream); background: rgba(28,26,22,.75); padding: 4px 12px; pointer-events: none; }
+`;
+
+const HELP = [
+  ['W A S D', 'move / drive'], ['SHIFT', 'run'], ['SPACE', 'jump · handbrake'], ['CTRL', 'crouch'],
+  ['F', 'get in / out of a car'], ['E / Q', 'shift gears (manual cars) · on foot: gun shop, hospital'], ['MOUSE', 'look · aim (right) · shoot (left)'], ['TAB / 1-7', 'weapons'],
+  ['R', 'reload · reset car'], ['C', 'camera distance'], ['M', 'city map'], ['K', 'mute'], ['F3', 'show FPS'],
+];
+
+const attempt = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
+
+export class Graphics {
+  constructor(G, renderer, camera, sun, scene) {
+    Object.assign(this, { g: G, r: renderer, camera, sun, scene });
+    this.post = attempt(() => Post.create(renderer));
+    const forced = new URLSearchParams(location.search).get('gfx');
+    const saved = forced || attempt(() => localStorage.getItem('islaRoja.gfx'));
+    this.choice = CHOICES.includes(saved) ? saved : 'auto';
+    this.auto = this.choice === 'auto' && !forced; // a ?gfx=... link pins the quality (used for testing)
+    this.name = this.choice === 'auto' ? 'high' : this.choice;
+    this.last = performance.now(); this.acc = 0; this.n = 0; this.slow = 0; this.hold = 0;
+    this.fps = 60; this.fpsT = 0; this.showFps = false;
+    renderer.info.autoReset = false; // the post-processing passes would otherwise hide most of the draw calls
+
+    const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
+    this.fpsEl = Object.assign(document.createElement('div'), { id: 'fps' }); this.fpsEl.classList.add('hidden');
+    this.hintEl = Object.assign(document.createElement('div'), { id: 'lookhint', textContent: 'CLICK TO LOOK AROUND' }); this.hintEl.classList.add('hidden');
+    document.body.append(this.fpsEl, this.hintEl);
+    this.buildMenu();
+
+    addEventListener('keydown', (e) => { if (e.code === 'F3') { e.preventDefault(); this.showFps = !this.showFps; this.fpsEl.classList.toggle('hidden', !this.showFps); } });
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.fpsEl.textContent = 'The graphics card reset. Reload the page to carry on.'; this.fpsEl.classList.remove('hidden');
+    });
+    renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+    this.apply(this.name);
+    this.resize();
+  }
+
+  get preset() { return PRESETS[this.name]; }
+  /** How many cars of traffic to keep around the player. */
+  get traffic() { return this.preset.traffic; }
+
+  apply(name) {
+    const p = PRESETS[name], { r, sun, scene } = this;
+    this.name = name;
+    r.setPixelRatio(Math.min(devicePixelRatio, p.pixel));
+    r.setSize(innerWidth, innerHeight);
+    sun.castShadow = p.shadow > 0;
+    if (p.shadow) {
+      sun.shadow.map?.dispose(); sun.shadow.map = null;
+      sun.shadow.mapSize.set(p.shadow, p.shadow);
+      Object.assign(sun.shadow.camera, { left: -p.range, right: p.range, top: p.range, bottom: -p.range });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+    scene.fog.far = p.far;
+    this.usePost = !!(p.post && this.post);
+    r.domElement.style.filter = this.usePost ? 'none' : ''; // the post pass does the colour grade itself
+    const grade = document.getElementById('grade'); if (grade) grade.style.display = this.usePost ? 'none' : '';
+    this.post?.resize();
+    this.hold = 2500; this.acc = 0; this.n = 0; this.slow = 0; // ignore the hitch of switching
+    this.drawMenu();
+  }
+
+  choose(choice) {
+    this.choice = choice; this.auto = choice === 'auto';
+    attempt(() => localStorage.setItem('islaRoja.gfx', choice));
+    this.apply(choice === 'auto' ? this.name : choice);
+    this.g.hud.toast(`GRAPHICS · ${choice === 'auto' ? 'AUTO' : PRESETS[choice].name}`, choice === 'auto' ? `starting at ${this.preset.name}` : '');
+  }
+
+  resize() {
+    this.post?.resize();
+    const k = Math.min(1.2, Math.max(0.65, innerHeight / 900));
+    document.documentElement.style.setProperty('--ui', k.toFixed(3));
+  }
+
+  /** Frame the sun's shadow around the player, in whole shadow-map texels so shadows do not shimmer. */
+  light(P) {
+    const sun = this.sun, texel = (2 * this.preset.range) / (this.preset.shadow || 2048);
+    const dir = (this.dir ??= new THREE.Vector3(-90, 140, 70).normalize());
+    const right = (this.right ??= new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize());
+    const up = (this.up ??= new THREE.Vector3().crossVectors(dir, right));
+    const a = Math.round((right.x * P.x + right.z * P.z) / texel) * texel, b = Math.round((up.x * P.x + up.z * P.z) / texel) * texel, c = dir.x * P.x + dir.z * P.z;
+    const x = right.x * a + up.x * b + dir.x * c, y = right.y * a + up.y * b + dir.y * c, z = right.z * a + up.z * b + dir.z * c;
+    sun.position.set(x - 90, y + 140, z + 70); sun.target.position.set(x, y, z);
+  }
+
+  /** Called once per frame, instead of renderer.render(). */
+  render(dt) {
+    const now = performance.now(), frame = now - this.last; this.last = now;
+    this.measure(frame);
+    this.r.info.reset();
+    if (this.usePost) this.post.render(this.scene, this.camera, this.preset.bloom, dt);
+    else this.r.render(this.scene, this.camera);
+    this.hintEl.classList.toggle('hidden', !(this.g.state === 'play' && !document.pointerLockElement));
+    if (this.showFps) {
+      this.fps += (1000 / Math.max(1, frame) - this.fps) * 0.1; this.fpsT += frame;
+      if (this.fpsT > 400) {
+        this.fpsT = 0; const i = this.r.info.render;
+        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.usePost ? ' + post' : ''}`;
+      }
+    }
+  }
+
+  /** Automatic quality: two slow stretches in a row drop one level. It never goes back up on its own. */
+  measure(frame) {
+    if (this.hold > 0) { this.hold -= frame; return; }
+    if (this.g.state !== 'play' || frame > 250) { this.acc = 0; this.n = 0; return; } // paused, or the tab was hidden
+    this.acc += frame; this.n++;
+    if (this.acc < WINDOW_MS) return;
+    const average = this.acc / this.n; this.acc = 0; this.n = 0;
+    this.slow = this.auto && average > SLOW_MS ? this.slow + 1 : 0;
+    const order = Object.keys(PRESETS), i = order.indexOf(this.name);
+    if (this.slow >= 2 && i > 0) {
+      this.slow = 0; this.apply(order[i - 1]);
+      this.g.hud.toast(`GRAPHICS · ${this.preset.name}`, 'lowered automatically to keep the game smooth');
+    }
+  }
+
+  // ---------------------------------------------------------------- pause menu
+  buildMenu() {
+    const card = document.querySelector('#pause .result-card');
+    if (!card) return;
+    const box = Object.assign(document.createElement('div'), { id: 'pause-extra' });
+    box.innerHTML = `<h4>GRAPHICS</h4><div id="gfx-buttons">${CHOICES.map((c, i) => `<button data-q="${c}">${i + 1} ${c.toUpperCase()}</button>`).join('')}</div>
+      <div id="gfx-note"></div><h4>CONTROLS</h4><div class="help">${HELP.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('')}</div>`;
+    card.append(box);
+    box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => this.choose(b.dataset.q)));
+    this.buttons = [...box.querySelectorAll('button')]; this.note = box.querySelector('#gfx-note');
+  }
+  drawMenu() {
+    if (!this.buttons) return;
+    this.buttons.forEach((b) => b.classList.toggle('on', b.dataset.q === this.choice));
+    this.note.textContent = this.choice === 'auto'
+      ? `Auto picks the best level your computer keeps smooth. Now: ${this.preset.name}${this.usePost ? ' with bloom and colour grading' : ''}.`
+      : `${this.preset.name}: ${this.preset.shadow ? 'shadows, ' : 'no shadows, '}${this.usePost ? 'bloom and colour grading, ' : ''}${this.preset.traffic} cars of traffic.`;
+  }
+  /** Keys 1-5 pick a quality while the game is paused. */
+  menuKeys(I) { CHOICES.forEach((c, i) => { if (I.pressed(`Digit${i + 1}`)) this.choose(c); }); }
+}

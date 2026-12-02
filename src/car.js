@@ -3,14 +3,25 @@ import * as THREE from 'three';
 import { DRIVE } from './config.js';
 import { circleContacts } from './world.js';
 import { clamp, damp } from './util.js';
+import { seatDriver } from './humans.js';
+import { buildTaxi, buildCabrio } from './taxi.js';
+import { buildCoupe, buildSedan } from './classics.js';
+import { buildMuscle } from './muscle.js';
+import { buildPolice } from './police.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
 export const MODELS = {
-  sedan:   { label: "'57 SEDAN", len: 5.0, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.37, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
-             colors: [['#3fa7a0', '#efe8d8'], ['#d9566b', '#f1ead8'], ['#e8c35a', '#f1ead8'], ['#6f9fd1', '#f1ead8'], ['#2b2b2b', '#c9c2b0'], ['#b33a2e', '#efe8d8']] },
-  coupe:   { label: "'55 COUPÉ", len: 4.8, wid: 1.95, mass: 1500, torque: 380, redline: 5000, ratios: [2.94, 1.68, 1.0], top: 48, wheelR: 0.37, brake: 8.5, latMax: 9, grip: 8, cda: 1.0,
-             colors: [['#e88aa0', '#f4ecdc'], ['#8fd0b8', '#f4ecdc'], ['#f08a3c', '#f4ecdc'], ['#a31f34', '#f4ecdc'], ['#f2e6c9', '#3a3a3a']] },
+  taxi:    { label: 'HAVANA TAXI', len: 5.5, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
+             colors: [['#ffe606', '#101316']] },
+  sedan:   { label: "'57 SEDAN", len: 5.4, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
+             colors: [['#3fa7a0', '#efe8d8'], ['#d9566b', '#f1ead8'], ['#e8c35a', '#f1ead8'], ['#6f9fd1', '#f1ead8'], ['#232325', '#c9c2b0'], ['#b33a2e', '#efe8d8'], ['#4d7a4a', '#efe8d8']] },
+  coupe:   { label: "'55 COUPÉ", len: 5.4, wid: 2.0, mass: 1500, torque: 380, redline: 5000, ratios: [2.94, 1.68, 1.0], top: 48, wheelR: 0.36, wheelbase: 2.9, brake: 8.5, latMax: 9, grip: 8, cda: 1.0,
+             colors: [['#e88aa0', '#f4ecdc'], ['#8fd0b8', '#f4ecdc'], ['#f08a3c', '#f4ecdc'], ['#a31f34', '#f4ecdc'], ['#f2e6c9', '#2c2c30'], ['#2a4f8f', '#e9eef2']] },
+  cabrio:  { label: "'57 CONVERTIBLE", len: 5.4, wid: 2.0, mass: 1620, torque: 370, redline: 4900, ratios: [2.94, 1.68, 1.0], top: 46, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.15,
+             colors: [['#c8102e', '#f4ecdc'], ['#1f9e96', '#f4ecdc'], ['#e8789a', '#f4ecdc'], ['#2f64b0', '#f4ecdc'], ['#f1ead8', '#b3202a'], ['#17181b', '#c8102e'], ['#6fc09a', '#f4ecdc'], ['#ee7424', '#f4ecdc']] },
+  muscle:  { label: "'69 MUSCLE CAR", len: 5.0, wid: 1.98, mass: 1550, torque: 500, redline: 5800, ratios: [2.66, 1.78, 1.3, 1.0], top: 55, wheelR: 0.36, wheelbase: 2.85, brake: 9, latMax: 9.5, grip: 8, cda: 0.9,
+             colors: [['#e8601c', '#141414'], ['#b3141f', '#f2f0ea'], ['#1b4f9c', '#f2f0ea'], ['#17181a', '#c8102e'], ['#2f5d3a', '#141414'], ['#f2b90f', '#141414'], ['#5b2a86', '#f2f0ea'], ['#cfd3d6', '#141414']] },
   soviet:  { label: 'SOVIET SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 190, redline: 5200, ratios: [3.5, 2.26, 1.45, 1.0], top: 36, wheelR: 0.34, brake: 8.5, latMax: 8.5, grip: 8, cda: 1.0,
              colors: [['#8a9a7b', '#8a9a7b'], ['#c7c3b5', '#c7c3b5'], ['#5d7b93', '#5d7b93'], ['#9b3b2e', '#9b3b2e'], ['#e3d8b8', '#e3d8b8']] },
   compact: { label: 'COMPACT', len: 3.7, wid: 1.6, mass: 850, torque: 85, redline: 5600, ratios: [3.8, 2.1, 1.36, 1.0], top: 33, wheelR: 0.3, brake: 9, latMax: 9, grip: 8.5, cda: 0.8,
@@ -25,19 +36,30 @@ export const MODELS = {
              colors: [['#596037', '#7a7650'], ['#4b5d6b', '#8c8a78'], ['#7a3b2a', '#8c8a78']] },
   police:  { label: 'POLICE SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 240, redline: 5400, ratios: [3.5, 2.26, 1.45, 1.0], top: 41, wheelR: 0.34, brake: 9, latMax: 9, grip: 8.5, cda: 1.0,
              colors: [['#f1efe8', '#1f4f9a']] },
+  armytruck: { label: 'ARMY TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 380, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 25, wheelR: 0.48, brake: 6.5, latMax: 5.5, grip: 5.5, cda: 5,
+             colors: [['#4a5a2c', '#5b6b36']] },
+  tank:    { label: 'TANK', len: 6.6, wid: 3.2, mass: 30000, torque: 2400, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 16, wheelR: 0.55, wheelbase: 4.0, brake: 7, latMax: 4.5, grip: 9, cda: 6,
+             colors: [['#4a5a2c', '#394622']] },
 };
+// Regular cars have five forward gears and muscle cars six. Buses and trucks keep their own.
+const FIVE = [2.94, 2.05, 1.55, 1.22, 1.0], FIVE_SHORT = [3.6, 2.45, 1.75, 1.3, 1.0], SIX = [2.94, 2.12, 1.62, 1.28, 1.0, 0.82];
+for (const [key, s] of Object.entries(MODELS)) {
+  if (key === 'bus' || key === 'truck' || key === 'armytruck' || key === 'tank') continue;
+  if (s.muscle || /muscle/i.test(`${key} ${s.label}`)) { if (s.ratios.length !== 6) s.ratios = SIX; }
+  else if (s.ratios.length < 5) s.ratios = s.ratios[0] > 3.2 ? FIVE_SHORT : FIVE;
+}
 for (const s of Object.values(MODELS)) {
   s.idle = 800;
   s.reverse = s.ratios[0] * 1.1;
   s.final = ((s.redline * Math.PI) / 30) * s.wheelR / (s.top * s.ratios.at(-1));
-  s.wheelbase = s.len * 0.6;
+  s.wheelbase ??= s.len * 0.6;
   s.r = s.wid / 2;
   const n = Math.max(2, Math.round(s.len / 2));
   s.offs = Array.from({ length: n }, (_, i) => -(s.len / 2 - s.r) + (i * (s.len - 2 * s.r)) / (n - 1));
 }
-export const TRAFFIC_MIX = [['sedan', 22], ['coupe', 12], ['soviet', 18], ['compact', 12], ['pickup', 10], ['jeep', 6], ['bus', 6], ['truck', 6]];
+export const TRAFFIC_MIX = [['sedan', 24], ['coupe', 20], ['cabrio', 20], ['muscle', 18], ['taxi', 10]];
 export function randomModel() {
-  let t = Math.random() * 92;
+  let t = Math.random() * TRAFFIC_MIX.reduce((sum, [, w]) => sum + w, 0);
   for (const [m, w] of TRAFFIC_MIX) if ((t -= w) < 0) return m;
   return 'sedan';
 }
@@ -77,34 +99,12 @@ function lightsFB(b, s, y, wFrac = 0.33) {
 }
 
 const BUILD = {
-  sedan(b, s, c1, c2) {
-    part(b, s.wid, 0.62, s.len, 0, 0.7, 0, mat(c1));
-    part(b, s.wid + 0.02, 0.16, s.len - 0.6, 0, 0.82, 0, mat(c2));                       // two-tone spear
-    part(b, 1.74, 0.6, 2.3, 0, 1.31, -0.25, GLASS(), taper(0.9, 0.72));
-    part(b, 1.62, 0.08, 1.75, 0, 1.64, -0.3, mat(c2));
-    for (const x of [0.88, -0.88]) part(b, 0.14, 0.32, 1.2, x, 1.12, -1.95, mat(c1), taper(0.5, 0.6, -0.15)); // fins
-    part(b, s.wid + 0.1, 0.18, 0.22, 0, 0.45, s.len / 2, CHROME()); part(b, s.wid + 0.1, 0.18, 0.22, 0, 0.45, -s.len / 2, CHROME());
-    part(b, 1.2, 0.26, 0.05, 0, 0.72, s.len / 2 + 0.02, CHROME());
-    lightsFB(b, s, 0.78);
-  },
-  coupe(b, s, c1, c2) {
-    part(b, s.wid, 0.66, s.len, 0, 0.72, 0, mat(c1), taper(0.95, 0.96));
-    for (const z of [1.45, -1.45]) for (const x of [0.86, -0.86]) part(b, 0.36, 0.5, 1.3, x, 0.85, z, mat(c1), taper(0.6, 0.7)); // fenders
-    part(b, 1.6, 0.58, 1.9, 0, 1.33, -0.35, GLASS(), taper(0.86, 0.6, -0.05));
-    part(b, 1.36, 0.08, 1.1, 0, 1.64, -0.42, mat(c2));
-    part(b, s.wid + 0.08, 0.18, 0.2, 0, 0.45, s.len / 2, CHROME()); part(b, s.wid + 0.08, 0.18, 0.2, 0, 0.45, -s.len / 2, CHROME());
-    lightsFB(b, s, 0.82, 0.36);
-  },
   soviet(b, s, c1) {
     part(b, s.wid, 0.72, s.len, 0, 0.72, 0, mat(c1));
     part(b, 1.66, 0.6, 2.1, 0, 1.38, -0.15, GLASS(), taper(0.92, 0.78));
     part(b, 1.55, 0.07, 1.65, 0, 1.71, -0.15, mat(c1));
     part(b, s.wid + 0.05, 0.12, 0.16, 0, 0.42, s.len / 2, CHROME()); part(b, s.wid + 0.05, 0.12, 0.16, 0, 0.42, -s.len / 2, CHROME());
     lightsFB(b, s, 0.82);
-  },
-  police(b, s, c1, c2) {
-    BUILD.soviet(b, s, c1);
-    part(b, s.wid + 0.02, 0.2, s.len - 0.2, 0, 0.82, 0, mat(c2));
   },
   compact(b, s, c1) {
     part(b, s.wid, 0.62, s.len, 0, 0.62, 0, mat(c1), taper(0.96, 0.95));
@@ -147,26 +147,38 @@ const BUILD = {
     part(b, s.wid, 2.1, s.len - 2.5, 0, 2.15, -1.15, mat(c2), taper(0.97, 0.99));          // canvas cargo
     lightsFB(b, s, 1.0, 0.38);
   },
+  armytruck(b, s, c1, c2) { BUILD.truck(b, s, c1, c2); },
+  tank(b, s, c1, c2) {
+    const track = mat('#2a2a26', { roughness: 0.9 });
+    for (const x of [1.25, -1.25]) {
+      part(b, 0.75, 0.9, s.len, x, 0.65, 0, track);                              // track
+      part(b, 0.85, 0.12, s.len * 0.96, x, 1.18, 0, mat(c2));                    // mudguard
+    }
+    part(b, 2.3, 0.9, s.len - 0.5, 0, 1.0, 0, mat(c1), taper(0.9, 0.86));        // hull
+    const turret = new THREE.Group(); turret.position.set(0, 1.5, -0.2); b.add(turret);
+    part(turret, 2.2, 0.85, 2.8, 0, 0.42, 0, mat(c1), taper(0.84, 0.72));
+    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.8, 10).rotateX(Math.PI / 2), mat('#2e3128'));
+    gun.position.set(0, 0.5, 3.0); gun.castShadow = true; turret.add(gun);
+    part(turret, 0.7, 0.3, 0.7, 0.55, 0.95, -0.5, mat(c2));
+    b.userData.turret = turret;
+  },
 };
 
+const DETAILED = { taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
+
 function buildMesh(model, s, c1, c2) {
+  if (DETAILED[model]) return DETAILED[model](c1, c2);
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
   BUILD[model](body, s, c1, c2);
   const lights = [];
-  if (model === 'police') {
-    lights.push(part(body, 0.5, 0.18, 0.3, 0.35, 1.84, -0.15, mat('#ff2a2a', { emissive: '#ff0000', emissiveIntensity: 0 })));
-    lights.push(part(body, 0.5, 0.18, 0.3, -0.35, 1.84, -0.15, mat('#2a5bff', { emissive: '#0033ff', emissiveIntensity: 0 })));
-  }
   const wheels = [], pivots = [], R = s.wheelR;
   const zf = s.len / 2 - (s.len > 6 ? 2.0 : 0.95), zr = -s.len / 2 + (s.len > 6 ? 2.4 : 0.95);
-  const classic = model === 'sedan' || model === 'coupe';
   for (const [x, z] of [[s.wid / 2 - 0.12, zf], [-s.wid / 2 + 0.12, zf], [s.wid / 2 - 0.12, zr], [-s.wid / 2 + 0.12, zr]]) {
     const pivot = new THREE.Group(); pivot.position.set(x, R, z); group.add(pivot);
     const w = new THREE.Group(); pivot.add(w);
     const tyre = new THREE.Mesh(WHEEL, mat('#161616', { roughness: 0.9 })); tyre.scale.set(0.26, R, R); tyre.castShadow = true; w.add(tyre);
-    const cap = new THREE.Mesh(WHEEL, classic ? mat('#f2efe6', { roughness: 0.6 }) : CHROME()); cap.scale.set(0.27, R * (classic ? 0.72 : 0.45), R * (classic ? 0.72 : 0.45)); w.add(cap);
-    if (classic) { const hub = new THREE.Mesh(WHEEL, CHROME()); hub.scale.set(0.28, R * 0.42, R * 0.42); w.add(hub); }
+    const cap = new THREE.Mesh(WHEEL, CHROME()); cap.scale.set(0.27, R * 0.45, R * 0.45); w.add(cap);
     wheels.push(w); if (z > 0) pivots.push(pivot);
   }
   return { group, body, wheels, pivots, lights };
@@ -181,13 +193,14 @@ export class Car {
     const [c1, c2] = colors || s.colors[(Math.random() * s.colors.length) | 0];
     Object.assign(this, { x, z, heading });
     this.vx = 0; this.vz = 0; this.yaw = 0;
-    this.steer = 0; this.steerAngle = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
-    this.gear = 1; this.rpm = s.idle; this.shiftT = 0; this.auto = true; this.limiter = false; this.wheelspin = 0;
+    this.steer = 0; this.steerAngle = 0; this.steerMul = 1; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
+    this.gear = 1; this.rpm = s.idle; this.shiftT = 0; this.auto = true; this.manualBox = Math.random() < 0.5; this.limiter = false; this.wheelspin = 0;
     this.health = 100; this.driver = null;
     this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
     this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
     Object.assign(this, buildMesh(model, s, c1, c2));
+    if (this.seat) seatDriver(this.seat);
     scene.add(this.group);
   }
   get len() { return this.spec.len; }
@@ -225,6 +238,12 @@ export class Car {
     if (this.gear > 1 && this.rpmIn(this.gear - 1) > this.spec.redline * 1.1) return 'over';
     this.gear--; this.shiftT = DRIVE.shiftTime; return null;
   }
+  /** Manual box, player driving: S brakes and, once stopped, selects reverse; W brakes out of reverse into first. */
+  pedalShift() {
+    if (Math.abs(this.vF) >= 0.6 || this.noReverse) return;
+    if (this.gear >= 0 && this.brake > 0 && this.throttle === 0) { this.gear = -1; this.shiftT = 0.15; }
+    else if (this.gear === -1 && this.throttle > 0 && this.brake === 0) { this.gear = 1; this.shiftT = 0.15; }
+  }
   autoShift() {
     const s = this.spec, v = this.vF;
     if (this.shiftT > 0) return;
@@ -241,9 +260,10 @@ export class Car {
     const sgn = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
     const slow = (v, a) => v - sgn(v) * Math.min(Math.abs(v), a);
     const alive = this.health > 0;
-    if (this.auto && alive) this.autoShift();
+    if (alive && this.auto) this.autoShift();
+    else if (alive && this.driver === 'player') this.pedalShift();
     let thr = alive ? this.throttle : 0, brk = this.brake;
-    if (this.auto && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
+    if ((this.auto || this.driver === 'player') && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
 
     // engine & clutch
     const drive = this.ratio(this.gear) * s.final;
@@ -257,6 +277,7 @@ export class Car {
       let t = thr;
       this.limiter = this.rpm >= s.redline;
       if (this.limiter || this.shiftT > 0) t = 0;
+      if (this.gear === -1 && vF < -7.5) t = 0; // nobody reverses at 50 km/h: reverse tops out around 27 km/h
       const dir = this.gear > 0 ? 1 : -1;
       let a = (dir * t * s.torque * torqueCurve(Math.min(this.rpm, s.redline) / s.redline) * drive) / s.wheelR / s.mass;
       const tmax = P.traction;
@@ -282,7 +303,7 @@ export class Car {
     this.slip = Math.abs(vR);
 
     const sp = Math.abs(vF), sf = Math.min(1, sp / P.steerSpeedRef);
-    this.steerAngle = this.steer * (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * sf);
+    this.steerAngle = this.steer * (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * sf) * this.steerMul;
     let yawT = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
     const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4))) / Math.max(sp, 1);
     yawT = clamp(yawT, -cap, cap);
@@ -334,6 +355,7 @@ export class Car {
       this.spin += (vF * dt) / this.spec.wheelR;
     }
     this.body.rotation.set(this.pitch, 0, this.roll);
+    if (this.seat) { this.seat.visible = !!this.driver || !!this.slumped; this.seat.userData.dress(this.driver === 'player'); } // show who is driving
     for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.lights.length) {

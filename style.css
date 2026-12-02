@@ -62,7 +62,7 @@ b { font-weight: 700; }
 #district { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--ink); color: var(--cream);
   border: 2px solid var(--cream); padding: 2px 12px; font-size: 14px; letter-spacing: 3px; }
 
-#gauge { position: absolute; right: 22px; bottom: 22px; filter: drop-shadow(5px 5px 0 rgba(0,0,0,.35)); }
+#gauge { position: absolute; right: 22px; bottom: 22px; width: 252px; height: 252px; filter: drop-shadow(5px 5px 0 rgba(0,0,0,.35)); }
 
 #prompt { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); background: var(--ink); border: 2px solid var(--cream);
   padding: 8px 16px; font-size: 18px; letter-spacing: 2px; }

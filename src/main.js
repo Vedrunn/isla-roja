@@ -1,7 +1,7 @@
 // Isla Roja — game bootstrap, state machine and per-frame glue.
 import * as THREE from 'three';
 import { Input } from './input.js';
-import { Grid, RoadGraph, districtAt } from './world.js';
+import { Grid, RoadGraph, districtAt, buildLayout, snapAnchors, ANCHORS } from './world.js';
 import { buildCity } from './city.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
 import { AIDriver, Pedestrians, Police } from './ai.js';
@@ -13,6 +13,13 @@ import { HUD } from './hud.js';
 import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN } from './util.js';
+import { Combat } from './combat.js';
+import { Wanted } from './wanted.js';
+import { Response } from './response.js';
+import { Places, START_CASH } from './places.js';
+import { Graphics } from './graphics.js';
+import { buildHavana } from './havana.js';
+import { Hideouts, HIDEOUTS } from './hideouts.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -35,12 +42,19 @@ sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 400 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); G.gfx?.resize(); });
 
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
-const graph = new RoadGraph();
-const city = buildCity(scene, grid, graph);
+const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
+const graph = new RoadGraph(layout.segments);
+const city = buildCity(scene, grid, graph, layout);
+buildHavana(scene, grid, graph, city); // the far shore of the harbour, La Punta, the names on the map
+snapAnchors(graph); // mission places and the safehouse go onto the nearest street
+{ // the safehouse: the taxi waits in the lane, you start beside it
+  const [ax, az, h] = ANCHORS.safe;
+  Object.assign(SAFEHOUSE, { carX: ax, carZ: az, carH: h, x: ax - Math.cos(h) * 2.8, z: az + Math.sin(h) * 2.8 });
+}
 const G = {
   scene, grid, city, graph, input: Input,
   cars: [], ais: [], state: 'title',
@@ -49,16 +63,32 @@ const G = {
   save: loadSave(),
 };
 G.player = new Player(scene);
+G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.peds = new Pedestrians(scene, city.blocks, grid, 70);
 G.hud = new HUD(city);
 G.missions = new MissionRunner(G);
-G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'sedan', colors: ['#3fa7a0', '#efe8d8'] });
-G.manual = localStorage.getItem('islaRoja.auto') !== '1';
+G.combat = new Combat(G, camera);
+// refuges: the safehouse and the parks of the old town and Centro Habana
+HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
+for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE LA FRATERNIDAD', ANCHORS.fraternidad], ['PLAZA DE ARMAS', ANCHORS.plazaArmas]]) {
+  const park = city.blocks.filter((b) => b.kind === 'park').sort((p, q) => Math.hypot(p.cx - a[0], p.cz - a[1]) - Math.hypot(q.cx - a[0], q.cz - a[1]))[0];
+  if (park) HIDEOUTS.push({ x: Math.round(park.cx), z: Math.round(park.cz), name });
+}G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
+G.wanted = new Wanted(G);
+G.response = new Response(G);
+G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
+G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
+G.manual = true;
 G.playerCar.owned = true;
 G.cars.push(G.playerCar);
+// A muscle car and a red convertible parked just up the street from the safehouse.
+for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], ['cabrio', 22, ['#c8102e', '#f4ecdc']]]) {
+  G.cars.push(new Car(scene, { x: SAFEHOUSE.carX - Math.sin(SAFEHOUSE.carH) * back, z: SAFEHOUSE.carZ - Math.cos(SAFEHOUSE.carH) * back, heading: SAFEHOUSE.carH, model, colors }));
+}
 
-function loadSave() { try { return { done: 0, pesos: 0, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; } catch { return { done: 0, pesos: 0 }; } }
-function writeSave() { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); }
+function loadSave() { try { const s = { done: 0, pesos: 0, cash: START_CASH, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; s.cash = Math.round(s.cash) || 0; return s; } catch { return { done: 0, pesos: 0, cash: START_CASH }; } }
+function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch { /* private window: play on without saving */ } }
+G.writeSave = writeSave;
 
 G.playerPos = () => {
   const c = G.player.inCar;
@@ -92,6 +122,7 @@ function randomEdgeNear(px, pz, min, max) {
   }
   return null;
 }
+G.randomEdgeNear = randomEdgeNear;
 function spawnTraffic(px, pz, min, max, police = false) {
   const e = randomEdgeNear(px, pz, min, max); if (!e) return;
   const r = G.spawnAI(police
@@ -102,14 +133,14 @@ function spawnTraffic(px, pz, min, max, police = false) {
 
 // Parked cars along the kerbs of the wide streets.
 {
-  const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
-  const PARK = ['sedan', 'sedan', 'coupe', 'soviet', 'soviet', 'compact', 'pickup', 'jeep'];
+  const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => !N[a].rural && !N[b].rural && G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
+  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle'];
   for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
     let [a, b] = wide[(Math.random() * wide.length) | 0];
     if (Math.random() < 0.5) [a, b] = [b, a];
     const A = N[a], B = N[b], len = Math.hypot(B.x - A.x, B.z - A.z), dx = (B.x - A.x) / len, dz = (B.z - A.z) / len;
     const model = PARK[(Math.random() * PARK.length) | 0], s = MODELS[model], w = G.graph.width(a, b);
-    const t = 12 + Math.random() * (len - 24), off = w / 2 - s.r - 0.15;
+    const t = 12 + Math.random() * (len - 24), off = w / 2 - s.r - 0.02; // right against the kerb, clear of the traffic lane
     const x = A.x + dx * t - dz * off, z = A.z + dz * t + dx * off;
     if (G.cars.some((c) => dist(c.x, c.z, x, z) < 7)) continue;
     G.cars.push(new Car(scene, { x, z, heading: Math.atan2(dx, dz), model })); i++;
@@ -120,7 +151,7 @@ G.putInCar = (x, z, h) => {
   clearArea(x, z);
   const c = G.playerCar; c.place(x, z, h); c.health = 100; c.driver = 'player';
   if (!G.cars.includes(c)) G.cars.push(c);
-  c.auto = !G.manual; G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
+  c.auto = !c.manualBox; G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
 };
 G.putOnFoot = (x, z, h) => {
   clearArea(x, z);
@@ -128,15 +159,22 @@ G.putOnFoot = (x, z, h) => {
   const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.combat.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
 function setState(s) {
   G.state = s;
-  for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending']) show(id, id === s);
+  for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
 }
+G.setState = setState;
+G.leaveShop = () => { G.places.close(); setState('play'); };
+// Mouse look: click to capture the mouse; losing it (Esc, alt-tab) pauses the game.
+addEventListener('click', () => { if (G.state === 'play') $('game').requestPointerLock()?.catch?.(() => {}); });
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && G.state === 'play') { Input.endFrame(); setState('pause'); }
+});
 G.openBrief = (m) => {
   const i = MISSIONS.indexOf(m);
   $('brief-num').textContent = `FILE No. ${String(i + 1).padStart(2, '0')} · OPERATION ${ROMAN[i]}`;
@@ -146,12 +184,13 @@ G.openBrief = (m) => {
   G.pendingMission = m; setState('brief');
 };
 G.missionEnded = (m, win, reason) => {
-  G.lastMission = m; G.lastWin = win;
+  G.lastMission = m; G.lastWin = win; G.lastReason = reason;
   if (win) {
-    G.save.done = Math.max(G.save.done, MISSIONS.indexOf(m) + 1); G.save.pesos += m.reward; writeSave();
+    const cash = Math.round(m.reward * 0.25); // pocket money for the gun shop and the hospital, apart from the passage fund
+    G.save.done = Math.max(G.save.done, MISSIONS.indexOf(m) + 1); G.save.pesos += m.reward; G.save.cash = (G.save.cash || 0) + cash; G.combat.saveArms();
     $('res-stamp').textContent = 'COMPLETE'; $('res-stamp').className = 'stamp ok';
     $('res-title').textContent = m.title; $('res-reason').textContent = 'Nobody will remember your face.';
-    $('res-reward').textContent = `+$${m.reward}  ·  PASSAGE $${G.save.pesos} / $${PASSAGE}`;
+    $('res-reward').textContent = `+$${m.reward}  ·  PASSAGE $${G.save.pesos} / $${PASSAGE}  ·  +$${cash} CASH`;
     $('res-keys').innerHTML = '<b>ENTER</b> CONTINUE';
   } else {
     const [es, en] = FAILS[reason] || ['FAILED', ''];
@@ -163,16 +202,20 @@ G.missionEnded = (m, win, reason) => {
   setState('result');
 };
 
-function arrested() {
+function arrested(reason = 'arrest') {
   const m = G.missions.active;
-  if (m) { G.missions.end(false, 'arrest'); return; }
-  G.missionEnded(null, false, 'arrest');
+  if (m) { G.missions.end(false, reason); return; }
+  G.missionEnded(null, false, reason);
 }
 function afterResult(retry) {
   const m = G.lastMission;
   if (retry && m && !G.lastWin) { setState('play'); G.missions.begin(m); return; }
   if (G.lastWin && m && m.final) { setState('ending'); return; }
-  if (!G.lastWin) { G.susp.reset(); G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI); }
+  if (!G.lastWin) {
+    G.susp.reset(); G.wanted.reset(); G.combat.saveArms();
+    if (G.lastReason === 'killed') G.places.respawn(); // you wake up in the hospital
+    else G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
+  }
   setState('play');
 }
 
@@ -193,13 +236,17 @@ function toggleCar() {
   if (!best) return;
   if (best.health <= 0) { G.hud.toast('WRECKED'); return; }
   const wf = Suspicion.witness(G.peds.near(p.x, p.z, 22), G.copInfo.seeing);
+  const swap = G.wanted.swapping(best); // a different car throws the police off
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
-    report(best.police ? 100 : 40, best.police ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police ? Math.max(1, wf) : wf);
+    if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
-  } else if (!best.owned) report(14, 'BROKE INTO A CAR', '', wf);
-  best.owned = true; best.driver = 'player'; best.auto = !G.manual; best.gear = 1; p.inCar = best; p.sync();
-  G.hud.toast(best.spec.label, G.manual ? 'Manual: E shift up · Q shift down · T automatic' : 'Automatic · T for manual');
+  } else if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
+  best.slumped = false; best.abandoned = false; best.driverHp = 100;
+  if (best.seat) best.seat.children[0].rotation.x = 0;
+  best.owned = true; best.driver = 'player'; best.steerMul = 1; best.auto = !best.manualBox; best.gear = 1; p.inCar = best; p.sync();
+  G.hud.toast(best.spec.label, best.auto ? 'Automatic' : 'Manual: E shift up · Q shift down · S brake / reverse');
+  if (swap) G.wanted.swap(best);
 }
 
 function report(amount, es, en, wf) {
@@ -216,28 +263,28 @@ let recycleT = 0;
 function updatePlay(dt) {
   const p = G.player, I = Input;
   if (I.pressed('Escape') || I.pressed('KeyP')) return setState('pause');
+  dt *= G.combat.controls(dt, I); // the weapon wheel slows time
   if (I.pressed('KeyM')) { G.hud.drawBigMap($('bigmap-canvas'), G); return setState('bigmap'); }
   if (I.pressed('KeyC')) G.rig.far = !G.rig.far;
   if (I.pressed('KeyK')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
   if (I.pressed('KeyF')) toggleCar();
   if (I.pressed('KeyR') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
-  if (I.pressed('KeyT')) {
-    G.manual = !G.manual; localStorage.setItem('islaRoja.auto', G.manual ? '0' : '1');
-    if (p.inCar) { p.inCar.auto = !G.manual; if (p.inCar.gear === 0) p.inCar.gear = 1; }
-    G.hud.toast(G.manual ? 'MANUAL GEARBOX' : 'AUTOMATIC GEARBOX', G.manual ? 'E shift up · Q shift down' : 'S reverses when stopped');
-  }
-  if (p.inCar && G.manual) {
+  if (p.inCar && !p.inCar.auto) { // each car comes with its own gearbox
     const why = I.pressed('KeyE') ? p.inCar.shiftUp() : I.pressed('KeyQ') ? p.inCar.shiftDown() : null;
     if (why === 'over') G.hud.toast('TOO FAST TO DOWNSHIFT', 'The engine would over-rev');
     else if (why === 'grind') G.hud.toast('*GRIND*', 'Stop before changing direction');
   }
 
+  G.rig.free = !!document.pointerLockElement;
+  const mouse = I.mouse(), look = G.combat.lookScale; G.rig.orbit(mouse.x * look, mouse.y * look);
+  
   const car = p.inCar;
   if (car) {
     car.setControls(I.any('KeyW', 'ArrowUp') ? 1 : 0, I.any('KeyS', 'ArrowDown') ? 1 : 0,
       (I.any('KeyA', 'ArrowLeft') ? 1 : 0) - (I.any('KeyD', 'ArrowRight') ? 1 : 0), I.down('Space'), dt);
   }
-  const world = { cars: G.cars, peds: G.peds.list, playerOnFoot: car ? null : p };
+  const onFoot = G.combat.officers.list.filter((o) => o.mode !== 'down'); // traffic brakes for officers too
+  const world = { cars: G.cars, peds: G.peds.list.concat(onFoot), playerOnFoot: car ? null : p };
   for (const ai of G.ais) ai.update(dt, world);
 
   for (const c of G.cars) c.impact = 0;
@@ -247,14 +294,17 @@ function updatePlay(dt) {
     for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
   }
   for (const c of G.cars) c.syncMesh(dt);
-  if (!car) p.update(dt, I, grid, G.cars);
+  if (!car) p.update(dt, I, grid, G.cars, G.rig);
 
   const P = G.playerPos();
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
+  G.hidden = G.hideouts.check(P);
   G.copInfo = G.police.update(dt, G, P);
+  G.combat.update(dt, P);
+  G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
-  for (const hit of hits) if (hit.car === car) report(45, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf));
+  for (const hit of hits) if (hit.car === car) { report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
   if (car && car.impact > 4) {
     const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15);
     G.missions.onImpact(car, s);
@@ -265,11 +315,15 @@ function updatePlay(dt) {
   }
 
   G.susp.update(dt, {
-    inCar: !!car, speed: P.speed, slip: car ? car.slip : 0,
+    inCar: !!car, slip: car ? car.slip : 0,
+    speed: P.x < -312 || P.z > 262 ? Math.min(P.speed, 20) : P.speed, // nobody minds speed out on the highway
     onSidewalk: !!(car && city.sidewalks.pointIn(car.x, car.z)),
     pedsNear, copsSeeing: G.copInfo.seeing, nearestCop: G.copInfo.nearest,
   });
-  if (G.copInfo.arrested) return arrested();
+  G.hideouts.cool(dt);
+  G.wanted.update(dt);
+  if (G.combat.health <= 0) return arrested('killed');
+  if (G.copInfo.arrested && !G.combat.armed) return arrested(); // no arrest while a gun is drawn
 
   // keep traffic and patrols around the player
   recycleT -= dt;
@@ -280,10 +334,14 @@ function updatePlay(dt) {
       const d = dist(a.car.x, a.car.z, P.x, P.z);
       const cop = G.police.cops.find((c) => c.car === a.car);
       if (d > (cop ? 240 : 170) && (!cop || cop.state === 'patrol')) G.removeAI(a.car);
+      else if (!cop && d > 55 && (a.stillT > 25 || a.car.health <= 0)) G.removeAI(a.car); // jammed or wrecked and out of sight
+    }
+    for (const c of G.cars.filter((c) => c.abandoned && c !== G.player.inCar && dist(c.x, c.z, P.x, P.z) > 200)) {
+      c.remove(scene); G.cars = G.cars.filter((o) => o !== c); // clear away dead drivers' cars
     }
     const civ = G.ais.filter((a) => a.car.traffic && !a.car.police).length;
-    if (civ < 32) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
-    if (G.police.cops.length < (G.missions.active?.floor ? 8 : 5)) spawnTraffic(P.x, P.z, 100, 220, true);
+    if (civ < G.gfx.traffic) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
+    if (G.police.cops.filter((c) => !c.car.army).length < Math.max(G.missions.active?.floor ? 4 : 2, [2, 2, 3, 4, 5, 6][G.wanted.level])) spawnTraffic(P.x, P.z, 100, 220, true);
   }
 
   // prompts
@@ -292,20 +350,26 @@ function updatePlay(dt) {
     if (near) G.hud.prompt('F', near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
   }
   G.missions.update(dt);
+  G.places.update(dt);
 
   G.hud.districtName = districtAt(P.x, P.z);
-  G.rig.update(dt, { x: P.x, z: P.z, heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0 }, grid);
+  G.rig.update(dt, {
+    x: P.x, z: P.z, heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
+    lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
+    scope: G.combat.scopeFov,
+  }, grid);
+  G.combat.shoot(dt, I);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
   G.hud.update(G, dt);
 }
 
 // ---------------------------------------------------------------- loop
 function startGame(fresh) {
-  if (fresh) { G.save = { done: 0, pesos: 0 }; writeSave(); }
-  G.susp.reset();
+  if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); writeSave(); }
+  G.susp.reset(); G.wanted.reset();
   G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
   for (let i = 0; i < 20; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 25, 160);
-  for (let i = 0; i < 5; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 100, 230, true);
+  for (let i = 0; i < 2; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 100, 230, true);
   setState('play');
   G.hud.toast('HAVANA · 1970', 'Find the gold star and press E to start', false);
 }
@@ -326,7 +390,8 @@ function advance(dt) {
       if (I.pressed('KeyN')) { G.sound.init(); startGame(true); }
       break;
     case 'play': updatePlay(dt); break;
-    case 'pause': if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
+    case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
+    case 'pause': G.gfx.menuKeys(I); if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
     case 'bigmap': if (I.pressed('KeyM') || I.pressed('Escape')) setState('play'); break;
     case 'brief':
       if (I.pressed('Enter')) { setState('play'); G.missions.begin(G.pendingMission); }
@@ -336,9 +401,9 @@ function advance(dt) {
     case 'ending': if (I.pressed('Enter')) setState('play'); break;
   }
   const P = G.playerPos();
-  sun.position.set(P.x - 90, 140, P.z + 70); sun.target.position.set(P.x, 0, P.z);
+  G.gfx.light(P);
   city.update(dt, camera);
-  renderer.render(scene, camera);
+  G.gfx.render(dt);
   Input.endFrame();
 }
 $('save-info').textContent = G.save.done ? `Saved game: operation ${G.save.done}/8 · $${G.save.pesos}` : '';

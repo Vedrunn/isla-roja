@@ -41,6 +41,31 @@ export class Sound {
     this.so.frequency.setTargetAtTime(700 + Math.sin(t * 4) * 220, t, 0.02);
     this.sir.gain.setTargetAtTime(sirenLevel * 0.05, t, 0.2);
   }
+  /** A bright two-note chime: a wanted star was added. */
+  ding() {
+    if (!this.ctx) return;
+    const C = this.ctx, t = C.currentTime;
+    for (const [freq, delay] of [[880, 0], [1320, 0.09]]) {
+      const o = C.createOscillator(), g = C.createGain(); o.type = 'triangle'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t + delay); g.gain.exponentialRampToValueAtTime(0.16, t + delay + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.35);
+      o.connect(g).connect(this.out); o.start(t + delay); o.stop(t + delay + 0.4);
+    }
+  }
+  /** A short tick when a shot lands; sharper for a headshot. */
+  tick(head) {
+    if (!this.ctx) return;
+    const C = this.ctx, t = C.currentTime, o = C.createOscillator(), g = C.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(head ? 2600 : 1500, t); o.frequency.exponentialRampToValueAtTime(head ? 1400 : 900, t + 0.05);
+    g.gain.setValueAtTime(head ? 0.12 : 0.07, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.08);
+  }
+  /** The dry click of an empty gun. */
+  click() {
+    if (!this.ctx) return;
+    const C = this.ctx, t = C.currentTime, o = C.createOscillator(), g = C.createGain();
+    o.type = 'square'; o.frequency.value = 420; g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.05);
+  }
   crash(strength) {
     if (!this.ctx) return;
     const C = this.ctx, s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();

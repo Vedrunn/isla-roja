@@ -1,0 +1,115 @@
+// What a bullet meets and what it does: heads, bodies, car windows and the drivers behind them.
+import { raycast } from './world.js';
+import { FAILS } from './missions.js';
+
+FAILS.courier = ['COURIER DOWN', 'You killed the man you were following.'];
+
+const HEAD_Y = 1.66;   // height of a standing head
+const HEAD_R = 0.17;
+const NECK_Y = 1.52;   // the body ends here, the head begins
+const LETHAL = 1000;
+
+/** Distance along a ray to an upright cylinder standing on the ground, or Infinity. */
+function cylinder(o, d, cx, cz, r, h, max) {
+  const ox = o.x - cx, oz = o.z - cz, a = d.x * d.x + d.z * d.z;
+  if (a < 1e-8) return Infinity;
+  const b = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b * b - a * c;
+  if (disc < 0) return Infinity;
+  const t = (-b - Math.sqrt(disc)) / a;
+  if (t < 0 || t > max) return Infinity;
+  const y = o.y + d.y * t;
+  return y >= 0 && y <= h ? t : Infinity;
+}
+function sphere(o, d, cx, cy, cz, r, max) {
+  const x = o.x - cx, y = o.y - cy, z = o.z - cz;
+  const b = x * d.x + y * d.y + z * d.z, c = x * x + y * y + z * z - r * r, disc = b * b - c;
+  if (disc < 0) return Infinity;
+  const t = -b - Math.sqrt(disc);
+  return t >= 0 && t <= max ? t : Infinity;
+}
+
+/** Where the head of a car's driver is, in the world. null if the car has no visible seat. */
+export function driverHead(car) {
+  const body = car.seat?.children[0];
+  if (!body) return null;
+  const x = body.position.x, z = body.position.z - 0.05, c = Math.cos(car.heading), s = Math.sin(car.heading);
+  return { x: car.x + x * c + z * s, y: body.position.y + 1.64 * body.scale.y, z: car.z - x * s + z * c };
+}
+
+/** First thing a ray meets. Returns { t, kind, target, head }. Windows do not stop bullets. */
+export function trace(g, officers, o, d, range) {
+  let t = range * raycast(g.grid, o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range);
+  if (d.y < 0) t = Math.min(t, Math.max(0, -o.y / d.y));
+  const hit = { t, kind: null, target: null, head: false };
+  const take = (k, kind, target, head = false) => { if (k < hit.t) Object.assign(hit, { t: k, kind, target, head }); };
+  const person = (kind, q) => {
+    take(sphere(o, d, q.x, HEAD_Y, q.z, HEAD_R, hit.t), kind, q, true);
+    take(cylinder(o, d, q.x, q.z, 0.36, NECK_Y, hit.t), kind, q);
+  };
+  for (const c of officers.list) if (c.mode !== 'down') person('officer', c);
+  for (const q of g.peds.list) if (q.b && !q.down) person('ped', q);
+  for (const h of g.response.helis) if (h.mode !== 'wreck') take(sphere(o, d, h.x, h.y, h.z, 4.2, hit.t), 'heli', h);
+  for (const car of g.cars) {
+    if (car === g.player.inCar || Math.abs(car.x - o.x) > range + 8 || Math.abs(car.z - o.z) > range + 8) continue;
+    const head = driverHead(car);
+    // metal reaches up to the window line; above it there is only glass
+    const belt = head ? head.y - 0.28 : car.spec.len > 7 ? 2.9 : 1.15;
+    if (head && car.driver && car.driver !== 'player') {
+      // only what shows above the doors can be hit
+      const exposed = (k) => (o.y + d.y * k >= belt - 0.03 ? k : Infinity);
+      take(exposed(sphere(o, d, head.x, head.y, head.z, 0.19, hit.t)), 'driver', car, true);
+      take(exposed(sphere(o, d, head.x, head.y - 0.36, head.z, 0.25, hit.t)), 'driver', car);
+    }
+    const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+    for (const off of car.spec.offs) take(cylinder(o, d, car.x + fx * off, car.z + fz * off, car.spec.r * 0.85, belt, hit.t), 'car', car);
+  }
+  return hit;
+}
+
+/** A driver dies: the car rolls to a stop and can be taken. */
+export function killDriver(g, car) {
+  const police = car.police;
+  if (g.missions.courier && car === g.missions.courier.car) g.missions.end(false, 'courier');
+  g.ais = g.ais.filter((a) => a.car !== car);
+  g.police.remove(car);
+  Object.assign(car, { driver: null, slumped: true, abandoned: true, traffic: false, siren: false, throttle: 0, brake: 0, steer: 0 });
+  const body = car.seat?.children[0];
+  if (body) body.rotation.x = 0.45; // slumped over the wheel
+  g.wanted.kill(car.army ? 'soldier' : police);
+}
+
+/** A pedestrian is hurt. Returns true if that killed them. */
+export function hurtPed(g, q, damage) {
+  q.hp = (q.hp ?? 100) - damage;
+  const dead = q.hp <= 0;
+  q.down = true; q.dead = dead; q.downT = dead ? 45 : 3;
+  if (dead) { g.wanted.kill(false); g.places.drop(q.x, q.z, 8); }
+  return dead;
+}
+
+/** Apply a bullet hit. */
+export function apply(g, combat, hit, damage) {
+  if (!hit.kind) return;
+  const t = hit.target, harm = hit.head ? LETHAL : damage;
+  combat.hitT = 0.12; combat.headshot = hit.head; g.sound.tick(hit.head);
+  if (hit.kind === 'officer') {
+    combat.wanted(55, t.soldier ? 'SHOT A SOLDIER' : 'SHOT A POLICE OFFICER');
+    g.wanted.addHeat(hit.head ? 1 : 0.5);
+    combat.officers.damage(t, harm);
+    if (t.mode === 'down') g.wanted.kill(t.soldier ? 'soldier' : true);
+  } else if (hit.kind === 'ped') {
+    combat.wanted(30, 'SHOT SOMEONE');
+    hurtPed(g, t, harm);
+  } else if (hit.kind === 'driver') {
+    combat.wanted(t.police || t.army ? 55 : 30, t.police ? 'SHOT A POLICE OFFICER' : t.army ? 'SHOT A SOLDIER' : 'SHOT A DRIVER');
+    t.driverHp = (t.driverHp ?? 100) - harm;
+    if (t.driverHp <= 0) killDriver(g, t);
+    else if (t.driver?.cruise) t.driver.cruise = 18; // wounded: floors it
+  } else if (hit.kind === 'heli') {
+    combat.wanted(55, 'SHOT AT A HELICOPTER');
+    g.response.hitHeli(t, damage);
+  } else {
+    t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
+    if (t.police || t.army) { combat.wanted(55, 'SHOT AT THE POLICE'); g.wanted.addHeat(0.15); }
+  }
+}

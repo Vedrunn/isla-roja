@@ -1,0 +1,424 @@
+// Animated people: one smooth skinned body on a 21-bone skeleton, dressed by colour, posed in code.
+// Bone names and rest positions follow the user's HumanoidRig_21Bones, so a model on that rig can replace the body.
+import * as THREE from 'three';
+
+// name, parent index, offset from the parent. The character faces +z; its left is +x.
+const RIG = [
+  ['Hips', -1, 0, 0.96, 0], ['Spine', 0, 0, 0.12, 0], ['Chest', 1, 0, 0.18, 0], ['Neck', 2, 0, 0.2, 0], ['Head', 3, 0, 0.08, 0.01],
+  ['LeftShoulder', 2, 0.1, 0.15, 0], ['LeftUpperArm', 5, 0.11, -0.02, 0], ['LeftForearm', 6, 0.03, -0.26, 0.02], ['LeftHand', 7, 0.02, -0.24, 0.03],
+  ['RightShoulder', 2, -0.1, 0.15, 0], ['RightUpperArm', 9, -0.11, -0.02, 0], ['RightForearm', 10, -0.03, -0.26, 0.02], ['RightHand', 11, -0.02, -0.24, 0.03],
+  ['LeftThigh', 0, 0.1, -0.03, 0], ['LeftShin', 13, 0.01, -0.43, 0.01], ['LeftFoot', 14, 0, -0.42, 0.01], ['LeftToeBase', 15, 0, -0.06, 0.12],
+  ['RightThigh', 0, -0.1, -0.03, 0], ['RightShin', 17, -0.01, -0.43, 0.01], ['RightFoot', 18, 0, -0.42, 0.01], ['RightToeBase', 19, 0, -0.06, 0.12],
+];
+const B = Object.fromEntries(RIG.map(([name], i) => [name, i]));
+
+// ---------------------------------------------------------------- wardrobe
+const BASE = { skin: '#c08a62', shirt: '#f2efe6', sleeves: 'short', pants: '#3a3a40', belt: '#2a1c14', shoes: '#241a14', hair: '#2b1b12', style: 'short', hat: null };
+const POLICE = { shirt: '#5a7296', sleeves: 'long', pants: '#1c2740', belt: '#101010', shoes: '#0e0e0e', hat: { type: 'police', color: '#1c2740', band: '#101010' }, police: true };
+export const LOOKS = {
+  calvin: { skin: '#c98e66', shirt: '#f6f2e6', pants: '#3b3b44', shoes: '#4a2e1c', hat: { type: 'straw', color: '#e6d3a0', band: '#5a3a24' }, pleats: true },
+  police0: { ...POLICE, skin: '#b98260' }, police1: { ...POLICE, skin: '#7a4c32', hair: '#15100c' }, police2: { ...POLICE, skin: '#dcae88', moustache: true },
+  civ0: { skin: '#8d5a3b', shirt: '#f2efe6', pants: '#596037', hair: '#15100c', pleats: true },
+  civ1: { skin: '#e0b48c', shirt: '#c8102e', skirt: '#c8102e', style: 'long', hair: '#3a2216', female: true, sleeves: 'short' },
+  civ2: { skin: '#c08a62', shirt: '#8aa7c4', pants: '#4a4038', hat: { type: 'straw', color: '#d9c48e', band: '#2a2a2a' }, moustache: true },
+  civ3: { skin: '#5c3a24', shirt: '#d9a441', skirt: '#2f6f6a', style: 'bun', hair: '#100c0a', female: true },
+  civ4: { skin: '#a8714c', shirt: '#3f8f8a', pants: '#2c2c34', hat: { type: 'beret', color: '#2a2a22' } },
+  civ5: { skin: '#e0b48c', shirt: '#e9e2cf', pants: '#7a6a52', hair: '#8a8a86', style: 'bald', sleeves: 'long' },
+  civ6: { skin: '#8d5a3b', shirt: '#e8a598', skirt: '#f2e6c9', style: 'long', hair: '#15100c', female: true, hat: { type: 'scarf', color: '#c8102e' } },
+  civ7: { skin: '#c08a62', shirt: '#596037', pants: '#3b3a2c', sleeves: 'long', hat: { type: 'cap', color: '#596037', band: '#3b3a2c' } },
+  civ8: { skin: '#a8714c', shirt: '#4a6fa0', pants: '#cfc3a4', hair: '#20140c' },
+  civ9: { skin: '#dcae88', shirt: '#f7d9d0', skirt: '#4a4a8a', style: 'bun', hair: '#6a4020', female: true },
+};
+export const CIVILIANS = Object.keys(LOOKS).filter((k) => k.startsWith('civ'));
+
+// ---------------------------------------------------------------- body builder
+const colors = new Map();
+const rgb = (hex) => { if (!colors.has(hex)) colors.set(hex, new THREE.Color(hex)); return colors.get(hex); };
+const shade = (hex, k) => '#' + rgb(hex).clone().multiplyScalar(k).getHexString();
+const one = (bone) => [[bone, 1]];
+const mix = (a, b, t) => [[a, 1 - t], [b, t]];
+
+class Builder {
+  constructor() { this.pos = []; this.col = []; this.si = []; this.sw = []; this.idx = []; }
+  vert(x, y, z, color, bones) {
+    this.pos.push(x, y, z);
+    const c = rgb(color); this.col.push(c.r, c.g, c.b);
+    for (let i = 0; i < 4; i++) { this.si.push(bones[i]?.[0] ?? 0); this.sw.push(bones[i]?.[1] ?? 0); }
+    return this.pos.length / 3 - 1;
+  }
+  /** Rings from bottom to top: [y, x, z, rx, rz, color, bones]. color and bones may be functions of (angle, x, z). */
+  tube(rings, seg = 10, caps = true) {
+    const rows = rings.map(([y, x, z, rx, rz, color, bones]) => Array.from({ length: seg }, (_, k) => {
+      const a = (k / seg) * Math.PI * 2, px = x + Math.sin(a) * rx, pz = z + Math.cos(a) * rz;
+      return this.vert(px, y, pz, typeof color === 'function' ? color(a, px, pz) : color, typeof bones === 'function' ? bones(a, px, pz) : bones);
+    }));
+    for (let i = 0; i + 1 < rows.length; i++) for (let k = 0; k < seg; k++) {
+      const a = rows[i][k], b = rows[i][(k + 1) % seg], c = rows[i + 1][(k + 1) % seg], d = rows[i + 1][k];
+      this.idx.push(a, b, c, a, c, d);
+    }
+    if (!caps) return;
+    for (const [i, up] of [[0, false], [rows.length - 1, true]]) {
+      const [y, x, z, , , color, bones] = rings[i];
+      const mid = this.vert(x, y, z, typeof color === 'function' ? color(0, x, z) : color, typeof bones === 'function' ? bones(0, x, z) : bones);
+      for (let k = 0; k < seg; k++) {
+        const a = rows[i][k], b = rows[i][(k + 1) % seg];
+        if (up) this.idx.push(mid, a, b); else this.idx.push(mid, b, a);
+      }
+    }
+  }
+  ball(x, y, z, rx, ry, rz, color, bones, seg = 8) {
+    this.tube([-0.95, -0.7, -0.25, 0.25, 0.7, 0.95].map((v) => {
+      const r = Math.sqrt(1 - v * v);
+      return [y + v * ry, x, z, rx * r, rz * r, color, bones];
+    }), seg);
+  }
+  box(x, y, z, w, h, d, color, bones) {
+    const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z), p = g.attributes.position, base = this.pos.length / 3;
+    for (let i = 0; i < p.count; i++) this.vert(p.getX(i), p.getY(i), p.getZ(i), color, bones);
+    for (const i of g.index.array) this.idx.push(base + i);
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.sw, 4));
+    g.setIndex(this.idx);
+    g.computeVertexNormals();
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.5);
+    return g;
+  }
+}
+
+function buildBody(look) {
+  const L = { ...BASE, ...look }, b = new Builder(), f = !!L.female;
+  const { Hips, Spine, Chest, Neck, Head } = B;
+
+  // torso
+  const waist = f ? 0.122 : 0.142, hip = f ? 0.172 : 0.165, shoulder = f ? 0.178 : 0.205;
+  const low = L.skirt || L.pants;
+  b.tube([
+    [0.86, 0, 0, 0.12, 0.085, low, one(Hips)],
+    [0.92, 0, 0, hip, 0.108, low, one(Hips)],
+    [0.975, 0, 0, waist + 0.012, 0.1, low, mix(Hips, Spine, 0.3)],
+    [0.977, 0, 0, waist + 0.015, 0.103, L.belt, mix(Hips, Spine, 0.3)],
+    [1.012, 0, 0, waist + 0.013, 0.102, L.belt, mix(Hips, Spine, 0.45)],
+    [1.014, 0, 0, waist + 0.007, 0.098, L.shirt, mix(Hips, Spine, 0.5)],
+    [1.09, 0, 0, waist, 0.095, L.shirt, one(Spine)],
+    [1.18, 0, 0.002, waist + 0.02, 0.105, L.shirt, mix(Spine, Chest, 0.5)],
+    [1.27, 0, f ? 0.012 : 0.004, shoulder - 0.018, f ? 0.128 : 0.12, L.shirt, one(Chest)],
+    [1.35, 0, 0.004, shoulder, 0.116, L.shirt, one(Chest)],
+    [1.41, 0, 0, shoulder - 0.014, 0.1, L.shirt, one(Chest)],
+    [1.45, 0, 0, 0.115, 0.074, L.shirt, one(Chest)],
+    [1.472, 0, 0.004, 0.062, 0.058, L.shirt, mix(Chest, Neck, 0.4)],
+  ], 12);
+  if (L.pleats) for (const x of [0.065, -0.065]) {
+    b.box(x, 1.13, 0.106, 0.012, 0.22, 0.012, shade(L.shirt, 0.82), one(Spine));
+    b.box(x, 1.29, 0.121, 0.012, 0.14, 0.012, shade(L.shirt, 0.82), one(Chest));
+  }
+  for (const side of [1, -1]) b.box(side * 0.038, 1.445, 0.07, 0.05, 0.022, 0.03, shade(L.shirt, 0.9), one(Chest)); // collar
+  if (L.police) {
+    b.box(0.085, 1.33, 0.121, 0.042, 0.052, 0.012, '#d9a441', one(Chest));   // badge
+    b.box(0, 0.995, 0.106, 0.05, 0.032, 0.012, '#c9a24f', one(Hips));        // buckle
+    b.box(-0.18, 0.91, 0.01, 0.05, 0.14, 0.085, '#14110e', one(Hips));       // holster
+    for (const side of [1, -1]) b.box(side * 0.14, 1.445, 0, 0.09, 0.016, 0.05, '#14213c', one(Chest));
+  }
+
+  // neck and head
+  b.tube([[1.43, 0, 0.004, 0.052, 0.052, L.skin, mix(Chest, Neck, 0.6)], [1.505, 0, 0.008, 0.047, 0.047, L.skin, one(Neck)], [1.56, 0, 0.012, 0.046, 0.046, L.skin, one(Head)]], 8, false);
+  const bald = L.style === 'bald';
+  const scalp = (y) => (a) => {
+    const back = Math.cos(a) < -0.1, side = Math.abs(Math.sin(a)) > 0.8;
+    if (bald) return back && y < 1.69 && y > 1.62 ? L.hair : L.skin;
+    return y >= 1.728 || (back && y >= 1.6) || (side && y >= 1.69) ? L.hair : L.skin;
+  };
+  b.tube([[1.535, 0.025, 0.045, 0.048], [1.556, 0.025, 0.068, 0.076], [1.585, 0.02, 0.082, 0.092], [1.62, 0.015, 0.092, 0.101], [1.66, 0.012, 0.096, 0.108],
+    [1.70, 0.008, 0.095, 0.107], [1.73, 0.006, 0.085, 0.098], [1.756, 0.004, 0.063, 0.075], [1.772, 0.003, 0.03, 0.038]]
+    .map(([y, z, rx, rz]) => [y, 0, z, rx, rz, scalp(y), one(Head)]), 12);
+  for (const side of [1, -1]) {
+    b.box(side * 0.034, 1.664, 0.116, 0.022, 0.011, 0.008, '#f4efe6', one(Head));   // eyes
+    b.box(side * 0.032, 1.664, 0.1205, 0.01, 0.01, 0.004, '#1a120c', one(Head));
+    b.box(side * 0.035, 1.684, 0.116, 0.034, 0.008, 0.01, shade(L.hair, 0.8), one(Head)); // brows
+    b.ball(side * 0.099, 1.645, 0.005, 0.012, 0.028, 0.019, shade(L.skin, 0.92), one(Head), 6); // ears
+  }
+  b.ball(0, 1.632, 0.119, 0.014, 0.022, 0.017, shade(L.skin, 0.95), one(Head), 6);   // nose
+  b.box(0, 1.592, 0.11, 0.036, 0.008, 0.008, f ? '#9a2f36' : shade(L.skin, 0.62), one(Head));
+  if (L.moustache) b.box(0, 1.607, 0.117, 0.056, 0.012, 0.01, shade(L.hair, 0.9), one(Head));
+  if (L.style === 'long') b.ball(0, 1.6, -0.055, 0.108, 0.17, 0.065, L.hair, mix(Head, Neck, 0.25), 10);
+  if (L.style === 'bun') b.ball(0, 1.7, -0.115, 0.055, 0.055, 0.05, L.hair, one(Head));
+
+  const hat = L.hat;
+  if (hat?.type === 'straw') b.tube([
+    [1.724, 0, 0.004, 0.178, 0.192, hat.color, one(Head)], [1.738, 0, 0.004, 0.182, 0.196, hat.color, one(Head)],
+    [1.739, 0, 0.004, 0.108, 0.12, hat.band, one(Head)], [1.762, 0, 0.003, 0.106, 0.118, hat.band, one(Head)],
+    [1.763, 0, 0.003, 0.105, 0.117, hat.color, one(Head)], [1.815, 0, 0, 0.092, 0.102, hat.color, one(Head)], [1.828, 0, 0, 0.06, 0.07, hat.color, one(Head)],
+  ], 14);
+  if (hat?.type === 'police' || hat?.type === 'cap') {
+    const flare = hat.type === 'police' ? 0.128 : 0.102;
+    b.tube([[1.72, 0, 0.006, 0.101, 0.114, hat.band, one(Head)], [1.746, 0, 0.006, 0.104, 0.117, hat.band, one(Head)],
+      [1.747, 0, 0.006, 0.105, 0.118, hat.color, one(Head)], [1.795, 0, 0.004, flare, flare + 0.008, hat.color, one(Head)], [1.812, 0, 0, flare - 0.02, flare - 0.012, hat.color, one(Head)]], 14);
+    b.box(0, 1.727, 0.137, 0.135, 0.012, 0.058, '#0d0d10', one(Head)); // peak
+    if (hat.type === 'police') b.box(0, 1.77, 0.128, 0.032, 0.036, 0.012, '#d9a441', one(Head));
+  }
+  if (hat?.type === 'beret') b.ball(0.018, 1.752, -0.004, 0.118, 0.042, 0.128, hat.color, one(Head), 12);
+  if (hat?.type === 'scarf') b.ball(0, 1.73, -0.018, 0.112, 0.062, 0.118, hat.color, one(Head), 12);
+
+  // arms and legs
+  for (const [side, Upper, Fore, Hand] of [[1, B.LeftUpperArm, B.LeftForearm, B.LeftHand], [-1, B.RightUpperArm, B.RightForearm, B.RightHand]]) {
+    const cut = L.sleeves === 'long' ? 0.9 : 1.225, cloth = (y) => (y >= cut ? L.shirt : L.skin);
+    const k = f ? 0.86 : 1;
+    const rings = [[0.89, 0.258, 0.048, 0.027, one(Fore)], [0.94, 0.255, 0.042, 0.032, one(Fore)], [1.02, 0.25, 0.034, 0.039, one(Fore)],
+      [1.10, 0.244, 0.025, 0.042, mix(Fore, Upper, 0.2)], [1.135, 0.241, 0.021, 0.042, mix(Fore, Upper, 0.5)], [1.17, 0.237, 0.018, 0.044, mix(Fore, Upper, 0.82)],
+      [1.223, 0.232, 0.013, 0.048, one(Upper)], [1.227, 0.231, 0.013, L.sleeves === 'long' ? 0.049 : 0.055, one(Upper)],
+      [1.34, 0.219, 0.003, 0.06, one(Upper)], [1.39, 0.206, 0, 0.064, mix(Upper, Chest, 0.3)], [1.432, 0.183, 0, 0.046, mix(Upper, Chest, 0.55)]];
+    b.tube(rings.map(([y, x, z, r, bones]) => [y, side * x, z, r * k, r * k, cloth(y + 0.001), bones]), 8);
+    b.ball(side * 0.263, 0.843, 0.056, 0.023 * k, 0.056, 0.037 * k, L.skin, one(Hand));
+    b.box(side * 0.245, 0.855, 0.088, 0.018, 0.05, 0.02, L.skin, one(Hand)); // thumb
+  }
+  for (const [side, Thigh, Shin, Foot, Toe] of [[1, B.LeftThigh, B.LeftShin, B.LeftFoot, B.LeftToeBase], [-1, B.RightThigh, B.RightShin, B.RightFoot, B.RightToeBase]]) {
+    const leg = L.skirt ? L.skin : L.pants, k = f ? 0.84 : 1;
+    b.tube([[0.085, 0.11, 0.02, 0.041, one(Shin)], [0.15, 0.11, 0.018, 0.045, one(Shin)], [0.29, 0.11, 0.01, 0.058, one(Shin)], [0.4, 0.11, 0.01, 0.054, one(Shin)],
+      [0.47, 0.11, 0.01, 0.056, mix(Shin, Thigh, 0.25)], [0.505, 0.11, 0.01, 0.058, mix(Shin, Thigh, 0.5)], [0.545, 0.109, 0.008, 0.062, mix(Shin, Thigh, 0.82)],
+      [0.68, 0.106, 0.004, 0.074, one(Thigh)], [0.82, 0.101, 0.002, 0.084, one(Thigh)], [0.925, 0.092, 0, 0.087, mix(Thigh, Hips, 0.4)], [0.99, 0.07, 0, 0.066, one(Hips)]]
+      .map(([y, x, z, r, bones]) => [y, side * x, z, r * k, r * k, leg, bones]), 9);
+    const toe = (a, x, z) => (z > 0.1 ? mix(Foot, Toe, 0.7) : one(Foot));
+    b.tube([[0.002, 0.052, 0.115, shade(L.shoes, 0.6)], [0.018, 0.055, 0.118, shade(L.shoes, 0.6)], [0.019, 0.054, 0.117, L.shoes], [0.048, 0.054, 0.108, L.shoes],
+      [0.072, 0.046, 0.08, L.shoes], [0.1, 0.044, 0.05, L.shoes]]
+      .map(([y, rx, rz, color], i) => [y, side * 0.11, [0.052, 0.052, 0.052, 0.048, 0.034, 0.022][i], rx * k, rz * k, color, toe]), 10);
+  }
+  if (L.skirt) {
+    const sway = (t) => (a, x) => [[Hips, 1 - t], [x >= 0 ? B.LeftThigh : B.RightThigh, t]];
+    b.tube([[0.56, 0, 0.004, 0.225, 0.17, L.skirt, sway(0.78)], [0.72, 0, 0.002, 0.205, 0.145, L.skirt, sway(0.62)], [0.86, 0, 0, 0.185, 0.122, L.skirt, sway(0.3)], [0.975, 0, 0, waist + 0.016, 0.106, L.skirt, one(Hips)]], 14, false);
+  }
+  return b.geometry();
+}
+
+const bodies = new Map();
+const body = (look) => { if (!bodies.has(look)) bodies.set(look, buildBody(LOOKS[look])); return bodies.get(look); };
+let skinMaterial = null;
+const material = () => (skinMaterial ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02, side: THREE.DoubleSide }));
+
+// ---------------------------------------------------------------- posing
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+/** Blend bone `i` of pose `p` towards rotation (x, y, z). */
+function to(p, i, x, y, z, t) { const r = p[i]; r[0] += (x - r[0]) * t; r[1] += (y - r[1]) * t; r[2] += (z - r[2]) * t; }
+
+/** Fill `p` (rotations per bone) from blend weights `w`; returns the height of the hips. */
+function compose(p, w, phase, time, s) {
+  for (const r of p) r[0] = r[1] = r[2] = 0;
+  const move = w.move, run = w.run, c = w.crouch;
+  let hips = 0.96;
+
+  // standing: breathing, arms easy at the sides
+  const breath = Math.sin(time * 1.7);
+  p[B.Chest][0] = breath * 0.016;
+  p[B.Head][1] = Math.sin(time * 0.37) * 0.12 * (1 - move) * (1 - w.aim);
+  for (const [side, U, F] of [[1, B.LeftUpperArm, B.LeftForearm], [-1, B.RightUpperArm, B.RightForearm]]) {
+    p[U][0] = breath * 0.012; p[U][2] = side * 0.05; p[F][0] = -0.14;
+  }
+
+  // walking blending into running
+  const swing = lerp(0.52, 0.92, run) * move * (1 - 0.3 * c), knee = lerp(1.05, 1.85, run) * move;
+  for (const [offset, T, S, F, U, A] of [[0, B.LeftThigh, B.LeftShin, B.LeftFoot, B.LeftUpperArm, B.LeftForearm], [Math.PI, B.RightThigh, B.RightShin, B.RightFoot, B.RightUpperArm, B.RightForearm]]) {
+    const a = phase + offset;
+    p[T][0] = -Math.sin(a) * swing - run * 0.12;
+    p[S][0] = Math.max(0, Math.cos(a)) * knee + (0.08 + run * 0.2) * move;
+    p[F][0] = -(p[T][0] + p[S][0]) * 0.45 + Math.max(0, -Math.sin(a)) * 0.25 * move;
+    p[U][0] += Math.sin(a) * lerp(0.42, 0.9, run) * move;
+    p[A][0] += (-0.18 - run * 1.15) * move + Math.min(0, Math.sin(a)) * 0.2 * move;
+  }
+  p[B.Spine][0] = move * 0.05 + run * 0.2;
+  p[B.Chest][1] = Math.sin(phase) * lerp(0.09, 0.16, run) * move;
+  p[B.Hips][1] = -p[B.Chest][1] * 0.6;
+  p[B.Head][0] = -run * 0.12;
+  hips += (Math.abs(Math.cos(phase)) - 0.65) * lerp(0.045, 0.09, run) * move - run * 0.03;
+
+  // crouching
+  if (c > 0.001) {
+    for (const [T, S, F] of [[B.LeftThigh, B.LeftShin, B.LeftFoot], [B.RightThigh, B.RightShin, B.RightFoot]]) {
+      p[T][0] = p[T][0] * (1 - 0.35 * c) - 1.05 * c; p[S][0] = p[S][0] * (1 - 0.4 * c) + 1.68 * c; p[F][0] -= 0.6 * c;
+    }
+    p[B.Spine][0] += 0.34 * c; p[B.Head][0] -= 0.28 * c; hips -= 0.29 * c;
+  }
+  // in the air
+  if (w.air > 0.001) {
+    const a = w.air;
+    to(p, B.LeftThigh, -0.95, 0, 0, a); to(p, B.LeftShin, 1.35, 0, 0, a); to(p, B.RightThigh, -0.2, 0, 0, a); to(p, B.RightShin, 0.85, 0, 0, a);
+    to(p, B.LeftUpperArm, -0.45, 0, 0.55, a); to(p, B.RightUpperArm, -0.45, 0, -0.55, a); to(p, B.LeftForearm, -0.6, 0, 0, a); to(p, B.RightForearm, -0.6, 0, 0, a);
+  }
+
+  // a long gun is carried across the body when not aiming
+  const lean = p[B.Spine][0];
+  if (w.long * w.hold > 0.001) {
+    const k = w.long * w.hold;
+    to(p, B.RightUpperArm, -0.28, 0.05, -0.1, k); to(p, B.RightForearm, -0.82, 0, 0, k); to(p, B.RightHand, 0, 0, 0, k);
+    to(p, B.LeftUpperArm, -0.5, -0.72, 0.05, k); to(p, B.LeftForearm, -0.75, 0, 0, k);
+  }
+  if (w.aim > 0.001) {
+    const k = w.aim, pitch = (s.pitch || 0) - lean * w.aim, long = w.long;
+    p[B.Chest][1] *= 1 - k;
+    to(p, B.RightUpperArm, lerp(-1.55, -0.78, long) + pitch, lerp(0.36, 0.08, long), 0, k);
+    to(p, B.RightForearm, lerp(0, -0.95, long), 0, 0, k);
+    to(p, B.RightHand, lerp(0, 0.15, long), 0, 0, k);
+    to(p, B.LeftUpperArm, lerp(-1.55, -1.1, long) + pitch, lerp(-0.38, -0.76, long), 0, k);
+    to(p, B.LeftForearm, lerp(0, -0.35, long), 0, 0, k);
+    p[B.Head][0] += (s.pitch || 0) * 0.6 * k;
+  }
+  if (w.reload > 0.001) {
+    const k = w.reload, work = Math.sin(time * 11) * 0.22;
+    to(p, B.RightUpperArm, -0.55, 0.15, 0, k); to(p, B.RightForearm, -1.15, 0, 0, k);
+    to(p, B.LeftUpperArm, -0.65 + work * 0.4, -0.75, 0, k); to(p, B.LeftForearm, -1.2 + work, 0, 0, k);
+    p[B.Head][0] += 0.25 * k;
+  }
+  if (s.punch > 0) {
+    const jab = Math.sin(Math.min(1, s.punch) * Math.PI);
+    to(p, B.RightUpperArm, lerp(-0.5, -1.55, jab), 0.2, -0.12, 1); to(p, B.RightForearm, lerp(-1.9, -0.05, jab), 0, 0, 1);
+    to(p, B.LeftUpperArm, -0.75, -0.35, 0.1, 0.9); to(p, B.LeftForearm, -1.85, 0, 0, 0.9);
+    p[B.Chest][1] = 0.42 * jab; p[B.Spine][0] += 0.1 * jab;
+  }
+  if (s.recoil > 0) { p[B.RightUpperArm][0] -= 0.2 * s.recoil; p[B.LeftUpperArm][0] -= 0.14 * s.recoil; p[B.Chest][0] -= 0.06 * s.recoil; }
+
+  // knocked down: limbs go slack (the body itself is tipped over by the caller)
+  if (w.down > 0.001) {
+    const k = w.down;
+    to(p, B.LeftUpperArm, -0.2, 0, 1.15, k); to(p, B.RightUpperArm, 0.15, 0, -0.8, k); to(p, B.LeftForearm, -0.4, 0, 0, k); to(p, B.RightForearm, -0.9, 0, 0, k);
+    to(p, B.LeftThigh, -0.1, 0, 0.18, k); to(p, B.RightThigh, -0.45, 0, -0.14, k); to(p, B.LeftShin, 0.15, 0, 0, k); to(p, B.RightShin, 0.7, 0, 0, k);
+    to(p, B.Spine, 0, 0, 0, k); to(p, B.Head, -0.15, 0.5, 0, k); hips = lerp(hips, 0.96, k);
+  }
+  return hips;
+}
+
+function skeleton() {
+  const bones = RIG.map(([name, , x, y, z]) => { const bone = new THREE.Bone(); bone.name = name; bone.position.set(x, y, z); bone.rotation.order = 'YXZ'; return bone; });
+  RIG.forEach(([, parent], i) => { if (parent >= 0) bones[parent].add(bones[i]); });
+  return bones;
+}
+const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0 });
+
+/** A person to place in the scene: move `group`, then call update() with what they are doing. */
+export function createHuman(look = 'calvin') {
+  const group = new THREE.Group(), list = skeleton();
+  const mesh = new THREE.SkinnedMesh(body(look), material());
+  mesh.add(list[0]);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(list));
+  mesh.castShadow = true;
+  mesh.boundingSphere = mesh.geometry.boundingSphere.clone();
+  group.add(mesh);
+  const w = blank(), pose = list.map(() => [0, 0, 0]);
+  const human = {
+    group, mesh, look, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
+    phase: Math.random() * 6.28, time: Math.random() * 20,
+    /** s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, punch 0-1, reload, recoil 0-1, down } */
+    update(dt, s = {}) {
+      const speed = s.speed || 0, v = Math.abs(speed);
+      const ease = (key, target, rate) => { w[key] += (target - w[key]) * (1 - Math.exp(-rate * dt)); };
+      ease('move', clamp01(v / 1.1), 10); ease('run', clamp01((v - 2.9) / 2.2), 8);
+      ease('crouch', s.crouch || 0, 16); ease('air', s.air ? 1 : 0, 16);
+      ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18);
+      ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7);
+      // longer strides when running, so the feet keep pace with the ground
+      this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);
+      this.time += dt;
+      const hips = compose(pose, w, this.phase, this.time, s);
+      list[0].position.y = hips;
+      for (let i = 0; i < list.length; i++) list[i].rotation.set(pose[i][0], pose[i][1], pose[i][2]);
+      const fall = w.down * w.down * (3 - 2 * w.down);
+      mesh.rotation.x = (-Math.PI / 2) * fall; mesh.position.y = 0.15 * fall;
+    },
+  };
+  human.update(0);
+  return human;
+}
+
+// ---------------------------------------------------------------- frozen poses (far crowds, drivers)
+const frozen = new Map();
+/** A plain (unskinned) copy of a look in one pose, for things that never move their limbs. */
+function bake(look, name, rotations) {
+  const key = `${look}:${name}`;
+  if (frozen.has(key)) return frozen.get(key);
+  const list = skeleton(), root = new THREE.Group(); root.add(list[0]); root.updateMatrixWorld(true);
+  const inverse = list.map((bone) => bone.matrixWorld.clone().invert());
+  for (const [bone, [x, y, z]] of Object.entries(rotations)) list[B[bone]].rotation.set(x, y, z);
+  root.updateMatrixWorld(true);
+  const matrices = list.map((bone, i) => bone.matrixWorld.clone().multiply(inverse[i]));
+  const source = body(look), geo = new THREE.BufferGeometry();
+  const P = source.attributes.position, I = source.attributes.skinIndex, W = source.attributes.skinWeight;
+  const out = new Float32Array(P.count * 3), v = new THREE.Vector3(), sum = new THREE.Vector3(), t = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i); sum.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) {
+      const weight = W.getComponent(i, k);
+      if (weight) sum.addScaledVector(t.copy(v).applyMatrix4(matrices[I.getComponent(i, k)]), weight);
+    }
+    sum.toArray(out, i * 3);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  geo.setAttribute('color', source.attributes.color);
+  geo.setIndex(source.index);
+  geo.computeVertexNormals();
+  frozen.set(key, geo);
+  return geo;
+}
+const STAND = { LeftUpperArm: [0, 0, 0.06], RightUpperArm: [0, 0, -0.06], LeftForearm: [-0.14, 0, 0], RightForearm: [-0.14, 0, 0] };
+const SEATED = {
+  LeftThigh: [-1.45, 0, 0.05], RightThigh: [-1.45, 0, -0.05], LeftShin: [0.75, 0, 0], RightShin: [0.75, 0, 0], Spine: [-0.07, 0, 0],
+  LeftUpperArm: [-0.85, -0.12, 0.08], RightUpperArm: [-0.85, 0.12, -0.08], LeftForearm: [-0.55, 0, 0], RightForearm: [-0.55, 0, 0],
+};
+
+/** Swap a car's box-built driver for a seated person. `seat` keeps its dress(isPlayer) hook. */
+export function seatDriver(seat) {
+  const torso = seat.children[0]?.position;
+  if (!torso) return;
+  const at = torso.clone();
+  seat.clear();
+  const men = CIVILIANS.filter((k) => !LOOKS[k].female);
+  const other = men[(Math.random() * men.length) | 0];
+  const mesh = new THREE.Mesh(bake(other, 'seat', SEATED), material());
+  const k = 0.95;
+  mesh.scale.setScalar(k);
+  mesh.position.set(at.x, at.y - 0.25 - 0.96 * k, at.z);
+  seat.add(mesh);
+  seat.userData.dress = (isPlayer) => { mesh.geometry = bake(isPlayer ? 'calvin' : other, 'seat', SEATED); };
+}
+
+/** Pedestrians: nearby ones are fully animated, distant ones are cheap standing copies. */
+export class Crowd {
+  constructor(scene, count) {
+    this.scene = scene; this.near = []; this.last = [];
+    this.dummy = new THREE.Object3D();
+    this.far = CIVILIANS.map((look) => {
+      const m = new THREE.InstancedMesh(bake(look, 'stand', STAND), material(), Math.ceil(count / CIVILIANS.length));
+      m.frustumCulled = false; m.count = 0; scene.add(m); return m;
+    });
+  }
+  update(list, dt, px, pz) {
+    const d = this.dummy;
+    for (const m of this.far) m.count = 0;
+    list.forEach((q, i) => {
+      const variant = i % CIVILIANS.length, away = q.b ? Math.hypot(q.x - px, q.z - pz) : Infinity;
+      let h = this.near[i];
+      // how fast they are really moving, ignoring jumps from respawning
+      const was = this.last[i] || (this.last[i] = { x: q.x, z: q.z, speed: 0 });
+      const step = Math.hypot(q.x - was.x, q.z - was.z);
+      if (dt > 0) was.speed += ((step < 1.5 ? Math.min(5.5, step / dt) : 0) - was.speed) * (1 - Math.exp(-8 * dt));
+      was.x = q.x; was.z = q.z;
+      if (away < 48) {
+        if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant]); this.scene.add(h.group); }
+        h.group.visible = true;
+        h.group.position.set(q.x, 0, q.z); h.group.rotation.y = q.heading;
+        h.mesh.castShadow = away < 32;
+        h.update(dt, { speed: q.down ? 0 : was.speed, down: q.down });
+        return;
+      }
+      if (h) h.group.visible = false;
+      if (away > 150) return;
+      const m = this.far[variant];
+      if (q.down) { d.position.set(q.x, 0.15, q.z); d.rotation.set(-Math.PI / 2, q.heading, 0, 'YXZ'); }
+      else { d.position.set(q.x, Math.abs(Math.sin(q.phase)) * 0.04, q.z); d.rotation.set(0, q.heading, 0); }
+      d.updateMatrix(); m.setMatrixAt(m.count++, d.matrix);
+    });
+    for (const m of this.far) m.instanceMatrix.needsUpdate = true;
+  }
+}

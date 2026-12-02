@@ -1,0 +1,303 @@
+// The state's answer to a shootout. Three stars bring a helicopter, four bring the army (soldiers, trucks, a gunship),
+// five bring tanks and a second gunship. Also: wrecks smoke, and explosions hurt whatever is near them.
+import * as THREE from 'three';
+import { raycast } from './world.js';
+import { hurtPed } from './ballistics.js';
+import { clamp, dist, angleWrap } from './util.js';
+
+const HELI_HP = 260, GUNSHIP_HP = 380; // a few magazines bring one down
+const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
+const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks]
+  4: [2, 1, 0], 5: [3, 2, 2],
+};
+
+const mats = {};
+const M = (color, o = {}) => { const k = color + JSON.stringify(o); return (mats[k] ??= new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.2, ...o })); };
+
+/** A helicopter: white and blue for the police, olive drab for the army. */
+function buildHeli(army) {
+  const g = new THREE.Group();
+  const body = army ? '#4a5a2c' : '#f1efe8', trim = army ? '#394622' : '#1f4f9a', dark = '#1c1f22';
+  const glass = M('#1b2a33', { roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.85 });
+  const put = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+  put(new THREE.SphereGeometry(1, 16, 12).scale(1.35, 1.3, 3.0), M(body), 0, 0, 0);
+  put(new THREE.SphereGeometry(1, 12, 10).scale(1.2, 1.0, 1.55), glass, 0, 0.28, 1.85);
+  put(new THREE.BoxGeometry(1.5, 0.45, 2.6), M(trim), 0, -0.7, 0);
+  put(new THREE.CylinderGeometry(0.2, 0.42, 5.6, 8).rotateX(Math.PI / 2), M(body), 0, 0.35, -5.0);
+  put(new THREE.BoxGeometry(0.12, 1.7, 1.3), M(trim), 0, 1.05, -7.5);
+  const tail = new THREE.Group(); tail.position.set(0.3, 1.15, -7.55); g.add(tail);
+  for (const r of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.7, 0.14), M(dark)); b.rotation.x = r; tail.add(b); }
+  put(new THREE.CylinderGeometry(0.12, 0.12, 0.7, 8), M(dark), 0, 1.5, 0);
+  const rotor = new THREE.Group(); rotor.position.y = 1.9; g.add(rotor);
+  for (const r of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.05, 0.3), M(dark)); b.rotation.y = r; rotor.add(b); }
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(4.9, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#111', transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide }));
+  disc.position.y = 1.92; g.add(disc);
+  for (const x of [1.05, -1.05]) {
+    put(new THREE.BoxGeometry(0.08, 0.08, 3.8), M(dark), x, -1.5, 0.2);
+    for (const z of [-0.8, 1.2]) put(new THREE.BoxGeometry(0.06, 0.85, 0.06), M(dark), x * 0.95, -1.1, z);
+    if (army) put(new THREE.BoxGeometry(0.28, 0.28, 1.5), M(dark), x * 1.15, -0.45, 1.1);
+  }
+  g.traverse((o) => { o.frustumCulled = false; });
+  return { group: g, rotor, tail };
+}
+
+export class Response {
+  constructor(g) {
+    this.g = g; this.helis = []; this.effects = []; this.shells = []; this.seeing = 0;
+    this.heliT = 6; this.armyT = 3; this.soldierT = 4; this.smokeT = 0;
+    this.shadow = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.32, depthWrite: false });
+    this.puffGeo = new THREE.SphereGeometry(1, 8, 6);
+    this.flashGeo = new THREE.SphereGeometry(1, 12, 10);
+  }
+
+  reset() {
+    for (const h of this.helis) this.g.scene.remove(h.group, h.blob);
+    this.helis = []; this.shells = [];
+    for (const e of this.effects) this.g.scene.remove(e.mesh);
+    this.effects = []; this.heliT = 6; this.armyT = 3; this.soldierT = 4;
+    for (const cop of [...this.g.police.cops]) if (cop.car.army) this.g.removeAI(cop.car);
+    this.sound(0);
+  }
+
+  // ---------------------------------------------------------------- effects
+  puff(x, y, z, color = '#2b2b2b', size = 1.2, life = 2.4, rise = 2.2) {
+    if (this.effects.length > 110) return;
+    const m = new THREE.Mesh(this.puffGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
+    m.position.set(x, y, z); m.scale.setScalar(size); this.g.scene.add(m);
+    this.effects.push({ mesh: m, t: 0, life, rise, size, kind: 'puff' });
+  }
+  flash(x, y, z, size) {
+    const m = new THREE.Mesh(this.flashGeo, new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: 0.95, depthWrite: false }));
+    m.position.set(x, y, z); this.g.scene.add(m);
+    this.effects.push({ mesh: m, t: 0, life: 0.55, rise: 0.5, size, kind: 'flash' });
+  }
+
+  /** Blast at (x, z): hurts the player, cars, bystanders and officers within `radius`. */
+  explode(x, y, z, radius, damage) {
+    const g = this.g, P = g.playerPos();
+    this.flash(x, y + 1, z, radius * 0.55);
+    for (let i = 0; i < 6; i++) this.puff(x + (Math.random() - 0.5) * radius * 0.5, y + 0.5 + Math.random() * 2, z + (Math.random() - 0.5) * radius * 0.5, '#2a2623', radius * 0.3 + Math.random(), 3.2, 3);
+    g.combat.bang(240, clamp(1 - dist(x, z, P.x, P.z) / 260, 0, 1));
+    g.rig.shake = Math.max(g.rig.shake, clamp(1 - dist(x, z, P.x, P.z) / 60, 0, 1));
+    const d = dist(x, z, P.x, P.z);
+    if (d < radius) {
+      const k = 1 - d / radius, car = g.player.inCar;
+      if (car) { car.health = Math.max(0, car.health - (damage * 0.75 * k) / Math.sqrt(car.mass)); g.combat.hurt(damage * 0.3 * k); }
+      else g.combat.hurt(damage * k);
+    }
+    for (const c of g.cars) {
+      const dc = dist(x, z, c.x, c.z); if (dc > radius || c === g.player.inCar) continue;
+      c.health = Math.max(0, c.health - (damage * (1 - dc / radius)) / Math.sqrt(c.mass));
+      const k = (1 - dc / radius) * 6 / Math.sqrt(c.mass), nx = (c.x - x) / (dc || 1), nz = (c.z - z) / (dc || 1);
+      c.vx += nx * k * 4; c.vz += nz * k * 4;
+    }
+    for (const p of g.peds.list) if (p.b && !p.down && dist(x, z, p.x, p.z) < radius * 0.8) hurtPed(g, p, 200);
+    for (const o of g.combat.officers.list) if (o.mode !== 'down' && dist(x, z, o.x, o.z) < radius * 0.8) {
+      g.combat.officers.damage(o, damage * 1.5);
+      if (o.mode === 'down') g.wanted.kill(o.soldier ? 'soldier' : true);
+    }
+  }
+
+  // ---------------------------------------------------------------- helicopters
+  spawnHeli(army, slot) {
+    const P = this.g.playerPos(), a = Math.random() * Math.PI * 2, built = buildHeli(army);
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(5.5, 16).rotateX(-Math.PI / 2), this.shadow); blob.position.y = 0.06;
+    const h = {
+      ...built, blob, army, slot, mode: 'arrive', hp: army ? GUNSHIP_HP : HELI_HP, x: P.x + Math.cos(a) * 330, z: P.z + Math.sin(a) * 330, y: 52,
+      vx: 0, vy: 0, vz: 0, heading: 0, pitch: 0, roll: 0, theta: a, dir: slot % 2 ? -1 : 1, fireT: 3 + Math.random() * 2, burst: 0, t: 0, spin: 0, seesT: 0,
+    };
+    this.g.scene.add(h.group, blob);
+    this.helis.push(h);
+    this.g.hud.toast(army ? 'ARMY GUNSHIP' : 'POLICE HELICOPTER', 'Get under cover, or shoot it down', true);
+  }
+
+  hitHeli(h, damage) {
+    if (h.mode === 'wreck' || h.mode === 'gone') return;
+    h.hp -= damage * 1.4; // helicopters are not armoured
+    if (h.hp <= 0) {
+      h.mode = 'wreck'; h.spin = 3 + Math.random() * 3; h.vy = 0;
+      this.g.wanted.addHeat(5); this.g.hud.toast('HELICOPTER DOWN', '', true);
+      this.g.sound.ding();
+    }
+  }
+
+  updateHeli(h, dt, P, level) {
+    const g = this.g;
+    h.t += dt;
+    if (h.hp < (h.army ? GUNSHIP_HP : HELI_HP) * 0.45 && h.mode !== 'wreck' && Math.random() < dt * 8) this.puff(h.x, h.y, h.z - 1, '#2a2623', 1.2, 1.6, 2); // trailing smoke when badly hit
+    h.rotor.rotation.y += dt * (h.mode === 'wreck' ? 14 : 42); h.tail.rotation.x += dt * 50;
+    if (h.mode === 'wreck') {
+      h.vy -= 14 * dt; h.y += h.vy * dt; h.x += h.vx * dt * 0.3; h.z += h.vz * dt * 0.3; h.heading += h.spin * dt;
+      this.puff(h.x, h.y, h.z, '#1c1a18', 1.8, 2.4, 3);
+      if (h.y <= 1.4) { this.explode(h.x, 0, h.z, 15, 95); h.mode = 'gone'; }
+    } else {
+      const want = h.army ? level >= 4 : level >= 3;
+      if (h.mode !== 'leave' && !want) { h.mode = 'leave'; h.t = 0; }
+      const arriving = h.mode === 'arrive' && dist(h.x, h.z, P.x, P.z) > 90;
+      if (h.mode === 'arrive' && !arriving) h.mode = 'hunt';
+      let gx, gy, gz, k = 2.1, vmax = 44;
+      if (h.mode === 'leave') { const away = Math.atan2(h.x - P.x, h.z - P.z); gx = h.x + Math.sin(away) * 200; gz = h.z + Math.cos(away) * 200; gy = 95; vmax = 36; if (h.t > 22) h.mode = 'gone'; }
+      else if (h.mode === 'arrive') { gx = P.x; gz = P.z; gy = 38; vmax = 52; }
+      else {
+        // circle the player, keeping a little ahead of a moving target
+        const R = 34 + h.slot * 10 - (level >= 5 ? 6 : 0);
+        h.theta += (h.dir * 0.55 * dt) * (30 / R);
+        gx = P.x + P.vF * Math.sin(P.heading) * 1.1 + Math.cos(h.theta) * R; gz = P.z + P.vF * Math.cos(P.heading) * 1.1 + Math.sin(h.theta) * R;
+        gy = 22 + h.slot * 4 + Math.sin(h.t * 0.7) * 2; // low enough to shoot at
+      }
+      const ax = (gx - h.x) * k - h.vx * 2.4, ay = (gy - h.y) * 1.6 - h.vy * 2.2, az = (gz - h.z) * k - h.vz * 2.4;
+      h.vx += ax * dt; h.vy += ay * dt; h.vz += az * dt;
+      const sp = Math.hypot(h.vx, h.vz); if (sp > vmax) { h.vx *= vmax / sp; h.vz *= vmax / sp; }
+      h.x += h.vx * dt; h.y += h.vy * dt; h.z += h.vz * dt;
+      const face = h.mode === 'leave' || h.mode === 'arrive' ? Math.atan2(h.vx, h.vz) : Math.atan2(P.x - h.x, P.z - h.z);
+      h.heading += angleWrap(face - h.heading) * (1 - Math.exp(-2.5 * dt));
+      h.pitch += (clamp(sp * 0.012, 0, 0.3) - h.pitch) * Math.min(1, dt * 3);
+      h.roll += (clamp(-(ax * Math.cos(h.heading) - az * Math.sin(h.heading)) * 0.02, -0.4, 0.4) - h.roll) * Math.min(1, dt * 3);
+
+      // the crew look for you, and fire when they have a clear shot
+      const d = dist(h.x, h.z, P.x, P.z);
+      const clear = h.mode === 'hunt' && !g.hidden && d < 125 && raycast(g.grid, h.x, h.y - 1, h.z, P.x, 1.2, P.z) >= 0.97;
+      if (clear) {
+        this.seeing++; h.seesT = 0;
+        h.fireT -= dt;
+        if (h.fireT <= 0 && g.combat.health > 0) {
+          h.burst++;
+          const size = h.army ? 6 : 5;
+          if (h.burst >= size) { h.burst = 0; h.fireT = h.army ? 2.4 + Math.random() : 3.6 + Math.random() * 1.5; } else h.fireT = 0.085;
+          this.fireHeli(h, P, d);
+        }
+      } else h.seesT += dt;
+    }
+    h.group.position.set(h.x, h.y, h.z);
+    h.group.rotation.set(h.mode === 'wreck' ? 0.3 : h.pitch, h.heading, h.mode === 'wreck' ? 0.4 : h.roll, 'YXZ');
+    h.blob.position.set(h.x, 0.06, h.z); h.blob.scale.setScalar(clamp(1 - h.y / 120, 0.4, 1));
+  }
+
+  fireHeli(h, P, d) {
+    const g = this.g, car = g.player.inCar, spread = 1 + d * 0.04;
+    const fx = Math.sin(h.heading), fz = Math.cos(h.heading);
+    const from = new THREE.Vector3(h.x + fx * 3 + (h.army ? Math.cos(h.heading) * 1.3 * (h.burst % 2 ? 1 : -1) : 0), h.y - 0.9, h.z + fz * 3);
+    const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * spread * 2, 1.0 + Math.random() * 0.5, P.z + (Math.random() - 0.5) * spread * 2);
+    g.combat.tracer(from, to);
+    g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140));
+    let chance = h.army ? 0.13 : 0.08;
+    if (car && car.speed > 12) chance *= 0.7;
+    if (g.player.crouching) chance *= 0.6;
+    if (Math.random() > chance) return;
+    if (car) { car.health = Math.max(0, car.health - (h.army ? 0.9 : 0.6) / Math.sqrt(car.mass)); g.combat.hurt(h.army ? 2.5 : 1.8); }
+    else g.combat.hurt(h.army ? 3.5 : 2.5);
+  }
+
+  // ---------------------------------------------------------------- the army on the ground
+  spawnArmy(kind) {
+    const g = this.g, P = g.playerPos(), e = g.randomEdgeNear(P.x, P.z, 110, 230);
+    if (!e) return;
+    const jeep = kind === 'jeep';
+    const { car, ai } = g.spawnAI({ model: ARMY[kind], colors: jeep ? ['#4a5a2c', '#4a5a2c'] : null, cruise: 18, from: e[0], to: e[1] });
+    car.traffic = true; car.army = true; car.armyKind = kind;
+    if (kind === 'tank') car.tank = { aim: car.heading, reload: 3 + Math.random() * 2 };
+    g.police.add(car, ai);
+  }
+
+  updateTank(car, cop, dt, P) {
+    const g = this.g, t = car.tank, d = dist(car.x, car.z, P.x, P.z);
+    const turret = car.body.userData.turret;
+    const want = Math.atan2(P.x - car.x, P.z - car.z);
+    t.aim += angleWrap(want - t.aim) * (1 - Math.exp(-2.2 * dt));
+    if (turret) turret.rotation.y = t.aim - car.heading;
+    t.reload -= dt;
+    if (t.reload > 0 || car.health <= 0 || cop.state !== 'pursue' || d > 100 || d < 8 || g.hidden || g.combat.health <= 0) return;
+    if (raycast(g.grid, car.x, 2.2, car.z, P.x, 1.2, P.z) < 0.97) return;
+    t.reload = g.wanted.level >= 5 ? 4.2 : 6;
+    const from = new THREE.Vector3(car.x + Math.sin(t.aim) * 3.5, 2.1, car.z + Math.cos(t.aim) * 3.5), err = 2 + d * 0.05;
+    const hx = P.x + P.vF * Math.sin(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2, hz = P.z + P.vF * Math.cos(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2;
+    g.combat.tracer(from, new THREE.Vector3(hx, 1, hz));
+    g.combat.bang(220, 1);
+    this.puff(from.x, from.y, from.z, '#bdb6a8', 1.6, 1.2, 0.8);
+    this.shells.push({ t: 0.35 + d / 260, x: hx, z: hz });
+  }
+
+  // ---------------------------------------------------------------- sound
+  sound(volume) {
+    const S = this.g.sound; if (!S.ctx) return;
+    if (!this.rotor) {
+      const C = S.ctx, src = C.createBufferSource(), lp = C.createBiquadFilter(), am = C.createGain(), lfo = C.createOscillator(), lg = C.createGain(), out = C.createGain();
+      src.buffer = S.noise; src.loop = true; lp.type = 'lowpass'; lp.frequency.value = 260;
+      am.gain.value = 0.55; lfo.frequency.value = 15; lg.gain.value = 0.5; out.gain.value = 0;
+      lfo.connect(lg).connect(am.gain); src.connect(lp).connect(am).connect(out).connect(S.out); src.start(); lfo.start();
+      this.rotor = out;
+    }
+    this.rotor.gain.setTargetAtTime(volume, S.ctx.currentTime, 0.2);
+  }
+
+  // ---------------------------------------------------------------- per frame
+  update(dt, P) {
+    const g = this.g, level = g.wanted.level;
+    this.seeing = 0;
+
+    // helicopters
+    const target = g.wanted.helicopters;
+    const live = this.helis.filter((h) => h.mode !== 'leave' && h.mode !== 'wreck' && h.mode !== 'gone');
+    this.heliT -= dt;
+    if (live.length < target && this.heliT <= 0) {
+      const slot = [0, 1, 2].find((s) => !live.some((h) => h.slot === s));
+      this.spawnHeli(slot > 0 || level >= 4, slot ?? 0);
+      this.heliT = level >= 4 ? 9 : 16;
+    }
+    if (!target && !this.helis.length) this.heliT = 6;
+    let nearest = Infinity;
+    for (const h of this.helis) { this.updateHeli(h, dt, P, level); nearest = Math.min(nearest, dist(h.x, h.z, P.x, P.z)); }
+    for (const h of this.helis) if (h.mode === 'gone') { g.scene.remove(h.group, h.blob); }
+    this.helis = this.helis.filter((h) => h.mode !== 'gone');
+    this.sound(this.helis.length ? clamp(1 - nearest / 220, 0, 1) * 0.7 : 0);
+
+    // army vehicles and soldiers
+    const want = WANT[level];
+    if (want) {
+      this.armyT -= dt;
+      if (this.armyT <= 0) {
+        this.armyT = level >= 5 ? 3 : 5;
+        const have = (kind) => g.police.cops.filter((c) => c.car.armyKind === kind && c.car.health > 0).length;
+        for (const [i, kind] of ['truck', 'jeep', 'tank'].entries()) if (have(kind) < want[i]) { this.spawnArmy(kind); break; }
+      }
+      this.soldierT -= dt;
+      if (this.soldierT <= 0 && g.combat.officers.alert) { this.soldierT = level >= 5 ? 2.5 : 6; g.combat.officers.spawnBackup(P, true); }
+    } else {
+      for (const cop of [...g.police.cops]) { // the army pulls out
+        if (cop.car.army && dist(cop.car.x, cop.car.z, P.x, P.z) > 100) g.removeAI(cop.car);
+      }
+    }
+    for (const cop of g.police.cops) if (cop.car.tank) this.updateTank(cop.car, cop, dt, P);
+
+    // shells in flight
+    for (const s of this.shells) { s.t -= dt; if (s.t <= 0) { this.explode(s.x, 0, s.z, 8, 70); s.done = true; } }
+    this.shells = this.shells.filter((s) => !s.done);
+
+    // wrecks smoke
+    this.smokeT -= dt;
+    if (this.smokeT <= 0) {
+      this.smokeT = 0.3;
+      let n = 0;
+      for (const c of g.cars) {
+        if (c.health > 0) continue;
+        // a wreck burns for nine seconds, then blows up: get out of it
+        if (!c.burned && Math.abs(c.x - P.x) < 120 && Math.abs(c.z - P.z) < 120) {
+          c.burnT = (c.burnT || 0) + 0.3;
+          if (c === g.player.inCar && !c.warned) { c.warned = true; g.hud.toast('CAR ON FIRE', 'Get out before it blows up (F)', true); }
+          if (c.burnT > 9) { c.burned = true; this.explode(c.x, 0, c.z, 7, 60); }
+        }
+        if (n > 6 || Math.abs(c.x - P.x) > 70 || Math.abs(c.z - P.z) > 70) continue;
+        n++; this.puff(c.x + (Math.random() - 0.5) * 0.8, 1.2, c.z + (Math.random() - 0.5) * 0.8, !c.burned && Math.random() < 0.4 ? '#ff7a1a' : '#37322d', 0.7 + Math.random() * 0.5, 2.2, 1.6);
+      }
+    }
+
+    for (const e of this.effects) {
+      e.t += dt; const k = e.t / e.life;
+      e.mesh.position.y += e.rise * dt;
+      if (e.kind === 'flash') { e.mesh.scale.setScalar(e.size * (0.4 + k * 1.2)); e.mesh.material.opacity = 0.95 * (1 - k); }
+      else { e.mesh.scale.setScalar(e.size * (1 + k * 1.6)); e.mesh.material.opacity = 0.5 * (1 - k); }
+    }
+    for (const e of this.effects) if (e.t >= e.life) { g.scene.remove(e.mesh); e.mesh.material.dispose(); e.gone = true; }
+    this.effects = this.effects.filter((e) => !e.gone);
+  }
+}

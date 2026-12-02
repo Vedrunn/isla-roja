@@ -4,7 +4,9 @@ import { MAP_TINT } from './city.js';
 import { ROMAN } from './util.js';
 
 const $ = (id) => document.getElementById(id);
-const MS = 2; // map canvas px per metre
+const MS = 1.5; // map canvas px per metre
+// What the city plan (M) shows, and how far it is turned: the Malecón runs about 14° off east-west, as on the real plan of Havana.
+const PLAN = { x0: -440, x1: 480, z0: -380, z1: 320, turn: 0 }; // north is up, as on the map of Havana the plan follows
 
 export class HUD {
   constructor(city) {
@@ -18,31 +20,39 @@ export class HUD {
     this.gauge = $('gauge').getContext('2d');
     this.map = this.renderMap(city);
     this.promptSet = false;
+    this.marks = []; // waypoints the player puts on the plan
+    const cv = $('bigmap-canvas');
+    cv.addEventListener('click', (e) => {
+      if (!this.inv) return;
+      const r = cv.getBoundingClientRect(), [x, z] = this.inv((e.clientX - r.left) * (cv.width / r.width), (e.clientY - r.top) * (cv.height / r.height));
+      const i = this.marks.findIndex((m) => Math.hypot(m.x - x, m.z - z) < 14 / this.bigK);
+      if (i >= 0) this.marks.splice(i, 1); else if (this.marks.length < 8) this.marks.push({ x, z });
+      this.drawBigMap(cv, this.lastG);
+    });
+    const keys = document.querySelector('#bigmap .keys'); if (keys) keys.innerHTML += ' &nbsp; <b>CLICK</b> place / remove a mark';
   }
 
   renderMap(city) {
-    const W = (BOUNDS.maxX - BOUNDS.minX + 200) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 140) * MS;
+    const W = (BOUNDS.maxX - BOUNDS.minX + 60) * MS, H = (BOUNDS.maxZ - BOUNDS.minZ + 60) * MS;
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-    const X = (x) => (x - BOUNDS.minX + 20) * MS, Z = (z) => (z - BOUNDS.minZ + 110) * MS;
+    const X = (x) => (x - BOUNDS.minX + 30) * MS, Z = (z) => (z - BOUNDS.minZ + 30) * MS;
     // sea with engraved hatching
     g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2;
     for (let y = 0; y < H; y += 10) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-    // land = road surface
-    g.fillStyle = '#f6eed8';
-    g.fillRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
-    g.fillRect(X(296), Z(142), 49 * MS, 16 * MS);
-    g.fillStyle = '#b9a986'; g.fillRect(X(320), Z(-330), 140 * MS, 116 * MS);
-    // coast outline
-    g.strokeStyle = '#3b5c5e'; g.lineWidth = 3; g.strokeRect(X(-312), Z(BOUNDS.minZ), (296 + 312) * MS, (262 - BOUNDS.minZ) * MS);
-    // blocks
+    city.extras?.paint(g, X, Z, MS); // far shore, river, La Punta
+    // land, then every street as a cream ribbon with a thin outline, then the blocks
+    g.lineCap = 'butt';
+    for (const [pass, color, extra] of [[0, 'rgba(60,45,30,.55)', 1.6], [1, '#f6eed8', 0]]) {
+      g.strokeStyle = color;
+      for (const rd of city.roads || []) { g.lineWidth = (rd.w + extra) * MS; g.beginPath(); g.moveTo(X(rd.ax), Z(rd.az)); g.lineTo(X(rd.bx), Z(rd.bz)); g.stroke(); }
+    }
     for (const b of city.blocks) {
       const open = b.kind === 'plaza' || b.kind === 'monument';
       g.fillStyle = open ? '#c9d3a3' : '#e4d6b4';
-      g.fillRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
-      g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5; g.strokeRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
-    }
-    for (const b of city.buildings) {
+      g.beginPath(); b.poly.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5; g.stroke();
+    }    for (const b of city.buildings) {
       g.fillStyle = MAP_TINT[b.style] || '#cbb994';
       g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = 1;
       g.beginPath();
@@ -52,18 +62,38 @@ export class HUD {
     }
     g.fillStyle = 'rgba(70,110,60,.55)';
     for (const [x, z] of city.trees) { g.beginPath(); g.arc(X(x), Z(z), 2.4, 0, 7); g.fill(); }
-    this.X = X; this.Z = Z; this.labels = city.labels;
+    this.X = X; this.Z = Z; this.labels = city.labels; this.pois = city.pois || [];
     return c;
+  }
+
+  /** Little round badges for the hospital, the gun shop and the cemetery. */
+  drawPois(ctx, to, scale, clipR) {
+    for (const p of this.pois) {
+      const [x, y] = to(p.x, p.z);
+      if (clipR && Math.hypot(x - clipR, y - clipR) > clipR - 12) continue;
+      const r = 8 * scale;
+      ctx.fillStyle = p.icon === 'cross' ? '#f4f1e8' : p.icon === 'gun' ? '#1c1a16' : '#8a8478'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+      if (p.icon === 'cross') { ctx.fillStyle = '#c8102e'; ctx.fillRect(x - r * 0.2, y - r * 0.6, r * 0.4, r * 1.2); ctx.fillRect(x - r * 0.6, y - r * 0.2, r * 1.2, r * 0.4); }
+      else if (p.icon === 'gun') { ctx.fillStyle = '#d9a441'; ctx.fillRect(x - r * 0.6, y - r * 0.25, r * 1.1, r * 0.3); ctx.fillRect(x - r * 0.1, y - r * 0.05, r * 0.3, r * 0.6); }
+      else { ctx.fillStyle = '#f4f1e8'; ctx.fillRect(x - r * 0.12, y - r * 0.6, r * 0.24, r * 1.2); ctx.fillRect(x - r * 0.45, y - r * 0.3, r * 0.9, r * 0.24); }
+    }
   }
 
   /** Upright labels drawn in screen space with any world→screen transform. */
   drawLabels(ctx, to, scale, clipR) {
-    for (const l of this.labels) {
+    // big names first; a label that would land on top of one already drawn is skipped
+    const rank = { district: 0, poi: 1, water: 2, street: 3 }, placed = [];
+    const order = this.labelOrder ??= [...this.labels].sort((a, b) => (rank[a.kind] ?? 4) - (rank[b.kind] ?? 4));
+    for (const l of order) {
       const [x, y] = to(l.x, l.z);
       if (clipR && Math.hypot(x - clipR, y - clipR) > clipR - 10) continue;
       const size = l.kind === 'district' ? 15 : l.kind === 'water' ? 12 : 10;
       ctx.font = `${l.kind === 'water' ? 'italic ' : ''}700 ${Math.round(size * scale)}px Oswald, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(l.text).width / 2 + 3, h = size * scale * 0.6 + 2;
+      if (placed.some((r) => Math.abs(r.x - x) < r.w + w && Math.abs(r.y - y) < r.h + h)) continue;
+      placed.push({ x, y, w, h });
       ctx.lineWidth = 3; ctx.strokeStyle = l.kind === 'water' ? 'rgba(40,80,90,.5)' : 'rgba(246,238,216,.9)'; ctx.strokeText(l.text, x, y);
       ctx.fillStyle = l.kind === 'district' ? '#c8102e' : l.kind === 'water' ? '#f6eed8' : '#3a2e22';
       ctx.fillText(l.text, x, y);
@@ -118,6 +148,18 @@ export class HUD {
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
+    this.drawPois(ctx, to, 0.8, R);
+    for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
+      let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
+      if (dd > R - 12) { if (g.susp.value < 50) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
+      refuge(ctx, x, y, 7);
+    }
+    for (const o of g.combat.officers.list) { // police on foot
+      if (o.mode === 'down') continue;
+      const [x, y] = to(o.x, o.z);
+      ctx.fillStyle = o.mode === 'chase' ? '#c8102e' : '#1f4f9a';
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    }
     for (const cop of g.police.cops) {
       const [x, y] = to(cop.car.x, cop.car.z);
       if (Math.hypot(x - R, y - R) > R + 60) continue;
@@ -133,6 +175,11 @@ export class HUD {
       ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
       star(ctx, x, y, 8); ctx.fill(); ctx.stroke();
     }
+    this.marks.forEach((m, i) => { // the player's marks, pinned to the rim when far away
+      let [x, y] = to(m.x, m.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
+      if (dd > R - 14) { x = R + (dx / dd) * (R - 14); y = R + (dy / dd) * (R - 14); }
+      pin(ctx, x, y, i + 1, 0.8);
+    });
     ctx.restore();
     // player arrow
     const a = P.heading - g.rig.yaw;
@@ -143,7 +190,7 @@ export class HUD {
   }
 
   drawGauge(car) {
-    const ctx = this.gauge, c = 105; ctx.clearRect(0, 0, 210, 210);
+    const ctx = this.gauge, c = 105; ctx.setTransform(2.4, 0, 0, 2.4, 0, 0); ctx.clearRect(0, 0, 210, 210);
     ctx.globalAlpha = car ? 1 : 0.35;
     ctx.fillStyle = '#1c1a16'; ctx.beginPath(); ctx.arc(c, c, 102, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#efe3c6'; ctx.beginPath(); ctx.arc(c, c, 94, 0, Math.PI * 2); ctx.fill();
@@ -190,11 +237,20 @@ export class HUD {
   /** Full-screen city plan (M). */
   drawBigMap(canvas, g) {
     const W = (canvas.width = innerWidth * 0.8), H = (canvas.height = innerHeight * 0.8), ctx = canvas.getContext('2d');
-    const k = Math.min(W / this.map.width, H / this.map.height), ox = (W - this.map.width * k) / 2, oy = (H - this.map.height * k) / 2;
+    const { x0, x1, z0, z1, turn } = PLAN, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, c = Math.cos(turn), s = Math.sin(turn);
+    const pw = (x1 - x0) * c + (z1 - z0) * s, ph = (x1 - x0) * s + (z1 - z0) * c; // the turned plan's bounding box, in metres
+    const k = Math.min(W / pw, H / ph);                                              // screen px per metre
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H);
-    ctx.drawImage(this.map, ox, oy, this.map.width * k, this.map.height * k);
-    const to = (x, z) => [ox + this.X(x) * k, oy + this.Z(z) * k];
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-turn); ctx.scale(k / MS, k / MS);
+    ctx.drawImage(this.map, -this.X(cx), -this.Z(cz)); ctx.restore();
+    const to = (x, z) => { const dx = (x - cx) * k, dz = (z - cz) * k; return [W / 2 + dx * c + dz * s, H / 2 - dx * s + dz * c]; };
+    this.lastG = g; this.bigK = k;
+    this.inv = (sx, sy) => { const a = sx - W / 2, b = sy - H / 2; return [cx + (a * c - b * s) / k, cz + (a * s + b * c) / k]; }; // screen → world, for placing marks
     this.drawLabels(ctx, to, 1.1, 0);
+    this.drawPois(ctx, to, 1.4, 0);
+    // scale bar
+    ctx.fillStyle = '#1c1a16'; ctx.fillRect(24, H - 30, 200 * k, 5); ctx.fillRect(24, H - 36, 2, 17); ctx.fillRect(24 + 200 * k - 2, H - 36, 2, 17);
+    ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('200 m', 24, H - 42);
     // compass rose
     ctx.save(); ctx.translate(W - 60, H - 70); ctx.fillStyle = '#c8102e'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
     for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(7, 0); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#c8102e' : '#efe3c6'; ctx.fill(); ctx.stroke(); }
@@ -202,13 +258,30 @@ export class HUD {
     const tg = g.missions.target;
     if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 12); ctx.fill(); ctx.stroke(); }
     for (const cop of g.police.cops) { const [x, y] = to(cop.car.x, cop.car.z); ctx.fillStyle = '#1f4f9a'; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
+    for (const h of g.hideouts.list) refuge(ctx, ...to(h.x, h.z), 8);
     const P = g.playerPos(), [px, py] = to(P.x, P.z);
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, 7, 0, 7); ctx.fill(); ctx.stroke();
+    this.marks.forEach((m, i) => { const [x, y] = to(m.x, m.z); pin(ctx, x, y, i + 1, 1.3); const d = Math.round(Math.hypot(m.x - P.x, m.z - P.z)); ctx.fillStyle = '#1c1a16'; ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(` m`, x + 12, y - 4); });
   }
+}
+
+/** Green house: a hideout. */
+function refuge(ctx, x, y, r) {
+  ctx.fillStyle = '#2f8a43'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y - r * 0.1); ctx.lineTo(x + r * 0.7, y - r * 0.1);
+  ctx.lineTo(x + r * 0.7, y + r * 0.8); ctx.lineTo(x - r * 0.7, y + r * 0.8); ctx.lineTo(x - r * 0.7, y - r * 0.1); ctx.lineTo(x - r, y - r * 0.1);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
 }
 
 function star(ctx, x, y, r) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
   ctx.closePath();
+}
+
+/** A blue map pin with its number. */
+function pin(ctx, x, y, n, k) {
+  ctx.fillStyle = '#2f6fd0'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 9 * k, y - 10 * k, x - 9 * k, y - 22 * k, x, y - 22 * k); ctx.bezierCurveTo(x + 9 * k, y - 22 * k, x + 9 * k, y - 10 * k, x, y); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = `700 ${Math.round(11 * k)}px Oswald, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(n), x, y - 14 * k);
 }
