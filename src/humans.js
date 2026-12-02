@@ -230,6 +230,11 @@ function compose(p, w, phase, time, s) {
     to(p, B.LeftUpperArm, -0.45, 0, 0.55, a); to(p, B.RightUpperArm, -0.45, 0, -0.55, a); to(p, B.LeftForearm, -0.6, 0, 0, a); to(p, B.RightForearm, -0.6, 0, 0, a);
   }
 
+  // a pistol is carried at the low ready: elbow bent, the muzzle down and forward
+  if (w.hold * (1 - w.long) > 0.001) {
+    const k = w.hold * (1 - w.long);
+    to(p, B.RightUpperArm, -0.34 - 0.06 * move, 0.1, -0.08, k); to(p, B.RightForearm, -0.92, 0, 0, k); to(p, B.RightHand, 0.22, 0, 0, k);
+  }
   // a long gun is carried across the body when not aiming
   const lean = p[B.Spine][0];
   if (w.long * w.hold > 0.001) {
@@ -247,11 +252,11 @@ function compose(p, w, phase, time, s) {
     to(p, B.LeftForearm, lerp(0, -0.35, long), 0, 0, k);
     p[B.Head][0] += (s.pitch || 0) * 0.6 * k;
   }
-  if (w.reload > 0.001) {
-    const k = w.reload, work = Math.sin(time * 11) * 0.22;
-    to(p, B.RightUpperArm, -0.55, 0.15, 0, k); to(p, B.RightForearm, -1.15, 0, 0, k);
-    to(p, B.LeftUpperArm, -0.65 + work * 0.4, -0.75, 0, k); to(p, B.LeftForearm, -1.2 + work, 0, 0, k);
-    p[B.Head][0] += 0.25 * k;
+  if (w.reload > 0.001) { // the gun comes in to the chest, muzzle up, while the left hand (placed by weaponrig.js) does the work
+    const k = w.reload;
+    to(p, B.RightUpperArm, -0.62 + (s.pitch || 0) * 0.3, 0.2, -0.04, k); to(p, B.RightForearm, -1.2, 0, 0, k); to(p, B.RightHand, -0.35, 0, 0, k);
+    to(p, B.LeftUpperArm, -0.65, -0.75, 0, k); to(p, B.LeftForearm, -1.2, 0, 0, k);
+    p[B.Head][0] += 0.28 * k; p[B.Spine][0] += 0.05 * k;
   }
   if (s.punch > 0) {
     const jab = Math.sin(Math.min(1, s.punch) * Math.PI);
@@ -290,7 +295,7 @@ export function createHuman(look = 'calvin', level = 1) {
   group.add(mesh);
   const w = blank(), pose = list.map(() => [0, 0, 0]);
   const human = {
-    group, mesh, look, level, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
+    group, mesh, look, level, list, w, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
     phase: Math.random() * 6.28, time: Math.random() * 20,
     /** Switch to a coarser or finer model (the skeleton stays the same). */
     setLevel(n) { if (n !== this.level) { this.level = n; mesh.geometry = body(look, n); } },
@@ -406,6 +411,21 @@ function reach(root, list, u, l, e, target, pole) {
   const P = pole.clone().sub(D.clone().multiplyScalar(pole.dot(D))).normalize();
   const knee = A.clone().addScaledVector(D, x).addScaledVector(P, h), end = A.clone().addScaledVector(D, d);
   aim(root, list[u], list[l], knee); aim(root, list[l], list[e], end);
+  return miss;
+}
+/**
+ * Put one hand of an animated person on a point (world coordinates), by two-bone IK on the arm. `side` 1 is the left arm, -1 the right.
+ * `pole` (in the person's own space: x left, y up, z forward) says where the elbow bends to. `weight` blends from the animation (0) to the IK (1).
+ * Call after human.update(); returns how far short of the point the hand fell.
+ */
+const _q = new THREE.Quaternion();
+export function reachHand(human, side, target, pole, weight = 1) {
+  if (weight < 0.001) return 0;
+  const [u, l, e] = side > 0 ? [B.LeftUpperArm, B.LeftForearm, B.LeftHand] : [B.RightUpperArm, B.RightForearm, B.RightHand], list = human.list;
+  const fk = [list[u].quaternion.clone(), list[l].quaternion.clone()];
+  human.group.updateMatrixWorld(true);
+  const miss = reach(human.group, list, u, l, e, target, pole.clone().applyQuaternion(human.group.getWorldQuaternion(_q)));
+  if (weight < 0.999) for (const [i, idx] of [u, l].entries()) { const ik = list[idx].quaternion.clone(); list[idx].quaternion.copy(fk[i]).slerp(ik, weight); }
   return miss;
 }
 const ridePoses = new Map();

@@ -6,6 +6,7 @@ import { Officers } from './officers.js';
 import { trace, apply, hurtPed } from './ballistics.js';
 import { clamp, dist } from './util.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
+import { WeaponRigs } from './weaponrig.js';
 
 FAILS.killed = ['WASTED', 'They took you to the hospital.'];
 
@@ -127,6 +128,7 @@ export class Combat {
     this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.shotT = 99;
     this.zoom = false; this.driveBy = false; this.scopeFov = 0; this.scopeStep = 0;
     this.closeWheel(false);
+    this.rigs?.clear();
     this.officers.clear();
     const p = this.g.player; p.aiming = false; p.crouching = false; p.y = 0; p.vy = 0;
   }
@@ -195,14 +197,14 @@ export class Combat {
   select(i) {
     if (i === this.index || !this.has(i)) return;
     this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
-    if (i) this.g.sound.draw();
+    if (i) { this.g.sound.draw(); this.rigs.draw(WEAPONS[i].id); }
     if (this.ammo[i].clip === 0) this.reload();
   }
 
   reload() {
     const w = this.weapon, a = this.ammo[this.index];
     if (!w.clip || this.reloadT > 0 || a.clip >= w.clip || a.spare <= 0) return;
-    this.reloadT = w.reload; this.reloadLen = w.reload;
+    this.reloadT = w.reload; this.reloadLen = w.reload; this.reloadEmpty = a.clip === 0;
     this.g.sound.reload(w.id, w.reload);
   }
 
@@ -260,6 +262,7 @@ export class Combat {
     if (a.clip <= 0) { this.g.sound.click(); return this.reload(); }
     this.recoil = 1;
     a.clip--; this.cooldown = w.rate; this.aimT = 1.2; this.shotT = 0;
+    if (!car) this.rigs.fired(w.id, { clip: a.clip });
     if (!car) { p.aiming = true; p.heading = g.rig.yaw; p.sync(); }
     const from = car || p;
     const origin = this.camera.position, aim = this.camera.getWorldDirection(new THREE.Vector3());
@@ -368,34 +371,8 @@ export class Combat {
   }
 
   // ---------------------------------------------------------------- the player's guns and animation
-  buildArms() {
-    const hand = this.g.player.human.bones.RightHand;
-    const M = (color, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: metal ? 0.35 : 0.8, metalness: metal });
-    const box = (parent, w, h, d, x, y, z, mat) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
-    };
-    const steel = M('#2c2e33', 0.7), wood = M('#7a4a28');
-    // where each gun is held, in the gun's own coordinates (barrel along +z)
-    const grips = { pistol: [-0.08, -0.06], revolver: [-0.09, -0.1], smg: [-0.05, -0.2], shotgun: [-0.04, -0.24], rifle: [-0.06, -0.2], sniper: [-0.06, -0.22] };
-    this.guns = WEAPONS.map((w) => {
-      const g = new THREE.Group(), [gy, gz] = grips[w.id] || [0, 0];
-      g.rotation.x = Math.PI / 2; g.position.set(0, -0.06 + gz, 0.03 - gy); g.visible = false; hand.add(g);
-      if (w.id === 'pistol') { box(g, 0.05, 0.075, 0.26, 0, 0.0, 0.03, steel); box(g, 0.045, 0.13, 0.065, 0, -0.08, -0.06, steel); }
-      if (w.id === 'revolver') { box(g, 0.04, 0.05, 0.3, 0, 0.02, 0.07, steel); box(g, 0.08, 0.08, 0.09, 0, -0.005, -0.03, steel); box(g, 0.045, 0.13, 0.065, 0, -0.09, -0.1, wood); }
-      if (w.id === 'smg') { box(g, 0.07, 0.085, 0.45, 0, 0.0, 0.0, steel); box(g, 0.1, 0.17, 0.1, 0, -0.1, 0.03, steel); box(g, 0.05, 0.12, 0.06, 0, -0.07, -0.2, wood); box(g, 0.055, 0.1, 0.22, 0, -0.03, -0.33, wood); }
-      if (w.id === 'shotgun') { box(g, 0.045, 0.05, 0.66, 0, 0.02, 0.17, steel); box(g, 0.065, 0.06, 0.2, 0, -0.035, 0.12, wood); box(g, 0.055, 0.1, 0.34, 0, -0.05, -0.32, wood); }
-      if (w.id === 'rifle') {
-        box(g, 0.055, 0.08, 0.44, 0, 0.0, -0.02, steel); box(g, 0.03, 0.03, 0.38, 0, 0.025, 0.38, steel); box(g, 0.065, 0.065, 0.2, 0, -0.005, 0.17, wood);
-        box(g, 0.04, 0.2, 0.07, 0, -0.12, 0.03, steel).rotation.x = -0.45; box(g, 0.045, 0.1, 0.06, 0, -0.08, -0.2, wood); box(g, 0.05, 0.095, 0.3, 0, -0.03, -0.36, wood);
-      }
-      if (w.id === 'sniper') {
-        box(g, 0.055, 0.075, 0.5, 0, 0.0, -0.02, wood); box(g, 0.026, 0.026, 0.72, 0, 0.025, 0.58, steel); box(g, 0.05, 0.1, 0.34, 0, -0.035, -0.42, wood);
-        box(g, 0.045, 0.045, 0.34, 0, 0.1, 0.0, steel); box(g, 0.06, 0.06, 0.05, 0, 0.1, 0.17, steel); box(g, 0.02, 0.05, 0.02, 0, 0.065, -0.08, steel);
-        box(g, 0.04, 0.09, 0.06, 0, -0.07, -0.22, wood);
-      }
-      return g;
-    });
-  }
+  /** The guns in Calvin's hand: detailed models with moving parts, animated by weaponrig.js. */
+  buildArms() { this.rigs = new WeaponRigs(this.g, this.g.player.human); }
 
   /** Animate Calvin: walking, crouching, jumping and whatever the hands are doing. */
   pose(dt) {
@@ -405,11 +382,15 @@ export class Combat {
     if (!p.inCar) {
       p.human.update(dt, {
         speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch,
-        punch: this.punchT > 0 ? 1 - this.punchT / 0.38 : 0, reload: this.reloadT > 0, recoil: this.recoil,
+        punch: this.punchT > 0 ? 1 - this.punchT / 0.38 : 0, reload: this.reloadT > 0, recoil: this.recoil * 0.5,
       });
     }
     p.mesh.visible = !p.inCar && !this.scopeFov;
-    this.guns.forEach((m, i) => { m.visible = i === this.index; });
+    // the gun in hand: its moving parts, the left hand and the things that fall
+    this.rigs.update(dt, {
+      show: !p.inCar && this.armed, id: w.id, index: this.index, clip: this.ammo[this.index].clip,
+      reloadU: this.reloadT > 0 ? Math.min(1, 1 - this.reloadT / (this.reloadLen || w.reload)) : -1, reloadEmpty: this.reloadEmpty,
+    });
   }
 
   // ---------------------------------------------------------------- HUD
