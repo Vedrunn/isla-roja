@@ -2,14 +2,16 @@
 // UI scaling and the pause-screen menu. Everything that decides how the game looks lives here, so new looks are one-file changes.
 import * as THREE from 'three';
 import { PostFX } from './postfx.js';
+import { Shadows } from './shadows.js';
 
 // The post chain (postfx.js) runs at every level the graphics card allows; the levels choose which passes and how sharp they are.
 // bloom: strength (0 = off), bloomScale: its resolution, ao: ambient occlusion and aoScale its resolution, msaa: samples on the scene.
+// shadow: sun shadows (shadows.js picks the cascades for the level; `shadow` and `range` size the single map used when cascades are unavailable).
 export const PRESETS = {
   low: { name: 'LOW', pixel: 1, shadow: 0, range: 45, far: 300, traffic: 14, bloom: 0, ao: false, msaa: 0, grain: 0.018 },
-  medium: { name: 'MEDIUM', pixel: 1.25, shadow: 1024, range: 55, far: 380, traffic: 24, bloom: 0.35, bloomScale: 0.5, ao: false, aoScale: 0.5, msaa: 0 },
-  high: { name: 'HIGH', pixel: 1.75, shadow: 2048, range: 70, far: 430, traffic: 32, bloom: 0.4, bloomScale: 1, ao: false, aoScale: 0.5, msaa: 0 },
-  ultra: { name: 'ULTRA', pixel: 2, shadow: 4096, range: 85, far: 520, traffic: 40, bloom: 0.45, bloomScale: 1, ao: false, aoScale: 1, msaa: 4 },
+  medium: { name: 'MEDIUM', pixel: 1.25, shadow: 1024, range: 55, far: 380, traffic: 24, bloom: 0.35, bloomScale: 0.5, ao: true, aoScale: 0.5, msaa: 0 },
+  high: { name: 'HIGH', pixel: 1.75, shadow: 2048, range: 70, far: 430, traffic: 32, bloom: 0.4, bloomScale: 1, ao: true, aoScale: 0.5, msaa: 0 },
+  ultra: { name: 'ULTRA', pixel: 2, shadow: 4096, range: 85, far: 520, traffic: 40, bloom: 0.45, bloomScale: 1, ao: true, aoScale: 1, msaa: 4 },
 };
 const CHOICES = ['auto', 'low', 'medium', 'high', 'ultra'];
 const EV_STEPS = [-1, -0.5, 0, 0.5, 1]; // the brightness setting: exposure in stops on top of the clock's own
@@ -39,6 +41,7 @@ export class Graphics {
     this.fx = attempt(() => PostFX.create(renderer, scene, camera));
     this.ev = Number(attempt(() => localStorage.getItem('islaRoja.ev'))) || 0; if (!EV_STEPS.includes(this.ev)) this.ev = 0;
     if (new URLSearchParams(location.search).has('nopost')) this.fx = null; // testing: straight to the screen
+    this.shadows = new URLSearchParams(location.search).has('nocsm') ? null : attempt(() => new Shadows(renderer, scene, camera, sun)); // ?nocsm: the old single map
     const forced = new URLSearchParams(location.search).get('gfx');
     const saved = forced || attempt(() => localStorage.getItem('islaRoja.gfx'));
     this.choice = CHOICES.includes(saved) ? saved : 'auto';
@@ -76,8 +79,9 @@ export class Graphics {
     this.name = name;
     r.setPixelRatio(Math.min(devicePixelRatio, p.pixel));
     r.setSize(innerWidth, innerHeight);
-    sun.castShadow = p.shadow > 0;
-    if (p.shadow) {
+    this.shadows?.apply(p.shadow ? name : null); // cascades from Medium up (they hide the sun light and stand in for it)
+    sun.castShadow = p.shadow > 0 && !this.shadows?.on;
+    if (sun.castShadow) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       sun.shadow.mapSize.set(p.shadow, p.shadow);
       Object.assign(sun.shadow.camera, { left: -p.range, right: p.range, top: p.range, bottom: -p.range });
@@ -107,6 +111,7 @@ export class Graphics {
 
   /** Frame the sun's shadow around the player, in whole shadow-map texels so shadows do not shimmer. */
   light(P) {
+    if (this.shadows?.on) return; // the cascades follow the camera themselves
     const sun = this.sun, texel = (2 * this.preset.range) / (this.preset.shadow || 2048);
     // the sun's direction comes from the day/night clock (a fixed afternoon sun before it exists)
     const dir = (this.dir ??= new THREE.Vector3()).copy(this.g.clock?.lightDir ?? this.fixedDir ?? (this.fixedDir = new THREE.Vector3(-90, 140, 70).normalize()));
@@ -122,6 +127,7 @@ export class Graphics {
     const now = performance.now(), frame = now - this.last; this.last = now;
     this.measure(frame);
     this.r.info.reset();
+    this.shadows?.update(this.g.clock?.sunVec);
     if (this.usePost) { this.fx.setDof(this.cinematic()); this.fx.render(dt); }
     else this.r.render(this.scene, this.camera);
     this.hintEl.classList.toggle('hidden', !(this.g.state === 'play' && !document.pointerLockElement));
@@ -129,7 +135,7 @@ export class Graphics {
       this.fps += (1000 / Math.max(1, frame) - this.fps) * 0.1; this.fpsT += frame;
       if (this.fpsT > 400) {
         this.fpsT = 0; const i = this.r.info.render;
-        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.usePost ? ` + post${this.preset.ao ? ' + AO' : ''}${this.preset.msaa ? ` + MSAA ${this.preset.msaa}x` : ' + SMAA'}` : ''}`;
+        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.shadows?.on ? ` · shadows ${this.shadows.level.cascades}×${this.shadows.level.size}` : ''}${this.usePost ? ` + post${this.preset.ao ? ' + AO' : ''}${this.preset.msaa ? ` + MSAA ${this.preset.msaa}x` : ' + SMAA'}` : ''}`;
       }
     }
   }
