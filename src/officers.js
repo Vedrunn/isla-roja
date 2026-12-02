@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { createHuman, LOOKS } from './humans.js';
-import { staticGun } from './weaponrig.js';
+import { staticGun, closedHands } from './weaponrig.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const CROWD = 6;       // most officers around at once
@@ -13,7 +13,7 @@ const tmp = [];
 
 function buildOfficer(soldier, look) {
   const human = createHuman(look && LOOKS[look] ? look : soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);
-  const gun = staticGun(soldier ? 'rifle' : 'pistol'); // an AK-47 or a .45, the same detailed models the player carries, held the same way
+  const gun = staticGun(soldier ? 'rifle' : 'pistol', closedHands(human)); // an AK-47 or a .45, the same detailed models the player carries, held the same way
   human.bones.RightHand.add(gun);
   return { group: human.group, human, gun };
 }
