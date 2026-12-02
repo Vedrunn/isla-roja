@@ -140,7 +140,7 @@ function spawnTraffic(px, pz, min, max, police = false) {
 // Parked cars along the kerbs of the wide streets.
 {
   const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => !N[a].rural && !N[b].rural && G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
-  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'fiat', 'fiat', 'kombi', 'econoline', 'roadster', 'chopper'];
+  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'roadster', 'chopper'];
   for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
     let [a, b] = wide[(Math.random() * wide.length) | 0];
     if (Math.random() < 0.5) [a, b] = [b, a];
@@ -289,6 +289,12 @@ function updatePlay(dt) {
   if (car) {
     car.setControls(I.any('KeyW', 'ArrowUp') ? 1 : 0, I.any('KeyS', 'ArrowDown') ? 1 : 0,
       (I.any('KeyA', 'ArrowLeft') ? 1 : 0) - (I.any('KeyD', 'ArrowRight') ? 1 : 0), I.down('Space'), dt);
+    // CTRL on a bike: pop a wheelie (hold W in a low gear to keep it; brake or let go of W to drop it)
+    if (car.spec.bike && (I.pressed('ControlLeft') || I.pressed('ControlRight'))) {
+      if (car.wheelie) car.wheelie = false;
+      else if (car.vF > 1.5) { car.wheelie = true; G.hud.toast('WHEELIE', 'Hold W · brake to drop it'); }
+      else G.hud.toast('WHEELIE', 'Get moving first, then CTRL');
+    }
   }
   const onFoot = G.combat.officers.list.filter((o) => o.mode !== 'down'); // traffic brakes for officers too
   const world = { cars: G.cars, peds: G.peds.list.concat(onFoot), playerOnFoot: car ? null : p };
@@ -319,6 +325,14 @@ function updatePlay(dt) {
     else if (car.impactKind === 'car') report((s - 2) * 2, 'CRASH', '', wf);
     else if (s > 6) report((s - 3) * 1.4, 'CRASH', '', wf);
     if (car.health <= 0) G.hud.toast('CAR WRECKED', 'Find another one', true);
+    if (car.spec.bike && s > 7) { // a hard crash on two wheels throws the rider off
+      const fx = Math.sin(car.heading), fz = Math.cos(car.heading), lx = Math.cos(car.heading), lz = -Math.sin(car.heading);
+      p.x = car.x + fx * 1.4 + lx * 0.7; p.z = car.z + fz * 1.4 + lz * 0.7;
+      if (grid.pointIn(p.x, p.z)) { p.x = car.x; p.z = car.z; }
+      p.heading = car.heading; car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1; car.wheelie = false; p.inCar = null; p.sync();
+      G.rig.snap({ heading: p.heading, inCar: false });
+      G.combat.hurt((s - 6) * 2.2); G.hud.toast('THROWN FROM THE BIKE', '', true);
+    }
   }
 
   G.susp.update(dt, {

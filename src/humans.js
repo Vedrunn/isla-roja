@@ -340,7 +340,8 @@ function bake(look, name, rotations) {
   if (frozen.has(key)) return frozen.get(key);
   const list = skeleton(), root = new THREE.Group(); root.add(list[0]); root.updateMatrixWorld(true);
   const inverse = list.map((bone) => bone.matrixWorld.clone().invert());
-  for (const [bone, [x, y, z]] of Object.entries(rotations)) list[B[bone]].rotation.set(x, y, z);
+  if (typeof rotations === 'function') rotations(list, root);
+  else for (const [bone, [x, y, z]] of Object.entries(rotations)) list[B[bone]].rotation.set(x, y, z);
   root.updateMatrixWorld(true);
   const matrices = list.map((bone, i) => bone.matrixWorld.clone().multiply(inverse[i]));
   const source = body(look), geo = new THREE.BufferGeometry();
@@ -381,6 +382,62 @@ export function seatDriver(seat) {
   mesh.position.set(at.x, at.y - 0.25 - 0.96 * k, at.z);
   seat.add(mesh);
   seat.userData.dress = (isPlayer) => { mesh.geometry = bake(isPlayer ? 'calvin' : other, 'seat', SEATED); };
+}
+
+// ---------------------------------------------------------------- riders
+// A motorcyclist is posed with two-bone IK so the hands really hold the grips and the feet sit on the pegs.
+const vec = (b) => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld);
+/** Turn `bone` so that the line to `child` points at `target`. */
+function aim(root, bone, child, target) {
+  const a = vec(bone), dq = new THREE.Quaternion().setFromUnitVectors(vec(child).sub(a).normalize(), target.clone().sub(a).normalize());
+  const qw = new THREE.Quaternion(), qp = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
+  bone.matrixWorld.decompose(p, qw, s); bone.parent.matrixWorld.decompose(p, qp, s);
+  bone.quaternion.copy(qp.invert().multiply(dq.multiply(qw)));
+  root.updateMatrixWorld(true);
+}
+/** Two-bone limb (upper, lower, end) reaching `target`, the middle joint bending towards `pole`. Returns how far short it fell. */
+function reach(root, list, u, l, e, target, pole) {
+  const A = vec(list[u]), l1 = A.distanceTo(vec(list[l])), l2 = vec(list[l]).distanceTo(vec(list[e]));
+  const D = target.clone().sub(A); let d = D.length(); const miss = Math.max(0, d - (l1 + l2 - 1e-3));
+  d = Math.min(Math.max(d, Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3); D.normalize();
+  const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  const P = pole.clone().sub(D.clone().multiplyScalar(pole.dot(D))).normalize();
+  const knee = A.clone().addScaledVector(D, x).addScaledVector(P, h), end = A.clone().addScaledVector(D, d);
+  aim(root, list[u], list[l], knee); aim(root, list[l], list[e], end);
+  return miss;
+}
+const ridePoses = new Map();
+/**
+ * Seat a person on a motorcycle. `P` (bike coordinates): { id, hips, scale, spine, chest, head, hands(steer) → [left, right], feet: [left, right] }.
+ * The pose is baked once per steering step, so riding costs nothing per frame.
+ */
+export function rideDriver(seat, P) {
+  seat.clear();
+  const men = CIVILIANS.filter((k) => !LOOKS[k].female), other = men[(Math.random() * men.length) | 0], k = P.scale || 1;
+  const bakeFor = (look, steer) => {
+    const bucket = Math.max(-3, Math.min(3, Math.round(steer / 0.14))), key = `${P.id}:${bucket}`;
+    return bake(look, `ride:${key}`, (list, root) => {
+      list[B.Spine].rotation.set(P.spine, 0, 0); list[B.Chest].rotation.set(P.chest, 0, 0); list[B.Head].rotation.set(P.head, 0, 0);
+      root.updateMatrixWorld(true);
+      const at = ([x, y, z]) => new THREE.Vector3((x - P.hips[0]) / k, (y - P.hips[1]) / k + 0.96, (z - P.hips[2]) / k);
+      const hands = P.hands(bucket * 0.14);
+      const q = new THREE.Quaternion();
+      [[B.LeftThigh, B.LeftShin, B.LeftFoot, P.feet[0], 1], [B.RightThigh, B.RightShin, B.RightFoot, P.feet[1], -1]].forEach(([u, l, e, f, s]) => {
+        reach(root, list, u, l, e, at(f), new THREE.Vector3(0.55 * s, 0.1, 1));
+        const foot = list[e], parent = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+        foot.parent.matrixWorld.decompose(p, parent, sc); foot.quaternion.copy(parent.invert().multiply(q.setFromEuler(new THREE.Euler(P.toe ?? 0.12, 0, 0))));
+        root.updateMatrixWorld(true);
+      });
+      [[B.LeftUpperArm, B.LeftForearm, B.LeftHand, hands[0], 1], [B.RightUpperArm, B.RightForearm, B.RightHand, hands[1], -1]].forEach(([u, l, e, h, s]) => {
+        P.miss = Math.max(P.miss || 0, reach(root, list, u, l, e, at(h), new THREE.Vector3(1.0 * s, -0.55, -0.35)));
+      });
+    });
+  };
+  const mesh = new THREE.Mesh(bakeFor(other, 0), material());
+  mesh.scale.setScalar(k);
+  mesh.position.set(P.hips[0], P.hips[1] - 0.96 * k, P.hips[2]);
+  seat.add(mesh);
+  seat.userData.dress = (isPlayer, steer = 0) => { mesh.geometry = bakeFor(isPlayer ? 'calvin' : other, steer); };
 }
 
 /** Pedestrians: nearby ones are fully animated, distant ones are cheap standing copies. */
