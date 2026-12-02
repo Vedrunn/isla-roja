@@ -16,17 +16,9 @@ const WINDOW_MS = 2500;    // how long each measurement lasts
 const CSS = `
 #topright, #minimap-wrap, #route-info, #gauge, #prompt, #toasts { zoom: var(--ui, 1); } /* the mission card and weapon panel sit inside #topright, which scales them */
 #pause .result-card { max-width: min(660px, 94vw); }
-#pause-extra { margin-top: 16px; text-align: left; }
-#pause-extra h4 { font: 600 15px var(--display); letter-spacing: 3px; color: var(--red); margin: 12px 0 6px; }
-#gfx-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-#gfx-buttons button { font: 600 14px var(--display); letter-spacing: 2px; padding: 4px 10px; background: var(--ink); color: var(--cream); border: 2px solid var(--ink); cursor: pointer; }
-#gfx-buttons button.on { background: var(--red); border-color: var(--red); }
-#gfx-note { font: 12px var(--type); opacity: .7; margin-top: 4px; }
-#pause-extra .help { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 22px; font: 13px var(--type); }
-#pause-extra .help b { font-family: var(--display); background: var(--ink); color: var(--cream); padding: 0 6px; margin-right: 6px; letter-spacing: 1px; font-weight: 600; }
 #fps { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 5; white-space: nowrap; font: 12px monospace; color: #9f9; background: rgba(0,0,0,.65); padding: 3px 7px; pointer-events: none; }
 #lookhint { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; font: 600 13px var(--display); letter-spacing: 2px; white-space: nowrap;
-  color: var(--cream); background: rgba(28,26,22,.75); padding: 4px 12px; pointer-events: none; }
+  color: var(--parch); background: rgba(27,19,12,.82); border: 1px solid var(--brass); border-radius: 2px; padding: 4px 12px; pointer-events: none; }
 `;
 
 const HELP = [
@@ -56,7 +48,7 @@ export class Graphics {
     document.body.append(this.fpsEl, this.hintEl);
     this.buildMenu();
 
-    addEventListener('keydown', (e) => { if (e.code === 'F3') { e.preventDefault(); this.showFps = !this.showFps; this.fpsEl.classList.toggle('hidden', !this.showFps); } });
+    addEventListener('keydown', (e) => { if (e.code === 'F3') { e.preventDefault(); this.setFps(!this.showFps); } });
     renderer.domElement.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.fpsEl.textContent = 'The graphics card reset. Reload the page to carry on.'; this.fpsEl.classList.remove('hidden');
@@ -65,6 +57,9 @@ export class Graphics {
     this.apply(this.name);
     this.resize();
   }
+
+  /** The frame-rate counter (F3, or the settings screen). */
+  setFps(on) { this.showFps = !!on; this.fpsEl.classList.toggle('hidden', !this.showFps); this.g.settings?.refresh(); }
 
   get preset() { return PRESETS[this.name]; }
   /** How many cars of traffic to keep around the player. */
@@ -100,7 +95,7 @@ export class Graphics {
 
   resize() {
     this.post?.resize();
-    const k = Math.min(1.1, Math.max(0.6, innerHeight / 1000));
+    const k = Math.min(1.1, Math.max(0.6, innerHeight / 1000)) * (this.g.settings?.hudK ?? 1);
     document.documentElement.style.setProperty('--ui', k.toFixed(3));
   }
 
@@ -150,14 +145,17 @@ export class Graphics {
 
   // ---------------------------------------------------------------- pause menu
   buildMenu() {
-    const card = document.querySelector('#pause .result-card');
-    if (!card) return;
-    const box = Object.assign(document.createElement('div'), { id: 'pause-extra' });
-    box.innerHTML = `<h4>GRAPHICS</h4><div id="gfx-buttons">${CHOICES.map((c, i) => `<button data-q="${c}">${i + 1} ${c.toUpperCase()}</button>`).join('')}</div>
-      <div id="gfx-note"></div><h4>CONTROLS</h4><div class="help">${HELP.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('')}</div>`;
-    card.append(box);
-    box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => this.choose(b.dataset.q)));
-    this.buttons = [...box.querySelectorAll('button')]; this.note = box.querySelector('#gfx-note');
+    // the graphics level lives on the settings screen; the pause card lists the controls
+    const slot = document.getElementById('gfx-slot'), card = document.querySelector('#pause .result-card');
+    if (card) {
+      const box = Object.assign(document.createElement('div'), { id: 'pause-extra' });
+      box.innerHTML = `<h4>CONTROLS</h4><div class="help">${HELP.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('')}</div>`;
+      card.append(box);
+    }
+    if (!slot) return;
+    slot.innerHTML = `<div class="pills" id="gfx-buttons" style="justify-content:flex-start">${CHOICES.map((c, i) => `<button class="pill" data-q="${c}">${i + 1} ${c.toUpperCase()}</button>`).join('')}</div><div id="gfx-note"></div>`;
+    slot.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => this.choose(b.dataset.q)));
+    this.buttons = [...slot.querySelectorAll('button')]; this.note = slot.querySelector('#gfx-note');
   }
   drawMenu() {
     if (!this.buttons) return;

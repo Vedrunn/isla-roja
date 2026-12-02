@@ -26,12 +26,42 @@ export class HUD {
     };
     this.mini = $('minimap').getContext('2d');
     this.gauge = $('gauge').getContext('2d');
+    this.drawBezel();
     this.map = this.renderMap(city, MS);
     this.bigMap = null;
     this.promptSet = false;
     this.nav = null;      // set by main.js once the game object exists
     this.view = null;     // the city plan's centre (world metres) and zoom (screen px per metre)
     this.listenMap();
+  }
+
+  /**
+   * The minimap's bezel, drawn once on #minimap-bezel (232 css px, at twice the resolution): dark leather with stitching, a ring of 36 brass
+   * cartridges standing out from it, and a brass lip round the round window. The middle is left clear for the map.
+   */
+  drawBezel() {
+    const cv = $('minimap-bezel'); if (!cv) return;
+    const g = cv.getContext('2d'), c = 116, TAU = Math.PI * 2;
+    g.scale(cv.width / 232, cv.width / 232);
+    const ring = (r0, r1, fill) => { g.beginPath(); g.arc(c, c, r1, 0, TAU); g.arc(c, c, r0, 0, TAU); g.fillStyle = fill; g.fill('evenodd'); };
+    const leather = g.createLinearGradient(0, 0, 232, 232); leather.addColorStop(0, '#4a3320'); leather.addColorStop(1, '#1b130c');
+    ring(88, 115.5, leather);
+    g.save(); g.strokeStyle = 'rgba(217,164,65,.5)'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.arc(c, c, 101, 0, TAU); g.stroke(); g.restore();
+    const N = 36;
+    for (let i = 0; i < N; i++) { // cartridges, tips outward
+      g.save(); g.translate(c, c); g.rotate((i / N) * TAU);
+      const brass = g.createLinearGradient(-3.4, 0, 3.4, 0); [[0, '#8a6120'], [0.4, '#f6dd9a'], [0.75, '#b8862c'], [1, '#6b4a1b']].forEach(([o, col]) => brass.addColorStop(o, col));
+      const copper = g.createLinearGradient(-3.4, 0, 3.4, 0); [[0, '#a45a2e'], [0.45, '#f0b07a'], [1, '#7a3e1c']].forEach(([o, col]) => copper.addColorStop(o, col));
+      g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2; g.shadowOffsetY = 1;
+      g.fillStyle = brass; g.fillRect(-3.4, -106.5, 6.8, 10.5); g.fillRect(-4.2, -97.5, 8.4, 2.4);
+      g.shadowColor = 'transparent'; g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(-3.4, -106.5, 6.8, 1.2);
+      g.fillStyle = copper; g.beginPath(); g.moveTo(-3.4, -106.5); g.bezierCurveTo(-3.4, -110.5, -1.6, -113.5, 0, -114.8); g.bezierCurveTo(1.6, -113.5, 3.4, -110.5, 3.4, -106.5); g.closePath(); g.fill();
+      g.restore();
+    }
+    const lip = g.createLinearGradient(0, 0, 232, 232); [[0, '#f6dd9a'], [0.5, '#8a6a2e'], [1, '#5a3d12']].forEach(([o, col]) => lip.addColorStop(o, col));
+    ring(88.5, 95, lip); ring(88, 89, '#0e0905');
+    g.strokeStyle = '#8a6a2e'; g.lineWidth = 1.5; g.beginPath(); g.arc(c, c, 115.2, 0, TAU); g.stroke();
+    g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(c, c, 88.5, 0, TAU); g.fill();
   }
 
   /** The printed map, as a bitmap with `ms` pixels to the metre. */
@@ -281,7 +311,13 @@ export class HUD {
       if (dd > R - 14) { x = R + (dx / dd) * (R - 14); y = R + (dy / dd) * (R - 14); }
       pin(ctx, x, y, i + 1, 0.8, i === 0);
     });
+    // aged and shaded towards the rim, like the leather round it
+    const vg = ctx.createRadialGradient(R, R, R * 0.5, R, R, R - 2); vg.addColorStop(0, 'rgba(27,19,12,0)'); vg.addColorStop(1, 'rgba(27,19,12,.55)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, 220, 220); ctx.fillStyle = 'rgba(217,164,65,.06)'; ctx.fillRect(0, 0, 220, 220);
     ctx.restore();
+    // the N on the bezel stays on the side where north is
+    const north = (this.northEl ??= document.querySelector('#minimap-wrap .north'));
+    if (north) north.style.transform = `translate(${(92 + 102 * Math.sin(phi)).toFixed(1)}px, ${(92 - 102 * Math.cos(phi)).toFixed(1)}px)`;
     // player arrow, with a soft cone ahead of it: where the player is facing
     const a = P.heading - g.rig.yaw;
     ctx.save(); ctx.translate(R, R); ctx.rotate(-a);
@@ -294,46 +330,58 @@ export class HUD {
 
   drawGauge(car) {
     const ctx = this.gauge, c = 105; ctx.setTransform(2.4, 0, 0, 2.4, 0, 0); ctx.clearRect(0, 0, 210, 210);
-    ctx.globalAlpha = car ? 1 : 0.35;
-    ctx.fillStyle = '#1c1a16'; ctx.beginPath(); ctx.arc(c, c, 102, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#efe3c6'; ctx.beginPath(); ctx.arc(c, c, 94, 0, Math.PI * 2); ctx.fill();
+    // leather-and-brass: a brass bezel, a dark face, and the revs drawn as a ring of cartridges that light up
+    ctx.globalAlpha = car ? 1 : 0.4;
+    ctx.fillStyle = '#0e0905'; ctx.beginPath(); ctx.arc(c, c, 103, 0, Math.PI * 2); ctx.fill();
+    const lip = ctx.createLinearGradient(0, 0, 210, 210); [[0, '#f6dd9a'], [0.5, '#8a6a2e'], [1, '#5a3d12']].forEach(([o, col]) => lip.addColorStop(o, col));
+    ctx.strokeStyle = lip; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(c, c, 98, 0, Math.PI * 2); ctx.stroke();
+    const face = ctx.createRadialGradient(c, c - 24, 6, c, c, 95); face.addColorStop(0, '#3a2a1c'); face.addColorStop(1, '#150e08');
+    ctx.fillStyle = face; ctx.beginPath(); ctx.arc(c, c, 95, 0, Math.PI * 2); ctx.fill();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     // speed scale (outer)
     const ang = (v) => ((135 + (v / 180) * 270) * Math.PI) / 180;
-    ctx.strokeStyle = '#1c1a16'; ctx.fillStyle = '#1c1a16'; ctx.font = '600 12px Oswald, sans-serif';
+    ctx.font = '600 12px Oswald, sans-serif';
     for (let v = 0; v <= 180; v += 10) {
       const a = ang(v), major = v % 20 === 0;
+      ctx.strokeStyle = major ? '#f0dcae' : '#8a6a2e'; ctx.fillStyle = '#f0dcae';
       ctx.lineWidth = major ? 2.4 : 1.1;
       ctx.beginPath(); ctx.moveTo(c + Math.cos(a) * (major ? 78 : 82), c + Math.sin(a) * (major ? 78 : 82)); ctx.lineTo(c + Math.cos(a) * 89, c + Math.sin(a) * 89); ctx.stroke();
       if (major) ctx.fillText(v, c + Math.cos(a) * 67, c + Math.sin(a) * 67);
     }
-    // rpm arc (inner)
+    // revs (inner): 24 cartridges round 240 degrees, lit up to the engine's speed; the last three are the red zone
     const s = car ? car.spec : null, rpm = car ? Math.max(0, car.rpm) : 0, red = s ? s.redline : 5000;
-    const ra = (x) => ((150 + x * 240) * Math.PI) / 180, R = 48;
-    ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(28,26,22,.15)'; ctx.beginPath(); ctx.arc(c, c, R, ra(0), ra(1)); ctx.stroke();
-    ctx.strokeStyle = '#c8102e'; ctx.beginPath(); ctx.arc(c, c, R, ra(0.88), ra(1)); ctx.stroke();
-    const frac = Math.min(1.02, rpm / red);
-    ctx.strokeStyle = frac > 0.88 ? '#c8102e' : '#1c1a16'; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.arc(c, c, R, ra(0), ra(Math.max(0.001, frac))); ctx.stroke();
+    const frac = Math.min(1.02, rpm / red), R = 48, SEG = 24;
+    for (let i = 0; i < SEG; i++) {
+      const a = ((150 + ((i + 0.5) / SEG) * 240) * Math.PI) / 180, lit = (i + 0.5) / SEG <= frac, hot = i >= SEG - 3;
+      ctx.save(); ctx.translate(c + Math.cos(a) * R, c + Math.sin(a) * R); ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = lit ? (hot ? '#ee4a5f' : '#f2c14e') : hot ? '#4a1a20' : '#3a2a18';
+      ctx.fillRect(-2.4, -6, 4.8, 12);
+      ctx.fillStyle = lit ? (hot ? '#a30e24' : '#b8862c') : 'rgba(0,0,0,.35)'; ctx.fillRect(-2.4, 3, 4.8, 3);
+      ctx.restore();
+    }
     // gear
     const g = car ? (car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : String(car.gear)) : '-';
     const shiftNow = car && !car.auto && car.gear > 0 && car.gear < s.ratios.length && frac > 0.9;
-    ctx.fillStyle = shiftNow ? '#c8102e' : '#1c1a16'; ctx.fillRect(c - 17, c - 22, 34, 36);
-    ctx.fillStyle = '#efe3c6'; ctx.font = '700 28px Oswald, sans-serif'; ctx.fillText(g, c, c - 3);
-    ctx.fillStyle = '#1c1a16'; ctx.font = '600 9px Oswald, sans-serif';
+    const plate = ctx.createLinearGradient(0, c - 22, 0, c + 14); plate.addColorStop(0, shiftNow ? '#ee4a5f' : '#f6dd9a'); plate.addColorStop(1, shiftNow ? '#a30e24' : '#b8862c');
+    ctx.fillStyle = plate; ctx.fillRect(c - 17, c - 22, 34, 36);
+    ctx.strokeStyle = '#0e0905'; ctx.lineWidth = 1.5; ctx.strokeRect(c - 17, c - 22, 34, 36);
+    ctx.fillStyle = shiftNow ? '#fff3d0' : '#1b130c'; ctx.font = '700 28px Oswald, sans-serif'; ctx.fillText(g, c, c - 3);
+    ctx.fillStyle = '#d9a441'; ctx.font = '600 9px Oswald, sans-serif';
     ctx.fillText(car ? (car.auto ? 'AUTO' : 'MANUAL') : '', c, c + 24);
     ctx.fillText(`RPM ×1000`, c, c - 34);
     const kmh = car ? Math.abs(car.vF) * 3.6 : 0;
-    ctx.font = '700 20px Oswald, sans-serif'; ctx.fillText(Math.round(kmh), c, c + 52);
-    ctx.font = '600 9px Oswald, sans-serif'; ctx.fillText('KM/H', c, c + 68);
+    ctx.fillStyle = '#f0dcae'; ctx.font = '700 20px Oswald, sans-serif'; ctx.fillText(Math.round(kmh), c, c + 52);
+    ctx.fillStyle = '#d9a441'; ctx.font = '600 9px Oswald, sans-serif'; ctx.fillText('KM/H', c, c + 68);
     // damage
     const hp = car ? car.health / 100 : 1;
-    ctx.fillStyle = 'rgba(28,26,22,.2)'; ctx.fillRect(c - 30, c + 76, 60, 5);
-    ctx.fillStyle = hp < 0.35 ? '#c8102e' : '#3f6b3a'; ctx.fillRect(c - 30, c + 76, 60 * hp, 5);
+    ctx.fillStyle = 'rgba(240,220,174,.16)'; ctx.fillRect(c - 30, c + 76, 60, 5);
+    ctx.fillStyle = hp < 0.35 ? '#ee4a5f' : '#9ad06b'; ctx.fillRect(c - 30, c + 76, 60 * hp, 5);
     // speed needle
     const a = ang(Math.min(185, kmh));
-    ctx.strokeStyle = '#c8102e'; ctx.lineWidth = 3; ctx.beginPath();
-    ctx.moveTo(c + Math.cos(a) * 56, c + Math.sin(a) * 56); ctx.lineTo(c + Math.cos(a) * 90, c + Math.sin(a) * 90); ctx.stroke();
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#0e0905'; ctx.lineWidth = 5.5; ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * 58, c + Math.sin(a) * 58); ctx.lineTo(c + Math.cos(a) * 90, c + Math.sin(a) * 90); ctx.stroke();
+    ctx.strokeStyle = '#ee4a5f'; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * 58, c + Math.sin(a) * 58); ctx.lineTo(c + Math.cos(a) * 90, c + Math.sin(a) * 90); ctx.stroke(); ctx.lineCap = 'butt';
     ctx.globalAlpha = 1;
   }
 
@@ -445,13 +493,18 @@ export class HUD {
     this.drawGoalRoute(ctx, to, P, k < 0.3 ? 3 : 5, true); // with no marks: the way to the mission objective
     // scale bar: the length of 100, 200 or 500 metres, whichever fits
     const metres = [50, 100, 200, 500, 1000, 2000, 5000].find((m) => m * k > 90) || 5000, bar = metres * k;
-    ctx.fillStyle = 'rgba(246,238,216,.85)'; ctx.fillRect(14, H - 50, bar + 20, 38);
-    ctx.fillStyle = '#1c1a16'; ctx.fillRect(24, H - 26, bar, 5); ctx.fillRect(24, H - 32, 2, 17); ctx.fillRect(24 + bar - 2, H - 32, 2, 17);
-    ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 24, H - 36);
-    // compass rose
-    ctx.save(); ctx.translate(W - 56, H - 66); ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 1.5;
-    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#c8102e' : '#efe3c6'; ctx.fill(); ctx.stroke(); }
-    ctx.fillStyle = '#1c1a16'; ctx.font = '700 14px Oswald, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', 0, -36); ctx.restore();
+    // the map is aged towards its edges, like the leather it sits in
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.72); vg.addColorStop(0, 'rgba(27,19,12,0)'); vg.addColorStop(1, 'rgba(27,19,12,.42)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(27,19,12,.9)'; ctx.fillRect(14, H - 50, bar + 20, 38); ctx.strokeStyle = '#8a6a2e'; ctx.lineWidth = 2; ctx.strokeRect(14, H - 50, bar + 20, 38);
+    ctx.fillStyle = '#f2c14e'; ctx.fillRect(24, H - 26, bar, 5); ctx.fillRect(24, H - 32, 2, 17); ctx.fillRect(24 + bar - 2, H - 32, 2, 17);
+    ctx.fillStyle = '#f0dcae'; ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 24, H - 36);
+    // compass rose on a brass-edged leather disc
+    ctx.save(); ctx.translate(W - 56, H - 66);
+    ctx.fillStyle = 'rgba(27,19,12,.9)'; ctx.beginPath(); ctx.arc(0, 0, 44, 0, 7); ctx.fill(); ctx.strokeStyle = '#8a6a2e'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = '#1b130c'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -27); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#ee4a5f' : '#d9a441'; ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = '#f2c14e'; ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', 0, -36); ctx.restore();
     // the gold or red mission star, the police, the green hideouts
     const tg = g.missions.target;
     if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 13); ctx.fill(); ctx.stroke(); }

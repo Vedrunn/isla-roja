@@ -28,11 +28,15 @@ import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
 import { Navigator } from './route.js';
 import { Comms } from './comms.js';
+import { Settings } from './settings.js';
+import { progress, finish } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
 
+await progress(0.03, 'Setting the type');
 await Promise.race([Promise.all([document.fonts.load('700 30px Oswald'), document.fonts.load('20px "Special Elite"')]), new Promise((r) => setTimeout(r, 2500))]);
+await progress(0.06, 'Lighting the lamps');
 
 // ---------------------------------------------------------------- renderer & scene
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true, powerPreference: 'high-performance' });
@@ -55,15 +59,21 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
+await progress(0.08, 'Surveying the island');
 const island = await loadIsland(); // the whole of Cuba around Havana: terrain, sea, highways (its ground decides where the towns may build)
+await progress(0.3, 'Drawing the streets of Havana');
 registerTowns(); // Trinidad, Santiago and the Havana suburbs join the street plan
 const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
 const graph = new RoadGraph(layout.segments);
+await progress(0.4, 'Raising the old town');
 const city = buildCity(scene, grid, graph, layout, { island: true });
+await progress(0.62, 'Hanging the balconies');
 buildHavana(scene, grid, graph, city); // the far shore of the harbour, La Punta, the names on the map
 snapAnchors(graph); // mission places and the safehouse go onto the nearest street
 island.build(scene, grid, graph, city); // after the anchors: the highways must not capture them
+await progress(0.74, 'Laying the highways');
 buildLandmarks(scene, grid); // the stadium, the airport, Torre Iznaga, the basilica...
+await progress(0.8, 'Raising the landmarks');
 { // the safehouse: the taxi waits in the lane, you start beside it
   const [ax, az, h] = ANCHORS.safe;
   Object.assign(SAFEHOUSE, { carX: ax, carZ: az, carH: h, x: ax - Math.cos(h) * 2.8, z: az + Math.sin(h) * 2.8 });
@@ -75,9 +85,11 @@ const G = {
   copInfo: { seeing: 0, nearest: Infinity, arrested: false },
   save: loadSave(),
 };
+await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.peds = new Pedestrians(scene, city.blocks.filter((b) => !b.district || ['vieja', 'centro'].includes(b.district) && b.cx > -450 && b.cx < 500 && b.cz < 340), grid, 70);
+await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
 G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
 G.passage = PASSAGE;
@@ -94,7 +106,9 @@ G.response = new Response(G);
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
+G.settings = new Settings(G); // the settings screen: volume, voices, mouse, HUD size
 installHudStyle(); // the leather-and-brass "bullet belt" HUD
+await progress(0.94, 'Parking the cars');
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = true;
 G.playerCar.owned = true;
@@ -183,10 +197,25 @@ function clearArea(x, z) { G.combat.reset(); G.response.reset(); for (const a of
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
 function setState(s) {
   G.state = s;
-  for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop']) show(id, id === s);
+  for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop', 'settings']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
 }
 G.setState = setState;
+/** The settings screen opens from the main menu or the pause menu and goes back to whichever it came from. */
+G.openSettings = (back) => { G.settingsBack = back; G.settings.refresh(); setState('settings'); };
+function resume() { setState('play'); try { $('game').requestPointerLock()?.catch?.(() => {}); } catch { /* a click will do it */ } }
+function deleteSave() { localStorage.removeItem(SAVE_KEY); location.reload(); }
+function playGame(fresh) { G.sound.init(); startGame(fresh); }
+// the menu buttons (main menu, pause menu, settings); the same things the keys do
+document.addEventListener('click', (e) => {
+  const go = e.target.closest?.('[data-go]')?.dataset.go; if (!go) return;
+  document.activeElement?.blur?.(); // a focused button would answer the ENTER key a second time
+  if (go === 'play') playGame(false); else if (go === 'new') playGame(true);
+  else if (go === 'settings') G.openSettings(G.state === 'pause' ? 'pause' : 'title');
+  else if (go === 'back') setState(G.settingsBack || 'pause');
+  else if (go === 'resume') resume();
+  else if (go === 'delete') deleteSave();
+});
 G.leaveShop = () => { G.places.close(); setState('play'); };
 // Mouse look: click to capture the mouse; losing it (Esc, alt-tab) pauses the game.
 addEventListener('click', () => { if (G.state === 'play') $('game').requestPointerLock()?.catch?.(() => {}); });
@@ -296,7 +325,7 @@ function updatePlay(dt) {
   }
 
   G.rig.free = !!document.pointerLockElement;
-  const mouse = I.mouse(), look = G.combat.lookScale; G.rig.orbit(mouse.x * look, mouse.y * look);
+  const mouse = I.mouse(), look = G.combat.lookScale * G.settings.sensK; G.rig.orbit(mouse.x * look, mouse.y * look);
   
   const car = p.inCar;
   if (car) {
@@ -414,18 +443,32 @@ function frame(now) {
   advance(dt);
   requestAnimationFrame(frame);
 }
+function titleCam(dt) {
+  titleT += dt * 0.05;
+  camera.position.set(160 + Math.sin(titleT) * 140, 70, -80 + Math.cos(titleT) * 140); camera.lookAt(150, 0, -80);
+}
 function advance(dt) {
   const I = Input;
   switch (G.state) {
     case 'title':
-      titleT += dt * 0.05;
-      camera.position.set(160 + Math.sin(titleT) * 140, 70, -80 + Math.cos(titleT) * 140); camera.lookAt(150, 0, -80);
-      if (I.pressed('Enter')) { G.sound.init(); startGame(false); }
-      if (I.pressed('KeyN')) { G.sound.init(); startGame(true); }
+      titleCam(dt);
+      if (I.pressed('Enter')) playGame(false);
+      if (I.pressed('KeyN')) playGame(true);
+      if (I.pressed('KeyS')) G.openSettings('title');
       break;
     case 'play': updatePlay(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
-    case 'pause': G.gfx.menuKeys(I); if (I.pressed('Escape') || I.pressed('KeyP')) setState('play'); if (I.pressed('KeyN')) { localStorage.removeItem(SAVE_KEY); location.reload(); } break;
+    case 'pause':
+      G.gfx.menuKeys(I);
+      if (I.pressed('Escape') || I.pressed('KeyP')) setState('play');
+      if (I.pressed('KeyS')) G.openSettings('pause');
+      if (I.pressed('KeyN')) deleteSave();
+      break;
+    case 'settings':
+      if (G.settingsBack === 'title') titleCam(dt); // the city keeps turning behind the main menu
+      G.gfx.menuKeys(I);
+      if (I.pressed('Escape') || I.pressed('Backspace')) setState(G.settingsBack || 'pause');
+      break;
     case 'bigmap':
       G.hud.mapKeys(I);
       if (I.pressed('KeyM') || I.pressed('Escape')) { setState('play'); try { $('game').requestPointerLock()?.catch?.(() => {}); } catch { /* a click will do it */ } }
@@ -448,7 +491,9 @@ function advance(dt) {
   Input.endFrame();
 }
 $('save-info').textContent = G.save.done ? `Saved game: operation ${G.save.done}/8 · $${G.save.pesos}` : '';
+$('btn-play').querySelector('span').textContent = G.save.done ? 'CONTINUE' : 'PLAY';
 setState('title');
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };
+await finish(); // the loading screen fades away

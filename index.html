@@ -45,6 +45,7 @@
 
     <div id="minimap-wrap">
       <canvas id="minimap" width="220" height="220"></canvas>
+      <canvas id="minimap-bezel" width="464" height="464"></canvas>
       <div class="north">N</div>
       <div id="district">HABANA VIEJA</div>
     </div>
@@ -55,14 +56,19 @@
   </div>
 
   <!-- Screens -->
-  <div id="title" class="screen">
+  <div id="title" class="screen frame">
     <div class="poster">
       <div class="star">★</div>
-      <h1>ISLA ROJA</h1>
-      <h2>HAVANA · 1970</h2>
+      <h1 class="logo-h1">ISLA ROJA</h1>
+      <h2 class="logo-h2">HAVANA · 1970</h2>
+      <div class="belt"></div>
       <p class="tag">Calvin Hale is officially dead. He has one week to stay unnoticed,
         earn his passage out, and decide who he is willing to betray to get it.</p>
-      <div class="press"><b>ENTER</b> PLAY &nbsp;·&nbsp; <b>N</b> NEW GAME</div>
+      <div class="menu">
+        <button class="mbtn" id="btn-play" data-go="play"><i class="cart"></i><span>PLAY</span><kbd>ENTER</kbd></button>
+        <button class="mbtn" id="btn-new" data-go="new"><i class="cart"></i><span>NEW GAME</span><kbd>N</kbd></button>
+        <button class="mbtn" data-go="settings"><i class="cart"></i><span>SETTINGS</span><kbd>S</kbd></button>
+      </div>
       <div id="save-info"></div>
       <div class="controls">
         <span><b>W A S D</b> drive / walk</span><span><b>SPACE</b> jump / handbrake</span><span><b>CTRL</b> crouch</span><span><b>TAB</b> weapons</span><span><b>MOUSE</b> aim / shoot, also while driving</span>
@@ -97,7 +103,40 @@
   <div id="pause" class="screen hidden">
     <div class="result-card">
       <h3>PAUSED</h3>
-      <div class="keys"><b>ESC</b> RESUME &nbsp; <b>K</b> MUTE &nbsp; <b>N</b> DELETE SAVE</div>
+      <div class="menu">
+        <button class="mbtn" data-go="resume"><i class="cart"></i><span>RESUME</span><kbd>ESC</kbd></button>
+        <button class="mbtn" data-go="settings"><i class="cart"></i><span>SETTINGS</span><kbd>S</kbd></button>
+        <button class="mbtn danger" data-go="delete"><i class="cart"></i><span>DELETE SAVE</span><kbd>N</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings" class="screen hidden">
+    <div class="set-card">
+      <h3>SETTINGS</h3>
+      <div class="set-grid">
+        <div>
+          <div class="set-sec"><h4>GRAPHICS</h4><div id="gfx-slot"></div></div>
+          <div class="set-sec"><h4>SOUND</h4>
+            <div class="set-row"><span>MASTER VOLUME<small>K mutes everything</small></span><div class="slider" id="set-vol"></div></div>
+            <div class="set-row"><span>VOICES<small>V cycles the level</small></span><div class="pills" id="set-voice"></div></div>
+            <div class="set-row"><span>SUBTITLES<small>J turns them on and off</small></span><div class="pills" id="set-subs"></div></div>
+          </div>
+        </div>
+        <div>
+          <div class="set-sec"><h4>CONTROLS</h4>
+            <div class="set-row"><span>MOUSE LOOK<small>how fast the camera turns</small></span><div class="slider" id="set-sens"></div></div>
+          </div>
+          <div class="set-sec"><h4>INTERFACE</h4>
+            <div class="set-row"><span>HUD SIZE<small>the clock, the map and the panels</small></span><div class="slider" id="set-hud"></div></div>
+            <div class="set-row"><span>FPS COUNTER<small>F3 in the game</small></span><div class="pills" id="set-fps"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="set-foot">
+        <button class="mbtn" data-go="back"><i class="cart"></i><span>BACK</span><kbd>ESC</kbd></button>
+        <div class="keys" style="margin-top:0"><b>1</b>–<b>5</b> pick the graphics level</div>
+      </div>
     </div>
   </div>
 
@@ -119,6 +158,19 @@
       <p>Calvin Hale is still dead. The man travelling on his papers doesn't have a name yet.</p>
       <h1>THE END</h1>
       <div class="keys"><b>ENTER</b> STAY IN HAVANA</div>
+    </div>
+  </div>
+
+  <!-- Loading: on screen from the first paint, until the world is built (loading.js) -->
+  <div id="loading" class="screen frame">
+    <div class="load-box">
+      <div class="star">★</div>
+      <h1 class="logo-h1">ISLA ROJA</h1>
+      <h2 class="logo-h2">HAVANA · 1970</h2>
+      <div class="belt dim" id="load-belt"><div class="lit" id="load-lit"></div></div>
+      <div id="load-pct">0%</div>
+      <div id="load-text">LOADING…</div>
+      <div id="load-tip"></div>
     </div>
   </div>
 

@@ -68,7 +68,7 @@ export class Sound {
     if (location.search.includes('mute')) return; // silent test runs
     if (this.ctx) { this.ctx.resume(); return; }
     const C = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
-    this.out = C.createGain(); this.out.gain.value = 0.5; this.out.connect(C.destination);
+    this.out = C.createGain(); this.out.gain.value = this.muted ? 0 : 0.5 * this.volume; this.out.connect(C.destination);
     const nb = C.createBuffer(1, C.sampleRate * 2, C.sampleRate), d = nb.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.noise = nb;
@@ -133,7 +133,11 @@ export class Sound {
     room.connect(verb); verb.connect(low).connect(verbOut).connect(this.out);
   }
 
-  toggleMute() { if (this.out) this.out.gain.value = this.out.gain.value > 0 ? 0 : 0.5; return this.out?.gain.value === 0; }
+  /** Master volume 0..1 (the settings screen) and the K key's mute; they only meet in the output gain. */
+  volume = 1; muted = false;
+  setVolume(v) { this.volume = Math.max(0, Math.min(1, v)); this.applyGain(); }
+  applyGain() { if (this.out) this.out.gain.value = this.muted ? 0 : 0.5 * this.volume; }
+  toggleMute() { this.muted = !this.muted; this.applyGain(); return this.muted || this.volume === 0; }
   update(car, sirenLevel) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, v = car ? Math.abs(car.vF) : 0;

@@ -171,13 +171,15 @@ export class Comms {
     this.el.classList.toggle('off', !(this.subs && this.cur && this.cur.phase !== 'wait' && this.cur.phase !== 'fade'));
   }
 
+  /** Subtitles on or off (J, or the settings screen); the choice is kept. */
+  setSubs(on) {
+    this.subs = !!on; try { localStorage.setItem(SUBS_KEY, this.subs ? '1' : '0'); } catch { /* fine */ }
+    if (!this.subs) { for (const b of this.barks) b.el.remove(); this.barks.length = 0; }
+  }
+
   keys(I) {
     const g = this.g;
-    if (I.pressed('KeyJ')) {
-      this.subs = !this.subs; try { localStorage.setItem(SUBS_KEY, this.subs ? '1' : '0'); } catch { /* fine */ }
-      g.hud.toast(this.subs ? 'SUBTITLES ON' : 'SUBTITLES OFF');
-      if (!this.subs) { for (const b of this.barks) b.el.remove(); this.barks.length = 0; }
-    }
+    if (I.pressed('KeyJ')) { this.setSubs(!this.subs); g.hud.toast(this.subs ? 'SUBTITLES ON' : 'SUBTITLES OFF'); }
     if (I.pressed('KeyV')) { const s = this.voice.cycle(); g.hud.toast(`VOICE · ${STEPS[s]}`, s ? 'J subtitles · K mute all sound' : 'subtitles only'); }
   }
 
