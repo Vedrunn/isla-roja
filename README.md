@@ -19,9 +19,6 @@ A driving-first action game in a browser tab, set in Havana in July 1970. Calvin
 | Enter | start a mission at the gold star |
 | C · M · K · F3 · Esc | camera distance · map of the whole island (zoom in for the Havana street plan) · mute · show FPS · pause and settings |
 | J · V | subtitles on / off · voice volume (off, low, medium, high); **K** still mutes everything |
-| Mouse wheel click (MB3) | **phone**: it rises into view; open **Vehicles** and pick a car, and it is delivered right next to you, wherever you are |
-
-**Phone:** click the mouse wheel and the phone pops up (click again, or Backspace on the home screen, to put it away; the game keeps running behind it). Move the mouse to move the cursor on the phone (the camera stops), **left click** picks, **right click** goes back, the **wheel** scrolls; or use the arrow keys, **Enter** and **Backspace**. In **Vehicles**, up / down choose the car, left / right change the paint, **Enter** (or the **+** key) calls it. The car arrives in a free spot beside you, lined up with the nearest street, in a ring of light; it is yours, so nobody reports it stolen. At most three delivered cars stay out (the oldest goes away), and the service will not come while you are wanted.
 
 **Island map (M):** one map of the whole island; zoom in with the wheel and it turns into the Havana street plan. Drag to move the map, mouse wheel (or **+** / **-**) to zoom, **click** to place a numbered mark (up to eight), **right-click** or click a mark to remove it. The map draws the shortest street route to your marks, with distance and driving time; the same route shows on the minimap and in a small panel beside it. **Space** centres on you, **F** fits the route, **X** clears all marks.
 
@@ -90,7 +87,6 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore of the harbour, La Punta, street names and what the map draws |
 | `missions.js`, `hud.js`, `audio.js` | missions, the 1970s HUD and the pan-and-zoom map, synthesised sound (`GUNS` in `audio.js` is the recipe for each weapon's shot) |
 | `comms.js`, `lines.js`, `radio.js` | dialogue: the subtitle banner, scanner, mission radio and barks (`comms.js`); every line of text and the speakers (`lines.js`); text-to-speech, radio squelch, morse and recorded clips (`radio.js`) |
-| `phone.js` | the MB3 phone: its look and pop-up animation (CSS), the apps, the small renders of each car, and `findSpot` / `deliver`, which put a car on free ground beside the player |
 | `graphics.js`, `post.js` | quality presets, post-processing, shadow framing, FPS overlay |
 
 Good starting points: `MODELS` in `car.js` (mass, torque, gearing, grip), `config.js` (handling constants), `MISSIONS` in `missions.js`, `PRESETS` in `graphics.js`, `WEAPONS` in `combat.js`.
