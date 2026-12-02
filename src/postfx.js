@@ -1,0 +1,191 @@
+// Post-processing on three.js's EffectComposer (the addons in vendor/three/addons are the stock r170 files).
+//
+//   scene ─► half-float HDR target (+ depth texture, MSAA on Ultra)
+//         ─► GTAO ambient occlusion (half resolution on Medium)          linear HDR
+//         ─► bloom (only what is brighter than white: lamps, neon, glints)
+//         ─► depth of field (cinematic cameras only)
+//         ─► ACES Filmic tone mapping with the exposure, then sRGB         (OutputPass)
+//         ─► the "Havana 1970" colour grade, a 32³ LUT built here         (LUTPass)
+//         ─► SMAA anti-aliasing
+//         ─► vignette, film grain and dithering ─► screen
+//
+// Every pass reads the settings it needs from `apply(preset)`, so graphics.js decides what runs at each quality level.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { LUTPass } from 'three/addons/postprocessing/LUTPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { CopyShader } from 'three/addons/shaders/CopyShader.js';
+
+// ---------------------------------------------------------------- the scene, drawn once into an HDR target that keeps its depth
+class ScenePass extends Pass {
+  constructor(scene, camera) {
+    super();
+    Object.assign(this, { scene, camera });
+    this.needsSwap = false;
+    this.depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: this.depth, samples: 0 });
+    this.target.texture.name = 'Scene.hdr';
+    this.copy = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+  }
+  /** MSAA samples (0 = off). Changing them rebuilds the target. */
+  setSamples(n) { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose(); } }
+  setSize(w, h) { this.target.setSize(w, h); }
+  render(renderer, writeBuffer, readBuffer) {
+    const keep = renderer.autoClear; renderer.autoClear = true;
+    renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(this.scene, this.camera);
+    renderer.autoClear = keep;
+    this.copy.material.uniforms.tDiffuse.value = this.target.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer); this.copy.render(renderer);
+  }
+  dispose() { this.target.dispose(); this.depth.dispose(); this.copy.dispose(); }
+}
+
+// ---------------------------------------------------------------- ambient occlusion from the scene's own depth (no second scene render)
+class AOPass extends GTAOPass {
+  constructor(scene, camera, depth) {
+    super(scene, camera, 2, 2);
+    this.scale = 0.5;
+    this.setGBuffer(depth); // after the constructor: r170 crashes if the depth texture is handed to it directly (it reads a target it has not made)
+    this.gtaoMaterial.needsUpdate = this.pdMaterial.needsUpdate = true;
+    this.output = GTAOPass.OUTPUT.Default;
+  }
+  setSize(w, h) { this.full = [w, h]; super.setSize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale))); }
+  setScale(k) { if (k !== this.scale) { this.scale = k; if (this.full) this.setSize(...this.full); } }
+}
+
+// ---------------------------------------------------------------- bloom at a chosen resolution (half of the screen on High, a quarter on Medium)
+class BloomPass extends UnrealBloomPass {
+  // threshold 1.3 in linear HDR (before exposure): a sunlit white wall is about 1, a lit lamp or a neon tube 3 and more
+  constructor() { super(new THREE.Vector2(256, 256), 0.4, 0.55, 1.3); this.scale = 1; this.highPassUniforms.smoothWidth.value = 0.5; }
+  setSize(w, h) { this.full = [w, h]; super.setSize(Math.max(4, Math.round(w * this.scale)), Math.max(4, Math.round(h * this.scale))); }
+  setScale(k) { if (k !== this.scale) { this.scale = k; if (this.full) this.setSize(...this.full); } }
+}
+
+// ---------------------------------------------------------------- depth of field from the scene's depth texture (no depth re-render)
+class DofPass extends BokehPass {
+  constructor(scene, camera, depth) {
+    super(scene, camera, { focus: 60, aperture: 0.00005, maxblur: 0.005 });
+    this.materialBokeh.defines.DEPTH_PACKING = 0; this.materialBokeh.needsUpdate = true;
+    this.uniforms.tDepth.value = depth;
+    this.renderTargetDepth.dispose();
+  }
+  setSize(w, h) { this.materialBokeh.uniforms.aspect.value = w / h; }
+  render(renderer, writeBuffer, readBuffer) {
+    this.uniforms.tColor.value = readBuffer.texture;
+    this.uniforms.nearClip.value = this.camera.near; this.uniforms.farClip.value = this.camera.far;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsQuad.render(renderer);
+  }
+}
+
+// ---------------------------------------------------------------- the last pass: vignette, grain, dithering
+const FilmShader = {
+  name: 'FilmShader',
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.022 }, aspect: { value: 1.78 } },
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse; uniform float time, vignette, grain, aspect; varying vec2 vUv;
+    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + time); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // a faded print darkens towards the corners, a little warmer than black
+      vec2 d = (vUv - 0.5) * vec2(aspect, 1.0) / sqrt(aspect * aspect + 1.0) * 2.0;
+      float v = smoothstep(0.42, 1.08, length(d));
+      c *= mix(vec3(1.0), vec3(0.30, 0.20, 0.13), v * vignette);
+      // grain: triangular noise, strongest in the mid tones like film
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.yx + 17.0) - 1.0;
+      c += n * grain * (0.3 + 0.7 * (1.0 - abs(l * 2.0 - 1.0)));
+      c += (hash(gl_FragCoord.xy * 1.371 + 5.0) - 0.5) / 255.0; // dither: no banding in the sky or the fog
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+};
+
+// ---------------------------------------------------------------- the colour grade
+/** The warm "Havana 1970" look as a function of an sRGB colour: a gentle S-curve, amber highlights, faintly teal shadows,
+ *  greens pushed towards olive, a touch more saturation and the lifted blacks of a faded print. */
+function havana(r, g, b) {
+  const S = (x) => x + (x * x * (3 - 2 * x) - x) * 0.3;          // S-curve, 30% of a smoothstep
+  r = S(r); g = S(g); b = S(b);
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b, sh = (1 - L) * (1 - L), hi = L * L;
+  r = r * (1 + 0.05 * hi) + 0.006 * sh - 0.004 * sh;             // highlights: amber
+  g = g * (1 + 0.012 * hi) + 0.006 * sh;
+  b = b * (1 - 0.11 * hi) + 0.018 * sh;                            // shadows: a little teal
+  r *= 1.025; b *= 0.965;                                          // the whole picture a shade warmer
+  if (g > r && g > b) { const k = (g - Math.max(r, b)) * 0.28; r += k; g -= k * 0.25; } // greens towards olive
+  const M = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  r = M + (r - M) * 1.07; g = M + (g - M) * 1.07; b = M + (b - M) * 1.07;            // saturation
+  const lo = 0.028, top = 0.975;                                    // the faded print: blacks never quite black
+  return [lo + Math.min(1, Math.max(0, r)) * (top - lo), lo + Math.min(1, Math.max(0, g)) * (top - lo), lo + Math.min(1, Math.max(0, b)) * (top - lo)];
+}
+export function makeLUT(fn = havana, N = 32) {
+  const data = new Uint8Array(N * N * N * 4);
+  for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const [r, g, b] = fn(x / (N - 1), y / (N - 1), z / (N - 1)), i = ((z * N + y) * N + x) * 4;
+    data[i] = Math.round(r * 255); data[i + 1] = Math.round(g * 255); data[i + 2] = Math.round(b * 255); data[i + 3] = 255;
+  }
+  const t = new THREE.Data3DTexture(data, N, N, N);
+  t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
+  return t;
+}
+
+export class PostFX {
+  /** Returns null if this graphics card cannot draw into half-float targets (the game then draws straight to the screen). */
+  static create(renderer, scene, camera) {
+    const ok = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+    return ok ? new PostFX(renderer, scene, camera) : null;
+  }
+
+  constructor(renderer, scene, camera) {
+    Object.assign(this, { r: renderer, scene, camera });
+    this.composer = new EffectComposer(renderer); // its two ping-pong targets are half float
+    this.scenePass = new ScenePass(scene, camera);
+    this.ao = new AOPass(scene, camera, this.scenePass.depth);
+    this.ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
+    this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+    this.ao.blendIntensity = 0.85;
+    this.bloom = new BloomPass();
+    this.dof = new DofPass(scene, camera, this.scenePass.depth);
+    this.output = new OutputPass();
+    this.lut = new LUTPass({ lut: makeLUT(), intensity: 1 });
+    this.smaa = new SMAAPass(2, 2);
+    this.film = new ShaderPass(FilmShader);
+    for (const p of [this.scenePass, this.ao, this.bloom, this.dof, this.output, this.lut, this.smaa, this.film]) this.composer.addPass(p);
+    this.ao.enabled = false; this.dof.enabled = false;
+    this.time = 0;
+    this.resize();
+  }
+
+  /** p: the quality preset ({ ao, aoScale, bloom, bloomScale, msaa, smaa, grain, vignette }). */
+  apply(p) {
+    this.ao.enabled = !!p.ao; this.ao.setScale(p.aoScale ?? 0.5);
+    this.bloom.enabled = (p.bloom ?? 0) > 0; this.bloom.strength = p.bloom ?? 0; this.bloom.setScale(p.bloomScale ?? 1);
+    this.scenePass.setSamples(p.msaa ?? 0);
+    this.smaa.enabled = p.smaa !== false;
+    this.film.uniforms.grain.value = p.grain ?? 0.022; this.film.uniforms.vignette.value = p.vignette ?? 0.32;
+    this.resize();
+  }
+
+  /** Depth of field for cinematic cameras: focus distance in metres, or null to turn it off. */
+  setDof(focus, aperture = 0.00005) {
+    this.dof.enabled = focus != null;
+    if (focus != null) { this.dof.uniforms.focus.value = focus; this.dof.uniforms.aperture.value = aperture; }
+  }
+
+  resize() {
+    const r = this.r, size = r.getSize(new THREE.Vector2());
+    this.composer.setPixelRatio(r.getPixelRatio()); this.composer.setSize(size.x, size.y);
+    this.film.uniforms.aspect.value = size.x / Math.max(1, size.y);
+  }
+
+  render(dt = 0.016) {
+    this.time = (this.time + dt) % 1000; this.film.uniforms.time.value = this.time;
+    this.composer.render(dt);
+  }
+}
