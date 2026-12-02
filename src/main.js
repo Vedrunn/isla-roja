@@ -45,7 +45,7 @@ await Promise.race([Promise.all([document.fonts.load('700 30px Oswald'), documen
 await progress(0.06, 'Lighting the lamps');
 
 // ---------------------------------------------------------------- renderer & scene
-const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, powerPreference: 'high-performance' }); // the post chain does the anti-aliasing (SMAA, or MSAA on its own target)
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -61,7 +61,7 @@ sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 400 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); G.gfx?.resize(); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); window.G?.gfx?.resize(); }); // (window.G: a resize during loading came before G existed)
 
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
@@ -572,6 +572,7 @@ function advance(dt) {
 }
 $('save-info').textContent = G.save.done ? `Saved game: operation ${G.save.done}/8 · $${G.save.pesos}` : '';
 $('btn-play').querySelector('span').textContent = G.save.done ? 'CONTINUE' : 'PLAY';
+for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 setState('title');
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
