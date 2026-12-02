@@ -42,9 +42,9 @@ export class Wanted {
 
   addHeat(amount) { this.heat = Math.min(30, this.heat + amount); }
   /** The player killed someone: a civilian, an officer (true) or a soldier ('soldier'). */
-  kill(who) { this.addHeat(who === 'soldier' ? 3.5 : who ? 3 : 1); }
+  kill(who) { this.addHeat(who === 'soldier' ? 3.5 : who ? 3 : 1); this.g.comms?.betray(who); }
   /** Back to a clean sheet (a new life, a new day). */
-  reset() { this.heat = 0; this.level = 0; this.chase++; this.unseen = 0; this.update(0); }
+  reset() { this.heat = 0; this.level = 0; this.chase++; this.unseen = 0; this.update(0); this.g.comms?.syncPrev(); }
 
   /** Would getting into `car` throw the police off? Only a different car, not yet used in this chase. */
   swapping(car) { return this.g.susp.value >= 25 && car !== this.lastCar && car.chaseId !== this.chase; }

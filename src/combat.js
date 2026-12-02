@@ -323,6 +323,7 @@ export class Combat {
       const d = dist(p.x, p.z, q.x, q.z);
       if (d > 35) continue;
       heard++; q.fleeT = 4; q.fvx = (q.x - p.x) / (d || 1); q.fvz = (q.z - p.z) / (d || 1);
+      g.comms?.bark('flee', q);
     }
     if (copNear) this.wanted(30, 'SHOTS FIRED'); // shots alone are worth one star
     else if (heard && g.susp.value < 30) g.susp.bump(6, 1);

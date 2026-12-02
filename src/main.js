@@ -27,6 +27,7 @@ import { Hideouts, HIDEOUTS } from './hideouts.js';
 import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
 import { Navigator } from './route.js';
+import { Comms } from './comms.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -92,6 +93,7 @@ G.wanted = new Wanted(G);
 G.response = new Response(G);
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
+G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
 installHudStyle(); // the leather-and-brass "bullet belt" HUD
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = true;
@@ -216,6 +218,7 @@ G.missionEnded = (m, win, reason) => {
     $('res-keys').innerHTML = m ? '<b>R</b> RETRY &nbsp; <b>ENTER</b> CONTINUE' : '<b>ENTER</b> CONTINUE';
   }
   setState('result');
+  G.comms.missionEnded(m, win, reason);
 };
 
 function arrested(reason = 'arrest') {
@@ -327,7 +330,7 @@ function updatePlay(dt) {
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
-  for (const hit of hits) if (hit.car === car) { report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
+  for (const hit of hits) if (hit.car === car) { G.comms.bark('hit', hit.ped); report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
   if (car && car.impact > 4) {
     const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15);
     G.missions.onImpact(car, s);
@@ -435,6 +438,7 @@ function advance(dt) {
     case 'ending': if (I.pressed('Enter')) setState('play'); break;
   }
   const P = G.playerPos();
+  G.comms.update(dt);
   G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
