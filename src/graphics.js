@@ -23,7 +23,7 @@ const CSS = `
 
 const HELP = [
   ['W A S D', 'move / drive'], ['SHIFT', 'run'], ['SPACE', 'jump · handbrake'], ['CTRL', 'crouch'],
-  ['F', 'get in / out of a car'], ['E / Q', 'shift gears (manual cars) · on foot: gun shop, hospital'], ['MOUSE', 'look · aim (right) · shoot (left)'], ['TAB / 1-7', 'weapons'],
+  ['F', 'get in / out of a car'], ['E / Q', 'gears · shops'], ['MOUSE', 'look · aim (right) · shoot (left)'], ['TAB / 1-7', 'weapons'],
   ['R', 'reload · reset car'], ['C', 'camera distance'], ['M', 'city map'], ['K', 'mute'], ['J', 'subtitles on / off'], ['V', 'voice volume'], ['F3', 'show FPS'],
 ];
 

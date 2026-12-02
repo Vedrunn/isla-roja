@@ -144,9 +144,11 @@ export class Officers {
 
       let speed = 0, tx = o.x, tz = o.z;
       if (o.mode === 'patrol') {
-        const [rx, rz] = g.peds.ring(o.b, o.s), gap = dist(o.x, o.z, rx, rz);
-        if (gap < 1) o.s += o.dir * 1.3 * dt;
-        tx = rx; tz = rz; speed = gap > 3 ? 2.6 : gap > 0.05 ? 1.3 : 0;
+        if (o.b) { // an officer with no beat (placed by hand) simply holds his post
+          const [rx, rz] = g.peds.ring(o.b, o.s), gap = dist(o.x, o.z, rx, rz);
+          if (gap < 1) o.s += o.dir * 1.3 * dt;
+          tx = rx; tz = rz; speed = gap > 3 ? 2.6 : gap > 0.05 ? 1.3 : 0;
+        }
       } else if (o.mode === 'leave') {
         if (d > 45 || (!sight && !hidden)) { this.remove(o); continue; } // when you hide they walk away
         tx = o.x - dx; tz = o.z - dz; speed = 1.6;
