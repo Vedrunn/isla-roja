@@ -11,6 +11,7 @@ import { buildMuscle } from './muscle.js';
 import { buildPolice } from './police.js';
 import { buildChopper, buildRoadster } from './vehicles.js';
 import { useDoor } from './carkit.js';
+import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
@@ -226,9 +227,11 @@ export class Car {
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
     this.paint = [c1, c2]; this.seatHide = 0; this.door = null;
     Object.assign(this, buildMesh(model, s, c1, c2));
-    // tyres: 0 (inflated) .. 1 (flat), eased towards flatTo; each wheel gets a wrapper that can squash it without the squash spinning with the wheel.
+    // tyres: 0 (inflated) .. 1 (flat), eased towards flatTo; each wheel gets a wrapper that lowers its hub without the move spinning with the wheel, and a
+    // flat tyre is pressed flat at the bottom only (tyreflat.js, in the shader of its own copy of the tyre's material, made when it is first needed).
     // Cars list their wheels front pair first (left, right) then the rear pair; a bike lists the rear wheel and then the front one.
     this.flat = this.wheels.map(() => 0); this.flatTo = this.wheels.map(() => 0); this.flatMax = 0; this.tyreK = { f: 0, r: 0, l: 0, rt: 0 }; this.tyreT = Math.random() * 6;
+    this.tyreU = this.wheels.map(() => null);
     this.squash = this.wheels.map((w) => {
       const sq = new THREE.Group(); sq.position.copy(w.position); w.parent.add(sq); sq.add(w); w.position.set(0, 0, 0); sq.userData.y0 = sq.position.y; return sq;
     });
@@ -242,7 +245,15 @@ export class Car {
   /** A bullet through wheel `i`: the tyre goes flat (the squash, the handling and the sound follow). False if it already was, or the machine has no tyres to shoot. */
   puncture(i) {
     if (this.spec.tank || this.flatTo[i] >= 1) return false;
-    this.flatTo[i] = 1; return true;
+    this.prepTyre(i); this.flatTo[i] = 1; return true;
+  }
+  /** Give wheel `i`'s tyre its own material that can be pressed flat at the bottom (tyreflat.js). Done once, when the tyre first needs it. */
+  prepTyre(i) {
+    if (this.tyreU[i] || this.spec.tank) return;
+    const t = findTyre(this.wheels[i]);
+    if (!t) return;
+    t.mesh.material = t.mesh.material.clone();
+    this.tyreU[i] = makeFlattenable(t.mesh.material, t.flip, t.radius);
   }
   /** Where wheel `i` is in the world (into `v`). */
   wheelAt(i, v) { return this.wheels[i].getWorldPosition(v); }
@@ -442,19 +453,24 @@ export class Car {
       }
       this.spin += (vF * dt) / this.spec.wheelR;
     }
-    { // tyres going flat: the wheel squashes and its hub drops, and that corner of the car settles
-      const fl = this.flat, to = this.flatTo, K = this.tyreK; let mx = 0, moved = false;
+    // tyres going flat: the bottom of the tyre is pressed flat (shader), the hub lets down by the same amount, and that corner of the car settles
+    const fl = this.flat, K = this.tyreK, sink = this.sink ??= { f: 0, r: 0, l: 0, rt: 0, mean: 0 };
+    {
+      const to = this.flatTo; let mx = 0;
       for (let i = 0; i < fl.length; i++) {
-        if (fl[i] !== to[i]) { fl[i] = Math.abs(to[i] - fl[i]) < 0.004 ? to[i] : fl[i] + (to[i] - fl[i]) * (1 - Math.exp(-7 * Math.max(dt, 0.016))); moved = true; }
+        if (fl[i] !== to[i]) fl[i] = Math.abs(to[i] - fl[i]) < 0.004 ? to[i] : fl[i] + (to[i] - fl[i]) * (1 - Math.exp(-7 * Math.max(dt, 0.016)));
         if (fl[i] > mx) mx = fl[i];
       }
       this.flatMax = mx;
-      if (moved) {
-        const R = this.spec.wheelR;
-        for (let i = 0; i < fl.length; i++) { const k = fl[i], sq = this.squash[i]; sq.scale.set(1 + 0.2 * k, 1 - 0.27 * k, 1 + 0.1 * k); sq.position.y = sq.userData.y0 - 0.27 * R * k; }
+      const R = this.spec.wheelR;
+      for (let i = 0; i < fl.length; i++) {
+        const u = this.tyreU[i];
+        if (u) { u.uTyreK.value = fl[i]; u.uTyreSpin.value = this.spin; }   // (the spin too: the flat spot stays under the wheel as it turns)
+        this.squash[i].position.y = this.squash[i].userData.y0 - SINK * R * fl[i];
       }
       if (this.spec.bike) { K.r = fl[0]; K.f = fl[1]; K.l = K.rt = 0; }
       else { K.f = (fl[0] + fl[1]) / 2; K.r = (fl[2] + fl[3]) / 2; K.l = (fl[0] + fl[2]) / 2; K.rt = (fl[1] + fl[3]) / 2; }
+      sink.f = SINK * R * K.f; sink.r = SINK * R * K.r; sink.l = SINK * R * K.l; sink.rt = SINK * R * K.rt; sink.mean = (sink.f + sink.r) / 2;
     }
     let hop = 0;
     if (this.popV !== undefined && (this.popV !== 0 || this.popY > 0)) { // the blast of a burning wreck lifts it off its wheels, and it drops back, bouncing smaller
@@ -462,12 +478,13 @@ export class Car {
       hop = this.popY;
     }
     if (this.wreck) this.wreck.update(dt);
-    const K = this.tyreK, dip = (K.f - K.r) * 0.03 + (this.wreckP || 0) + hop * 0.04;
+    // the body settles onto a flat tyre: it sinks by what the tyres let down on average, nose down on a flat front, down on the side of a flat wheel
+    const dip = (sink.f - sink.r) / this.spec.wheelbase + (this.wreckP || 0) + hop * 0.04;
     if (this.spec.bike) {
       // pitch about the tyre that stays on the ground, roll about the line the tyres run on
       const p = this.pitch - this.wAngle + dip, pz = p > 0 ? this.spec.wheelbase / 2 : -this.spec.wheelbase / 2;
-      this.body.rotation.set(p, 0, this.roll + (this.wreckR || 0)); this.body.position.set(0, pz * Math.sin(p) + hop, pz * (1 - Math.cos(p)));
-    } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (K.rt - K.l) * 0.04 + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -0.05 * Math.max(K.f, K.r) + hop; }
+      this.body.rotation.set(p, 0, this.roll + (this.wreckR || 0)); this.body.position.set(0, pz * Math.sin(p) + hop - sink.mean, pz * (1 - Math.cos(p)));
+    } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (sink.rt - sink.l) / (this.spec.wid * 0.8) + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -sink.mean + hop; }
     if (this.seatHide > 0) this.seatHide -= dt;
     // (peek: Calvin himself is leaning out, see driveby.js)
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving

@@ -314,8 +314,8 @@ function throwRider(car, s) {
   G.dying = { t: 0, thrown: true, death: e.death };
   G.combat.hurt((s - 6) * 2.2); G.hud.toast('THROWN FROM THE BIKE', '', true);
 }
-/** The fastest he will jump out of a moving car or off a bike: 50 km/h. */
-const BAIL_MAX = 50 / 3.6;
+/** Below 30 km/h he simply steps out; from 30 to 60 km/h he jumps out of the side of the car (or off the bike); faster than that he will not. */
+const WALK_OUT_MAX = 30 / 3.6, BAIL_MAX = 60 / 3.6;
 /** Out of a car (or off a bike) that is still rolling: the door flies open, he leaps, hits the road, rolls, and gets up again. Returns false if it could not be done. */
 function bailOut(car, speed) {
   G.driveby.release();
@@ -367,8 +367,8 @@ function toggleCar() {
     const c = p.inCar;
     G.driveby.release(); // (he is not leaning out of the window when he gets out)
     const sp = c.speed;
-    if (sp > BAIL_MAX) { G.hud.toast('TOO FAST TO JUMP', 'Slow down below 50 km/h'); return; }
-    if (sp > 3.5 && bailOut(c, sp)) return; // still rolling: jump out and roll
+    if (sp > BAIL_MAX) { G.hud.toast('TOO FAST TO JUMP', 'Slow down below 60 km/h'); return; }
+    if (sp > WALK_OUT_MAX && bailOut(c, sp)) return; // 30-60 km/h: jump out of the side and roll
     const lx = Math.cos(c.heading), lz = -Math.sin(c.heading), fx = Math.sin(c.heading), fz = Math.cos(c.heading);
     // he steps out behind the open door (the door swings out ahead of him, so he stands a little back from it)
     p.x = c.x + lx * 1.75 - fx * 0.35; p.z = c.z + lz * 1.75 - fz * 0.35;

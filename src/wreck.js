@@ -9,6 +9,7 @@
 // the whole thing settles lopsided, and the road under it is scorched.
 import * as THREE from 'three';
 import { surface } from './fx.js';
+import { inheritFlat } from './tyreflat.js';
 
 const NOISE = /* glsl */ `
 float wHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -100,6 +101,7 @@ function burnt(src, kind, crush, ember) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_EMBER}`)}`;
   };
   m.customProgramCacheKey = () => `wreck${kind}${crush ? 'c' : ''}`;
+  inheritFlat(src, m); // (a burst tyre goes on being pressed flat at the bottom: tyreflat.js)
   m.needsUpdate = true;
   return m;
 }
@@ -147,6 +149,7 @@ export function burnOut(car, scene) {
   if (car.wreck) return car.wreck;
   const ember = { value: 1 }, made = new Map(), fresh = [], wheelMeshes = new Set();
   let roomRef = null;
+  if (!car.spec.tank) for (let i = 0; i < car.wheels.length; i++) car.prepTyre(i); // (before the materials are swapped, so the burnt tyres can go flat)
   for (const w of car.squash || []) w.traverse((o) => wheelMeshes.add(o));
   const detailed = !!car.seat && !car.spec.bike;                  // the finely modelled cars have real glass over a real cabin
   const pick = (src, wheel) => {
