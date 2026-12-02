@@ -1,13 +1,15 @@
 // Graphics: quality presets (with an automatic mode), post-processing, sun shadow framing, an FPS overlay,
 // UI scaling and the pause-screen menu. Everything that decides how the game looks lives here, so new looks are one-file changes.
 import * as THREE from 'three';
-import { Post } from './post.js';
+import { PostFX } from './postfx.js';
 
+// The post chain (postfx.js) runs at every level the graphics card allows; the levels choose which passes and how sharp they are.
+// bloom: strength (0 = off), bloomScale: its resolution, ao: ambient occlusion and aoScale its resolution, msaa: samples on the scene.
 export const PRESETS = {
-  low: { name: 'LOW', pixel: 1, shadow: 0, range: 45, far: 300, traffic: 14, post: false },
-  medium: { name: 'MEDIUM', pixel: 1.25, shadow: 1024, range: 55, far: 380, traffic: 24, post: false },
-  high: { name: 'HIGH', pixel: 1.75, shadow: 2048, range: 70, far: 430, traffic: 32, post: true, bloom: 0.3 },
-  ultra: { name: 'ULTRA', pixel: 2, shadow: 4096, range: 85, far: 520, traffic: 40, post: true, bloom: 0.45 },
+  low: { name: 'LOW', pixel: 1, shadow: 0, range: 45, far: 300, traffic: 14, bloom: 0, ao: false, msaa: 0, grain: 0.018 },
+  medium: { name: 'MEDIUM', pixel: 1.25, shadow: 1024, range: 55, far: 380, traffic: 24, bloom: 0.35, bloomScale: 0.5, ao: false, aoScale: 0.5, msaa: 0 },
+  high: { name: 'HIGH', pixel: 1.75, shadow: 2048, range: 70, far: 430, traffic: 32, bloom: 0.4, bloomScale: 1, ao: false, aoScale: 0.5, msaa: 0 },
+  ultra: { name: 'ULTRA', pixel: 2, shadow: 4096, range: 85, far: 520, traffic: 40, bloom: 0.45, bloomScale: 1, ao: false, aoScale: 1, msaa: 4 },
 };
 const CHOICES = ['auto', 'low', 'medium', 'high', 'ultra'];
 const SLOW_MS = 27;        // average frame time that counts as too slow (about 37 fps)
@@ -27,12 +29,15 @@ const HELP = [
   ['R', 'reload · reset car'], ['C', 'camera distance'], ['M', 'city map'], ['K', 'mute'], ['J', 'subtitles on / off'], ['V', 'voice volume'], ['F3', 'show FPS'],
 ];
 
-const attempt = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
+const attempt = (fn, fallback = null) => { try { return fn(); } catch (e) { console.warn(e); return fallback; } };
+const TITLE_TARGET = new THREE.Vector3(150, 0, -80); // where the main menu's camera looks (main.js titleCam)
 
 export class Graphics {
   constructor(G, renderer, camera, sun, scene) {
     Object.assign(this, { g: G, r: renderer, camera, sun, scene });
-    this.post = attempt(() => Post.create(renderer));
+    this.post = null; // (the old hand-written chain; daynight.js looks for it)
+    this.fx = attempt(() => PostFX.create(renderer, scene, camera));
+    if (new URLSearchParams(location.search).has('nopost')) this.fx = null; // testing: straight to the screen
     const forced = new URLSearchParams(location.search).get('gfx');
     const saved = forced || attempt(() => localStorage.getItem('islaRoja.gfx'));
     this.choice = CHOICES.includes(saved) ? saved : 'auto';
@@ -78,10 +83,10 @@ export class Graphics {
       sun.shadow.camera.updateProjectionMatrix();
     }
     scene.fog.far = p.far * 3.2; scene.fog.near = Math.max(90, p.far * 0.5); // the island has real distances
-    this.usePost = !!(p.post && this.post);
-    r.domElement.style.filter = this.usePost ? 'none' : ''; // the post pass does the colour grade itself
+    this.usePost = !!this.fx;
+    r.domElement.style.filter = this.usePost ? 'none' : ''; // the post chain does the colour grade itself
     const grade = document.getElementById('grade'); if (grade) grade.style.display = this.usePost ? 'none' : '';
-    this.post?.resize();
+    this.fx?.apply(p);
     this.hold = 2500; this.acc = 0; this.n = 0; this.slow = 0; // ignore the hitch of switching
     this.drawMenu();
   }
@@ -94,7 +99,7 @@ export class Graphics {
   }
 
   resize() {
-    this.post?.resize();
+    this.fx?.resize();
     const k = Math.min(1.1, Math.max(0.6, innerHeight / 1000)) * (this.g.settings?.hudK ?? 1);
     document.documentElement.style.setProperty('--ui', k.toFixed(3));
   }
@@ -116,16 +121,23 @@ export class Graphics {
     const now = performance.now(), frame = now - this.last; this.last = now;
     this.measure(frame);
     this.r.info.reset();
-    if (this.usePost) this.post.render(this.scene, this.camera, this.preset.bloom, dt);
+    if (this.usePost) { this.fx.setDof(this.cinematic()); this.fx.render(dt); }
     else this.r.render(this.scene, this.camera);
     this.hintEl.classList.toggle('hidden', !(this.g.state === 'play' && !document.pointerLockElement));
     if (this.showFps) {
       this.fps += (1000 / Math.max(1, frame) - this.fps) * 0.1; this.fpsT += frame;
       if (this.fpsT > 400) {
         this.fpsT = 0; const i = this.r.info.render;
-        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.usePost ? ' + post' : ''}`;
+        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.usePost ? ` + post${this.preset.ao ? ' + AO' : ''}${this.preset.msaa ? ` + MSAA ${this.preset.msaa}x` : ' + SMAA'}` : ''}`;
       }
     }
+  }
+
+  /** Depth of field for the cinematic cameras: the slow fly-over behind the main menu is focused on the streets it circles. */
+  cinematic() {
+    const g = this.g;
+    if (g.debugCam || !(g.state === 'title' || (g.state === 'settings' && g.settingsBack === 'title'))) return null;
+    return this.camera.position.distanceTo(TITLE_TARGET);
   }
 
   /** Automatic quality: two slow stretches in a row drop one level. It never goes back up on its own. */
@@ -161,8 +173,8 @@ export class Graphics {
     if (!this.buttons) return;
     this.buttons.forEach((b) => b.classList.toggle('on', b.dataset.q === this.choice));
     this.note.textContent = this.choice === 'auto'
-      ? `Auto picks the best level your computer keeps smooth. Now: ${this.preset.name}${this.usePost ? ' with bloom and colour grading' : ''}.`
-      : `${this.preset.name}: ${this.preset.shadow ? 'shadows, ' : 'no shadows, '}${this.usePost ? 'bloom and colour grading, ' : ''}${this.preset.traffic} cars of traffic.`;
+      ? `Auto picks the best level your computer keeps smooth. Now: ${this.preset.name}.`
+      : `${this.preset.name}: ${this.preset.shadow ? 'shadows, ' : 'no shadows, '}${this.usePost ? `${this.preset.ao ? 'ambient occlusion, ' : ''}${this.preset.bloom ? 'bloom, ' : ''}colour grading, ` : ''}${this.preset.traffic} cars of traffic.`;
   }
   /** Keys 1-5 pick a quality while the game is paused. */
   menuKeys(I) { CHOICES.forEach((c, i) => { if (I.pressed(`Digit${i + 1}`)) this.choose(c); }); }
