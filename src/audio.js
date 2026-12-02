@@ -84,6 +84,11 @@ export class Sound {
     // screech
     const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 5;
     this.sg = C.createGain(); this.sg.gain.value = 0; noiseSrc().connect(bp).connect(this.sg).connect(this.out);
+    // a flat tyre: the rim grinding on the road, a flap-flap once a turn of the wheel
+    const rb = C.createBiquadFilter(); rb.type = 'bandpass'; rb.frequency.value = 950; rb.Q.value = 1.3;
+    const am = C.createGain(); am.gain.value = 0.45; this.rimLfo = C.createOscillator(); this.rimLfo.type = 'sawtooth'; this.rimLfo.frequency.value = 4;
+    const lg = C.createGain(); lg.gain.value = 0.55; this.rimLfo.connect(lg).connect(am.gain); this.rimLfo.start();
+    this.rim = C.createGain(); this.rim.gain.value = 0; noiseSrc().connect(rb).connect(am).connect(this.rim).connect(this.out);
     // siren
     this.so = C.createOscillator(); this.so.type = 'triangle'; this.sir = C.createGain(); this.sir.gain.value = 0;
     this.so.connect(this.sir).connect(this.out); this.so.start();
@@ -150,6 +155,21 @@ export class Sound {
     this.sg.gain.setTargetAtTime(car && car.slip > 4 && v > 6 ? Math.min(0.12, (car.slip - 4) * 0.02) : 0, t, 0.05);
     this.so.frequency.setTargetAtTime(700 + Math.sin(t * 4) * 220, t, 0.02);
     this.sir.gain.setTargetAtTime(sirenLevel * 0.05, t, 0.2);
+    const fl = car ? car.flatMax || 0 : 0;                                            // a flat tyre rattles round on its rim
+    this.rim.gain.setTargetAtTime(fl > 0.3 && v > 1.5 ? Math.min(0.12, 0.03 + v * 0.0035) * fl : 0, t, 0.06);
+    if (car) this.rimLfo.frequency.setTargetAtTime(Math.max(1, v / (6.283 * car.spec.wheelR)), t, 0.05);
+  }
+
+  /** A tyre bursting under a bullet: the crack, the bang of the casing, the rubber slapping, and the air hissing out. `volume` is 0..1 and already includes distance. */
+  tyrePop(volume = 1) {
+    if (!this.ctx || volume <= 0.03) return;
+    const t = this.ctx.currentTime + 0.002, v = Math.min(1, volume);
+    this.burst(t, { type: 'bandpass', freq: 3000, to: 800, level: 0.55 * v, length: 0.06, q: 0.8, send: 0.1 });                  // the crack
+    this.burst(t, { type: 'lowpass', freq: 1500, to: 150, level: 0.6 * v, length: 0.22, q: 0.6, send: 0.12 });                   // the bang
+    this.tone(t, { type: 'sine', from: 160, to: 42, level: 0.5 * v, length: 0.17 });                                            // the thump in the wheel arch
+    this.burst(t + 0.035, { type: 'bandpass', freq: 1100, to: 380, level: 0.22 * v, length: 0.12, q: 2 });                       // the loose rubber
+    this.burst(t + 0.02, { type: 'highpass', freq: 5400, to: 2600, level: 0.16 * v, length: 1.5, q: 0.5, offset: 0 });            // air rushing out
+    this.burst(t + 0.02, { type: 'bandpass', freq: 3600, to: 1700, level: 0.1 * v, length: 1.1, q: 1.2, offset: 0 });
   }
 
   /** One short sound: a noise burst through a filter with a fast decay. `dest` defaults to the master output. */

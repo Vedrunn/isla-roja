@@ -4,6 +4,7 @@ import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { createHuman, LOOKS } from './humans.js';
 import { staticGun, closedHands } from './weaponrig.js';
+import { popTyre } from './ballistics.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const CROWD = 6;       // most officers around at once
@@ -253,7 +254,13 @@ export class Officers {
     this.combat.tracer(from, to);
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol');
     if (!hit) return;
-    if (car) { car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o); }
+    if (car) {
+      car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o);
+      if (!car.spec.tank && Math.random() < (o.soldier ? 0.1 : 0.07)) { // a bullet finds a tyre
+        const i = (Math.random() * car.wheels.length) | 0;
+        if (car.puncture(i)) popTyre(this.g, car, i);
+      }
+    }
     else { this.combat.hurt(o.soldier ? 6 : 7, o); this.g.fx?.hit(P.x, 1.3, P.z, { x: Math.sin(o.heading), y: 0.1, z: Math.cos(o.heading) }, 0.8, false); } // he is hit: blood
   }
 

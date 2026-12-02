@@ -298,7 +298,17 @@ export class Fx {
     f.k += (k - f.k) * Math.min(1, dt * 14);
     const dx = c.vx, dz = c.vz, dn = Math.hypot(dx, dz), hx = dn > 1 ? dx / dn : sin, hz = dn > 1 ? dz / dn : cos; // marks follow where the tyre travels, not where the car points
     f.wheels.forEach((w, i) => {
-      const [x, z] = at(w[0], w[1]), kw = w[1] < 0 ? f.k : f.k * 0.55; // the rear tyres do most of the sliding
+      const [x, z] = at(w[0], w[1]), fl = c.flat ? c.flat[i] : 0;
+      let kw = w[1] < 0 ? f.k : f.k * 0.55; // the rear tyres do most of the sliding
+      if (fl > 0.35 && sp > 1.5) { // a flat tyre: the rim digs a dark track into the road, throws sparks and shreds of rubber
+        kw = Math.max(kw, clamp(sp / 5, 0, 1) * fl * 0.85);
+        const sa = ((f.spark ??= [])[i] = (f.spark[i] || 0) + (6 + sp * 2.4) * fl * clamp((sp - 1.5) / 6, 0, 1) * dt);
+        for (let n = Math.floor(sa); n > 0; n--) {
+          f.spark[i] -= 1;
+          this.drops.emit({ x: x + rnd(-0.1, 0.1), y: 0.07 + rnd(0, 0.08), z: z + rnd(-0.1, 0.1), vx: c.vx * 0.35 - hx * rnd(1, 4) + rnd(-1.6, 1.6), vy: rnd(0.8, 2.8), vz: c.vz * 0.35 - hz * rnd(1, 4) + rnd(-1.6, 1.6), life: rnd(0.18, 0.5), s0: 0.04, s1: 0.012, a: 1, r: 1, g: rnd(0.55, 0.85), b: 0.25, grav: 9.8, drag: 0.3, kind: 2, spin: 0 });
+        }
+        if (Math.random() < dt * 14 * fl) this.smoke.emit({ x: x + rnd(-0.1, 0.1), y: 0.12, z: z + rnd(-0.1, 0.1), vx: c.vx * 0.3 + rnd(-0.4, 0.4), vy: rnd(0.2, 0.7), vz: c.vz * 0.3 + rnd(-0.4, 0.4), life: rnd(0.9, 1.5), s0: 0.2, s1: rnd(0.9, 1.4), a: 0.22, r: 0.46, g: 0.44, b: 0.42, drag: 1.4, rise: 0.25 });
+      }
       this.skids.mark(`${c.id ??= ++Fx.ids}:${i}`, x, z, hx, hz, kw, s.bike ? 0.16 : 0.26);
       if (kw > 0.2) {
         f.smokeAcc[i] += (18 + 60 * kw) * dt;
@@ -308,6 +318,14 @@ export class Fx {
         }
       }
     });
+  }
+  /** A tyre bursts: a blast of air and dust from the wheel arch, a spray of rubber and, with the car on the move, a flash of sparks. */
+  tyrePop(c, i, dir) {
+    const v = new THREE.Vector3(); c.wheelAt(i, v);
+    let ox = v.x - c.x, oz = v.z - c.z; const on = Math.hypot(ox, oz) || 1; ox /= on; oz /= on; // out of the car, sideways
+    for (let n = 0; n < 9; n++) this.smoke.emit({ x: v.x + ox * 0.2 + rnd(-0.12, 0.12), y: v.y - 0.15 + rnd(0, 0.35), z: v.z + oz * 0.2 + rnd(-0.12, 0.12), vx: ox * rnd(1.5, 4.2) + c.vx * 0.6 + rnd(-0.6, 0.6), vy: rnd(0.2, 1.1), vz: oz * rnd(1.5, 4.2) + c.vz * 0.6 + rnd(-0.6, 0.6), life: rnd(0.6, 1.4), s0: 0.16, s1: rnd(0.7, 1.3), a: 0.34, r: 0.62, g: 0.6, b: 0.57, drag: 2.2, rise: 0.2 });
+    for (let n = 0; n < 12; n++) this.drops.emit({ x: v.x + rnd(-0.15, 0.15), y: v.y - 0.05 + rnd(-0.15, 0.2), z: v.z + rnd(-0.15, 0.15), vx: ox * rnd(1, 5) + c.vx * 0.7 + rnd(-1.5, 1.5), vy: rnd(1.2, 4.2), vz: oz * rnd(1, 5) + c.vz * 0.7 + rnd(-1.5, 1.5), life: rnd(0.35, 0.8), s0: rnd(0.05, 0.1), s1: 0.04, a: 1, r: 0.07, g: 0.07, b: 0.07, grav: 9.8, drag: 0.25, kind: 2, spin: rnd(-8, 8) });
+    if (c.speed > 4) for (let n = 0; n < 10; n++) this.drops.emit({ x: v.x, y: v.y - 0.3, z: v.z, vx: c.vx * 0.4 + rnd(-2, 2), vy: rnd(1, 3), vz: c.vz * 0.4 + rnd(-2, 2), life: rnd(0.2, 0.5), s0: 0.04, s1: 0.012, a: 1, r: 1, g: rnd(0.6, 0.85), b: 0.3, grav: 9.8, drag: 0.3, kind: 2, spin: 0 });
   }
   rig(c) { // where the tyres and the exhaust pipes are, in the car's own frame
     const s = c.spec, v = new THREE.Vector3(), wheels = [];

@@ -43,7 +43,7 @@ export function driverHead(car) {
 // [bone, radius, lift along the bone, head?]
 const BODY = [['Head', 0.14, 0.1, true], ['Chest', 0.2, 0.14, false], ['Spine', 0.19, 0.05, false], ['Hips', 0.19, 0, false], ['LeftThigh', 0.12, 0.1, false], ['RightThigh', 0.12, 0.1, false],
   ['LeftShin', 0.1, 0.12, false], ['RightShin', 0.1, 0.12, false], ['LeftUpperArm', 0.08, 0.1, false], ['RightUpperArm', 0.08, 0.1, false]];
-const _b = new THREE.Vector3();
+const _b = new THREE.Vector3(), _w = new THREE.Vector3();
 /** Distance to the first part of a body lying on the ground (a Death in progress or finished) that a ray meets, and whether it was the head. */
 function lyingBody(o, d, death, max) {
   const dx = death.bx - o.x, dz = death.bz - o.z;
@@ -86,6 +86,15 @@ export function trace(g, officers, o, d, range) {
     }
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
     for (const off of car.spec.offs) take(cylinder(o, d, car.x + fx * off, car.z + fz * off, car.spec.r * 0.85, belt, hit.t), 'car', car);
+    // the tyres stick out past the body: a shot that goes low meets the wheel first (a flat tyre is only rubber on the road, not worth a shot)
+    if (car.flatTo && !car.spec.tank) {
+      for (let i = 0; i < car.wheels.length; i++) {
+        if (car.flatTo[i] >= 1) continue;
+        car.wheelAt(i, _w);
+        const k = sphere(o, d, _w.x, _w.y, _w.z, car.spec.wheelR * 1.12, hit.t);
+        if (k < hit.t) { take(k, 'tyre', car); hit.wheel = i; }
+      }
+    }
   }
   hit.x = o.x + d.x * hit.t; hit.y = o.y + d.y * hit.t; hit.z = o.z + d.z * hit.t; hit.d = d; // where it landed, and which way it was going
   return hit;
@@ -127,6 +136,15 @@ export function hurtPed(g, q, damage, info = null) {
   return dead;
 }
 
+/** Wheel `i` of `car` bursts (a bullet, or a cop's): the bang, the hiss, rubber and dust off the rim, and a driver who lifts off. */
+export function popTyre(g, car, i, dir = null) {
+  const P = g.playerPos(), d = Math.hypot(car.x - P.x, car.z - P.z);
+  g.sound.tyrePop?.(clamp(1.1 - d / 160, 0.12, 1));
+  g.fx?.tyrePop?.(car, i, dir);
+  if (car.driver && car.driver !== 'player' && car.driver.cruise && !car.police && !car.army) car.driver.cruise = Math.min(car.driver.cruise, 8); // limps away
+  if (car.driver === 'player') { g.rig.shake = Math.max(g.rig.shake, 0.6); g.hud.toast('TYRE BLOWN', 'The car pulls to the flat side', true); }
+}
+
 /** Apply a bullet hit. */
 export function apply(g, combat, hit, damage) {
   if (!hit.kind) return;
@@ -151,6 +169,10 @@ export function apply(g, combat, hit, damage) {
   } else if (hit.kind === 'heli') {
     combat.wanted(55, 'SHOT AT A HELICOPTER');
     g.response.hitHeli(t, damage);
+  } else if (hit.kind === 'tyre') {
+    if (t.puncture(hit.wheel)) popTyre(g, t, hit.wheel, hit.d);
+    t.health = Math.max(0, t.health - (damage * 0.03) / Math.sqrt(t.mass));
+    if (t.police || t.army) { combat.wanted(55, 'SHOT AT THE POLICE'); g.wanted.addHeat(0.15); }
   } else {
     t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
     if (t.police || t.army) { combat.wanted(55, 'SHOT AT THE POLICE'); g.wanted.addHeat(0.15); }

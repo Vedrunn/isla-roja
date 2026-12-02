@@ -226,6 +226,12 @@ export class Car {
     this.impact = 0; this.impactKind = null; this.impactWith = null; this.slip = 0; this.siren = false;
     this.paint = [c1, c2]; this.seatHide = 0; this.door = null;
     Object.assign(this, buildMesh(model, s, c1, c2));
+    // tyres: 0 (inflated) .. 1 (flat), eased towards flatTo; each wheel gets a wrapper that can squash it without the squash spinning with the wheel.
+    // Cars list their wheels front pair first (left, right) then the rear pair; a bike lists the rear wheel and then the front one.
+    this.flat = this.wheels.map(() => 0); this.flatTo = this.wheels.map(() => 0); this.flatMax = 0; this.tyreK = { f: 0, r: 0, l: 0, rt: 0 }; this.tyreT = Math.random() * 6;
+    this.squash = this.wheels.map((w) => {
+      const sq = new THREE.Group(); sq.position.copy(w.position); w.parent.add(sq); sq.add(w); w.position.set(0, 0, 0); sq.userData.y0 = sq.position.y; return sq;
+    });
     // a police car always has a police officer at the wheel; bikes seat their rider themselves, posed on the bars and pegs
     if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : null);
     scene.add(this.group);
@@ -233,6 +239,15 @@ export class Car {
   get len() { return this.spec.len; }
   get vF() { return this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading); }
   get speed() { return Math.hypot(this.vx, this.vz); }
+  /** A bullet through wheel `i`: the tyre goes flat (the squash, the handling and the sound follow). False if it already was, or the machine has no tyres to shoot. */
+  puncture(i) {
+    if (this.spec.tank || this.flatTo[i] >= 1) return false;
+    this.flatTo[i] = 1; return true;
+  }
+  /** Where wheel `i` is in the world (into `v`). */
+  wheelAt(i, v) { return this.wheels[i].getWorldPosition(v); }
+  /** How many of its tyres are flat. */
+  get flats() { let n = 0; for (const f of this.flatTo) n += f; return n; }
   /** Distance from (x,z) to the car's outline (≤0 means inside). */
   distTo(x, z) {
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading); let best = Infinity;
@@ -309,7 +324,7 @@ export class Car {
       const wheelRpm = (Math.abs(vF) / s.wheelR) * drive * (30 / Math.PI);
       const clutchSlip = wheelRpm < 1100;
       this.rpm = clutchSlip ? damp(this.rpm, Math.max(wheelRpm, s.idle + thr * 1500), 10, dt) : wheelRpm;
-      let t = thr;
+      let t = thr * (1 - 0.22 * (this.tyreK.f + this.tyreK.r)); // a flat tyre will not put the power down
       this.limiter = this.rpm >= s.redline;
       if (this.limiter || this.shiftT > 0) t = 0;
       if (this.gear === -1 && vF < -7.5) t = 0; // nobody reverses at 50 km/h: reverse tops out around 27 km/h
@@ -332,9 +347,17 @@ export class Car {
     }
 
     // tyres
+    const K = this.tyreK, flat = K.f + K.r; // 0..2: how flat the front and the rear pair are
+    if (flat > 0) vF = slow(vF, flat * 1.7 * Math.min(1, Math.abs(vF) / 6) * dt); // the rim drags
     let grip = s.grip;
     if (this.handbrake) grip *= P.handbrakeGrip;
-    if (Math.abs(vR) > P.slideThreshold) grip *= P.slideGrip;
+    if (flat > 0) {
+      // a flat tyre will not hold the car: it sways on its rim, more at the back and the faster it goes, and it lets go of the road much sooner
+      grip *= 1 - 0.46 * K.r - 0.28 * K.f;
+      this.tyreT += dt;
+      vR += (Math.sin(this.tyreT * 6.3) + 0.6 * Math.sin(this.tyreT * 9.7 + 1)) * (K.r * 3.4 + K.f * 1.9) * Math.min(1, Math.abs(vF) / 14) * dt * 3;
+    }
+    if (Math.abs(vR) > P.slideThreshold * (1 - 0.5 * Math.max(K.f, K.r))) grip *= P.slideGrip;
     if (this.wheelspin > 0) grip /= 1 + this.wheelspin * 1.5;
     if (brk > 0.5 && Math.abs(vF) > 10) grip *= 0.8;            // weight off the rear under hard braking
     if (!this.driver) grip = s.grip * 1.4;
@@ -343,15 +366,16 @@ export class Car {
 
     const sp = Math.abs(vF), sf = Math.min(1, sp / P.steerSpeedRef);
     const lo = s.steerLow ?? P.maxSteerLow, hi = s.steerHigh ?? P.maxSteerHigh;
-    this.steerAngle = this.steer * (lo + (hi - lo) * sf) * this.steerMul;
+    this.steerAngle = this.steer * (lo + (hi - lo) * sf) * this.steerMul * (1 - 0.3 * K.f); // a flat front tyre barely answers the wheel
     let yawT = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
     if (s.bike) { // a bike turns by leaning: full lock asks for ~40 degrees of lean at walking pace, less and less as it gets faster
       const g = 9.81, leanCap = 0.72 - 0.2 * sf, yawLean = (vF >= 0 ? 1 : -1) * this.steer * this.steerMul * ((g * Math.tan(leanCap)) / Math.max(sp, 2.5));
       yawT = Math.abs(yawT) < Math.abs(yawLean) ? yawT : yawLean;
       yawT *= 1 - 0.55 * (this.wAngle / 0.8); // hard to steer with the front wheel in the air
     }
-    const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4))) / Math.max(sp, 1);
+    const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4)) * (1 - 0.34 * Math.max(K.f, K.r))) / Math.max(sp, 1);
     yawT = clamp(yawT, -cap, cap);
+    if (flat > 0) yawT = yawT * (1 + 0.3 * K.r) + (K.l - K.rt) * 0.15 * clamp(sp / 9, 0, 1); // the tail steps out, and the car pulls towards the flat side
     if (this.handbrake && sp > 5) yawT *= P.handbrakeYaw;
     this.yaw += (yawT - this.yaw) * Math.min(1, (this.spinT > 0 ? 2.5 : s.yawResp ?? P.yawResponse) * dt);
     this.spinT -= dt;
@@ -418,11 +442,32 @@ export class Car {
       }
       this.spin += (vF * dt) / this.spec.wheelR;
     }
+    { // tyres going flat: the wheel squashes and its hub drops, and that corner of the car settles
+      const fl = this.flat, to = this.flatTo, K = this.tyreK; let mx = 0, moved = false;
+      for (let i = 0; i < fl.length; i++) {
+        if (fl[i] !== to[i]) { fl[i] = Math.abs(to[i] - fl[i]) < 0.004 ? to[i] : fl[i] + (to[i] - fl[i]) * (1 - Math.exp(-7 * Math.max(dt, 0.016))); moved = true; }
+        if (fl[i] > mx) mx = fl[i];
+      }
+      this.flatMax = mx;
+      if (moved) {
+        const R = this.spec.wheelR;
+        for (let i = 0; i < fl.length; i++) { const k = fl[i], sq = this.squash[i]; sq.scale.set(1 + 0.2 * k, 1 - 0.27 * k, 1 + 0.1 * k); sq.position.y = sq.userData.y0 - 0.27 * R * k; }
+      }
+      if (this.spec.bike) { K.r = fl[0]; K.f = fl[1]; K.l = K.rt = 0; }
+      else { K.f = (fl[0] + fl[1]) / 2; K.r = (fl[2] + fl[3]) / 2; K.l = (fl[0] + fl[2]) / 2; K.rt = (fl[1] + fl[3]) / 2; }
+    }
+    let hop = 0;
+    if (this.popV !== undefined && (this.popV !== 0 || this.popY > 0)) { // the blast of a burning wreck lifts it off its wheels, and it drops back, bouncing smaller
+      if (dt > 0) { this.popY += this.popV * dt; this.popV -= 15 * dt; if (this.popY < 0) { this.popY = 0; this.popV = this.popV < -1.2 ? -this.popV * 0.28 : 0; } }
+      hop = this.popY;
+    }
+    if (this.wreck) this.wreck.update(dt);
+    const K = this.tyreK, dip = (K.f - K.r) * 0.03 + (this.wreckP || 0) + hop * 0.04;
     if (this.spec.bike) {
       // pitch about the tyre that stays on the ground, roll about the line the tyres run on
-      const p = this.pitch - this.wAngle, pz = p > 0 ? this.spec.wheelbase / 2 : -this.spec.wheelbase / 2;
-      this.body.rotation.set(p, 0, this.roll); this.body.position.set(0, pz * Math.sin(p), pz * (1 - Math.cos(p)));
-    } else this.body.rotation.set(this.pitch, 0, this.roll);
+      const p = this.pitch - this.wAngle + dip, pz = p > 0 ? this.spec.wheelbase / 2 : -this.spec.wheelbase / 2;
+      this.body.rotation.set(p, 0, this.roll + (this.wreckR || 0)); this.body.position.set(0, pz * Math.sin(p) + hop, pz * (1 - Math.cos(p)));
+    } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (K.rt - K.l) * 0.04 + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -0.05 * Math.max(K.f, K.r) + hop; }
     if (this.seatHide > 0) this.seatHide -= dt;
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0; this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     for (const w of this.wheels) w.rotation.x = this.spin;
@@ -433,7 +478,7 @@ export class Car {
       this.lights[1].material.emissiveIntensity = this.siren ? (on ? 0.2 : 3) : 0;
     }
   }
-  remove(scene) { scene.remove(this.group); }
+  remove(scene) { scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
 }
 
 /** Circle-vs-circle impulses between two cars. Returns impact strength. */

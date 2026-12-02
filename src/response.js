@@ -5,6 +5,7 @@ import { raycast } from './world.js';
 import { hurtPed } from './ballistics.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { now } from './deaths.js';
+import { burnOut } from './wreck.js';
 
 const HELI_HP = 260, GUNSHIP_HP = 380; // a few magazines bring one down
 const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
@@ -71,6 +72,18 @@ export class Response {
     const m = new THREE.Mesh(this.flashGeo, new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: 0.95, depthWrite: false }));
     m.position.set(x, y, z); this.g.scene.add(m);
     this.effects.push({ mesh: m, t: 0, life: 0.55, rise: 0.5, size, kind: 'flash' });
+  }
+
+  /** A wreck has blown up: it is left burnt, trashed and on burst tyres (wreck.js), its door hanging open, with a shower of sparks and fire from the cabin. */
+  burnOutCar(c) {
+    const g = this.g;
+    burnOut(c, g.scene);
+    c.seatHide = Infinity; // whoever was at the wheel is gone from the seat
+    if (c.door) { const d = c.door; d.target = d.max * 0.5; d.hold = Infinity; d.shut = false; d.tub.visible = true; g.doors.active.add(c); }
+    if (g.fx) for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, v = 3 + Math.random() * 7;
+      g.fx.drops.emit({ x: c.x + (Math.random() - 0.5) * 1.5, y: 0.8 + Math.random() * 0.8, z: c.z + (Math.random() - 0.5) * 1.5, vx: Math.cos(a) * v, vy: 4 + Math.random() * 7, vz: Math.sin(a) * v, life: 0.8 + Math.random() * 0.9, s0: 0.06, s1: 0.015, a: 1, r: 1, g: 0.5 + Math.random() * 0.3, b: 0.15, grav: 9.8, drag: 0.35, kind: 2, spin: 0 });
+    }
   }
 
   /** Blast at (x, z): hurts the player, cars, bystanders and officers within `radius`. */
@@ -287,10 +300,15 @@ export class Response {
         if (!c.burned && Math.abs(c.x - P.x) < 120 && Math.abs(c.z - P.z) < 120) {
           c.burnT = (c.burnT || 0) + 0.3;
           if (c === g.player.inCar && !c.warned) { c.warned = true; g.hud.toast('CAR ON FIRE', 'Get out before it blows up (F)', true); }
-          if (c.burnT > 9) { c.burned = true; this.explode(c.x, 0, c.z, 7, 60); }
+          if (c.burnT > 9) {
+            c.burned = true; this.explode(c.x, 0, c.z, 7, 60);
+            this.burnOutCar(c);
+          }
         }
         if (n > 6 || Math.abs(c.x - P.x) > 70 || Math.abs(c.z - P.z) > 70) continue;
-        n++; this.puff(c.x + (Math.random() - 0.5) * 0.8, 1.2, c.z + (Math.random() - 0.5) * 0.8, !c.burned && Math.random() < 0.4 ? '#ff7a1a' : '#37322d', 0.7 + Math.random() * 0.5, 2.2, 1.6);
+        // flames while it burns, and for a while after the blast (dying down as the embers go out)
+        const flame = c.burned ? 0.35 * Math.max(0, 1 - (c.wreck?.age ?? 99) / 25) : 0.4;
+        n++; this.puff(c.x + (Math.random() - 0.5) * 0.8, 1.2, c.z + (Math.random() - 0.5) * 0.8, Math.random() < flame ? '#ff7a1a' : '#37322d', 0.7 + Math.random() * 0.5, 2.2, 1.6);
       }
     }
 

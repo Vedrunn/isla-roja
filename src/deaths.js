@@ -256,6 +256,21 @@ const FALLS = {
     K.at(1.3 * q, { r: dir(HP), y: TH, f: 0.3, w: 0.9 * s }, { LU: [-0.3, 0, 0.5], RU: [-0.5, 0, -0.4], Hd: [0.15, 0.4 * s, 0.1] });
     c.res = { face: 'side', side: s, b: 0, end: 1.3 * q };
   },
+  /**
+   * Jumping out of a moving car: a shove off the seat through the open door, arms folded over his head, a landing on the shoulder, and a roll
+   * along the road. `side` is -1 for out of the left (driver's) door. A stunt, not a crash: he gets up again.
+   */
+  carBail(c) {
+    const { K, power: pw, y0, speed } = c, s = c.side || -1, fast = speed > 8, q = fast ? 0.86 : 1.05, dir = (x) => x * s;
+    const tuck = { LU: [-1.55, -0.55, 0.25], RU: [-1.55, 0.55, -0.25], LF: [-1.9, 0, 0], RF: [-1.9, 0, 0] };
+    K.at(0.13 * q, { r: dir(0.2), y: y0 + 0.03, f: 0.02, s: -0.07 * s }, { Sp: [0.2, 0, 0], Ch: [0.05, 0, 0], Hd: [-0.1, 0, 0.1 * s], LU: [-0.9, 0, 0.7], RU: [-1.05, 0, -0.45], LF: [-0.5, 0, 0], RF: [-0.5, 0, 0], LT: [-1.3, 0, 0.4], RT: [-1.2, 0, -0.2], LS: [0.9, 0, 0], RS: [0.8, 0, 0] });
+    K.at(0.31 * q, { r: dir(0.62), p: 0.1, y: fast ? y0 - 0.06 : 0.82, f: 0.12, s: -0.21 * s, w: 0.15 * s }, { ...tuck, Sp: [0.4, 0, 0], Hd: [0.35, 0, 0], LT: [-0.9, 0, 0.3], RT: [-0.7, 0, -0.3], LS: [0.9, 0, 0], RS: [0.7, 0, 0] });
+    K.at(0.55 * q, { r: dir(1.1), p: 0.2, y: fast ? 0.5 : 0.42, f: 0.22, s: -0.3 * s, w: 0.5 * s }, { ...tuck, Sp: [0.7, 0, 0], Hd: [0.4, 0.1 * s, 0], ...LEGS_CURL });
+    K.at(0.78 * q, { r: dir(HP), p: 0.25, y: TH + 0.08, f: 0.3, s: -0.36 * s, w: 0.8 * s }, { ...LEGS_CURL, Sp: [0.5, 0, 0], ...ARMS_BELLY, Hd: [0.25, 0.3 * s, 0.1] }, 1.2 + pw * 0.2);
+    K.at(0.94 * q, { r: dir(1.36), y: 0.28, f: 0.32, s: -0.4 * s, w: 1.0 * s }, {});
+    K.at(1.4 * q, { r: dir(HP), y: TH, f: 0.32, w: 1.2 * s }, { LU: [-0.3, 0, 0.5], RU: [-0.5, 0, -0.4], Hd: [0.15, 0.4 * s, 0.1] });
+    c.res = { face: 'side', side: s, b: 0, end: 1.4 * q };
+  },
   /** Slow: he slumps forward over the tank, hands let go, and slides off the seat to one side. */
   rideSlump(c) {
     const { K, power: pw, y0 } = c, s = c.side || c.s;
@@ -319,6 +334,14 @@ export function ridePose(h) {
   for (const [k, a] of Object.entries(RIDE)) h.bones[AL[k]].rotation.set(a[0], a[1], a[2]);
   h.list[0].position.y = HIP;
 }
+/** How a man sits at the wheel of a car: back straight, both hands out to the wheel, thighs forward, lower legs down to the pedals. */
+const DRIVE = { Sp: [0.04, 0, 0], Ch: [0.02, 0, 0], Hd: [0, 0, 0], LU: [-0.95, 0, 0.16], RU: [-0.95, 0, -0.16], LF: [-0.75, 0, 0], RF: [-0.75, 0, 0], LT: [-1.45, 0, 0.1], RT: [-1.45, 0, -0.1], LS: [1.4, 0, 0], RS: [1.4, 0, 0], LFt: [0, 0, 0], RFt: [0, 0, 0] };
+/** Put a person in the driving pose (the starting point of a jump out of a car). */
+export function drivePose(h) {
+  for (const n of BONES) h.bones[n].rotation.set(0, 0, 0);
+  for (const [k, a] of Object.entries(DRIVE)) h.bones[AL[k]].rotation.set(a[0], a[1], a[2]);
+  h.list[0].position.y = HIP;
+}
 const FRONT_HIT = ['topple', 'topple', 'clutch', 'clutch', 'sit', 'headshot', 'spin', 'gut'];   // pushed backwards
 const BACK_HIT = ['plant', 'plant', 'crumple', 'crumple', 'gut', 'headshot', 'spin'];            // pushed forwards
 
@@ -354,7 +377,7 @@ class Death {
     this.align = ['topple', 'clutch', 'sit', 'fly', 'car'].includes(name) ? angleWrap(toPush + (d > 0 ? PI : 0) - o.heading) : name === 'plant' ? angleWrap(toPush - o.heading) : 0;
     const K = new Keys(start, hips0), c = { K, sp: q, s, side: o.side, d, power, lie: o.lie ?? 9, y0: hips0, speed: o.speed || Math.hypot(o.vx || 0, o.vz || 0), lethal: this.lethal };
     FALLS[name](c);
-    this.ride = name.startsWith('ride');
+    this.ride = name.startsWith('ride') || name === 'carBail';
     if (!this.lethal && c.res) this.lieEnd = getUp(K, c.res, c.lie);   // knocked down, not killed: he gets up again
     this.track = new Track(K.list);
     this.events = this.track.events.map((e) => ({ ...e, done: false }));

@@ -22,7 +22,7 @@ import { Ejected } from './ejected.js';
 import { Riders } from './riders.js';
 import { Doors } from './cardoors.js';
 import { Fx, surface } from './fx.js';
-import { Deaths, now } from './deaths.js';
+import { Deaths, now, drivePose } from './deaths.js';
 import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
@@ -310,6 +310,32 @@ function throwRider(car, s) {
   G.dying = { t: 0, thrown: true, death: e.death };
   G.combat.hurt((s - 6) * 2.2); G.hud.toast('THROWN FROM THE BIKE', '', true);
 }
+/** The fastest he will jump out of a moving car or off a bike: 50 km/h. */
+const BAIL_MAX = 50 / 3.6;
+/** Out of a car (or off a bike) that is still rolling: the door flies open, he leaps, hits the road, rolls, and gets up again. Returns false if it could not be done. */
+function bailOut(car, speed) {
+  const p = G.player, bike = car.spec.bike, vx = car.vx, vz = car.vz, n = speed || 1;
+  const info = { kind: 'ride', power: Math.min(1.2, 0.4 + speed / 16), dx: vx / n, dz: vz / n };
+  p.human.setLevel(1);
+  let death;
+  if (bike) { // he rolls off the side of the seat and the bike goes over behind him
+    const e = G.riders.fall(car, { dead: false, human: p.human, fall: 'rideSide', side: -1, vx, vz, lie: 2.2, info });
+    if (!e) return false;
+    death = e.death; car.throttle = 0; car.auto = true; car.gear = 1; car.wheelie = false;
+  } else {
+    const at = car.seat ? G.ejected.seatAt(car) : { x: car.x, z: car.z, y: 0.8 };
+    drivePose(p.human);
+    G.doors.open(car, 1.8); // the door flies open as he leaves the seat
+    death = G.deaths.start(p.human, { x: at.x, z: at.z, heading: car.heading, lethal: false, fall: 'carBail', side: -1, hips: at.y, vx, vz, carry: 0.92, speed, lie: 2.2, info });
+    car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;
+  }
+  p.inCar = null; p.mesh.visible = true; p.heading = car.heading; p.x = death.bx; p.z = death.bz;
+  G.rig.snap({ heading: p.heading, inCar: false });
+  G.dying = { t: 0, thrown: true, death };
+  const hurt = Math.max(0, speed - 9) * 1.5; if (hurt > 0) G.combat.hurt(hurt);
+  G.hud.toast(bike ? 'BAILED OFF THE BIKE' : 'JUMPED OUT', speed > 9 ? 'Landing hard' : '', true);
+  return true;
+}
 function endDying() {
   if (!G.dying) return;
   G.dying.death?.release();
@@ -334,7 +360,9 @@ function toggleCar() {
   const p = G.player;
   if (p.inCar) {
     const c = p.inCar;
-    if (Math.abs(c.vF) > 4) { G.hud.toast('STOP THE CAR FIRST'); return; }
+    const sp = c.speed;
+    if (sp > BAIL_MAX) { G.hud.toast('TOO FAST TO JUMP', 'Slow down below 50 km/h'); return; }
+    if (sp > 3.5 && bailOut(c, sp)) return; // still rolling: jump out and roll
     const lx = Math.cos(c.heading), lz = -Math.sin(c.heading), fx = Math.sin(c.heading), fz = Math.cos(c.heading);
     // he steps out behind the open door (the door swings out ahead of him, so he stands a little back from it)
     p.x = c.x + lx * 1.75 - fx * 0.35; p.z = c.z + lz * 1.75 - fz * 0.35;
