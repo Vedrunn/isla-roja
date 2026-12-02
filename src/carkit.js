@@ -52,7 +52,14 @@ export function setKitGlow(k) {
 
 const cache = (map, key, make) => { if (!map.has(key)) map.set(key, make()); return map.get(key); };
 const paints = new Map(), pictures = new Map(), plates = new Map(), geometry = new Map();
-const paint = (color) => cache(paints, color, () => { const m = std({ color, roughness: 0.42, metalness: 0.05, envMap: env, envMapIntensity: 0.12 }); reflective.add(m); return m; });
+/** Car paint: a colour coat under a clear coat that mirrors the sky (scene.environment), lit by the sky like the rest of the world.
+ *  About a third of the colours are tired, brushed-on repaints: a duller, rougher clear coat. Which is a hash of the colour, so it never changes. */
+const tired = (color) => { const s = Math.sin([...String(color)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) * 12.9898) * 43758.5453; return s - Math.floor(s) < 0.33; };
+const paint = (color) => cache(paints, color, () => {
+  const old = tired(color);
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: old ? 0.62 : 0.45, metalness: 0.05, clearcoat: old ? 0.35 : 1, clearcoatRoughness: old ? 0.35 : 0.06, envMap: env, envMapIntensity: 1 });
+  reflective.add(m); return m;
+});
 
 function texture(t) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; }
 const picture = (url) => cache(pictures, url, () => std({ map: texture(new THREE.TextureLoader().load(url)), roughness: 0.5 }));
@@ -221,7 +228,10 @@ const KEPT_APART = (group) => group === 5 || group === 6 || group >= 10;
 const farGeos = new WeakMap(), F_M = new THREE.Matrix4(), F_Q = new THREE.Quaternion(), F_V = new THREE.Vector3(), F_S = new THREE.Vector3(), F_UP = new THREE.Vector3(0, 1, 0);
 let farMat = null;
 const farMaterial = () => {
-  if (!farMat) { farMat = std({ vertexColors: true, roughness: 0.4, metalness: 0.1, envMap: env, envMapIntensity: 0.12 }); reflective.add(farMat); }
+  if (!farMat) { // between the polished and the tired paints (see paint())
+    farMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.08, clearcoat: 0.75, clearcoatRoughness: 0.14, envMap: env, envMapIntensity: 1 });
+    reflective.add(farMat);
+  }
   return farMat;
 };
 function farShape(data, c1, c2) {
