@@ -37,7 +37,7 @@ export class Graphics {
     const saved = forced || attempt(() => localStorage.getItem('islaRoja.gfx'));
     this.choice = CHOICES.includes(saved) ? saved : 'auto';
     this.auto = this.choice === 'auto' && !forced; // a ?gfx=... link pins the quality (used for testing)
-    this.name = this.choice === 'auto' ? 'high' : this.choice;
+    this.name = this.choice === 'auto' ? 'medium' : this.choice; // auto starts in the middle and only ever steps down when the game is slow
     this.last = performance.now(); this.acc = 0; this.n = 0; this.slow = 0; this.hold = 0;
     this.fps = 60; this.fpsT = 0; this.showFps = false;
     renderer.info.autoReset = false; // the post-processing passes would otherwise hide most of the draw calls
@@ -137,7 +137,7 @@ export class Graphics {
     const average = this.acc / this.n; this.acc = 0; this.n = 0;
     this.slow = this.auto && average > SLOW_MS ? this.slow + 1 : 0;
     const order = Object.keys(PRESETS), i = order.indexOf(this.name);
-    if (this.slow >= 2 && i > 0) {
+    if (this.slow >= 1 && i > 0) {
       this.slow = 0; this.apply(order[i - 1]);
       this.g.hud.toast(`GRAPHICS · ${this.preset.name}`, 'lowered automatically to keep the game smooth');
     }

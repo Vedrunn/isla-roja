@@ -13,7 +13,8 @@ const TIPS = [
   'The faster the car, the further ahead the minimap looks.',
 ];
 const $ = (id) => document.getElementById(id);
-const tick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+// let the page repaint between boot steps; the timer is a fallback so a tab loading in the background (no animation frames) still finishes
+const tick = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 120); });
 
 let shown = 0;
 $('load-tip').textContent = TIPS[(Math.random() * TIPS.length) | 0];

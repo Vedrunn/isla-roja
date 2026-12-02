@@ -227,8 +227,14 @@ export class HUD {
     this.nav?.update(dt, P);
     this.lastG = g;
     this.routeInfo();
-    this.drawMini(g, P, dt);
-    this.drawGauge(g.player.inCar);
+    // the two canvas dials redraw 30 times a second (the gauge only while driving): the screen is smooth, the 2D work is halved
+    this.hudT = (this.hudT ?? 1) + dt;
+    if (this.hudT >= 1 / 30) {
+      this.drawMini(g, P, this.hudT);
+      const car = g.player.inCar;
+      if (car || this.gaugeCar !== !!car) this.drawGauge(car);
+      this.gaugeCar = !!car; this.hudT = 0;
+    }
   }
 
   /** "next checkpoint 640 m · 1 min" beside the minimap: the player's next mark, or else the mission objective. */
