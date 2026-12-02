@@ -144,6 +144,7 @@ export class DayNight {
     if (force || Math.abs(this.lamps - this.glowShown) > 0.004) { // only touch the materials when the night's lights have really changed
       this.glowShown = this.lamps; NIGHT.value = this.lamps;
       const lm = this.city.lampMat; if (lm) lm.emissiveIntensity = 0.35 + 2.6 * this.lamps;
+      this.city.lampGlow?.(this.lamps);
       setCarGlow(this.lamps); setKitGlow(this.lamps);
       this.g.sound.setNight?.(this.lamps);
     }

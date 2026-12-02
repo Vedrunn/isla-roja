@@ -21,12 +21,17 @@ const BAY = 4;
 const V3 = THREE.Vector3;
 
 // ---------------------------------------------------------------- facade tiles (1 bay × 1 floor)
-function facade(draw) {
-  const S = 128, c = document.createElement('canvas'), m = document.createElement('canvas');
-  c.width = c.height = m.width = m.height = S;
-  const C = c.getContext('2d'), K = m.getContext('2d');
-  K.fillStyle = '#000'; K.fillRect(0, 0, S, S);
-  const det = (color, f) => { C.fillStyle = color; f(C); K.fillStyle = '#fff'; f(K); };
+// The tile is drawn in 128 × 128 units; `res` is its size in pixels (the shop windows use more, for the rooms behind the glass).
+// The alpha channel of the result tells the shader what each pixel is: 255 wall (tinted per building), 128 detail (keeps its colour),
+// 40 the room behind a shop window (lit from within at night).
+function facade(draw, res = 128) {
+  const S = 128, W = res, k = W / S, c = document.createElement('canvas'), m = document.createElement('canvas'), n = document.createElement('canvas');
+  c.width = c.height = m.width = m.height = n.width = n.height = W;
+  const C = c.getContext('2d'), K = m.getContext('2d'), I = n.getContext('2d');
+  K.fillStyle = '#000'; K.fillRect(0, 0, W, W); I.fillStyle = '#000'; I.fillRect(0, 0, W, W);
+  C.scale(k, k); K.scale(k, k); I.scale(k, k);
+  const det = (color, f) => { C.fillStyle = color; f(C); K.fillStyle = '#fff'; f(K); I.fillStyle = '#000'; f(I); };
+  const inter = (color, f) => { C.fillStyle = color; f(C); K.fillStyle = '#fff'; f(K); I.fillStyle = '#fff'; f(I); };
   // weathered plaster (tinted)
   C.fillStyle = '#f3efe6'; C.fillRect(0, 0, S, S);
   for (let i = 0; i < 1400; i++) { const v = (185 + Math.random() * 70) | 0; C.fillStyle = `rgba(${v},${v - 4},${v - 10},.28)`; C.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
@@ -34,20 +39,173 @@ function facade(draw) {
   const grime = C.createLinearGradient(0, 96, 0, 128); grime.addColorStop(0, 'rgba(90,75,60,0)'); grime.addColorStop(1, 'rgba(90,75,60,.22)');
   C.fillStyle = grime; C.fillRect(0, 96, S, 32);
   C.fillStyle = '#ddd7ca'; C.fillRect(0, 0, S, 4);
-  draw(C, det, S);
+  draw(C, det, S, inter);
   // streaks under sills
   for (let i = 0; i < 4; i++) { const x = 30 + Math.random() * 68, g = C.createLinearGradient(0, 112, 0, 128); g.addColorStop(0, 'rgba(70,60,50,.18)'); g.addColorStop(1, 'rgba(70,60,50,0)'); C.fillStyle = g; C.fillRect(x, 112, 3 + Math.random() * 4, 16); }
-  const a = C.getImageData(0, 0, S, S).data, b = K.getImageData(0, 0, S, S).data, out = new Uint8Array(S * S * 4);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const si = (y * S + x) * 4, di = ((S - 1 - y) * S + x) * 4;
-    out[di] = a[si]; out[di + 1] = a[si + 1]; out[di + 2] = a[si + 2]; out[di + 3] = b[si] > 127 ? 128 : 255;
+  const a = C.getImageData(0, 0, W, W).data, b = K.getImageData(0, 0, W, W).data, q = I.getImageData(0, 0, W, W).data, out = new Uint8Array(W * W * 4);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const si = (y * W + x) * 4, di = ((W - 1 - y) * W + x) * 4;
+    out[di] = a[si]; out[di + 1] = a[si + 1]; out[di + 2] = a[si + 2]; out[di + 3] = q[si] > 127 ? 40 : b[si] > 127 ? 128 : 255;
   }
-  const t = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
+  const t = new THREE.DataTexture(out, W, W, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
   return t;
 }
 const darker = (hex, k) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
+
+// ---------------------------------------------------------------- what is behind the shop windows
+// Each shopfront tile has a little room painted behind its glass (shelves, a counter, people, lamps). Everything drawn with `inter`
+// is marked in the alpha channel, so the shader can light those rooms from within after dark.
+const rnd = (a) => a[(Math.random() * a.length) | 0];
+const GOODS = ['#c8102e', '#e8c35a', '#2f6f6a', '#efe3c6', '#b5701c', '#3f6f9a', '#8fb04a', '#d98c8c'];
+const BOTTLES = ['#b5701c', '#3f7a4a', '#cfe0dc', '#a3281f', '#6b4a22', '#e0c36a'];
+const vgrad = (g, x, y, w, h, a0, a1) => { const k = g.createLinearGradient(0, y, 0, y + h); k.addColorStop(0, a0); k.addColorStop(1, a1); g.fillStyle = k; g.fillRect(x, y, w, h); };
+const glowAt = (g, x, y, r, a = 0.5) => { const k = g.createRadialGradient(x, y, 0, x, y, r); k.addColorStop(0, `rgba(255,218,150,${a})`); k.addColorStop(1, 'rgba(255,218,150,0)'); g.fillStyle = k; g.fillRect(x - r, y - r, r * 2, r * 2); };
+const circle = (x, y, r) => (g) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+const rect = (x, y, w, h) => (g) => g.fillRect(x, y, w, h);
+/** A person seen from the chest up behind a counter or a window: shirt, head and a hat. */
+function person(inter, x, y, shirt, hat) {
+  inter(shirt, (g) => { g.beginPath(); g.moveTo(x - 7, y + 14); g.quadraticCurveTo(x - 7, y + 1, x, y + 1); g.quadraticCurveTo(x + 7, y + 1, x + 7, y + 14); g.fill(); });
+  inter(rnd(['#8a5a3a', '#6b4128', '#c79a72', '#4a2e1c']), circle(x, y - 3.5, 4));
+  if (hat) inter(hat, (g) => { g.fillRect(x - 5.5, y - 6.2, 11, 1.4); g.fillRect(x - 3.2, y - 9.5, 6.4, 3.5); });
+}
+/** A pendant lamp: its cord, shade and bulb (the glow is added afterwards by `finishPane`). */
+function pendant(inter, lights, x, top, y, shade) {
+  inter('#17110c', rect(x - 0.4, top, 0.8, y - top - 2));
+  if (shade) inter(shade, (g) => { g.beginPath(); g.moveTo(x - 5, y + 1); g.lineTo(x + 5, y + 1); g.lineTo(x + 1.8, y - 3.5); g.lineTo(x - 1.8, y - 3.5); g.closePath(); g.fill(); });
+  inter('#fff2c2', circle(x, y + 1.2, 2.2));
+  lights.push([x, y + 1]);
+}
+/** The shading that makes a painted room look like a room seen through glass: dark ceiling and floor, light pools, reflections. */
+function finishPane(C, P, lights, clip) {
+  C.save(); C.beginPath(); if (clip) clip(C); else C.rect(P.x, P.y, P.w, P.h); C.clip();
+  vgrad(C, P.x, P.y, P.w, P.h * 0.4, 'rgba(0,0,0,.55)', 'rgba(0,0,0,0)');
+  vgrad(C, P.x, P.y + P.h * 0.62, P.w, P.h * 0.38, 'rgba(0,0,0,0)', 'rgba(0,0,0,.4)');
+  C.fillStyle = 'rgba(0,0,0,.18)'; C.fillRect(P.x, P.y, P.w, P.h);
+  for (const [lx, ly] of lights) glowAt(C, lx, ly, 22, 0.4);
+  C.fillStyle = 'rgba(255,255,255,.06)';
+  for (const [dx, wd] of [[8, 9], [30, 5]]) { C.beginPath(); C.moveTo(P.x + dx, P.y + P.h); C.lineTo(P.x + dx + wd, P.y + P.h); C.lineTo(P.x + dx + wd + P.h * 0.45, P.y); C.lineTo(P.x + dx + P.h * 0.45, P.y); C.fill(); }
+  C.restore();
+}
+/** Shelves of tins, boxes or bottles. */
+function shelves(inter, x, y, w, rows, gap, goods, bottles) {
+  for (let row = 0; row < rows; row++) {
+    const sy = y + row * gap;
+    inter('#2a2016', rect(x, sy, w, 1.4));
+    for (let ix = x + 1; ix < x + w - 3;) {
+      const iw = bottles ? 2.4 : 3 + Math.random() * 3, ih = bottles ? 6.5 : 4 + Math.random() * 4;
+      if (bottles) { inter(rnd(goods), rect(ix, sy - ih, iw, ih)); inter('#1d1a14', rect(ix + 0.7, sy - ih - 2.4, 1, 2.4)); } else inter(rnd(goods), rect(ix, sy - ih, iw, ih));
+      ix += iw + (bottles ? 0.9 : 0.6);
+    }
+  }
+}
+/** The three kinds of ground-floor room behind a wide shop window (x 10..118, y 50..100), with the door in the middle. */
+function shopRoom(kind, inter, lights, P) {
+  const { x, y, w, h } = P, fy = y + h * 0.7;
+  if (kind === 'bodega') {
+    inter('#6a5640', rect(x, y, w, fy - y)); inter('#2f2519', rect(x, fy, w, y + h - fy));
+    shelves(inter, x + 2, y + 11, 40, 3, 11, GOODS); shelves(inter, x + 66, y + 11, 40, 3, 11, GOODS);
+    person(inter, x + 24, y + 22, '#e4ded0', '#d6c08a');
+    inter('#7a5234', rect(x + 2, y + 34, 46, 16)); inter('#a57a4c', rect(x + 2, y + 34, 46, 2));
+    inter('#2b2b2b', rect(x + 8, y + 29, 7, 5)); inter('#d9d4c6', circle(x + 11.5, y + 29, 3)); // the scales
+    inter('#a8845a', rect(x + 74, y + 36, 14, 14)); inter('#8a6a44', rect(x + 74, y + 41, 14, 1.2)); inter('#a8845a', rect(x + 90, y + 40, 12, 10));
+    inter('#cdb88c', (g) => { g.beginPath(); g.ellipse(x + 100, y + 44, 7, 6, 0, 0, 7); g.fill(); });
+    pendant(inter, lights, x + 30, y, y + 7); pendant(inter, lights, x + 86, y, y + 7);
+  } else if (kind === 'bar') {
+    inter('#3a2c27', rect(x, y, w, fy - y)); inter('#241b18', rect(x, fy, w, y + h - fy));
+    inter('#8fa6a8', rect(x + 4, y + 8, 36, 14)); inter('#a9c0c0', (g) => { g.beginPath(); g.moveTo(x + 8, y + 22); g.lineTo(x + 20, y + 8); g.lineTo(x + 28, y + 8); g.lineTo(x + 16, y + 22); g.fill(); });
+    shelves(inter, x + 4, y + 26, 40, 1, 0, BOTTLES, true); shelves(inter, x + 70, y + 14, 36, 2, 13, BOTTLES, true);
+    person(inter, x + 30, y + 22, '#f1ede2', null);
+    inter('#6b4228', rect(x, y + 33, 50, 17)); inter('#93603a', rect(x, y + 33, 50, 2.2));
+    for (const sx of [x + 6, x + 22, x + 38]) { inter('#c8102e', rect(sx - 4, y + 29, 8, 2.4)); inter('#17110c', rect(sx - 0.5, y + 32, 1, 18)); } // stools
+    for (const tx of [x + 74, x + 98]) { inter('#8a6a44', (g) => { g.beginPath(); g.ellipse(tx, y + 38, 8, 2.6, 0, 0, 7); g.fill(); }); inter('#17110c', rect(tx - 0.5, y + 38, 1, 11)); inter('#b0201c', rect(tx - 5, y + 34, 2, 2)); }
+    person(inter, x + 76, y + 24, '#3f6f9a', '#e8dfc8');
+    pendant(inter, lights, x + 28, y, y + 6, '#c8102e'); pendant(inter, lights, x + 78, y, y + 6, '#c8102e'); pendant(inter, lights, x + 100, y, y + 8, '#c8102e');
+  } else { // barbería
+    inter('#a9bfc2', rect(x, y, w, fy - y));
+    for (let cx = x; cx < x + w; cx += 12) inter(Math.floor((cx - x) / 12) % 2 ? '#2a2a2a' : '#e9e4d6', rect(cx, fy, 12, 6)), inter(Math.floor((cx - x) / 12) % 2 ? '#e9e4d6' : '#2a2a2a', rect(cx, fy + 6, 12, 6));
+    inter('#e9e4d6', rect(x, y + h - 8, w, 8));
+    for (const mx of [x + 6, x + 72]) { inter('#6b4a22', rect(mx, y + 6, 30, 22)); inter('#b8cdd0', rect(mx + 2, y + 8, 26, 18)); inter('#d8e8e8', (g) => { g.beginPath(); g.moveTo(mx + 4, y + 26); g.lineTo(mx + 12, y + 8); g.lineTo(mx + 17, y + 8); g.lineTo(mx + 9, y + 26); g.fill(); }); }
+    inter('#e9e4d6', rect(x + 5, y + 31, 34, 2.4)); for (let bx = x + 8; bx < x + 36; bx += 5) inter(rnd(['#3f6f9a', '#c8102e', '#e8c35a']), rect(bx, y + 27, 2.4, 4)); // jars on the shelf
+    for (const cx of [x + 20, x + 88]) {
+      person(inter, cx, y + 17, '#cfd3d4', null);       // the customer in the chair, caped
+      inter('#a3281f', rect(cx - 9, y + 27, 18, 12)); inter('#7a1c15', rect(cx - 9, y + 27, 3, 20)); inter('#7a1c15', rect(cx + 6, y + 27, 3, 20)); inter('#bfc2c2', rect(cx - 1.5, y + 39, 3, 9));
+    }
+    person(inter, x + 54, y + 20, '#f4f0e6', '#2a2a2a');  // the barber at his post
+    pendant(inter, lights, x + 36, y, y + 6); pendant(inter, lights, x + 78, y, y + 6);
+  }
+}
+/** The awning shopfront: wide window either side of a door, a stall riser under it. */
+function awningShop(kind) {
+  return facade((C, det, S, inter) => {
+    const P = { x: 10, y: 50, w: 108, h: 50 }, lights = [];
+    det('#d9d4c6', rect(6, 44, 116, 70));
+    det('#1f2629', rect(10, 48, 108, 62));
+    shopRoom(kind, inter, lights, P);
+    finishPane(C, P, lights);
+    det('#3b2a1c', rect(10, 48, 108, 2.4)); det('#4a3a2a', rect(10, 100, 108, 10)); det('#2f2218', rect(10, 100, 108, 1.2));
+    for (const gx of [32, 98]) det('#3b2a1c', rect(gx - 0.8, 50, 1.6, 50));
+    det('#3b2a1c', rect(54, 52, 22, 62));
+    const D = { x: 58, y: 56, w: 14, h: 30 }, dl = [];
+    inter('#8a6a44', rect(D.x, D.y, D.w, D.h)); inter('#5b4a35', rect(D.x, D.y + 14, D.w, D.h - 14)); inter('#e8c35a', circle(D.x + 7, D.y + 17, 2.2)); dl.push([D.x + 7, D.y + 17]);
+    finishPane(C, D, dl);
+    det('#241810', rect(D.x + D.w / 2 - 0.6, D.y, 1.2, D.h)); det('#241810', rect(D.x, D.y + 14, D.w, 1.2));
+    const awn = Math.random() < 0.5 ? '#c8102e' : '#2f6f6a';
+    for (let i = 0; i < 8; i++) det(i % 2 ? awn : '#efe3c6', (g) => { g.fillRect(i * 16, 22, 16, 18); g.fillRect(i * 16 + 2, 40, 12, 4); });
+    det('#cfc5b0', rect(0, 114, 128, 14));
+  }, 256);
+}
+/** The arched shopfront: a lit fanlight over a double door whose upper panels are glazed. */
+function archShop(kind) {
+  return facade((C, det, S, inter) => {
+    det('#cfc5b0', rect(0, 114, 128, 14));
+    det('#e5dbc4', (g) => { g.fillRect(24, 52, 80, 62); g.beginPath(); g.arc(64, 52, 40, Math.PI, 0); g.fill(); });
+    // the fanlight over the door
+    const arch = (g) => { g.moveTo(32, 54); g.arc(64, 54, 32, Math.PI, 0); g.closePath(); };
+    det('#1d2427', (g) => { g.beginPath(); arch(g); g.fill(); });
+    const lights = [], P = { x: 32, y: 22, w: 64, h: 32 };
+    const wall = kind === 'green' ? '#40604a' : '#7a5a36';
+    inter(wall, (g) => { g.beginPath(); arch(g); g.fill(); });
+    if (kind === 'green') {
+      for (const [fx, fy] of [[40, 40], [82, 42]]) { inter('#c9a24c', rect(fx, fy, 9, 7)); inter('#6d8f9a', rect(fx + 1, fy + 1, 7, 5)); }
+      for (const lx of [56, 72]) pendant(inter, lights, lx, 24, 34);
+    } else {
+      shelves(inter, 38, 52, 52, 1, 0, BOTTLES, true);
+      for (const lx of [53, 75]) pendant(inter, lights, lx, 24, 36, '#c8102e');
+    }
+    finishPane(C, P, lights, (g) => { arch(g); });
+    det('#e5dbc4', (g) => { for (const x of [47, 63, 79]) g.fillRect(x, 24, 2, 30); });
+    det('#5e3f27', rect(32, 54, 64, 60));
+    // the glazed upper panels of the door leaves: a glimpse of the shop
+    for (const gx of [36, 68]) {
+      const G = { x: gx, y: 58, w: 24, h: 26 }, gl = [];
+      inter(kind === 'green' ? '#4a6a52' : '#8a6a44', rect(G.x, G.y, G.w, G.h));
+      inter('#2b2118', rect(G.x, G.y + 18, G.w, 8));
+      if (kind === 'green') { inter('#c9a24c', rect(G.x + 4, G.y + 5, 8, 6)); person(inter, G.x + 17, G.y + 15, '#e4ded0', '#d6c08a'); } else { shelves(inter, G.x + 1, G.y + 12, 22, 1, 0, GOODS); person(inter, G.x + 12, G.y + 19, '#3f6f9a', null); }
+      inter('#fff2c2', circle(G.x + 5, G.y + 3, 1.8)); gl.push([G.x + 5, G.y + 3]);
+      finishPane(C, G, gl);
+      det('#3f2919', (g) => { g.fillRect(G.x + G.w / 2 - 0.6, G.y, 1.2, G.h); g.fillRect(G.x, G.y + 12, G.w, 1.2); g.fillRect(G.x - 1.5, G.y - 1.5, G.w + 3, 1.5); g.fillRect(G.x - 1.5, G.y + G.h, G.w + 3, 1.5); g.fillRect(G.x - 1.5, G.y, 1.5, G.h); g.fillRect(G.x + G.w, G.y, 1.5, G.h); });
+    }
+    det('#3f2919', (g) => { g.fillRect(63, 54, 2, 60); for (const [x, y] of [[36, 90], [68, 90]]) { g.fillRect(x, y, 24, 1.5); g.fillRect(x, y + 20, 24, 1.5); g.fillRect(x, y, 1.5, 20); g.fillRect(x + 23, y, 1.5, 20); } });
+  }, 256);
+}
+/** The hotel or office lobby: a long glass front onto a hall with a desk, plants and lamps. */
+function lobbyShop(kind) {
+  return facade((C, det, S, inter) => {
+    const P = { x: 18, y: 33, w: 92, h: 79 }, lights = [], fy = 82;
+    det('#1f2629', rect(18, 30, 92, 84));
+    inter(kind === 'hall' ? '#b7a98c' : '#8aa09a', rect(P.x, P.y, P.w, fy - P.y)); inter('#7d776b', rect(P.x, fy, P.w, P.y + P.h - fy));
+    for (let x = P.x; x < P.x + P.w; x += 11) inter('#a29c8e', rect(x, fy + 14, 5.5, 5.5)), inter('#a29c8e', rect(x + 5.5, fy + 19.5, 5.5, 5.5));
+    inter('#6b4a22', rect(P.x + 30, 60, 32, 24)); inter('#93603a', rect(P.x + 30, 60, 32, 2.4)); inter('#e9e4d6', rect(P.x + 34, 54, 24, 4)); // reception desk and a sign
+    person(inter, P.x + 46, 50, kind === 'hall' ? '#2a3a5a' : '#e4ded0', null);
+    for (const px of [P.x + 6, P.x + 78]) { inter('#6b4a22', rect(px, 78, 9, 8)); for (const [a, b, r] of [[-3, 70, 5], [4, 66, 6], [1, 72, 5]]) inter('#2f6f3a', (g) => { g.beginPath(); g.ellipse(px + 4.5 + a, b, r, 8, 0, 0, 7); g.fill(); }); }
+    pendant(inter, lights, P.x + 22, P.y, 46, '#e8c35a'); pendant(inter, lights, P.x + 70, P.y, 46, '#e8c35a'); pendant(inter, lights, P.x + 46, P.y, 38);
+    finishPane(C, P, lights);
+    det('#c9c6bd', (g) => { for (const x of [18, 41, 64, 87, 108]) g.fillRect(x, 30, 2.5, 84); g.fillRect(18, 30, 92, 3); g.fillRect(18, 88, 92, 1.5); });
+    det('#bdb6a6', rect(0, 114, 128, 14));
+  }, 256);
+}
 function colonial(shutter, arch, closed) {
   return facade((C, det) => {
     const x0 = 38, x1 = 90, y0 = 18, y1 = 110, cx = 64, r = (x1 - x0) / 2;
@@ -96,27 +254,17 @@ function buildTextures() {
     det('#2a3033', (g) => g.fillRect(12, 10, 104, 18));
     det('#7c8584', (g) => { for (let x = 12; x < 117; x += 13) g.fillRect(x, 10, 2, 18); });
   });
-  TEX.shopArch = facade((C, det) => {
-    det('#cfc5b0', (g) => g.fillRect(0, 114, 128, 14));
-    det('#e5dbc4', (g) => { g.fillRect(24, 52, 80, 62); g.beginPath(); g.arc(64, 52, 40, Math.PI, 0); g.fill(); });
-    det('#1d2427', (g) => { g.beginPath(); g.arc(64, 54, 32, Math.PI, 0); g.closePath(); g.fill(); });
-    det('#e5dbc4', (g) => { for (const x of [47, 63, 79]) g.fillRect(x, 24, 2, 30); });
-    det('#5e3f27', (g) => g.fillRect(32, 54, 64, 60));
-    det('#3f2919', (g) => { g.fillRect(63, 54, 2, 60); for (const [x, y] of [[36, 60], [68, 60], [36, 86], [68, 86]]) { g.fillRect(x, y, 24, 1.5); g.fillRect(x, y + 20, 24, 1.5); g.fillRect(x, y, 1.5, 20); g.fillRect(x + 23, y, 1.5, 20); } });
-  });
-  TEX.shopAwning = facade((C, det) => {
-    det('#d9d4c6', (g) => g.fillRect(6, 44, 116, 70));
-    det('#1f2629', (g) => g.fillRect(10, 48, 116 - 8, 62));
-    det('#3b2a1c', (g) => g.fillRect(54, 52, 22, 62));
-    const awn = Math.random() < 0.5 ? '#c8102e' : '#2f6f6a';
-    for (let i = 0; i < 8; i++) det(i % 2 ? awn : '#efe3c6', (g) => { g.fillRect(i * 16, 22, 16, 18); g.fillRect(i * 16 + 2, 40, 12, 4); });
-    det('#cfc5b0', (g) => g.fillRect(0, 114, 128, 14));
-  });
-  TEX.lobby = facade((C, det) => {
-    det('#1f2629', (g) => g.fillRect(18, 30, 92, 84));
-    det('#c9c6bd', (g) => { for (const x of [18, 41, 64, 87, 108]) g.fillRect(x, 30, 2.5, 84); g.fillRect(18, 30, 92, 3); });
-    det('#bdb6a6', (g) => g.fillRect(0, 114, 128, 14));
-  });
+  // the shopfronts come in several kinds (what is behind the glass differs); a building picks one by where it stands
+  TEX.shopArch = archShop('warm'); TEX.shopArch2 = archShop('green');
+  TEX.shopAwning = awningShop('bodega'); TEX.shopAwning2 = awningShop('bar'); TEX.shopAwning3 = awningShop('barber');
+  TEX.lobby = lobbyShop('hall'); TEX.lobby2 = lobbyShop('office');
+}
+const SHOP_KINDS = { shopArch: ['shopArch', 'shopArch2'], shopAwning: ['shopAwning', 'shopAwning2', 'shopAwning3'], lobby: ['lobby', 'lobby2'] };
+/** Which kind of shopfront the building at (x, z) has: the same every time, whatever the order things are built in. */
+function shopKind(gr, x, z) {
+  const list = SHOP_KINDS[gr]; if (!list) return gr;
+  const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  return list[Math.floor((s - Math.floor(s)) * list.length)];
 }
 /** 0 by day, 1 at night: the day/night clock drives it, and the facades light some of their windows with it. */
 export const NIGHT = { value: 0 };
@@ -126,16 +274,26 @@ function tinted(map) {
     sh.uniforms.uNight = NIGHT;
     sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', 'vec4 fTex = texture2D( map, vMapUv ); diffuseColor.rgb *= fTex.rgb;')
-      .replace('#include <color_fragment>', 'float fMask = smoothstep( 0.62, 0.9, fTex.a ); diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );')
-      // at night some rooms have the light on: the dark glass of a window tile glows warm (which tiles is a hash of the tile and the building's tint)
+      // alpha: 1 wall (tinted), 0.5 detail, 0.16 the room behind a shop window (see facade())
+      .replace('#include <color_fragment>', `float fMask = smoothstep( 0.62, 0.9, fTex.a );
+        float fRoom = 1.0 - smoothstep( 0.2, 0.4, fTex.a );
+        diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );`)
+      // at night some rooms have the light on. Which tiles is a hash of the tile alone: the building's own offset in the texture coordinates
+      // makes every wall different, and nothing that varies smoothly (vertex colour, position) goes into it, so it cannot turn into static
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        if ( uNight > 0.01 && fMask < 0.5 ) {
-          // the glass is found from a blurred copy of the texture (a mip level), so the speckle in the texture cannot make the panes flicker with static
-          float glass = smoothstep( 0.05, 0.022, dot( textureLod( map, vMapUv, 2.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) );
-          // (the building's tint is rounded: a tiny colour gradient across a wall would otherwise turn this hash into per-pixel static)
-          float lit = fract( sin( dot( floor( vMapUv ), vec2( 12.9898, 78.233 ) ) + floor( dot( vColor.rgb, vec3( 3.7, 1.7, 5.3 ) ) * 2.0 ) * 19.19 ) * 43758.5453 );
+        if ( fMask < 0.5 ) {
+          vec2 tileId = floor( vMapUv + 0.0005 );
+          float lit = fract( sin( dot( tileId, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
           float warm = fract( lit * 7.13 );
-          if ( lit < 0.34 ) totalEmissiveRadiance += glass * uNight * mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.1;
+          // the rooms behind the shop windows: a little light by day, and most of the shops are lit after dark
+          float shopLit = lit < 0.82 ? 1.0 : 0.0;
+          totalEmissiveRadiance += fRoom * fTex.rgb * ( 0.08 + uNight * shopLit * 1.25 );
+          if ( uNight > 0.01 ) {
+            // the glass of the upper windows is found from a blurred copy of the texture (a mip level), so the speckle cannot make the panes flicker
+            float lum = dot( textureLod( map, vMapUv, 2.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+            float glass = ( 1.0 - smoothstep( 0.022, 0.05, lum ) ) * ( 1.0 - fRoom );
+            if ( lit < 0.34 ) totalEmissiveRadiance += glass * uNight * mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.1;
+          }
         }`);
   };
   return m;
@@ -187,6 +345,12 @@ function signTex(text, bg = '#c8102e', fg = '#efe3c6', w = 512, h = 160) {
 
 // ---------------------------------------------------------------- geometry helpers
 const FACE_BIT = [1, 2, 0, 0, 4, 8]; // +x, -x, +y, -y, +z, -z
+/** A whole number of tiles to shift a wall's texture by (invisible, the tiles repeat), so that every wall and floor numbers its tiles differently:
+ *  the shader decides from the tile number which windows are lit at night. */
+function tileShift(a, b, c) {
+  const h = (s) => { const v = Math.sin(s) * 43758.5453; return Math.floor((v - Math.floor(v)) * 97); };
+  return [h(a * 12.9898 + b * 78.233 + c * 37.719), h(a * 93.989 + b * 67.345 + c * 11.135)];
+}
 /** Box with per-face colour (walls / blank sides / roof) and UVs: 'flat', 'tile' (top) or 'facade' (bays × floors on `faces`). */
 function box(x0, z0, x1, z1, y0, y1, color, o = {}) {
   const w = x1 - x0, h = y1 - y0, d = z1 - z0;
@@ -202,8 +366,8 @@ function box(x0, z0, x1, z1, y0, y1, color, o = {}) {
       const i = f * 4 + k, ao = o.ao && f !== 2 && f !== 3 && pos.getY(i) < cy ? o.ao : 1;
       arr[i * 3] = col.r * ao; arr[i * 3 + 1] = col.g * ao; arr[i * 3 + 2] = col.b * ao;
       if (facadeFace) {
-        const span = f < 2 ? d : w;
-        uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(span / BAY)), uv.getY(i) * Math.max(1, Math.round(h / o.fh)));
+        const span = f < 2 ? d : w, [ou, ov] = tileShift(x0 + f * 1.7, z0, y0);
+        uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(span / BAY)) + ou, uv.getY(i) * Math.max(1, Math.round(h / o.fh)) + ov);
       } else if (o.uv === 'tile' && f === 2) uv.setXY(i, (uv.getX(i) * w) / (o.tile || 2), (uv.getY(i) * d) / (o.tile || 2));
       else uv.setXY(i, 0.02, 0.97);
     }
@@ -255,8 +419,9 @@ function prism(pts, y0, y1, color, o = {}) {
     const fac = o.uv === 'facade' && o.facade ? o.facade(a, b) : false;
     const U = Math.max(1, Math.round(len / BAY)), V = Math.max(1, Math.round(h / (o.fh || 3.6)));
     const c = o.uv === 'facade' && !fac ? side : wall;
+    const [ou, ov] = tileShift(a[0] + b[0], a[1] + b[1], y0);
     const P = [[a, y0, 0, 0, ao], [b, y0, U, 0, ao], [b, y1, U, V, 1], [a, y1, 0, V, 1]];
-    for (const q of [0, 1, 2, 0, 2, 3]) { const [pt, y, u, v, k] = P[q]; push(pt[0], y, pt[1], nx, 0, nz, fac ? u : 0.02, fac ? v : 0.97, c, k); }
+    for (const q of [0, 1, 2, 0, 2, 3]) { const [pt, y, u, v, k] = P[q]; push(pt[0], y, pt[1], nx, 0, nz, fac ? u + ou : 0.02, fac ? v + ov : 0.97, c, k); }
   }
   for (let [i0, i1, i2] of THREE.ShapeUtils.triangulateShape(pts.map((q) => new THREE.Vector2(q[0], q[1])), [])) {
     const A = pts[i0], B = pts[i1], C = pts[i2];
@@ -351,7 +516,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     const { h, color, style, poly } = o, fh = FLOOR_H[style], faces = o.faces ?? 15;
     if (poly && x0 === undefined) { x0 = Math.min(...poly.map((q) => q[0])); x1 = Math.max(...poly.map((q) => q[0])); z0 = Math.min(...poly.map((q) => q[1])); z1 = Math.max(...poly.map((q) => q[1])); }
     const side = shade(color, 0.86), roof = o.roof || '#9b968c';
-    const up = o.up || pick(r, UPPER[style]), gr = o.ground || pick(r, GROUND[style]);
+    const up = o.up || pick(r, UPPER[style]), gr = shopKind(o.ground || pick(r, GROUND[style]), x0, z0);
     let gz0 = z0, gz1 = z1;
     if (o.arcade === 's') gz1 = z1 - 2.4;
     if (o.arcade === 'n') gz0 = z0 + 2.4;
@@ -1005,7 +1170,26 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const lampM = inst.lamp.map(([x, z, ry, y = 0]) => M4(x, y, z, 1, 1, 1, ry));
   instanced(new THREE.CylinderGeometry(0.07, 0.11, 5, 6).translate(0, 2.5, 0), std('#2d2f2c', { metalness: 0.5 }), lampM);
   instanced(new THREE.BoxGeometry(0.08, 0.08, 0.9).translate(0, 4.95, 0.4), std('#2d2f2c', { metalness: 0.5 }), lampM);
+  instanced(new THREE.ConeGeometry(0.34, 0.22, 8).translate(0, 5.02, 0.85), std('#2d2f2c', { metalness: 0.5 }), lampM);
   const lampHead = instanced(new THREE.BoxGeometry(0.34, 0.4, 0.34).translate(0, 4.75, 0.85), std('#fff1c4', { emissive: '#ffd27a', emissiveIntensity: 0.35 }), lampM, false);
+  // after dark every street lamp lights up: a halo round the bulb and a warm pool of light on the street under it (lampGlow, driven by the clock)
+  let lampGlow = () => {};
+  if (inst.lamp.length) {
+    const gc = document.createElement('canvas'); gc.width = gc.height = 128;
+    const gx = gc.getContext('2d'), grad = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    for (const [s, a] of [[0, 1], [0.22, 0.6], [0.55, 0.16], [1, 0]]) grad.addColorStop(s, `rgba(255,255,255,${a})`);
+    gx.fillStyle = grad; gx.fillRect(0, 0, 128, 128);
+    const glowMap = new THREE.CanvasTexture(gc); glowMap.colorSpace = THREE.SRGBColorSpace;
+    const bulbs = inst.lamp.map(([x, z, ry, y = 0]) => [x + Math.sin(ry) * 0.85, y, z + Math.cos(ry) * 0.85]);
+    const poolMat = new THREE.MeshBasicMaterial({ map: glowMap, color: '#ffc470', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, bulbs.length);
+    bulbs.forEach(([x, y, z], i) => pools.setMatrixAt(i, M4(x, y + 0.3, z, 17, 1, 17)));
+    pools.frustumCulled = false; pools.renderOrder = 3; pools.visible = false; scene.add(pools);
+    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.flatMap(([x, y, z]) => [x, y + 4.7, z]), 3));
+    const haloMat = new THREE.PointsMaterial({ map: glowMap, color: '#ffd08a', size: 3.4, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const halos = new THREE.Points(hg, haloMat); halos.frustumCulled = false; halos.renderOrder = 3; halos.visible = false; scene.add(halos);
+    lampGlow = (v) => { poolMat.opacity = 0.62 * v; haloMat.opacity = 0.95 * v; pools.visible = halos.visible = v > 0.02; };
+  }
   // traffic lights
   const tlM = inst.tlight.map(([x, z, ry]) => M4(x, 0, z, 1, 1, 1, ry));
   instanced(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 6).translate(0, 1.7, 0), std('#2b2d2a', { metalness: 0.4 }), tlM);
@@ -1076,5 +1260,5 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const roads = graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; });
   // what the day/night clock needs: the sky dome, the sun, the street lamps (their positions and glowing bulbs)
   const lamps = inst.lamp.map(([x, z, ry]) => [x + Math.sin(ry) * 0.85, z + Math.cos(ry) * 0.85]); // the bulb hangs out over the street
-  return { blocks, buildings, sidewalks, labels, trees, update, roads, sky, sunDisc, sunDir, lamps, lampMat: lampHead ? lampHead.material : null };
+  return { blocks, buildings, sidewalks, labels, trees, update, roads, sky, sunDisc, sunDir, lamps, lampMat: lampHead ? lampHead.material : null, lampGlow };
 }
