@@ -253,7 +253,7 @@ export class Fx {
   pool(x, z, amount = 1, delay = 0.6, rot = Math.random() * TAU, full = false) {
     const y = surface.y(x, z) + 0.016 + this.growing.length % 7 * 0.0006;
     const h = this.pools.add((Math.random() * 2) | 0, x, y, z, 0.05, rot, 1, rnd(0.8, 1.2));
-    this.growing.push({ h, t: full ? 999 : 0, delay, grow: 22 + amount * 14, max: rnd(0.8, 1.15) * (0.7 + amount * 0.6) * 1.1 });
+    this.growing.push({ h, t: full ? 999 : 0, delay, grow: 11 + amount * 8, max: rnd(1.0, 1.4) * (0.8 + amount * 0.6) * 1.15 });
     if (this.growing.length > 36) this.growing.shift();
     return h;
   }
