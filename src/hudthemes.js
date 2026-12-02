@@ -154,7 +154,7 @@ const THEMES = [
 & .panel, & #heat, & #clock, & #route-info { background: #efe3c6; color: #1c1a16; border: 3px solid #1c1a16; border-radius: 0; box-shadow: 5px 5px 0 #c8102e; font-weight: 700; }
 & #vitals { background: repeating-linear-gradient(135deg, rgba(0,0,0,.08) 0 6px, transparent 6px 12px), #c8102e; color: #efe3c6; border: 3px solid #1c1a16; border-radius: 0; box-shadow: 5px 5px 0 #1c1a16; transform: rotate(.5deg); }
 & #status { transform: rotate(-.4deg); } & #status .date { background: #1c1a16; color: #efe3c6; letter-spacing: 3px; } & #status .passage b { color: #c8102e; } & #status .pbar { border: 2px solid #1c1a16; background: #e9dcb9; } & #pass-fill { background: #c8102e; }
-& #cash { color: #2d6b2d; } & #heat .lbl { color: #c8102e; opacity: 1; } & #stars span { color: transparent; -webkit-text-stroke: 1.5px #1c1a16; } & #stars span.on { color: #c8102e; -webkit-text-stroke: 1.5px #1c1a16; text-shadow: 2px 2px 0 #1c1a16; }
+& #cash { color: #2d6b2d; } & #cash::before { color: #1c1a16; opacity: .8; } & #heat .lbl { color: #c8102e; opacity: 1; } & #stars span { color: transparent; -webkit-text-stroke: 1.5px #1c1a16; } & #stars span.on { color: #c8102e; -webkit-text-stroke: 1.5px #1c1a16; text-shadow: 2px 2px 0 #1c1a16; }
 & #weapon-name { letter-spacing: 4px; font-weight: 700; } & #weapon-ammo b { color: #fff3d0; font-size: 30px; text-shadow: 2px 2px 0 #1c1a16; } & #weapon-ammo span { color: #efe3c6; opacity: .9; }
 & #vitals .v-mag, & #vitals .hp { background: #7a0c1e; border: 2px solid #1c1a16; } & #vitals .v-mag span { background: #efe3c6; } & #vitals .v-mag em { color: #1c1a16; }
 & #vitals .v-mag.reload span { background: #d9a441; } & #vitals .hp span { background: #efe3c6; } & #vitals .hp.low span { background: #1c1a16; }
