@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, consolidate, cartridge, casing, gunEnvironment } from './gunmodels.js';
 import { gunMaterials } from './guntex.js';
 import { reachHand } from './humans.js';
+import { ASSETS } from './people.js';
 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const pulse = (x, a, b, c) => ss(a, b, x) - ss(b, c, x);
@@ -18,6 +19,15 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const POLE = V(1, -0.7, -0.35);          // the left elbow points out, down and back
 const WRIST = 0.062;                     // how far the wrist stays short of the palm's target
 const FLOOR = 0.03;
+
+// Where the gun sits in the hand. People modelled in Blender have their fingers closed round the grip (handgrip.js), so the grip goes through the
+// fist: the front strap of each grip (x in the gun's frame, cm) is where the fingers wrap, which fixes how far down the hand the gun goes.
+// The built people (anatomy.js) keep the old open-hand placement.
+const FRONT = { pistol: 5.05, revolver: 2.05, smg: 19.37, shotgun: 0.0, rifle: 21.02, sniper: -1.05 };
+/** The palm group's position in the hand bone: where the gun's grip point is held. `closed`: a hand with the fingers closed (a Blender person). */
+const palmAt = (id, grip, closed) => (closed ? [0.018, -0.09 + 0.01 * (FRONT[id] - grip[0]), -0.014] : [0, -0.06, 0.03]);
+/** Is this person one of the Blender models (the ones whose hands close)? */
+export const closedHands = (human) => !!ASSETS[human.look];
 
 // What each gun does. kick: muzzle rise (radians) and push back (metres); eject: seconds after the shot that the case leaves (null: it stays in the gun).
 const SPEC = {
@@ -88,13 +98,13 @@ function makeFlash(T, size) {
 
 // ------------------------------------------------------------------------------------------------------------- one gun
 class GunRig {
-  constructor(id, M, hand, fx) {
+  constructor(id, M, hand, fx, closed = false) {
     this.id = id; this.fx = fx; this.spec = SPEC[id];
     const model = this.model = consolidate(MODELS[id](M), mergeGeometries);
     this.parts = model.userData.parts; this.anchors = model.userData.anchors;
     const [gx, gy] = model.userData.grip;
     // hand -> palm (gun frame: barrel +z, up +y, left +x) -> kick (turns about the grip) -> holder (model cm to metres, muzzle +x to +z) -> model
-    this.palm = new THREE.Group(); this.palm.rotation.x = Math.PI / 2; this.palm.position.set(0, -0.06, 0.03); this.palm.visible = false; hand.add(this.palm);
+    this.palm = new THREE.Group(); this.palm.rotation.x = Math.PI / 2; this.palm.position.set(...palmAt(id, model.userData.grip, closed)); this.palm.visible = false; hand.add(this.palm);
     this.kick = new THREE.Group(); this.palm.add(this.kick);
     this.holder = new THREE.Group(); this.holder.rotation.y = -Math.PI / 2; this.holder.scale.setScalar(0.01); this.holder.position.set(0, -gy * 0.01, -gx * 0.01);
     this.kick.add(this.holder); this.holder.add(model);
@@ -341,7 +351,7 @@ const STATIC = {};
  * The same detailed gun for people who never reload (police and soldiers): returns a group to hang on a hand bone, the gun held the way the player
  * holds it, standing still. All of them share one merged geometry per gun.
  */
-export function staticGun(id) {
+export function staticGun(id, closed = false) {
   const M = gunMats();
   if (!STATIC[id]) {
     const model = consolidate(MODELS[id](M), mergeGeometries), grip = model.userData.grip;
@@ -349,7 +359,7 @@ export function staticGun(id) {
     STATIC[id] = { model, grip };
   }
   const { model, grip } = STATIC[id], palm = new THREE.Group(), holder = new THREE.Group();
-  palm.rotation.x = Math.PI / 2; palm.position.set(0, -0.06, 0.03);
+  palm.rotation.x = Math.PI / 2; palm.position.set(...palmAt(id, grip, closed));
   holder.rotation.y = -Math.PI / 2; holder.scale.setScalar(0.01); holder.position.set(0, -grip[1] * 0.01, -grip[0] * 0.01);
   holder.add(model.clone(true)); palm.add(holder);
   return palm;
@@ -367,7 +377,8 @@ export class WeaponRigs {
     fx.dump = (r, n) => this.dump(r, n);
     this.rigs = {};
     const hand = human.bones.RightHand;
-    for (const id of Object.keys(SPEC)) this.rigs[id] = new GunRig(id, this.M, hand, fx);
+    const closed = closedHands(human);
+    for (const id of Object.keys(SPEC)) this.rigs[id] = new GunRig(id, this.M, hand, fx, closed);
     this.env = null;
   }
   /** Soft studio reflections on the metal (the game's scene has no environment map of its own). */
