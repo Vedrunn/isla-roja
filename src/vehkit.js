@@ -1,6 +1,7 @@
 // Shared parts for the motorcycles in vehicles.js: materials, lofted bodies (tanks, seats, bags), pipes, lamps, spoked wheels.
 // Everything faces +z, +y is up, +x is the rider's left. Geometry is cached by key because traffic is created all the time.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------------------------------------------------------------- materials
 const mats = new Map();
@@ -115,6 +116,100 @@ export function lamp(parent, x, y, z, r = 0.1, material = lens(), dir = 1) {
 export function mirror(parent, x, y, z, s = 1) {
   rod(parent, [x, y, z], [x + 0.1 * s, y + 0.07, z + 0.05], 0.011, chrome());
   put(parent, ball(0.06, 0.5, 1, 1.1), chrome(), x + 0.13 * s, y + 0.09, z + 0.06);
+}
+
+// ---------------------------------------------------------------- baking
+// A bike is ~125 little meshes: 125 draw calls, and as many again for every shadow map it falls in. Once built, every part that moves
+// with the same node (the body, the steering head, a wheel) and shares a material is merged into one mesh: ~25 draws a bike.
+// The rider (v.seat) and the lamps are left alone. Merged shapes are cached, so the next bike of the same make costs no merging.
+const baked = new Map();
+const B_M = new THREE.Matrix4(), B_I = new THREE.Matrix4();
+function prepared(mesh, m) {
+  const src = mesh.geometry, g = new THREE.BufferGeometry();
+  g.setAttribute('position', src.attributes.position.clone()); g.setAttribute('normal', src.attributes.normal.clone());
+  g.setAttribute('uv', src.attributes.uv ? src.attributes.uv.clone() : new THREE.Float32BufferAttribute(new Float32Array(src.attributes.position.count * 2), 2));
+  let idx = src.index ? Array.from(src.index.array) : Array.from({ length: src.attributes.position.count }, (_, i) => i);
+  if (m.determinant() < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } // a mirrored part keeps its front faces
+  g.setIndex(idx); g.applyMatrix4(m); return g;
+}
+/** Merge the parts of a vehicle built from vehkit pieces ({ group, body, wheels, pivots, lights, seat }); returns v. `make` names its kind. */
+export function bake(v, make) {
+  const movers = [v.body, ...v.pivots, ...v.wheels], keep = new Set([v.seat, ...(v.lights || [])].filter(Boolean));
+  v.group.updateMatrixWorld(true);
+  const far = farShape(v, make, keep); // from the separate parts, before they are merged, so the little ones can be left out
+  const sets = new Map(); // "mover index|material|shadow" -> { mover, material, meshes }
+  const walk = (node, mi) => {
+    if (keep.has(node)) return;
+    const k = movers.indexOf(node); if (k >= 0) mi = k;
+    for (const c of [...node.children]) {
+      if (c.isMesh && !c.isSkinnedMesh && !keep.has(c) && c.visible && !c.children.length && mi >= 0) {
+        const key = `${mi}|${c.material.uuid}|${c.castShadow ? 1 : 0}${c.receiveShadow ? 1 : 0}`;
+        if (!sets.has(key)) sets.set(key, { mi, material: c.material, cast: c.castShadow, receive: c.receiveShadow, meshes: [] });
+        sets.get(key).meshes.push(c);
+      } else walk(c, mi);
+    }
+  };
+  walk(v.body, 0);
+  let n = 0;
+  for (const s of sets.values()) {
+    if (s.meshes.length < 2) continue;
+    const mover = movers[s.mi]; B_I.copy(mover.matrixWorld).invert();
+    // the same make with the same parts in the same places gives the same shape: build it once
+    const sig = `${make}|${s.mi}|${s.cast}|` + s.meshes.map((m) => m.geometry.uuid + B_M.multiplyMatrices(B_I, m.matrixWorld).elements.map((e) => e.toFixed(4)).join(',')).join(';');
+    let geo = baked.get(sig);
+    if (!geo) {
+      geo = mergeGeometries(s.meshes.map((m) => prepared(m, B_M.multiplyMatrices(B_I, m.matrixWorld))), false);
+      if (!geo) continue;
+      geo.computeBoundingSphere(); baked.set(sig, geo);
+    }
+    const merged = new THREE.Mesh(geo, s.material); merged.castShadow = s.cast; merged.receiveShadow = s.receive; mover.add(merged);
+    for (const m of s.meshes) m.removeFromParent();
+    n += s.meshes.length - 1;
+  }
+  v.baked = n; // parts saved
+  if (far) { // two detail levels: everything but the rider and lamps goes into the near level
+    const near = new THREE.Group(), lod = new THREE.LOD(), mesh = new THREE.Mesh(far, farMaterial());
+    for (const c of [...v.body.children]) if (!keep.has(c)) near.add(c); // `near` sits where the body is, so nothing moves
+    mesh.castShadow = true; lod.addLevel(near, 0); lod.addLevel(mesh, FAR_BIKE, 0.08); v.body.add(lod);
+  }
+  return v;
+}
+
+// ---------------------------------------------------------------- far model
+// Past FAR_BIKE metres a bike is one mesh in one material, each part's colour baked into its vertices and the little parts (bolts, spokes, leads)
+// left out: 1 draw instead of ~25, and the same again in every shadow map. Wheels and forks stay put at that range; the rider and lamps stay as they are.
+// A part is left out when it is thin both ways (a rod, a lead, a bolt): at 32 m a pixel is about 4 cm across. Flat parts (fenders, plates) stay.
+const FAR_BIKE = 32, THIN = 0.03, farGeos = new Map(), F_C = new THREE.Color(), F_S = new THREE.Vector3();
+let farMat = null;
+const farMaterial = () => (farMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.15 }));
+function farShape(v, make, keep) {
+  B_I.copy(v.body.matrixWorld).invert();
+  const parts = [];
+  const walk = (node) => {
+    if (keep.has(node) || node.visible === false) return;
+    if (node.isMesh && !node.isSkinnedMesh) {
+      const e = B_M.multiplyMatrices(B_I, node.matrixWorld).elements, g = node.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      g.boundingBox.getSize(F_S).multiply({ x: Math.hypot(e[0], e[1], e[2]), y: Math.hypot(e[4], e[5], e[6]), z: Math.hypot(e[8], e[9], e[10]) });
+      const [, mid] = [F_S.x, F_S.y, F_S.z].sort((a, b) => a - b);
+      if (mid >= THIN) parts.push({ m: node, matrix: B_M.clone(), colour: node.material.userData.far ?? node.material.color });
+    }
+    for (const c of node.children) walk(c);
+  };
+  walk(v.body);
+  if (!parts.length) return null;
+  const key = make + '|' + parts.map((p) => p.m.geometry.uuid + F_C.copy(p.colour).getHexString() + p.matrix.elements.map((e) => e.toFixed(3)).join(',')).join(';');
+  let geo = farGeos.get(key);
+  if (!geo) {
+    geo = mergeGeometries(parts.map((p) => {
+      const g = prepared(p.m, p.matrix), n = g.attributes.position.count, col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) p.colour.toArray(col, i * 3);
+      g.deleteAttribute('uv'); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+    }), false);
+    if (!geo) return null;
+    geo.computeBoundingSphere(); farGeos.set(key, geo);
+  }
+  return geo;
 }
 
 // ---------------------------------------------------------------- wheels
