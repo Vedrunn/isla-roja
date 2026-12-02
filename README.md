@@ -17,9 +17,10 @@ A driving-first action game in a browser tab, set in Havana in July 1970. Calvin
 | Tab (hold) or 1–7 | weapon wheel: fists, pistol, revolver, Tommy gun, shotgun, AK-47, sniper |
 | R | reload on foot · reset the car |
 | Enter | start a mission at the gold star |
-| C · M · K · F3 · Esc | camera distance · map (island map in the country, Havana plan in the city; **T** swaps) · mute · show FPS · pause and settings |
+| C · M · K · F3 · Esc | camera distance · map of the whole island (zoom in for the Havana street plan) · mute · show FPS · pause and settings |
+| F4 (Shift+F4) | next (previous) HUD style: ten looks, also in the pause menu |
 
-**City map (M):** drag to move the map, mouse wheel (or **+** / **-**) to zoom, **click** to place a numbered mark (up to eight), **right-click** or click a mark to remove it. The map draws the shortest street route to your marks, with distance and driving time; the same route shows on the minimap and in a small panel beside it. **Space** centres on you, **F** fits the route, **X** clears all marks.
+**Island map (M):** one map of the whole island; zoom in with the wheel and it turns into the Havana street plan. Drag to move the map, mouse wheel (or **+** / **-**) to zoom, **click** to place a numbered mark (up to eight), **right-click** or click a mark to remove it. The map draws the shortest street route to your marks, with distance and driving time; the same route shows on the minimap and in a small panel beside it. **Space** centres on you, **F** fits the route, **X** clears all marks.
 
 Hold the right mouse button with the sniper rifle for the scope; scroll to zoom. From a car you can shoot with the pistol, revolver or Tommy gun: just click.
 
@@ -31,7 +32,7 @@ Havana now sits on a whole island: **Cuba shrunk Leonida-style**, 11.4 km long, 
 - **Cities:** Havana (the old map plus Vedado, Miramar, Cerro and 10 de Octubre), **Trinidad** (low colonial town, cobbles, red tile) and **Santiago de Cuba**.
 - **Roads:** the Autopista Nacional, Carretera Central, Vía Blanca (through the harbour tunnel from La Punta), Circuito Sur, Carretera Oriental and La Farola. They are cut into the land, climb with a 10 % grade limit, and traffic and police drive them.
 - **Landmarks:** the Estadio Latinoamericano, Plaza de la Revolución, Hotel Nacional, FOCSA, the airport, the Hershey mill, Varadero, the Zapata crocodile, Playa Girón, Torre Iznaga, Presidio Modelo, Pico Turquino, the Granma, Moncada, the Basílica del Cobre, Gran Piedra, Guantánamo Bay, Cayo Coco and a Camagüey ranch.
-- **Maps:** **M** shows the island map from out in the country and the Havana street plan from inside the city; **T** swaps them.
+- **Map:** **M** opens the one big island map, with Havana inside it; zoom in to the street plan, click to mark places and get a route.
 
 ## The game
 
@@ -44,8 +45,8 @@ Havana now sits on a whole island: **Cuba shrunk Leonida-style**, 11.4 km long, 
 - **Shooting:** headshots kill in one shot, bullets pass through car windows and hit the drivers, and everyone can be killed. The police shoot back.
 - **Missions:** eight, with win and fail states, then an ending.
 - **Time of day:** a real 24-hour clock at the top left (a day lasts 48 minutes of play; the game starts at 09:00 and the hour is saved). The sun and moon cross the sky, with dawn and dusk colours, stars, street lamps, lit windows and headlights after dark. Add `?time=22:30` to start at an hour and `?daylen=10` to make a day last 10 minutes (`?daylen=0` freezes the clock).
-- **HUD:** everything sits in one column at the top right so nothing overlaps: the date and passage, the stars, the weapon panel (picture, clip, health and the seven weapon slots) and the mission card. The weapon wheel (**Tab**) shows each gun with its picture and four stat bars. The gun shop uses the same pictures in a card grid.
-- **Sound:** every weapon has its own synthesised shot (a sharp crack, a low boom and a tail), a quiet echo off the buildings, and its own reload and draw sounds.
+- **HUD:** compact, in one column at the top right so nothing overlaps: the date and passage, the stars, the weapon panel (picture, clip, health and the seven weapon slots) and the mission card; the clock is small at the top left. There are **ten HUD styles** (Los Santos, Vice Neon, San Andreas, Noir 1970, Tactical, Hologram, Minimal, LCD, Propaganda, Bullet Belt): press **F4** to step through them, pick one in the pause menu, or use `?hud=1..10`. The weapon wheel (**Tab**) and the gun shop use the same gun pictures, which are renders of real 3D models of the weapons (a 1911, a revolver, a Thompson with a drum, a pump shotgun, an AK, a scoped bolt-action rifle, a fist), built in code and drawn once at start-up.
+- **Sound:** every weapon has its own shot, built the way a real one is: the muzzle crack (and a rifle's supersonic snap), the burst of gas, the low thump and the rolling tail, driven through a clipper so it hits hard, in three slightly different takes. Around it: echoes bouncing off the buildings, brass ringing on the road, the pump of the shotgun and the bolt of the sniper rifle, and a metal click when you pull the trigger on an empty gun. Reload, draw and punch sounds too.
 
 ## Graphics
 
@@ -72,13 +73,15 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `car.js` | driving physics and the car list (`MODELS`); `carkit.js`, `taxi.js`, `classics.js`, `muscle.js`, `police.js` are the car models |
 | `humans.js` | the animated people: one body on a 21-bone skeleton, posed in code |
 | `player.js`, `camera.js`, `input.js` | on-foot movement, camera (chase, aim, scope), mouse and keys |
-| `combat.js`, `ballistics.js`, `gunicons.js` | weapons, the wheel and weapon panel, shooting, headshots and glass; `gunicons.js` draws the gun pictures and stat bars used by the HUD, the wheel and the shop |
+| `combat.js`, `ballistics.js` | weapons, the wheel and weapon panel, shooting, headshots and glass |
+| `gunmodels.js`, `gunicons.js` | `gunmodels.js` builds the 3D weapons from shapes and renders them to pictures; `gunicons.js` hands those pictures (and the stat bars) to the HUD, the wheel and the shop |
+| `hudthemes.js` | the ten HUD styles (one block of CSS each) and the switcher (F4, pause menu, `?hud=`) |
 | `daynight.js` | the 24-hour clock, sun and moon, sky colours, stars, lamps and headlights (`STOPS` sets the look at each sun height) |
 | `route.js` | shortest-street routing (Dijkstra over the road graph) and the map marks |
 | `ai.js`, `officers.js`, `suspicion.js`, `wanted.js`, `hideouts.js` | traffic, pedestrians, police, suspicion and stars (`HEAT_FOR` in `wanted.js` sets what earns each star), hideouts |
 | `response.js` | helicopters, the army (trucks, jeeps, tanks, soldiers), explosions and burning wrecks |
 | `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore of the harbour, La Punta, street names and what the map draws |
-| `missions.js`, `hud.js`, `audio.js` | missions, the 1970s HUD and the pan-and-zoom map, synthesised sound (`GUNS` in `audio.js` tunes each weapon) |
+| `missions.js`, `hud.js`, `audio.js` | missions, the 1970s HUD and the pan-and-zoom map, synthesised sound (`GUNS` in `audio.js` is the recipe for each weapon's shot) |
 | `graphics.js`, `post.js` | quality presets, post-processing, shadow framing, FPS overlay |
 
 Good starting points: `MODELS` in `car.js` (mass, torque, gearing, grip), `config.js` (handling constants), `MISSIONS` in `missions.js`, `PRESETS` in `graphics.js`, `WEAPONS` in `combat.js`.

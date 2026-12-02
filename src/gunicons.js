@@ -1,5 +1,8 @@
-// Gun pictures for the HUD, the weapon wheel and the gun shop: side views, barrel to the right, drawn on a 160 × 64 board.
-// Three kinds of shapes: the steel (uses the text colour), the wood or grip (--gun-wood), and dark detail cut into the steel (--gun-dark).
+// Gun pictures for the HUD, the weapon wheel and the gun shop. The main pictures are renders of the 3D models in gunmodels.js
+// (made once at start-up); if WebGL is not available the old flat drawings below are used instead.
+// The drawings are side views, barrel to the right, on a 160 × 64 board. Three kinds of shapes: the steel (uses the text colour),
+// the wood or grip (--gun-wood), and dark detail cut into the steel (--gun-dark).
+import { renderGunImages } from './gunmodels.js';
 const wood = (d) => `<path class="w" d="${d}"/>`;
 const dark = (d) => `<path class="k" d="${d}"/>`;
 const steel = (d) => `<path d="${d}"/>`;
@@ -68,8 +71,15 @@ const ART = {
   ],
 };
 
-/** The picture for a weapon id as an <svg> string. `cls` is added to the svg element. */
-export function gunIcon(id, cls = '') {
+let IMAGES = null;
+/** Draw the 3D models into pictures (only once; it takes a moment). Safe to call again. */
+export function prepareGunImages() { return (IMAGES ??= renderGunImages(560, 224)); }
+
+/** The picture for a weapon id as an HTML string: a render of the 3D model, or a flat drawing when there is no WebGL.
+ *  `cls` is added to the element; `view` is 'hero' (three quarters) or 'side' (flat on). */
+export function gunIcon(id, cls = '', view = 'hero') {
+  const img = prepareGunImages()[id]?.[view];
+  if (img) return `<img class="gun-ic gun-3d ${cls}" src="${img}" alt="" draggable="false">`;
   const art = ART[id] || ART.pistol;
   return `<svg class="gun-ic ${cls}" viewBox="0 0 160 64" aria-hidden="true">${art.join('')}</svg>`;
 }
@@ -89,6 +99,8 @@ export function statBars(w) {
 /** Styles the pictures need (colours come from the surrounding text colour and two variables). */
 export const GUN_CSS = `
 .gun-ic { width: 100%; height: 100%; display: block; fill: currentColor; overflow: visible; }
+img.gun-ic { object-fit: contain; object-position: center; pointer-events: none; user-select: none; }
+.gun-ic.mono { filter: brightness(0) invert(1); }
 .gun-ic .w { fill: var(--gun-wood, #c98a4a); }
 .gun-ic .k { fill: var(--gun-dark, #1c1a16); }
 .gun-ic .g { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }

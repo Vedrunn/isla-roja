@@ -1,0 +1,323 @@
+// 3D models of the seven weapons, built from shapes and rendered once into pictures for the HUD, the weapon wheel and the gun shop.
+// Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z.
+// Silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
+// renderGunImages() draws every gun with image-based lighting (a made-up photo studio) and returns PNG data URLs.
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------------------------------------------------------- textures
+function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+function woodTexture(base, dark, light, seed = 7) {
+  const W = 512, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), r = seeded(seed);
+  g.fillStyle = base; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 120; i++) {
+    const y = r() * H, a = 0.05 + r() * 0.22, amp = 1 + r() * 4, ph = r() * 6, fr = 0.012 + r() * 0.03;
+    g.strokeStyle = r() < 0.7 ? `rgba(${dark},${a})` : `rgba(${light},${a * 0.7})`; g.lineWidth = 0.4 + r() * 2.4;
+    g.beginPath(); for (let x = 0; x <= W; x += 12) g.lineTo(x, y + Math.sin(x * fr + ph) * amp + Math.sin(x * fr * 3.1 + ph * 2) * amp * 0.3); g.stroke();
+  }
+  for (let k = 0; k < 3; k++) { // a darker figure streak or two
+    const y = r() * H, hgt = 8 + r() * 16; const gr = g.createLinearGradient(0, y - hgt, 0, y + hgt);
+    gr.addColorStop(0, `rgba(${dark},0)`); gr.addColorStop(0.5, `rgba(${dark},0.16)`); gr.addColorStop(1, `rgba(${dark},0)`); g.fillStyle = gr; g.fillRect(0, y - hgt, W, hgt * 2);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function checkerTexture(base, line) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 128, 128); g.lineWidth = 1.6;
+  for (let i = -128; i < 256; i += 8) {
+    g.strokeStyle = line; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 128, 128); g.stroke();
+    g.strokeStyle = 'rgba(255,230,190,.25)'; g.beginPath(); g.moveTo(i + 128, 0); g.lineTo(i, 128); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function noiseTexture(base, amount) { // a slightly mottled finish for the steel
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = seeded(3);
+  g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '0,0,0'},${r() * amount})`; g.fillRect(r() * 128, r() * 128, 1 + r() * 3, 1); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+function materials() {
+  const wood = woodTexture('#6a3e1c', '40,18,6', '190,130,70', 11), woodDark = woodTexture('#462a14', '20,10,4', '140,92,52', 5);
+  wood.repeat.set(0.09, 0.09); woodDark.repeat.set(0.09, 0.09);
+  const grip = checkerTexture('#6e4325', 'rgba(30,14,6,.75)'); grip.repeat.set(0.45, 0.45);
+  const blueMap = noiseTexture('#35404b', 0.12); blueMap.repeat.set(0.2, 0.2);
+  const M = THREE.MeshStandardMaterial, P = THREE.MeshPhysicalMaterial;
+  return {
+    blue: new M({ color: '#ffffff', map: blueMap, metalness: 0.9, roughness: 0.27 }),
+    steel: new M({ color: '#aab2ba', metalness: 1, roughness: 0.26 }),
+    dull: new M({ color: '#4d555d', metalness: 0.9, roughness: 0.5 }),
+    nickel: new M({ color: '#c9cdd0', metalness: 1, roughness: 0.18 }),
+    wood: new P({ color: '#ffffff', map: wood, metalness: 0, roughness: 0.5, clearcoat: 0.5, clearcoatRoughness: 0.3 }),
+    woodDark: new P({ color: '#ffffff', map: woodDark, metalness: 0, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.3 }),
+    grip: new M({ color: '#ffffff', map: grip, metalness: 0, roughness: 0.62 }),
+    bake: new M({ color: '#4a1d10', metalness: 0.1, roughness: 0.45 }),
+    black: new M({ color: '#17181b', metalness: 0.2, roughness: 0.6 }),
+    rubber: new M({ color: '#101011', metalness: 0, roughness: 0.85 }),
+    dark: new M({ color: '#050506', metalness: 0, roughness: 0.9 }),
+    brass: new M({ color: '#d0a24a', metalness: 1, roughness: 0.3 }),
+    glass: new M({ color: '#122033', metalness: 0.2, roughness: 0.05, emissive: '#0b2a55', emissiveIntensity: 0.6 }),
+    skin: new M({ color: '#b98260', metalness: 0, roughness: 0.65 }),
+    skinDark: new M({ color: '#9d6a49', metalness: 0, roughness: 0.7 }),
+    cloth: new M({ color: '#e8e1cf', metalness: 0, roughness: 0.9 }),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------- shape helpers
+const V2 = (p) => new THREE.Vector2(p[0], p[1]);
+const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); return m; };
+
+/** An outline (list of [x, y]) pushed out along z: centred on z with the total thickness `depth`. */
+function ext(pts, depth, mat, { z = 0, bevel = 0.12, holes = [] } = {}) {
+  const s = new THREE.Shape(pts.map(V2));
+  for (const h of holes) s.holes.push(new THREE.Path(h.map(V2)));
+  const d = Math.max(0.02, depth - bevel * 2);
+  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 14 });
+  g.translate(0, 0, z - d / 2);
+  return mesh(g, mat);
+}
+/** A rectangle with rounded corners, as an outline. */
+function rr(x0, y0, x1, y1, r = 0.3, n = 4) {
+  const out = [], c = [[x1 - r, y1 - r, 0], [x0 + r, y1 - r, 90], [x0 + r, y0 + r, 180], [x1 - r, y0 + r, 270]];
+  for (const [cx, cy, a0] of c) for (let i = 0; i <= n; i++) { const a = ((a0 + (90 * i) / n) * Math.PI) / 180; out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
+  return out;
+}
+const box = (x0, y0, x1, y1, depth, mat, o = {}) => ext(rr(x0, y0, x1, y1, o.r ?? Math.min(0.25, (x1 - x0) / 3, (y1 - y0) / 3)), depth, mat, o);
+/** A smooth curve through points, as a list of points. */
+function spline(pts, n = 24) { return new THREE.SplineCurve(pts.map(V2)).getPoints(n).map((p) => [p.x, p.y]); }
+/** A band of width `w` along a path (for curved magazines, trigger guards, triggers). */
+function strip(path, w, depth, mat, o = {}) {
+  const p = o.smooth === false ? path : spline(path, o.n ?? 28), L = [], R = [];
+  for (let i = 0; i < p.length; i++) {
+    const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+    const t = i / (p.length - 1), ww = Array.isArray(w) ? w[0] + (w[1] - w[0]) * t : w;
+    L.push([p[i][0] - (ty / l) * ww / 2, p[i][1] + (tx / l) * ww / 2]); R.push([p[i][0] + (ty / l) * ww / 2, p[i][1] - (tx / l) * ww / 2]);
+  }
+  return ext([...L, ...R.reverse()], depth, mat, { bevel: o.bevel ?? 0.08, z: o.z ?? 0 });
+}
+/** Small pieces set along a path, turned to follow it (ribs on a magazine, fins). */
+function along(path, ts, w, h, depth, mat, z, group, n = 40) {
+  const p = spline(path, n);
+  for (const t of ts) {
+    const i = Math.min(p.length - 2, Math.floor(t * (p.length - 1))), a = p[i], b = p[i + 1], m = mesh(new THREE.BoxGeometry(w, h, depth), mat);
+    m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z); m.rotation.z = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2; group.add(m);
+  }
+}
+/** A cylinder lying along x (radius r1 at the x0 end, r2 at the x1 end). */
+function cylX(x0, x1, r1, y, z, mat, r2 = r1, seg = 32) {
+  const g = new THREE.CylinderGeometry(r2, r1, x1 - x0, seg, 1); g.rotateZ(-Math.PI / 2); g.translate((x0 + x1) / 2, y, z); return mesh(g, mat);
+}
+/** A disc with its axis along z (a revolver cylinder, a drum). */
+function cylZ(x, y, r, z0, z1, mat, seg = 48) {
+  const g = new THREE.CylinderGeometry(r, r, z1 - z0, seg, 1); g.rotateX(Math.PI / 2); g.translate(x, y, (z0 + z1) / 2); return mesh(g, mat);
+}
+/** A cylinder standing along y. */
+function cylY(x, y0, y1, r, z, mat, seg = 24) { const g = new THREE.CylinderGeometry(r, r, y1 - y0, seg); g.translate(x, (y0 + y1) / 2, z); return mesh(g, mat); }
+const ball = (x, y, z, r, mat) => { const m = mesh(new THREE.SphereGeometry(r, 20, 14), mat); m.position.set(x, y, z); return m; };
+const rod = (a, b, r, mat, seg = 12) => { // a round rod between two 3D points
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), len = A.distanceTo(B), m = mesh(new THREE.CylinderGeometry(r, r, len, seg), mat);
+  m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()); return m;
+};
+const ring = (x, y, R, r, z, mat) => { const m = mesh(new THREE.TorusGeometry(R, r, 10, 40), mat); m.position.set(x, y, z); return m; };
+function both(g, make, z) { const a = make(z), b = make(-z); g.add(a, b); return [a, b]; } // the same piece on both sides
+
+// ---------------------------------------------------------------------------------------------------------------- the weapons
+function pistol(M) { // a 1911-style .45
+  const g = new THREE.Group(), add = (...m) => g.add(...m);
+  add(ext([[0, -1], [0, 1.5], [0.5, 2.1], [16.2, 2.1], [17.1, 1.5], [17.1, -0.2], [16.3, -1]], 2.7, M.blue, { bevel: 0.15 }));              // slide
+  add(ext([[-1.3, -0.95], [7.3, -0.95], [6.7, -2.3], [3.7, -11.0], [-0.7, -11.0], [-0.2, -3.0], [-1.3, -1.1]], 2.3, M.blue, { bevel: 0.12 })); // frame and grip
+  add(ext([[7, -0.95], [14.6, -0.95], [14.6, -1.9], [9.9, -1.9], [7, -2.4]], 2.3, M.blue, { bevel: 0.1 }));                                // dust cover
+  for (const s of [1, -1]) {                                                                                                                 // grip panels
+    add(ext([[0.3, -2.1], [6.0, -2.1], [3.2, -10.6], [-0.4, -10.6]], 0.3, M.grip, { z: s * 1.38, bevel: 0.08 }));
+    add(cylZ(1.5, -3.5, 0.32, s * 1.5, s * 1.72, M.steel, 16), cylZ(1.7, -9.2, 0.32, s * 1.5, s * 1.72, M.steel, 16));
+  }
+  add(box(-1.1, -11.8, 4.1, -10.9, 2.3, M.blue));                                                                                            // mainspring housing and magazine base
+  add(strip([[6.4, -2.4], [6.1, -4.2], [7.0, -5.4], [8.9, -5.4], [10.2, -4.2], [10.1, -2.1]], 0.45, 1.2, M.blue));                            // trigger guard
+  add(strip([[7.9, -2.0], [7.3, -3.2], [7.1, -4.1]], 0.5, 0.5, M.steel));                                                                    // trigger
+  add(ext([[-1.5, -0.9], [-1.9, 0.4], [-1.4, 1.3], [-0.2, 1.2], [-0.1, -0.3]], 0.8, M.dull));                                              // hammer
+  add(box(0.3, 2.0, 1.7, 2.75, 1.7, M.blue, { r: 0.1 }), box(15.1, 2.0, 16.4, 2.8, 0.6, M.blue, { r: 0.1 }));                                // sights
+  add(cylX(15.2, 17.9, 0.62, 0.15, 0, M.steel), cylX(17.85, 17.95, 0.36, 0.15, 0, M.dark));                                                  // barrel and bore
+  for (let i = 0; i < 8; i++) both(g, (z) => { const m = mesh(new THREE.BoxGeometry(0.14, 2.3, 0.1), M.dark); m.position.set(1.0 + i * 0.44, 0.45, z); return m; }, 1.37);
+  both(g, (z) => { const m = mesh(new THREE.BoxGeometry(4.2, 1.5, 0.08), M.dark); m.position.set(7.9, 0.95, z * 1.0); return m; }, 1.36);   // ejection port
+  add(box(6.3, -0.85, 8.9, -0.3, 0.3, M.steel, { z: 1.5, r: 0.1 }), ext([[1.6, -0.1], [3.2, -0.1], [3.4, 0.5], [1.4, 0.55]], 0.3, M.steel, { z: 1.5 })); // slide stop, safety
+  add(cylZ(6.4, -3.5, 0.42, 1.1, 1.45, M.dull, 16));                                                                                          // magazine catch
+  return g;
+}
+
+function revolver(M) { // a .357 with a six-inch barrel
+  const g = new THREE.Group(), add = (...m) => g.add(...m), cy = -0.3, cx = 5.4;
+  add(box(-0.9, 1.9, 9.2, 2.7, 2.5, M.blue));                                                                                                // top strap
+  add(ext([[-1.0, 2.7], [3.2, 2.7], [3.2, -3.9], [1.2, -4.0], [-0.6, -0.8]], 2.5, M.blue));                                                  // rear frame
+  add(box(7.6, -2.3, 9.8, 2.3, 2.3, M.blue));                                                                                                // yoke
+  add(box(2.2, -3.0, 8.0, -2.2, 2.3, M.blue));                                                                                               // under the cylinder
+  add(cylZ(cx, cy, 2.3, -1.6, 1.6, M.blue, 56), cylZ(cx, cy, 2.34, 1.5, 1.62, M.steel, 56), cylZ(cx, cy, 0.55, 1.2, 1.7, M.steel, 20));       // the cylinder
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3; add(cylZ(cx + Math.cos(a) * 1.45, cy + Math.sin(a) * 1.45, 0.55, 1.4, 1.66, M.dark, 20)); }
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3 + Math.PI / 6, m = mesh(new THREE.BoxGeometry(0.5, 2.0, 0.07), M.dark); m.position.set(cx + Math.cos(a) * 2.2, cy + Math.sin(a) * 2.2, 1.55); m.rotation.z = a - Math.PI / 2; add(m); }
+  add(cylX(9.6, 24.2, 0.95, 1.15, 0, M.blue, 0.82), cylX(24.1, 24.25, 0.5, 1.15, 0, M.dark));                                                // barrel
+  add(box(9.6, -0.8, 20.5, 0.45, 1.6, M.blue, { r: 0.3 }));                                                                                  // under-barrel shroud
+  add(box(9.8, 1.95, 24.0, 2.4, 0.65, M.dull, { r: 0.1 }));                                                                                  // rib
+  add(ext([[21.4, 1.9], [24.2, 1.9], [24.2, 2.95], [23.4, 2.95]], 0.5, M.blue), box(0.2, 2.65, 1.9, 3.3, 1.5, M.blue, { r: 0.1 }));            // sights
+  add(ext([[-0.9, 1.4], [-2.4, 2.4], [-2.8, 3.1], [-1.6, 3.2], [-0.4, 2.3]], 0.95, M.dull));                                                // hammer
+  add(strip([[2.5, -1.8], [2.2, -3.2]], 0.5, 0.5, M.steel), strip([[1.0, -3.2], [2.2, -4.9], [4.9, -5.0], [6.4, -3.6], [6.7, -2.2]], 0.45, 1.3, M.blue));
+  add(ext(spline([[-0.6, -0.6], [2.9, -2.2], [2.3, -6.0], [1.3, -10.0], [0.1, -12.3], [-1.4, -12.8], [-2.9, -12.1], [-3.9, -9.8], [-3.7, -6.0], [-2.5, -3.0], [-0.6, -0.6]], 44), 3.0, M.wood, { bevel: 0.2 }));
+  for (const s of [1, -1]) add(cylZ(0.2, -5.5, 0.55, s * 1.5, s * 1.65, M.brass, 24));                                                        // medallions
+  return g;
+}
+
+function smg(M) { // a Thompson with a drum
+  const g = new THREE.Group(), add = (...m) => g.add(...m);
+  add(box(10, -1.7, 38.5, 3.3, 4.0, M.blue, { r: 0.5 }));                                                                                     // receiver
+  add(box(10.5, 0.2, 33, 2.8, 4.15, M.dull, { r: 0.4 }));
+  both(g, (z) => { const m = mesh(new THREE.BoxGeometry(11, 1.7, 0.08), M.dark); m.position.set(24, 1.6, z); return m; }, 2.04);
+  add(cylX(38, 52.5, 1.1, 0.8, 0, M.blue));                                                                                                  // barrel
+  for (let i = 0; i < 14; i++) add(cylX(38.4 + i * 0.9, 38.4 + i * 0.9 + 0.38, 1.85, 0.8, 0, M.blue, 1.85, 36));                                 // cooling fins
+  add(cylX(51.8, 58.5, 1.55, 0.8, 0, M.steel), cylX(58.4, 58.55, 0.8, 0.8, 0, M.dark));                                                      // Cutts compensator
+  for (let i = 0; i < 3; i++) add(box(53.2 + i * 1.5, 2.1, 54.2 + i * 1.5, 2.5, 1.6, M.dark, { r: 0.05 }));
+  add(box(56.2, 2.3, 57.2, 4.0, 0.5, M.blue, { r: 0.1 }), ext([[30, 3.2], [35.5, 3.2], [35.5, 4.0], [31.5, 5.2], [30, 5.0]], 1.2, M.blue));    // sights
+  add(box(21.6, 3.2, 24.6, 4.6, 1.5, M.steel, { r: 0.4 }));                                                                                 // cocking knob
+  add(ext([[40, -1.7], [46, -1.7], [45.4, -11], [41.2, -11.4]], 3.2, M.woodDark, { bevel: 0.3 }));                                          // vertical foregrip
+  add(ext([[14.2, -1.7], [20.4, -1.7], [18.2, -13.0], [13.0, -12.6]], 3.3, M.wood, { bevel: 0.25 }));                                       // pistol grip
+  add(ext([[10, 3.1], [2, 2.7], [-12, 1.2], [-23, -0.6], [-24.4, -8.4], [-23.2, -10.0], [-14, -7.6], [-4, -4.6], [10, -1.7]], 3.4, M.wood, { bevel: 0.3 })); // stock
+  add(strip([[-22.6, -0.4], [-24.6, -8.4], [-23.4, -10.1]], 0.7, 3.4, M.rubber));
+  add(strip([[26.4, -1.7], [26.7, -4.7], [24.6, -5.9], [21.4, -5.6], [20.3, -3.5]], 0.5, 1.4, M.blue), strip([[24.2, -1.8], [23.8, -3.7]], 0.5, 0.5, M.steel));
+  add(box(26.5, -6.0, 36.0, -1.6, 3.8, M.blue, { r: 0.4 }));                                                                                   // magazine well
+  add(cylZ(31.0, -10.6, 6.2, -2.55, 2.55, M.blue, 64), cylZ(31.0, -10.6, 6.0, 2.5, 2.7, M.dull, 64), ring(31.0, -10.6, 6.0, 0.28, 2.58, M.steel), cylZ(31, -10.6, 1.2, 2.5, 2.9, M.steel, 24));
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2, m = mesh(new THREE.BoxGeometry(0.6, 3.6, 0.15), M.dull); m.position.set(31 + Math.cos(a) * 3.5, -10.6 + Math.sin(a) * 3.5, 2.72); m.rotation.z = a - Math.PI / 2; add(m); }
+  return g;
+}
+
+function shotgun(M) { // a pump gun
+  const g = new THREE.Group(), add = (...m) => g.add(...m);
+  add(box(0, -2.5, 14.5, 3.4, 3.4, M.blue, { r: 0.7 }));                                                                                      // receiver
+  both(g, (z) => { const m = mesh(new THREE.BoxGeometry(6, 1.8, 0.08), M.dark); m.position.set(8, 1.6, z); return m; }, 1.7);
+  add(cylX(14, 63, 1.0, 1.4, 0, M.blue, 0.92), cylX(62.9, 63, 0.7, 1.4, 0, M.dark), box(14, 2.25, 62, 2.6, 0.8, M.dull, { r: 0.1 }));       // barrel and rib
+  add(cylX(14, 56, 0.85, -1.0, 0, M.blue), cylX(55.8, 57, 1.05, -1.0, 0, M.dull));                                                            // magazine tube and cap
+  add(box(24, -2.9, 42, 0.5, 3.7, M.wood, { r: 1.0, bevel: 0.25 }));                                                                           // pump
+  for (let i = 0; i < 9; i++) both(g, (z) => { const m = mesh(new THREE.BoxGeometry(0.12, 3.1, 0.1), M.woodDark); m.position.set(26.5 + i * 1.6, -1.2, z); return m; }, 1.88);
+  add(box(50.6, -1.9, 52.4, 2.9, 2.2, M.dull, { r: 0.3 }), ball(62.0, 2.7, 0, 0.32, M.brass));                                              // barrel band, bead
+  add(ext([[0, 3.1], [-8, 2.9], [-22, 0.9], [-34, -1.8], [-35.4, -8.8], [-33.8, -9.6], [-22, -5.2], [-8, -2.7], [0, -2.5]], 3.5, M.wood, { bevel: 0.3 })); // stock
+  add(strip([[-34.6, -1.9], [-35.4, -8.9]], 1.2, 3.5, M.rubber));
+  add(strip([[9.6, -2.6], [9.3, -4.8], [7.4, -5.8], [3.4, -5.6], [2.2, -3.5], [2.2, -2.4]], 0.5, 1.4, M.blue), strip([[6.4, -2.4], [6.2, -4.0]], 0.5, 0.5, M.steel));
+  add(box(6.5, -2.7, 11.5, -2.3, 3.0, M.dark, { r: 0.05 }));                                                                                   // loading gate
+  return g;
+}
+
+function rifle(M) { // an AK
+  const g = new THREE.Group(), add = (...m) => g.add(...m);
+  add(box(0, -1.8, 27.5, 4.2, 3.4, M.blue, { r: 0.5 }));                                                                                      // receiver
+  add(ext([[-0.2, 4.0], [1, 4.8], [10, 5.0], [24, 4.8], [27.7, 4.0]], 3.5, M.dull, { bevel: 0.2 }));                                          // dust cover
+  for (const x of [5, 11, 17]) add(box(x, 4.7, x + 0.35, 5.15, 3.4, M.blue, { r: 0.05 }));
+  both(g, (z) => { const m = mesh(new THREE.BoxGeometry(9, 1.8, 0.08), M.dark); m.position.set(11, 2.5, z); return m; }, 1.72);
+  add(cylX(27, 59, 0.78, 2.45, 0, M.blue), cylX(55.6, 63, 1.0, 2.45, 0, M.steel), cylX(62.9, 63.05, 0.55, 2.45, 0, M.dark), box(58.4, 2.8, 60.6, 3.3, 1.5, M.dark, { r: 0.05 })); // barrel, brake
+  add(ext([[27.2, -0.2], [44.8, 0.6], [44.8, 2.5], [27.2, 2.5]], 3.7, M.wood, { bevel: 0.3 }));                                               // lower handguard
+  add(ext([[30.4, 2.5], [44.8, 2.5], [44.8, 4.9], [30.4, 5.5]], 3.5, M.wood, { bevel: 0.35 }));                                               // upper handguard
+  add(box(44.8, 1.3, 49.4, 4.9, 2.4, M.dull, { r: 0.3 }), box(47.3, 4.8, 48.3, 6.8, 0.6, M.blue, { r: 0.1 }), ring(47.8, 6.0, 1.15, 0.2, 0, M.blue));
+  add(ext([[27.4, 4.0], [33.2, 4.0], [33.2, 5.2], [30, 6.0], [27.4, 5.2]], 1.6, M.blue));                                                    // rear sight
+  const mag = [[24.0, -1.4], [25.0, -7.0], [28.0, -13.2], [34.2, -18.2]];
+  add(strip(mag, 5.2, 2.5, M.bake, { bevel: 0.2 }));
+  along(mag.map((p, i) => [p[0], p[1]]), [0.12, 0.28, 0.44, 0.6, 0.76], 4.4, 0.18, 2.6, M.black, 0, g);                                      // ribs
+  add(ext([[16.4, -1.8], [21.9, -1.8], [19.6, -12.8], [14.8, -12.0]], 3.0, M.bake, { bevel: 0.3 }));                                         // pistol grip
+  add(strip([[22.8, -1.8], [22.8, -4.7], [20.9, -5.9], [18.2, -5.5], [16.8, -3.2], [16.5, -1.8]], 0.5, 1.3, M.blue), strip([[21.2, -1.8], [20.5, -3.9]], 0.5, 0.5, M.steel));
+  add(ext([[0, 3.7], [-2, 3.6], [-24, 2.4], [-36.6, 1.3], [-37.5, -6.8], [-36, -8.4], [-22, -4.8], [-8, -3.2], [0, -2.2]], 3.3, M.wood, { bevel: 0.3 })); // stock
+  add(strip([[-36.9, 1.2], [-37.6, -6.8], [-36.2, -8.5]], 0.7, 3.3, M.dull));
+  add(box(5, 0.5, 23, 1.0, 0.3, M.steel, { z: 1.85, r: 0.1 }), box(12, 2.4, 15.2, 3.3, 0.5, M.steel, { z: 2.0, r: 0.2 }));                      // selector, charging handle
+  return g;
+}
+
+function sniper(M) { // a bolt-action with a scope and a folded bipod
+  const g = new THREE.Group(), add = (...m) => g.add(...m);
+  add(box(-2, 0.2, 14.5, 4.4, 3.2, M.blue, { r: 0.5 }), cylX(-7, 7, 0.55, 3.4, 0.7, M.steel));                                               // receiver, bolt
+  add(strip([[-1.2, 3.3], [-2.6, 1.3], [-3.2, -0.5]], 0.45, 0.45, M.steel, { z: 2.0 }), ball(-3.3, -0.9, 2.0, 0.8, M.black));                  // bolt handle
+  add(cylX(14, 81, 1.0, 2.2, 0, M.blue, 0.72), cylX(80.9, 82.6, 0.95, 2.2, 0, M.steel), cylX(82.5, 82.65, 0.5, 2.2, 0, M.dark));              // barrel and muzzle
+  add(cylX(-4, 23, 1.5, 7.9, 0, M.blue), cylX(23, 33, 1.5, 7.9, 0, M.blue, 2.6), cylX(33, 33.4, 2.65, 7.9, 0, M.black), cylX(33.3, 33.45, 2.3, 7.9, 0, M.glass));
+  add(cylX(-10.5, -4, 2.1, 7.9, 0, M.blue, 1.5), cylX(-10.8, -10.5, 2.15, 7.9, 0, M.black), cylX(-10.6, -10.45, 1.7, 7.9, 0, M.glass));      // scope bells
+  add(cylY(9, 9.2, 10.9, 0.95, 0, M.dull), cylZ(9, 7.9, 0.95, 1.3, 2.9, M.dull, 24), ring(14.5, 7.9, 1.9, 0.18, 0, M.dull));                   // turrets
+  for (const x of [2, 17]) add(box(x - 1.3, 4.3, x + 1.3, 6.5, 2.2, M.blue, { r: 0.3 }), ring(x, 7.9, 1.6, 0.32, 0, M.dull));                  // rings
+  add(ext([[42, -1.8], [30, -2.4], [14, -2.8], [2, -3.6], [-1.6, -6.2], [-3.4, -8.6], [-7.6, -8.8], [-9.6, -6.0], [-14, -4.8], [-30, -5.6], [-44, -9.0], [-45.6, -8.2],
+    [-44.8, -0.6], [-33, 2.2], [-20, 4.0], [-15, 4.8], [-8, 4.4], [-2, 3.0], [-2, 0.9], [42, 0.9]], 3.2, M.wood, { bevel: 0.3 }));                // stock
+  add(strip([[-45.2, -0.8], [-46.0, -8.4]], 1.1, 3.2, M.rubber));
+  add(box(2, -4.8, 12, -3.7, 2.4, M.blue, { r: 0.3 }), strip([[6.2, -3.6], [6.0, -5.8], [3.4, -6.6], [-0.4, -6.2], [-1.4, -4.0]], 0.5, 1.4, M.blue), strip([[2.4, -3.4], [2.0, -5.0]], 0.5, 0.5, M.steel));
+  add(box(36, -1.6, 40, 0.9, 3.4, M.dull, { r: 0.4 }));                                                                                       // bipod mount and legs, folded
+  for (const z of [1.6, -1.6]) add(cylX(38, 60, 0.32, -1.3, z, M.dull), box(59, -1.9, 61.5, -0.7, 0.8, M.rubber, { z, r: 0.3 }));
+  return g;
+}
+
+function fists(M) { // a clenched fist and a shirt cuff
+  const g = new THREE.Group(), add = (...m) => g.add(...m);
+  add(box(-2.5, -3.6, 3.2, 3.6, 5.6, M.skin, { r: 1.4, bevel: 0.5 }));                                                                       // back of the hand
+  const cap = (x, y, len, r, mat, rotZ = 0) => { const m = mesh(new THREE.CapsuleGeometry(r, len, 8, 20), mat); m.position.set(x, y, 0); m.rotation.x = Math.PI / 2; m.rotation.z = rotZ; return m; };
+  [2.6, 0.9, -0.8, -2.5].forEach((y, i) => { add(cap(3.5, y, 4.2, 0.95, i % 2 ? M.skin : M.skin)); add(cap(1.3, y - 0.6, 3.8, 0.88, M.skinDark)); }); // fingers, curled
+  const th = mesh(new THREE.CapsuleGeometry(1.0, 3.6, 8, 20), M.skin); th.rotation.z = Math.PI / 2 + 0.1; th.position.set(2.5, -3.2, 0.2); add(th);          // thumb
+  add(cylX(-14.5, -3, 3.0, 0, 0, M.skin, 3.1), cylX(-15, -8.5, 3.55, 0, 0, M.cloth), cylX(-9, -8.4, 3.7, 0, 0, M.cloth));                     // wrist and cuff
+  return g;
+}
+
+export const MODELS = { fists, pistol, revolver, smg, shotgun, rifle, sniper };
+
+// ---------------------------------------------------------------------------------------------------------------- pictures
+function studio(renderer) {
+  const s = new THREE.Scene();
+  s.add(new THREE.Mesh(new THREE.BoxGeometry(80, 40, 80), new THREE.MeshBasicMaterial({ color: '#39434f', side: THREE.BackSide })));
+  const panel = (w, h, x, y, z, color, k) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
+  };
+  panel(44, 14, 0, 18, 12, '#ffffff', 9); panel(18, 18, -26, 4, 18, '#ffe6c8', 7); panel(12, 26, 28, 4, 10, '#c4d8ff', 5); panel(40, 5, 0, 8, 26, '#ffffff', 6);
+  panel(36, 8, 0, 4, -28, '#ffffff', 5); panel(50, 40, 0, -18, 0, '#8a7560', 2.2);
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(s, 0.03).texture; pm.dispose();
+  return env;
+}
+
+/** Fit an orthographic camera round the tight bounds of a model, seen from the given angle. */
+function frame(model, W, H, az, el, pad) {
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000), box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3());
+  const d = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+  cam.position.copy(c).addScaledVector(d, 200); cam.lookAt(c); cam.updateMatrixWorld(); model.updateMatrixWorld(true);
+  const inv = cam.matrixWorldInverse, v = new THREE.Vector3(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  model.traverse((o) => {
+    if (!o.isMesh) return; o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox;
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
+      x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    }
+  });
+  const w = x1 - x0, h = y1 - y0, s = Math.max(w / (W * (1 - pad)), h / (H * (1 - pad))), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  Object.assign(cam, { left: cx - (W * s) / 2, right: cx + (W * s) / 2, top: cy + (H * s) / 2, bottom: cy - (H * s) / 2 }); cam.updateProjectionMatrix();
+  return cam;
+}
+
+export const GUN_VIEWS = {
+  hero: { az: 0.42, el: 0.2 },   // three quarters: for the shop and the wheel
+  side: { az: 0.1, el: 0.07 },   // nearly flat on: for the small slots
+};
+
+/** Draw every gun and return { id: { hero: dataURL, side: dataURL } }. Returns {} when there is no WebGL. */
+export function renderGunImages(W = 720, H = 288) {
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { return {}; }
+  try {
+    renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.outputColorSpace = THREE.SRGBColorSpace;
+    const scene = new THREE.Scene(), env = studio(renderer), M = materials();
+    scene.environment = env;
+    const key = new THREE.DirectionalLight('#fff1dc', 2.2); key.position.set(-30, 60, 80);
+    const fill = new THREE.DirectionalLight('#b9d0ff', 0.7); fill.position.set(70, 10, 40);
+    const rim = new THREE.DirectionalLight('#ffffff', 1.4); rim.position.set(0, 40, -70);
+    scene.add(key, fill, rim, new THREE.AmbientLight('#ffffff', 0.25));
+    const out = {};
+    for (const [id, build] of Object.entries(MODELS)) {
+      const model = build(M); scene.add(model); out[id] = {};
+      for (const [view, { az, el }] of Object.entries(GUN_VIEWS)) {
+        const cam = frame(model, W, H, az, el, 0.06);
+        renderer.render(scene, cam); out[id][view] = renderer.domElement.toDataURL('image/png');
+      }
+      scene.remove(model);
+      model.traverse((o) => o.geometry?.dispose());
+    }
+    for (const m of Object.values(M)) { m.map?.dispose(); m.dispose(); }
+    env.dispose();
+    return out;
+  } catch (e) { console.warn('gun pictures failed:', e); return {}; }
+  finally { renderer.dispose(); renderer.forceContextLoss(); }
+}

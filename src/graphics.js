@@ -32,7 +32,7 @@ const CSS = `
 const HELP = [
   ['W A S D', 'move / drive'], ['SHIFT', 'run'], ['SPACE', 'jump · handbrake'], ['CTRL', 'crouch'],
   ['F', 'get in / out of a car'], ['E / Q', 'shift gears (manual cars) · on foot: gun shop, hospital'], ['MOUSE', 'look · aim (right) · shoot (left)'], ['TAB / 1-7', 'weapons'],
-  ['R', 'reload · reset car'], ['C', 'camera distance'], ['M', 'city map'], ['K', 'mute'], ['F3', 'show FPS'],
+  ['R', 'reload · reset car'], ['C', 'camera distance'], ['M', 'city map'], ['K', 'mute'], ['F3', 'show FPS'], ['F4', 'next HUD style (Shift: back)'],
 ];
 
 const attempt = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
@@ -100,7 +100,7 @@ export class Graphics {
 
   resize() {
     this.post?.resize();
-    const k = Math.min(1.2, Math.max(0.65, innerHeight / 900));
+    const k = Math.min(1.1, Math.max(0.6, innerHeight / 1000));
     document.documentElement.style.setProperty('--ui', k.toFixed(3));
   }
 
