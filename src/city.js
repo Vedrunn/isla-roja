@@ -129,10 +129,13 @@ function tinted(map) {
       .replace('#include <color_fragment>', 'float fMask = smoothstep( 0.62, 0.9, fTex.a ); diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );')
       // at night some rooms have the light on: the dark glass of a window tile glows warm (which tiles is a hash of the tile and the building's tint)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        if ( uNight > 0.01 && fMask < 0.5 && dot( fTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) < 0.035 ) {
-          float lit = fract( sin( dot( floor( vMapUv ), vec2( 12.9898, 78.233 ) ) + dot( vColor.rgb, vec3( 37.7, 17.3, 53.1 ) ) ) * 43758.5453 );
+        if ( uNight > 0.01 && fMask < 0.5 ) {
+          // the glass is found from a blurred copy of the texture (a mip level), so the speckle in the texture cannot make the panes flicker with static
+          float glass = smoothstep( 0.05, 0.022, dot( textureLod( map, vMapUv, 2.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+          // (the building's tint is rounded: a tiny colour gradient across a wall would otherwise turn this hash into per-pixel static)
+          float lit = fract( sin( dot( floor( vMapUv ), vec2( 12.9898, 78.233 ) ) + floor( dot( vColor.rgb, vec3( 3.7, 1.7, 5.3 ) ) * 2.0 ) * 19.19 ) * 43758.5453 );
           float warm = fract( lit * 7.13 );
-          if ( lit < 0.34 ) totalEmissiveRadiance += uNight * mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.5;
+          if ( lit < 0.34 ) totalEmissiveRadiance += glass * uNight * mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.1;
         }`);
   };
   return m;

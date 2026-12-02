@@ -11,14 +11,14 @@ const MESSAGES = ['', 'NOTICED', 'POLICE CHASE', 'HELICOPTER INBOUND', 'THE ARMY
 
 const CSS = `
 #suspicion { display: none !important; }
-#heat { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 10px; padding: 4px 12px 5px; background: rgba(28,26,22,.88); border: 2px solid var(--cream); box-shadow: 4px 4px 0 rgba(0,0,0,.4); }
-#heat .lbl { font-size: 13px; letter-spacing: 3px; opacity: .75; }
-#stars { display: flex; justify-content: flex-end; gap: 3px; font-size: 30px; line-height: 1; }
+#heat { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; padding: 2px 10px 3px; background: rgba(28,26,22,.88); border: 2px solid var(--cream); box-shadow: 3px 3px 0 rgba(0,0,0,.4); }
+#heat .lbl { font-size: 10px; letter-spacing: 3px; opacity: .75; }
+#stars { display: flex; justify-content: flex-end; gap: 2px; font-size: 21px; line-height: 1; }
 #stars span { color: rgba(239,227,198,.16); -webkit-text-stroke: 1.5px rgba(239,227,198,.4); }
 #stars span.on { color: #fff3d0; -webkit-text-stroke: 1.5px #1c1a16; text-shadow: 2px 2px 0 rgba(0,0,0,.6); }
 #stars.searching span.on { animation: blink .5s steps(2) infinite; }
 #stars.war span.on { color: #ff6a4d; }
-#response { grid-column: 1 / span 2; text-align: right; font-size: 13px; letter-spacing: 3px; color: #fff3d0; text-shadow: 2px 2px 0 #000; }
+#response { grid-column: 1 / span 2; text-align: right; font-size: 10px; letter-spacing: 3px; color: #fff3d0; text-shadow: 2px 2px 0 #000; }
 #response:empty { display: none; }
 #response.war { color: #ff6a4d; animation: blink 1s steps(2) infinite; }
 `;

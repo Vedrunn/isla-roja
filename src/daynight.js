@@ -34,20 +34,20 @@ const WHITE = new THREE.Color('#fff3d0');
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
 
 const CSS = `
-#clock { position: absolute; top: 18px; left: 18px; width: 214px; zoom: var(--ui, 1); display: grid; grid-template-columns: 60px 1fr; gap: 2px 10px; align-items: center;
-  background: rgba(28,26,22,.88); border: 2px solid var(--cream); box-shadow: 4px 4px 0 rgba(0,0,0,.4); padding: 8px 12px 10px 8px; z-index: 2; }
-#clock .dial { width: 60px; height: 60px; grid-row: 1 / span 2; }
+#clock { position: absolute; top: 14px; left: 14px; width: 148px; zoom: var(--ui, 1); display: grid; grid-template-columns: 38px 1fr; gap: 0 8px; align-items: center;
+  background: rgba(28,26,22,.88); border: 2px solid var(--cream); box-shadow: 3px 3px 0 rgba(0,0,0,.4); padding: 5px 9px 6px 6px; z-index: 2; }
+#clock .dial { width: 38px; height: 38px; grid-row: 1 / span 2; }
 #clock .dial .rim { fill: #14202e; stroke: var(--cream); stroke-width: 2; }
 #clock .dial .arc { fill: none; stroke: rgba(239,227,198,.35); stroke-width: 1.4; stroke-dasharray: 2 3; }
 #clock .dial .ground { fill: #3a2f22; }
 #clock .dial .body { stroke: #1c1a16; stroke-width: 1.5; }
-#clock .time { font: 700 34px/1 var(--display); letter-spacing: 2px; align-self: end; text-shadow: 2px 2px 0 #000; font-variant-numeric: tabular-nums; }
+#clock .time { font: 700 22px/1 var(--display); letter-spacing: 1px; align-self: end; text-shadow: 1px 1px 0 #000; font-variant-numeric: tabular-nums; }
 #clock .phase { align-self: start; line-height: 1.1; }
-#clock .phase b { display: block; font: 600 13px var(--display); letter-spacing: 3px; color: var(--gold); }
-#clock .phase small { font: 11px var(--type); opacity: .7; }
-#clock .bar { grid-column: 1 / span 2; position: relative; height: 8px; margin-top: 6px; border: 1px solid var(--cream); }
+#clock .phase b { display: block; font: 600 10px var(--display); letter-spacing: 2px; color: var(--gold); }
+#clock .phase small { font: 9px var(--type); opacity: .7; }
+#clock .bar { grid-column: 1 / span 2; position: relative; height: 5px; margin-top: 4px; border: 1px solid var(--cream); }
 #clock .bar i { position: absolute; top: 0; bottom: 0; }
-#clock .bar .now { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1px #000; }
+#clock .bar .now { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1px #000; }
 #clock.night { border-color: #8aa4ff; }
 `;
 

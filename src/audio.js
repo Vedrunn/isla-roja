@@ -1,21 +1,67 @@
-// Synthesized sound: engine, tyre screech, crash, siren, and a layered gunshot with a quiet echo. No assets.
+// Synthesized sound: engine, tyre screech, crash, siren and the guns. No assets.
 //
-// Guns are built from three layers, each shaped per weapon (see GUNS):
-//   crack  - a short burst of high-passed noise: the sharp "snap" of the muzzle
-//   boom   - a sine that drops in pitch, with a little noise through a low-pass: the body of the shot
-//   tail   - a longer, darker rush of noise: the report rolling away
-// Everything also goes to a "room" bus: a soft slap-back echo plus a generated reverb, both kept quiet.
+// A real gunshot is, in this order:
+//   crack    - the muzzle snap and, for rifles, the bullet's own supersonic crack: a few thousandths of a second of bright noise
+//   blast    - the burst of gas: noise whose brightness falls fast, over a few hundredths of a second
+//   thump    - the low pressure wave: a short sine falling in pitch, felt more than heard
+//   rumble   - the dark, rolling tail as the report fades into the street
+// The four are summed and driven through a soft clipper (a loud bang is a clipped one), then played back as a ready-made
+// sample. Every weapon has its own recipe (GUNS) and three slightly different takes, so a burst never sounds like a loop.
+// Around the sample: echoes off the buildings (a few distinct, duller and quieter each time), a little reverb, the brass
+// hitting the pavement, and for the shotgun and the sniper rifle the pump and the bolt.
 const GUNS = {
-  //            crack: [highpass Hz, level, length s]   boom: [start Hz, end Hz, level, length s]   tail: [lowpass Hz, level, length s]   echo = how much goes to the room
-  pistol:   { crack: [1800, 0.50, 0.050], boom: [190, 70, 0.42, 0.13], tail: [2600, 0.16, 0.20], echo: 0.9, pitch: 1.00 },
-  revolver: { crack: [1200, 0.58, 0.065], boom: [140, 48, 0.62, 0.22], tail: [1900, 0.22, 0.34], echo: 1.1, pitch: 0.92 },
-  smg:      { crack: [2400, 0.40, 0.040], boom: [230, 90, 0.30, 0.09], tail: [3000, 0.12, 0.14], echo: 0.7, pitch: 1.12 },
-  shotgun:  { crack: [700, 0.62, 0.095], boom: [105, 34, 0.85, 0.34], tail: [1500, 0.30, 0.48], echo: 1.3, pitch: 0.78 },
-  rifle:    { crack: [1500, 0.60, 0.070], boom: [170, 58, 0.50, 0.17], tail: [2200, 0.20, 0.30], echo: 1.0, pitch: 0.96 },
-  sniper:   { crack: [900, 0.80, 0.100], boom: [115, 30, 0.82, 0.42], tail: [1300, 0.30, 0.70], echo: 1.5, pitch: 0.80 },
-  boom:     { crack: [300, 0.30, 0.100], boom: [90, 26, 1.00, 0.70], tail: [800, 0.50, 1.10], echo: 1.6, pitch: 0.55 }, // explosions and tank shells
+  // crack: [highpass Hz, length s, level]   blast: [lowpass Hz at the start, at the end, length s, level]   thump: [Hz at the start, at the end, length s, level]
+  // rumble: [lowpass Hz, length s, level]   drive: how hard the clipper is hit   len: sample length s   gain: loudness   echo: send to the room   pan: stereo-ish spread is not used
+  pistol:   { crack: [2200, 0.0022, 1.00], blast: [6500, 900, 0.030, 0.95], thump: [200, 75, 0.045, 0.45], rumble: [520, 0.13, 0.24], drive: 2.1, len: 1.0, gain: 0.80, echo: 0.9, casing: 'brass', action: null },
+  revolver: { crack: [1600, 0.0030, 1.00], blast: [6000, 700, 0.050, 1.05], thump: [150, 52, 0.075, 0.62], rumble: [430, 0.24, 0.32], drive: 2.5, len: 1.3, gain: 0.92, echo: 1.1, casing: null, action: null },
+  smg:      { crack: [1900, 0.0022, 0.95], blast: [5200, 820, 0.026, 0.95], thump: [165, 62, 0.040, 0.42], rumble: [480, 0.10, 0.20], drive: 2.0, len: 0.8, gain: 0.72, echo: 0.7, casing: 'brass', action: 'clack' },
+  shotgun:  { crack: [1000, 0.0050, 0.80], blast: [4400, 420, 0.062, 1.25], thump: [115, 40, 0.060, 0.80], rumble: [390, 0.30, 0.40], drive: 3.0, len: 1.7, gain: 1.00, echo: 1.3, casing: 'hull', action: 'pump' },
+  rifle:    { crack: [2600, 0.0030, 1.25], blast: [7000, 1100, 0.040, 1.00], thump: [145, 56, 0.058, 0.56], rumble: [620, 0.27, 0.30], drive: 2.8, len: 1.3, gain: 0.98, echo: 1.0, casing: 'brass', action: 'clack' },
+  sniper:   { crack: [1900, 0.0042, 1.35], blast: [6500, 520, 0.050, 1.15], thump: [105, 33, 0.070, 0.85], rumble: [340, 0.40, 0.42], drive: 3.2, len: 2.3, gain: 1.00, echo: 1.5, casing: 'brass', action: 'bolt' },
+  boom:     { crack: [500, 0.0120, 0.50], blast: [2600, 200, 0.200, 1.10], thump: [78, 26, 0.320, 1.25], rumble: [260, 0.95, 0.85], drive: 2.6, len: 2.8, gain: 1.00, echo: 1.6, casing: null, action: null }, // explosions and tank shells
 };
 const GUN_VOLUME = 0.55; // the whole gun mix sits below the engine and the city
+const TAU = Math.PI * 2;
+
+/**
+ * One take of a gunshot as a mono sample (Float32Array, peak about `GUNS[kind].gain`). `take` seeds the noise so every take differs.
+ * Exported so the sound can be measured in tests.
+ */
+export function renderShot(sampleRate, kind, take = 1) {
+  const P = GUNS[kind] || GUNS.pistol, sr = sampleRate, n = Math.floor(sr * P.len), out = new Float32Array(n);
+  let s = ((take + 1) * 2654435761 + kind.length * 97) >>> 0 || 1;
+  const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  const j = () => 0.88 + rnd() * 0.24;                                  // each take is a little different
+  const [chp, cTau, cAmp] = P.crack, [bf0, bf1, bTau, bAmp] = P.blast, [tf0, tf1, tTau, tAmp] = P.thump, [rf, rTau, rAmp] = P.rumble;
+  const cT = cTau * j(), bT = bTau * j(), tT = tTau * j(), rT = rTau * j(), fStart = bf0 * j(), tStart = tf0 * j();
+  const aHP = 1 - Math.exp((-TAU * chp) / sr), aRum = 1 - Math.exp((-TAU * rf) / sr), nyq = sr / 2;
+  // every envelope is a running product (e *= decay) instead of an exp() per sample; the slow things are updated every few samples
+  const decay = (tau) => Math.exp(-1 / (sr * tau)), dCr = decay(cT), dBl = decay(bT), dTh = decay(tT), dRu = decay(rT), dFc = decay(bT * 0.6), dTf = decay(tT * 0.5), dCk = decay(0.03);
+  let hp = 0, la = 0, lb = 0, rum = 0, rum2 = 0, ph = 0, peak = 0, eCr = 1, eBl = 1, eTh = 1, eRu = 1, eFc = 1, eTf = 1, eCk = 1, a = 0.5, comp = 1, roll = 1;
+  const rumK = Math.sqrt(nyq / Math.max(120, rf)) * 0.5 * rAmp, ramp = Math.floor(sr * 0.0008), ramp2 = Math.floor(sr * 0.00012);
+  for (let i = 0; i < n; i++) {
+    const w = rnd() * 2 - 1, w2 = rnd() * 2 - 1;
+    hp += (w - hp) * aHP;                                                // crack: noise with the lows taken out
+    const crack = (w - hp) * eCr * cAmp; eCr *= dCr;
+    const fc = bf1 + (fStart - bf1) * eFc; eFc *= dFc;                   // blast: two poles of low-pass whose cutoff falls with time
+    if ((i & 7) === 0) { a = 1 - Math.exp((-TAU * fc) / sr); comp = Math.sqrt(nyq / Math.max(300, fc)) * 1.15; }
+    if ((i & 63) === 0) { const t = i / sr; roll = 0.75 + 0.25 * Math.sin(t * 38 + take * 2.3) * Math.sin(t * 17 + take); }
+    la += (w - la) * a; lb += (la - lb) * a;
+    const blast = lb * comp * eBl * bAmp; eBl *= dBl;
+    const f = tf1 + (tStart - tf1) * eTf; eTf *= dTf;                    // thump: a sine whose pitch falls
+    ph += (TAU * f) / sr;
+    const thump = Math.sin(ph) * eTh * tAmp * (i < ramp ? i / ramp : 1); eTh *= dTh;
+    rum += (w2 - rum) * aRum; rum2 += (rum - rum2) * aRum;               // rumble: dark noise that rolls and fades
+    const rumble = rum2 * rumK * eRu * roll; eRu *= dRu;
+    const crackle = rnd() < 0.004 * eCk * eCk ? (rnd() * 2 - 1) * 1.6 * eCk : 0; eCk *= dCk;  // sparse snaps in the blast
+    const mix = crack + blast + thump + rumble + crackle;
+    const y = Math.tanh(P.drive * mix) * (i < ramp2 ? i / ramp2 : 1);
+    out[i] = y; const m = y < 0 ? -y : y; if (m > peak) peak = m;
+  }
+  const k = (0.95 * P.gain) / (peak || 1), fade = Math.floor(sr * 0.04);  // level to the weapon's loudness, and a fade so the end never clicks
+  for (let i = 0; i < n; i++) out[i] *= k * (i > n - fade ? (n - i) / fade : 1);
+  return out;
+}
 
 export class Sound {
   init() {
@@ -45,17 +91,33 @@ export class Sound {
     const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320;
     this.murmur = C.createGain(); this.murmur.gain.value = 0.06; noiseSrc().connect(lp).connect(this.murmur).connect(this.out);
     this.buildRoom(C);
+    setTimeout(() => this.warm(), 1500);
   }
 
-  /** The "room": a quiet slap-back echo (two repeats that grow darker) plus a short generated reverb. Guns send into `this.room`. */
+  /** Make the gunshot samples a little at a time in the background, so the first shot of a weapon does not stall the game. */
+  warm() {
+    const jobs = []; for (const kind of Object.keys(GUNS)) jobs.push(kind);
+    const next = () => { const kind = jobs.shift(); if (!kind) return; this.shotTakes(kind); setTimeout(next, 60); };
+    next();
+  }
+  /** The three takes of a weapon's shot as audio buffers (made the first time they are needed). */
+  shotTakes(kind) {
+    const C = this.ctx;
+    return ((this.shots ??= {})[kind] ??= [1, 2, 3].map((n) => { const d = renderShot(C.sampleRate, kind, n), b = C.createBuffer(1, d.length, C.sampleRate); b.copyToChannel(d, 0); return b; }));
+  }
+
+  /**
+   * The "street": what a gunshot does between old buildings. A few separate echoes, each later, quieter and duller than the one
+   * before (sound bouncing off the walls), plus a short generated reverb. Guns send into `this.room`; everything stays well below the shot.
+   */
   buildRoom(C) {
     const room = (this.room = C.createGain());
-    // slap-back echo: ~0.19 s, each repeat quieter and duller than the one before
-    const delay = C.createDelay(1); delay.delayTime.value = 0.19;
-    const tone = C.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 1700;
-    const feedback = C.createGain(); feedback.gain.value = 0.34;
-    const echoOut = C.createGain(); echoOut.gain.value = 0.28;
-    room.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(echoOut).connect(this.out);
+    const taps = [[0.062, 0.50, 3400], [0.148, 0.34, 2400], [0.262, 0.23, 1700], [0.41, 0.14, 1200], [0.6, 0.08, 800]]; // [delay s, level, lowpass Hz]
+    for (const [d, level, f] of taps) {
+      const delay = C.createDelay(1), tone = C.createBiquadFilter(), g = C.createGain();
+      delay.delayTime.value = d; tone.type = 'lowpass'; tone.frequency.value = f; g.gain.value = level * 0.34;
+      room.connect(delay); delay.connect(tone); tone.connect(g).connect(this.out);
+    }
     // reverb: an impulse of decaying noise, darker as it fades
     const len = Math.floor(C.sampleRate * 1.7), ir = C.createBuffer(2, len, C.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
@@ -113,16 +175,42 @@ export class Sound {
   gunshot(kind = 'pistol', volume = 1) {
     if (!this.ctx || volume <= 0.02) return;
     const C = this.ctx, t = C.currentTime + 0.002, G = GUNS[kind] || GUNS.pistol;
-    const v = Math.min(1, volume) * GUN_VOLUME, far = 1 - Math.min(1, volume), jitter = 0.94 + Math.random() * 0.12, p = G.pitch * jitter;
-    const dull = C.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 16000 - far * 11000; // distance takes the highs away first
-    dull.connect(this.out);
-    const send = (G.echo * (0.45 + far * 0.9)) * 0.55; // far shots are mostly echo
-    const [hp, cl, cLen] = G.crack, [b0, b1, bl, bLen] = G.boom, [tp, tl, tLen] = G.tail;
-    this.burst(t, { type: 'highpass', freq: hp * jitter, level: cl * v, length: cLen, q: 0.9, dest: dull, send });
-    this.tone(t, { type: 'sine', from: b0 * p, to: b1 * p, level: bl * v, length: bLen, dest: dull, send });
-    this.burst(t, { type: 'lowpass', freq: 900 * p, to: 140, level: 0.35 * v * (bl + 0.3), length: bLen * 1.2, dest: dull, send });
-    this.burst(t + 0.012, { type: 'lowpass', freq: tp * jitter, to: tp * 0.18, level: tl * v, length: tLen, q: 0.5, dest: dull, send: send * 1.3 });
-    if (kind === 'shotgun' || kind === 'sniper' || kind === 'boom') this.tone(t, { type: 'triangle', from: 70 * p, to: 28, level: 0.28 * v, length: 0.5, dest: dull, send });
+    const takes = this.shotTakes(kind); // normally ready already (see warm)
+    const near = Math.min(1, volume), far = 1 - near, v = near * GUN_VOLUME;
+    const src = C.createBufferSource(), g = C.createGain(), dull = C.createBiquadFilter();
+    src.buffer = takes[Math.floor(Math.random() * takes.length)]; src.playbackRate.value = 0.97 + Math.random() * 0.06;
+    g.gain.value = v; dull.type = 'lowpass'; dull.frequency.value = 17000 - far * 12500; // distance takes the highs away first
+    src.connect(g).connect(dull).connect(this.out);
+    const send = C.createGain(); send.gain.value = G.echo * (0.45 + far * 1.0) * 0.55; g.connect(send).connect(this.room); // far shots are mostly echo
+    src.start(t);
+    if (near > 0.45) this.gunExtras(G, t, near); // the brass on the road, the pump, the bolt: only for shots you are close to
+  }
+
+  /** The little sounds after a shot: a casing ringing on the pavement, the slide or bolt, the pump of a shotgun, the bolt of a sniper rifle. */
+  gunExtras(G, t, near) {
+    const r = Math.random, l = near * near;
+    if (G.casing === 'brass') { // brass: a bright ring with a couple of bounces
+      const t0 = t + 0.22 + r() * 0.25, f = 3300 + r() * 1700;
+      for (let b = 0; b < 3; b++) {
+        const at = t0 + b * (0.085 - b * 0.02), lv = 0.05 * l * Math.pow(0.55, b);
+        this.tone(at, { type: 'sine', from: f * (1 + b * 0.04), to: f * (0.99 + b * 0.04), level: lv, length: 0.16 - b * 0.03 });
+        this.tone(at, { type: 'sine', from: f * 1.51, to: f * 1.5, level: lv * 0.5, length: 0.09 });
+        this.burst(at, { type: 'bandpass', freq: f, level: lv * 0.7, length: 0.012, q: 5 });
+      }
+    } else if (G.casing === 'hull') { // a plastic shotgun shell: a dull knock
+      const at = t + 0.3 + r() * 0.2;
+      this.tone(at, { type: 'triangle', from: 640, to: 330, level: 0.07 * l, length: 0.05 });
+      this.tone(at + 0.09, { type: 'triangle', from: 560, to: 300, level: 0.04 * l, length: 0.04 });
+    }
+    const clunk = (at, f, level) => this.tone(at, { type: 'triangle', from: f, to: f * 0.5, level: level * l, length: 0.06 });
+    const snap = (at, f, level, len = 0.03) => this.burst(at, { type: 'bandpass', freq: f, level: level * l, length: len, q: 4, to: f * 0.7 });
+    if (G.action === 'clack') { clunk(t + 0.012, 170, 0.05); snap(t + 0.012, 1500, 0.04); }       // bolt or slide going back and forward
+    if (G.action === 'pump') {                                                                    // chk-chk
+      clunk(t + 0.5, 140, 0.18); snap(t + 0.5, 1100, 0.12, 0.05); clunk(t + 0.72, 120, 0.2); snap(t + 0.72, 900, 0.12, 0.05);
+    }
+    if (G.action === 'bolt') {                                                                    // lift, back, forward, down
+      snap(t + 0.75, 1300, 0.1, 0.05); clunk(t + 0.82, 190, 0.12); clunk(t + 1.05, 210, 0.14); snap(t + 1.05, 1000, 0.1, 0.05); snap(t + 1.25, 1600, 0.08);
+    }
   }
 
   /** Reloading: magazine out, in, and the slide / bolt / pump, shaped per weapon. `duration` is how long the reload lasts. */
@@ -182,9 +270,10 @@ export class Sound {
   /** The dry click of an empty gun. */
   click() {
     if (!this.ctx) return;
-    const C = this.ctx, t = C.currentTime, o = C.createOscillator(), g = C.createGain();
-    o.type = 'square'; o.frequency.value = 420; g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.05);
+    const t = this.ctx.currentTime; // a hammer falling on an empty chamber: a dry metal tick with a little body
+    this.burst(t, { type: 'bandpass', freq: 2600, level: 0.13, length: 0.018, q: 3.5, to: 1700 });
+    this.tone(t, { type: 'triangle', from: 380, to: 190, level: 0.07, length: 0.035 });
+    this.burst(t + 0.05, { type: 'bandpass', freq: 1500, level: 0.04, length: 0.02, q: 4 });
   }
   /** A cash register: coins and a bell, for buying in the gun shop. */
   coin() {

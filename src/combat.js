@@ -23,28 +23,31 @@ const SCOPE = [22, 11, 5.5];                             // scope fields of view
 
 const CSS = GUN_CSS + `
 /* the weapon panel, in the column at the top right */
-#vitals { padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
-#vitals .v-gun { display: grid; grid-template-columns: 112px 1fr; gap: 10px; align-items: center; }
-#vitals .v-ic { height: 46px; color: var(--cream); }
-#weapon-name { font-size: 17px; letter-spacing: 3px; line-height: 1; }
-#weapon-ammo { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; min-height: 34px; }
-#weapon-ammo b { font-size: 34px; line-height: 1; letter-spacing: 1px; }
-#weapon-ammo span { font: 15px var(--type); opacity: .75; }
+#vitals { padding: 7px 9px 8px; display: flex; flex-direction: column; gap: 5px; }
+#vitals .v-gun { display: grid; grid-template-columns: 96px 1fr; gap: 8px; align-items: center; }
+#vitals .v-ic { height: 42px; color: var(--cream); }
+#weapon-name { font-size: 13px; letter-spacing: 3px; line-height: 1; }
+#weapon-ammo { display: flex; align-items: baseline; gap: 5px; margin-top: 3px; min-height: 26px; }
+#weapon-ammo b { font-size: 26px; line-height: 1; letter-spacing: 1px; }
+#weapon-ammo span { font: 12px var(--type); opacity: .75; }
 #weapon-ammo.low b { color: #ff6a4d; }
-#vitals .v-mag { position: relative; height: 9px; background: rgba(239,227,198,.12); border: 1px solid rgba(239,227,198,.55); }
+#vitals .v-mag { position: relative; height: 7px; background: rgba(239,227,198,.12); border: 1px solid rgba(239,227,198,.55); }
 #vitals .v-mag span { display: block; height: 100%; width: 0; background: var(--cream); }
 #vitals .v-mag.reload span { background: var(--gold); }
 #vitals .v-mag.empty span { background: var(--red); }
-#vitals .v-mag em { position: absolute; inset: -1px 0 0 0; font: 700 9px/9px var(--display); font-style: normal; letter-spacing: 3px; text-align: center; color: var(--ink); }
-#vitals .v-hp { display: grid; grid-template-columns: 54px 1fr 30px; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 2px; }
+#vitals .v-mag em { position: absolute; inset: -2px 0 0 0; font: 700 8px/10px var(--display); font-style: normal; letter-spacing: 3px; text-align: center; color: var(--ink); }
+#vitals .v-bullets { display: none; flex-wrap: wrap; gap: 2px; min-height: 14px; }
+#vitals .v-bullets u { display: block; width: 4px; height: 13px; border-radius: 2px 2px 1px 1px; background: rgba(239,227,198,.18); text-decoration: none; }
+#vitals .v-bullets u.on { background: linear-gradient(90deg, #f2d68a, #b8862c 60%, #8a6120); box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+#vitals .v-hp { display: grid; grid-template-columns: 42px 1fr 26px; align-items: center; gap: 6px; font-size: 10px; letter-spacing: 2px; }
 #vitals .v-hp label { opacity: .75; }
-#vitals .v-hp b { text-align: right; font-size: 15px; letter-spacing: 0; }
-#vitals .hp { height: 11px; background: rgba(239,227,198,.12); border: 1px solid rgba(239,227,198,.55); }
+#vitals .v-hp b { text-align: right; font-size: 13px; letter-spacing: 0; }
+#vitals .hp { height: 8px; background: rgba(239,227,198,.12); border: 1px solid rgba(239,227,198,.55); }
 #vitals .hp span { display: block; height: 100%; background: #4fa557; transition: width .15s; }
 #vitals .hp.low span { background: var(--red); animation: blink .7s steps(2) infinite; }
-#vitals .v-slots { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-#vitals .v-slot { position: relative; height: 31px; padding: 6px 3px 2px; border: 1px solid rgba(239,227,198,.3); color: rgba(239,227,198,.85); --gun-dark: #1c1a16; }
-#vitals .v-slot i { position: absolute; left: 3px; top: 1px; font: 700 9px/9px var(--display); font-style: normal; color: var(--gold); }
+#vitals .v-slots { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+#vitals .v-slot { position: relative; height: 25px; padding: 4px 2px 1px; border: 1px solid rgba(239,227,198,.3); color: rgba(239,227,198,.85); --gun-dark: #1c1a16; }
+#vitals .v-slot i { position: absolute; left: 2px; top: 0; font: 700 8px/9px var(--display); font-style: normal; color: var(--gold); }
 #vitals .v-slot.on { background: var(--red); border-color: var(--cream); color: #fff; --gun-dark: #7a0c1e; }
 #vitals .v-slot.on i { color: var(--cream); }
 #vitals .v-slot.locked { opacity: .28; }
@@ -432,14 +435,15 @@ export class Combat {
     vitals.innerHTML = `
       <div class="v-gun"><div class="v-ic"></div><div><div id="weapon-name"></div><div id="weapon-ammo"><b></b><span></span></div></div></div>
       <div class="v-mag"><span></span><em></em></div>
+      <div class="v-bullets"></div>
       <div class="v-hp"><label>HEALTH</label><div class="hp"><span></span></div><b>100</b></div>
-      <div class="v-slots">${WEAPONS.map((w, i) => `<div class="v-slot"><i>${i + 1}</i>${gunIcon(w.id)}</div>`).join('')}</div>`;
+      <div class="v-slots">${WEAPONS.map((w, i) => `<div class="v-slot"><i>${i + 1}</i>${gunIcon(w.id, '', 'side')}</div>`).join('')}</div>`;
     document.getElementById('vitals-slot').replaceWith(vitals);
     const q = (s) => root.querySelector(s), v = (s) => vitals.querySelector(s);
     this.el = {
       hurt: q('#hurt'), scope: q('#scope'), cross: q('#crosshair'), wheel: q('#wheel'), hubName: q('.hub b'), hubIcon: q('.hub-ic'), hubStats: q('.hub-stats'),
       panel: vitals, icon: v('.v-ic'), name: v('#weapon-name'), ammo: v('#weapon-ammo'), clip: v('#weapon-ammo b'), spare: v('#weapon-ammo span'),
-      mag: v('.v-mag'), magFill: v('.v-mag span'), magText: v('.v-mag em'), hp: v('.hp'), bar: v('.hp span'), hpNum: v('.v-hp b'),
+      mag: v('.v-mag'), magFill: v('.v-mag span'), magText: v('.v-mag em'), bullets: v('.v-bullets'), hp: v('.hp'), bar: v('.hp span'), hpNum: v('.v-hp b'),
     };
     this.vslots = [...vitals.querySelectorAll('.v-slot')];
     this.slots = [...root.querySelectorAll('.slot')];
@@ -462,6 +466,13 @@ export class Combat {
     const fill = !w.clip ? 0 : reloading ? 1 - this.reloadT / (this.reloadLen || w.reload) : a.clip / w.clip;
     el.magFill.style.width = `${Math.round(fill * 100)}%`;
     el.mag.classList.toggle('reload', reloading); el.mag.classList.toggle('empty', empty);
+    // a row of cartridges (one per round, up to 30; the HUD styles that use it show it, the others hide it)
+    const shown = w.clip ? Math.min(30, w.clip) : 0, lit = w.clip ? Math.ceil((fill * shown) - 1e-6) : 0;
+    if (el.bullets.childElementCount !== shown) el.bullets.innerHTML = '<u></u>'.repeat(shown);
+    if (this.litShown !== lit || this.litFor !== this.index) {
+      this.litShown = lit; this.litFor = this.index;
+      [...el.bullets.children].forEach((u, n) => u.classList.toggle('on', n < lit));
+    }
     const text = reloading ? 'RELOADING' : empty ? (a.spare ? 'PRESS R' : 'NO AMMO') : '';
     if (el.magText.textContent !== text) el.magText.textContent = text;
     this.vslots.forEach((s, i) => {

@@ -24,8 +24,8 @@ const DESC = {
 };
 
 const CSS = GUN_CSS + `
-#cash { margin: 6px 12px 0; font-size: 20px; letter-spacing: 1px; color: #b9e4a4; display: flex; align-items: baseline; gap: 8px; }
-#cash::before { content: 'CASH'; font-size: 13px; letter-spacing: 3px; color: var(--cream); opacity: .75; }
+#cash { margin: 3px 10px 0; font-size: 16px; letter-spacing: 1px; color: #b9e4a4; display: flex; align-items: baseline; gap: 6px; }
+#cash::before { content: 'CASH'; font-size: 10px; letter-spacing: 3px; color: var(--cream); opacity: .75; }
 #cash.flash { color: #fff; }
 #shop { background: rgba(20,14,10,.74); }
 .shop-card { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; background: var(--paper); color: var(--ink); padding: 22px 28px 16px; box-shadow: 10px 10px 0 rgba(0,0,0,.45); border-top: 14px solid var(--red); }
@@ -44,7 +44,8 @@ const CSS = GUN_CSS + `
 .gcard .gname { font-size: 20px; font-weight: 700; letter-spacing: 2px; }
 .gcard .tag { margin-left: auto; font: 11px var(--type); letter-spacing: 1px; padding: 1px 6px; border: 1px solid currentColor; opacity: .75; }
 .gcard.owned .tag { color: #2d6b2d; opacity: 1; }
-.gcard .pic { height: 74px; padding: 4px 6px; color: var(--ink); --gun-wood: #8a5a2c; --gun-dark: #f3e9cf; background: radial-gradient(ellipse at center, rgba(28,26,22,.1), transparent 70%); }
+.gcard .pic { height: 92px; padding: 4px 6px; color: var(--ink); --gun-wood: #8a5a2c; --gun-dark: #f3e9cf; background: radial-gradient(ellipse at 50% 55%, rgba(255,255,255,.75), rgba(28,26,22,.12) 80%); border: 1px solid rgba(28,26,22,.25); }
+.gcard .pic img { filter: drop-shadow(0 4px 3px rgba(0,0,0,.35)); }
 .gcard.owned .pic { --gun-dark: #e6ecd2; }
 .gcard .desc { font: 12px/1.35 var(--type); opacity: .75; min-height: 32px; }
 .gcard .stats { color: var(--red); }
