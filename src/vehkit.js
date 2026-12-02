@@ -10,8 +10,9 @@ export const std = (color, o = {}) => {
   if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.1, ...o }));
   return mats.get(k);
 };
-export const chrome = () => std('#eceef0', { roughness: 0.2, metalness: 0.4, emissive: '#2c2f33' });
-export const steel = () => std('#8e949a', { roughness: 0.4, metalness: 0.35, emissive: '#16181a' });
+// real metals: they mirror the sky (scene.environment) instead of glowing a little to look shiny
+export const chrome = () => std('#e6e8ea', { roughness: 0.14, metalness: 1 });
+export const steel = () => std('#a4a9ae', { roughness: 0.36, metalness: 0.9 });
 export const black = () => std('#0f0f10', { roughness: 0.8 });
 export const rubber = () => std('#151515', { roughness: 0.92 });
 export const lens = () => std('#fff4cc', { emissive: '#ffe9a0', emissiveIntensity: 0.6 });
