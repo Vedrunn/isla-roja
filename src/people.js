@@ -87,4 +87,4 @@ export function personGeometry(key, look, level, stand) {
 }
 
 /** Looks that come from a Blender model: look key -> .pbin url (see peopleasset.js). */
-export const ASSETS = { calvin: new URL('../assets/people/calvin.pbin', import.meta.url).href };
+export const ASSETS = { calvin: new URL('../assets/people/calvin.pbin.b64', import.meta.url).href };
