@@ -4,6 +4,7 @@ import { Input } from './input.js';
 import { Grid, RoadGraph, districtAt, buildLayout, snapAnchors, ANCHORS, circleContacts } from './world.js';
 import { buildCity } from './city.js';
 import { buildRiver } from './river.js';
+import { lightWorld } from './lampfield.js';
 import { loadIsland } from './island.js';
 import { loadRoadTextures } from './roads.js';
 import { loadSidewalkTextures } from './sidewalks.js';
@@ -104,6 +105,7 @@ const G = {
 await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
+lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
 G.peds = new Pedestrians(scene, city.blocks.filter((b) => b.district && !['trinidad', 'santiago'].includes(b.district) && b.style !== 'puerto'), grid, 70); // people on the sidewalks of every Havana district
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);

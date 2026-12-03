@@ -49,8 +49,8 @@ export function installHaze() {
 
 // ---------------------------------------------------------------- wet ground
 /** x wetness 0..1, y rain 0..1, z time (s), w unused. Shared by every wettable material (a plain object: see installHaze). */
-const WET = { x: 0, y: 0, z: 0, w: 0 };
-const PUDDLE_MAP = { value: null };
+export const WET = { x: 0, y: 0, z: 0, w: 0 };
+export const PUDDLE_MAP = { value: null }; // (postfx.js's reflections find the same puddles in it)
 
 /**
  * Makes a ground material respond to the weather. `puddles`: 0..1, how much standing water it collects (cobbles and asphalt 1, pavements less).

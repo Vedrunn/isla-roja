@@ -2,6 +2,7 @@
 //
 //   scene ─► half-float HDR target (+ depth texture, MSAA on Ultra)
 //         ─► GTAO ambient occlusion (half resolution on Medium)          linear HDR
+//         ─► screen-space reflections on the wet streets, the puddles and the sea (Medium and up)
 //         ─► bloom (only what is brighter than white: lamps, neon, glints)
 //         ─► depth of field (cinematic cameras only)
 //         ─► ACES Filmic tone mapping with the exposure, then sRGB,
@@ -20,6 +21,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
+import { WET, PUDDLE_MAP } from './atmosphere.js';
 
 // ---------------------------------------------------------------- the scene, drawn once into an HDR target that keeps its depth
 class ScenePass extends Pass {
@@ -241,6 +243,102 @@ class GradePass extends OutputPass {
   }
 }
 
+// ---------------------------------------------------------------- screen-space reflections: the street, the puddles and the sea mirror the city
+// The materials' own reflection is of the sky alone (an environment map). Here, on the surfaces that lie flat and are wet (the street as
+// it rains and after: its puddles, the same ones the wet shader makes, from the same noise; and the sea, the harbour and the river, whose
+// surface does not write depth, found by meeting the view ray with the water's level), a ray is marched through the depth buffer from
+// each pixel along its mirror direction; where it passes behind something on screen, that pixel's colour is the reflection: facades,
+// cars, people, the lamps and lit windows at night. Where the ray leaves the screen or comes back towards the camera, it fades out to the
+// sky reflection the material already has. Medium quality and up, and only on those pixels: on a dry day, only the water.
+const WATER_Y = -1.0; // the sea's surface (islandData.js SEA, less the 0.4 the island sinks it by)
+const ReflectShader = {
+  uniforms: { tColor: { value: null }, tDepth: { value: null }, tPuddle: PUDDLE_MAP, uWet: { value: WET }, uRes: { value: new THREE.Vector2(1, 1) },
+    uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uView: { value: new THREE.Matrix4() }, uTime: { value: 0 } },
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tColor, tPuddle; uniform highp sampler2D tDepth;
+    uniform mat4 uProj, uProjInv, uCamWorld, uView; uniform vec4 uWet; uniform vec2 uRes; uniform float uTime;
+    varying vec2 vUv;
+    vec3 viewAt( vec2 uv, float d ) { vec4 c = uProjInv * vec4( vec3( uv, d ) * 2.0 - 1.0, 1.0 ); return c.xyz / c.w; }
+    float sceneZ( vec2 uv ) { return viewAt( uv, texture2D( tDepth, uv ).x ).z; }
+    vec2 toUv( vec3 p ) { vec4 c = uProj * vec4( p, 1.0 ); return c.xy / c.w * 0.5 + 0.5; }
+    void main() {
+      vec4 base = texture2D( tColor, vUv );
+      gl_FragColor = base;
+      float d = texture2D( tDepth, vUv ).x;
+      if ( d >= 0.99999 ) return;                                      // the sky
+      vec3 P = viewAt( vUv, d ), W = ( uCamWorld * vec4( P, 1.0 ) ).xyz, cam = uCamWorld[ 3 ].xyz;
+      vec3 N, Nw = vec3( 0.0, 1.0, 0.0 );
+      float m = 0.0, water = 0.0;
+      if ( W.y < ${(WATER_Y - 0.05).toFixed(2)} && cam.y > ${WATER_Y.toFixed(2)} ) {
+        // under the sea's surface: the reflection starts where the view ray meets the water
+        vec3 dir = W - cam; if ( dir.y > -1e-4 ) return;
+        float t = ( ${WATER_Y.toFixed(2)} - cam.y ) / dir.y;
+        W = cam + dir * t; P = ( uView * vec4( W, 1.0 ) ).xyz;
+        N = normalize( mat3( uView ) * Nw ); water = 1.0; m = 1.0;
+      } else {
+        if ( uWet.x < 0.002 || W.y > 0.45 ) return;
+        // the surface's normal from the depth of the pixels beside it: only what lies flat (streets, pavements, plazas) takes part
+        vec2 px = 1.0 / uRes;
+        vec3 Pr = viewAt( vUv + vec2( px.x, 0.0 ), texture2D( tDepth, vUv + vec2( px.x, 0.0 ) ).x ), Pu = viewAt( vUv + vec2( 0.0, px.y ), texture2D( tDepth, vUv + vec2( 0.0, px.y ) ).x );
+        N = normalize( cross( Pr - P, Pu - P ) ); if ( dot( N, -P ) < 0.0 ) N = -N;
+        float level = smoothstep( 0.95, 0.99, ( mat3( uCamWorld ) * N ).y );
+        if ( ! ( level > 0.0 ) ) return;                               // (also when a neighbour is the sky: its position is infinite, the normal NaN)
+        N = normalize( mat3( uView ) * Nw );
+        float low = 1.0 - texture2D( tPuddle, W.xz * 0.043 ).b;
+        float pud = smoothstep( 0.8 - 0.32 * uWet.x, 0.85 - 0.32 * uWet.x, low ) * smoothstep( 0.2, 0.7, uWet.x ) * step( W.y, 0.12 );
+        m = level * mix( uWet.x * 0.45, 1.0, pud );                    // a sheen on the soaked street, a mirror in its puddles
+      }
+      if ( m < 0.01 ) return;
+      vec3 V = normalize( P ), R = normalize( reflect( V, N ) );
+      if ( R.z > 0.6 ) return;                                         // straight back at the camera: nothing on screen to mirror
+      float F = 0.02 + 0.98 * pow( 1.0 - max( dot( -V, N ), 0.0 ), 5.0 );
+      float stepL = max( 0.12, -P.z * 0.018 );
+      float jit = fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+      vec3 ray = P + R * stepL * jit;
+      vec2 hit = vec2( -1.0 ); float travelled = 0.0;
+      for ( int i = 0; i < 40; i ++ ) {
+        ray += R * stepL; travelled += stepL;
+        vec2 uv = toUv( ray );
+        if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ray.z > -0.3 ) break;
+        float dz = sceneZ( uv ) - ray.z;                               // > 0: the ray has gone behind what is drawn there
+        if ( dz > 0.0 && dz < stepL * 3.0 + 0.4 ) {
+          vec3 a = ray - R * stepL, b = ray;
+          for ( int k = 0; k < 5; k ++ ) { vec3 c = ( a + b ) * 0.5; if ( sceneZ( toUv( c ) ) - c.z > 0.0 ) b = c; else a = c; }
+          hit = toUv( b ); break;
+        }
+        stepL *= 1.08;
+      }
+      if ( hit.x < 0.0 ) return;
+      if ( water > 0.0 ) hit += ( texture2D( tPuddle, W.xz * 0.11 + vec2( uTime * 0.013, uTime * 0.009 ) ).rg - 0.5 ) * 0.025 * min( 1.0, 30.0 / max( 1.0, -P.z ) ); // the waves break it up
+      vec2 e = smoothstep( 0.0, 0.1, hit ) * smoothstep( 0.0, 0.1, 1.0 - hit );
+      float fade = e.x * e.y * ( 1.0 - smoothstep( 0.15, 0.6, R.z ) ) * ( 1.0 - smoothstep( 60.0, 140.0, travelled ) );
+      vec3 refl = texture2D( tColor, hit ).rgb;
+      float k = clamp( mix( F, 0.25 + 0.75 * F, water ) * m * fade, 0.0, 0.92 );
+      if ( any( isnan( refl ) ) || ! ( k > 0.0 ) ) return;
+      refl = clamp( refl, vec3( 0.0 ), vec3( 64.0 ) );
+      gl_FragColor = vec4( mix( base.rgb, refl, k ), base.a );
+    }`,
+};
+class ReflectPass extends Pass {
+  constructor(camera, depth) {
+    super();
+    this.camera = camera;
+    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({ ...ReflectShader, uniforms: { ...THREE.UniformsUtils.clone(ReflectShader.uniforms), tPuddle: PUDDLE_MAP, uWet: { value: WET } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+    this.quad.material.uniforms.tDepth.value = depth;
+  }
+  setSize(w, h) { this.quad.material.uniforms.uRes.value.set(w, h); }
+  render(renderer, writeBuffer, readBuffer, dt) {
+    const u = this.quad.material.uniforms, c = this.camera;
+    u.tColor.value = readBuffer.texture;
+    u.uProj.value.copy(c.projectionMatrix); u.uProjInv.value.copy(c.projectionMatrixInverse);
+    u.uCamWorld.value.copy(c.matrixWorld); u.uView.value.copy(c.matrixWorldInverse);
+    u.uTime.value = (u.uTime.value + (dt || 0.016)) % 1000;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+  }
+  dispose() { this.quad.dispose(); }
+}
+
 export class PostFX {
   /** Returns null if this graphics card cannot draw into half-float targets (the game then draws straight to the screen). */
   static create(renderer, scene, camera) {
@@ -256,12 +354,13 @@ export class PostFX {
     this.ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     this.ao.blendIntensity = 0.85;
+    this.ssr = new ReflectPass(camera, this.scenePass.depth);
     this.bloom = new BloomPass();
     this.dof = new DofPass(scene, camera, this.scenePass.depth);
     this.output = new GradePass(makeLUT()); // tone mapping, sRGB and the colour grade in one pass
     this.smaa = new SMAAPass(2, 2);
     this.film = new ShaderPass(FilmShader);
-    for (const p of [this.scenePass, this.ao, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
+    for (const p of [this.scenePass, this.ao, this.ssr, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
     this.ao.enabled = false; this.dof.enabled = false;
     this.time = 0;
     this.resize();
@@ -270,6 +369,7 @@ export class PostFX {
   /** p: the quality preset ({ ao, aoScale, bloom, bloomScale, msaa, smaa, grain, vignette }). */
   apply(p) {
     this.ao.enabled = this.scenePass.handOff = !!p.ao; this.ao.setScale(p.aoScale ?? 0.5);
+    this.ssr.enabled = !!p.ao; // reflections from Medium up (the same cards that can afford the AO)
     this.bloom.enabled = (p.bloom ?? 0) > 0; this.bloom.strength = p.bloom ?? 0; this.bloom.setScale(p.bloomScale ?? 1);
     this.scenePass.setSamples(p.msaa ?? 0);
     this.smaa.enabled = p.smaa !== false;

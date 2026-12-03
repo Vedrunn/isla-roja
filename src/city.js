@@ -462,7 +462,13 @@ function tinted(map, ground = false) {
           // (a lamp behind a lace curtain: the lace glows, softer and paler)
           if ( uNight > 0.01 && lit < 0.34 ) totalEmissiveRadiance += fGlass * uNight * mix( mix( vec3( 1.0, 0.62, 0.28 ), vec3( 1.0, 0.86, 0.55 ), warm ) * 1.1, vec3( 1.0, 0.8, 0.55 ) * 0.75, fCurt );
         }`);
+    // the street as a canyon: the lower a wall, the less of the sky it sees past the houses opposite, so the light from the sky (not the
+    // sun's) falls off towards the pavement. The ground floors in shade go deeper, the upper floors stay open to the sky.
+    sh.vertexShader = 'varying float vFacY;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vFacY = ( modelMatrix * vec4( transformed, 1.0 ) ).y;');
+    sh.fragmentShader = 'varying float vFacY;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      { float cyn = mix( 0.58, 1.0, smoothstep( 0.2, 13.0, vFacY ) ); reflectedLight.indirectDiffuse *= cyn; reflectedLight.indirectSpecular *= mix( 0.75, 1.0, cyn ); }`);
   };
+  m.customProgramCacheKey = () => 'facade-canyon-v1';
   return m;
 }
 
