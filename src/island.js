@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ground } from './ground.js';
 import { SCALE, OX, OZ, GW, GH, SEA, HM, EMAX, K, FLAT, ROADS, REGIONS } from './islandData.js';
+import { Sea } from './water.js';
+import { wettable } from './atmosphere.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -233,17 +235,18 @@ function buildIsland(isl, scene, grid, graph, city) {
     return g;
   }
 
-  // ---- sea: a see-through plane over the baked sea floor, and a deep dark floor under everything
-  const wt = noiseTex(128, 31); wt.repeat.set(160, 160);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#58c9cf', map: wt, roughness: 0.22, metalness: 0.12, transparent: true, opacity: 0.62, depthWrite: false }));
+  // ---- sea: a see-through plane over the baked sea floor (water.js: moving waves, the sky mirrored towards the horizon, the sun's glitter),
+  // and a deep dark floor under everything
+  const sea = new Sea({ color: '#3fb0b4', opacity: 0.6 });
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), sea.material);
   water.position.y = SEA - 0.4; water.renderOrder = 2; scene.add(water); // a little under the shoreline: a wet-sand strip, and no z-fighting far off
   const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a3a78' }));
   deep.position.y = -72; scene.add(deep);
 
   // ---- roads: ribbons that follow the carved land, and the road graph the traffic drives on
   const flat = (w) => w >= 14;
-  const mats = { div: new THREE.MeshStandardMaterial({ map: roadTexture(true), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    single: new THREE.MeshStandardMaterial({ map: roadTexture(false), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
+  const mats = { div: wettable(new THREE.MeshStandardMaterial({ map: roadTexture(true), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.7),
+    single: wettable(new THREE.MeshStandardMaterial({ map: roadTexture(false), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.7) };
   const links = (a, b) => { const ax = a[0], az = a[1]; return Math.hypot(b[0] - ax, b[1] - az); };
   const addNode = (x, z) => {
     for (const n of graph.nodes) if (Math.abs(n.x - x) < 2.5 && Math.abs(n.z - z) < 2.5) return n;
@@ -290,9 +293,8 @@ function buildIsland(isl, scene, grid, graph, city) {
   graph.cache.clear();
 
   // ---- per frame: stream the terrain round the camera, keep the sea under it
-  let waterT = 0;
   isl.update = (cam, dt, range = 1500, maxBuild = 5) => {
-    waterT += dt; wt.offset.set(waterT * 0.004, waterT * 0.0025);
+    sea.update(dt);
     water.position.x = Math.round(cam.position.x / 100) * 100; water.position.z = Math.round(cam.position.z / 100) * 100; deep.position.x = cam.position.x; deep.position.z = cam.position.z;
     const R = Math.ceil(range / CH) + 1, ccx = Math.floor(cam.position.x / CH), ccz = Math.floor(cam.position.z / CH);
     let budget = maxBuild;
