@@ -1104,6 +1104,31 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
           if (i < n) { const xb = x0 + ((x1 - x0) * (i + 1)) / n, hb = hAt(i + 1), L = Math.hypot(xb - x, hb - hh); plain.push(colorize(new THREE.BoxGeometry(L, 0.35, 1.8).rotateZ(Math.atan2(hb - hh, xb - x)).translate((x + xb) / 2, (hh + hb) / 2 + 0.2, z1), '#c8102e')); }
         }
         for (let i = 0; i < 10; i++) inst.palm.push([R.x0 + 3 + r() * (W - 6), R.z1 - 3 - r() * 8]);
+        // the midway from the gate: lawn beds either side, lamps, and the stalls (sweets, shooting, darts, rum) along it under awnings
+        const m0 = cz + 8, m1 = R.z1 - 14;
+        if (m1 - m0 > 10) {
+          lawn(bl, R.x0 + 4, m0, cx - 9, m1); lawn(bl, cx + 9, m0, R.x1 - 4, m1);
+          const awn = ['#c8102e', '#2f6f9a', '#d9b54a', '#3d7a4a'], body = ['#efe3c6', '#e8d3a8', '#f2ece0'];
+          for (const s of [-1, 1]) for (let z = m0 + 3; z < m1 - 2; z += 7) {
+            const x = cx + s * 7.2, a = awn[(r() * awn.length) | 0];
+            solid(x - 1.3, z - 1.6, x + 1.3, z + 1.6, 0, 2.6, pick(r, body));
+            plain.push(box(s < 0 ? x + 1.3 : x - 1.6, z - 1.5, s < 0 ? x + 1.6 : x - 1.3, z + 1.5, 0, 1.05, shade(a, 0.8))); // the counter
+            plain.push(colorize(new THREE.BoxGeometry(1.5, 0.08, 3.4).rotateZ(s * 0.35).translate(x - s * 1.95, 2.35, z), a)); // its awning
+            plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(2.1, 1.1, 2.5).translate(x, 3.15, z), a));
+            if (r() < 0.5) benchAt(cx + s * 3.6, z + 3.5, s, 0, 0.2);
+          }
+          for (let z = m0; z < m1; z += 12) for (const s of [-1, 1]) inst.lamp.push([cx + s * 4.6, z, s < 0 ? Math.PI / 2 : -Math.PI / 2, 0.2]);
+        }
+        for (let z = R.z0 + 14; z < R.z1 - 14; z += 9) for (const x of [R.x0 + 2.2, R.x1 - 2.2]) (r() < 0.4 ? inst.flam : inst.palm).push([x, z, 0.9 + r() * 0.3]); // shade along the side fences
+        // the bumper cars: a pavilion open on all sides, its flat roof on posts, the little cars on its floor
+        { const px = cx, pz = R.z0 + Math.min(43, D * 0.3), hw = 9, hd = 6, roofC = '#efe3c6';
+          plain.push(box(px - hw, pz - hd, px + hw, pz + hd, 0.2, 0.32, '#5d5a55'));
+          for (const [x, z] of [[-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1]]) { cyl(0.18, 0.18, 4, px + x * (hw - 0.3), 0.3, pz + z * (hd - 0.3), '#c8102e', 8); collide(px + x * (hw - 0.3) - 0.2, pz + z * (hd - 0.3) - 0.2, px + x * (hw - 0.3) + 0.2, pz + z * (hd - 0.3) + 0.2, 4, true); }
+          plain.push(box(px - hw - 0.4, pz - hd - 0.4, px + hw + 0.4, pz + hd + 0.4, 4.3, 4.75, roofC), box(px - hw - 0.45, pz - hd - 0.45, px + hw + 0.45, pz + hd + 0.45, 4.05, 4.3, '#c8102e'));
+          for (let i = 0; i < 7; i++) { const x = px + (r() - 0.5) * (2 * hw - 3), z = pz + (r() - 0.5) * (2 * hd - 3); turned(x, z, 1.1, 1.6, 0.32, 0.9, r() * 6, ['#c8102e', '#2f6f9a', '#d9b54a', '#3d7a4a'][i % 4], false); }
+          const sg = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.5), new THREE.MeshStandardMaterial({ map: signTex('AUTOS LOCOS', '#2f6f9a'), side: THREE.DoubleSide }));
+          sg.position.set(px, 5.6, pz + hd + 0.5); extras.push(sg);
+        }
         label(bl.name || 'CONEY ISLAND');
         return true;
       }
@@ -1167,6 +1192,146 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   };
 
   // -------------------------------------------------- blocks
+  // -------------------------------------------------- Vedado and Miramar: houses and apartment blocks standing free in their gardens
+  // Every block is lawn behind a low wall with an iron railing on it, broken by a gate and its two piers at each house. Along each
+  // street the block is cut into lots; on each lot a house set back behind its front garden: a mansion (a portico of columns,
+  // often a pediment over it, a tiled hip roof or a parapet), an art-deco apartment block (bands, a fin rising over the entrance),
+  // or one of the fifties (balconies the whole width of every floor, a penthouse under a flat roof standing out on all sides).
+  const VILLA_PAL = ['#efe2c6', '#e9cba6', '#d5e0cc', '#f0dca2', '#e9c8bd', '#cbd8de', '#f3ead9', '#e6d2b0', '#dcd0bb', '#c9d9c4'];
+  const APT_PAL = ['#efe9dc', '#e9e2d2', '#f2ede2', '#e3dccb', '#ece0c8', '#dde3df', '#efe2d6'];
+  const FENCE = '#e8e1cf';
+  /** A garden wall with an iron railing along it: along x at z (out = which way the street is: ±1), or along z at x (alongZ). */
+  const railing = (a0, a1, at, out, alongZ = false) => {
+    if (a1 - a0 < 0.3) return;
+    const t = 0.13;
+    if (alongZ) solid(at - t, a0, at + t, a1, 0, 0.6, FENCE, false); else solid(a0, at - t, a1, at + t, 0, 0.6, FENCE, false);
+    if (alongZ) collide(at - t, a0, at + t, a1, 1.5); else collide(a0, at - t, a1, at + t, 1.5);
+    if (STONED) {
+      const E = alongZ ? (out > 0 ? { A: [at, a1], t: [0, -1], n: [1, 0] } : { A: [at, a0], t: [0, 1], n: [-1, 0] })
+        : (out > 0 ? { A: [a0, at], t: [1, 0], n: [0, 1] } : { A: [a1, at], t: [-1, 0], n: [0, -1] });
+      trim.add('grille', E, 0, a1 - a0, 0.6, 1.45, -0.01, -0.005, IRON);
+    } else {
+      const c = '#2a2723';
+      if (alongZ) plain.push(box(at - 0.03, a0, at + 0.03, a1, 1.38, 1.45, c)); else plain.push(box(a0, at - 0.03, a1, at + 0.03, 1.38, 1.45, c));
+    }
+  };
+  const pier = (x, z, h = 1.75) => { solid(x - 0.28, z - 0.28, x + 0.28, z + 0.28, 0, h, FENCE); plain.push(box(x - 0.36, z - 0.36, x + 0.36, z + 0.36, h, h + 0.14, '#ddd5c2')); };
+  /** A pediment over xa..xb at height y: a triangle `rise` high, from za to zb deep (its ridge runs front to back). */
+  const pediment = (xa, xb, za, zb, y, rise, color) => {
+    const s = new THREE.Shape(), w = xb - xa;
+    s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, rise); s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: Math.abs(zb - za), bevelEnabled: false });
+    plain.push(colorize(g.translate((xa + xb) / 2, y, Math.min(za, zb)), color));
+  };
+  /** A raised panel `w` wide on the parapet of the wall at zf (out: ±1, the street's side), its top a shallow curve, a cap on it. */
+  const crest = (xm, w, zf, out, y, color) => {
+    const s = new THREE.Shape(), hh = 0.9 + r() * 0.7, peak = hh + Math.min(1.2, w * 0.28);
+    s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, hh); s.quadraticCurveTo(0, 2 * peak - hh, -w / 2, hh); s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.32, bevelEnabled: false, curveSegments: 6 });
+    plain.push(colorize(g.translate(xm, y, out > 0 ? zf - 0.32 : zf), color));
+    plain.push(box(xm - 0.18, out > 0 ? zf - 0.36 : zf - 0.04, xm + 0.18, out > 0 ? zf + 0.04 : zf + 0.36, y + peak, y + peak + 0.55, color)); // the finial
+  };
+  /** The portico of a mansion: columns standing `deep` out from the wall at zf (out: ±1), a beam, and a pediment or a balustrade on it. */
+  const portico = (xa, xb, zf, out, colH, deep, color, pedi) => {
+    const zo = zf + out * deep, n = xb - xa > 5.5 ? 4 : 2, white = '#f1ede3';
+    for (let i = 0; i < n; i++) {
+      const x = xa + 0.35 + ((xb - xa - 0.7) * i) / (n - 1);
+      cyl(0.24, 0.28, colH - 0.3, x, 0.3, zo - out * 0.3, white, 10);
+      plain.push(box(x - 0.34, zo - out * 0.3 - 0.34, x + 0.34, zo - out * 0.3 + 0.34, colH - 0.3, colH - 0.1, white)); // the capital
+      collide(x - 0.28, zo - out * 0.3 - 0.28, x + 0.28, zo - out * 0.3 + 0.28, colH, true);
+    }
+    const z0 = Math.min(zf, zo), z1 = Math.max(zf, zo);
+    plain.push(box(xa - 0.2, z0, xb + 0.2, z1, 0, 0.3, '#ddd6c6'));                       // its floor, a step up
+    plain.push(box(xa + 0.6, out > 0 ? z1 : z0 - 0.9, xb - 0.6, out > 0 ? z1 + 0.9 : z0, 0, 0.15, '#d6cfbe')); // the step
+    plain.push(box(xa - 0.25, z0, xb + 0.25, z1, colH - 0.1, colH + 0.55, shade(color, 0.96))); // the beam over the columns
+    if (pedi) pediment(xa - 0.3, xb + 0.3, out > 0 ? zf : zo - 0.3, out > 0 ? zo + 0.3 : zf, colH + 0.55, Math.min(2.2, (xb - xa) * 0.22), shade(color, 0.93));
+    else if (STONED) { // a terrace over it, behind a railing
+      const E = out > 0 ? { A: [xa, zo], t: [1, 0], n: [0, 1] } : { A: [xb, zo], t: [-1, 0], n: [0, -1] };
+      trim.add('grille', E, 0, xb - xa, colH + 0.55, colH + 1.4, -0.12, -0.115, IRON);
+    }
+  };
+  const vedadoBlock = (bl, R) => {
+    const W = R.x1 - R.x0, D = R.z1 - R.z0, rw = bl.rw || {}, villaShare = bl.villas ?? 0.35;
+    if (W < 9 || D < 9) { for (let t = 0; t < 3; t++) inst.tree.push([R.x0 + r() * W, R.z0 + r() * D, 0.9 + r() * 0.4]); lawn(bl, R.x0, R.z0, R.x1, R.z1); return; }
+    lawn(bl, R.x0, R.z0, R.x1, R.z1);
+    const two = D >= 26, mid = R.z0 + D / 2;
+    const rows = two ? [[R.z0, mid, -1], [mid, R.z1, 1]] : [[R.z0, R.z1, -1]];
+    const gates = { '-1': [], '1': [] };
+    for (const [za, zb, out] of rows) {
+      const avenue = (out < 0 ? rw.n : rw.s) >= 13, depth = zb - za;
+      const zStreet = out < 0 ? za : zb;
+      const c = cuts(r, R.x0, R.x1, 11, 17);
+      for (let i = 0; i < c.length - 1; i++) {
+        const x0 = c[i], x1 = c[i + 1], first = i === 0, last = i === c.length - 2;
+        const k = r(), villa = k < villaShare * (avenue ? 0.55 : 1), modern = !villa && r() < (avenue ? 0.45 : 0.18);
+        const g = Math.min(villa ? 4.5 + r() * 2.5 : 3 + r() * 2, depth - 9), back = two ? 2 + r() * 2.5 : g;
+        const sL = first ? 2.6 + r() * 1.5 : 1.3 + r() * 1.2, sR = last ? 2.6 + r() * 1.5 : 1.3 + r() * 1.2;
+        const bx0 = x0 + sL, bx1 = x1 - sR;
+        if (bx1 - bx0 < 5.5) { inst.tree.push([(x0 + x1) / 2, (za + zb) / 2, 1]); continue; }
+        const bz0 = out < 0 ? za + g : za + back, bz1 = out < 0 ? zb - back : zb - g;
+        if (bz1 - bz0 < 6) continue;
+        const front = out < 0 ? bz0 : bz1, mx = (bx0 + bx1) / 2;
+        if (villa) {
+          const floors = r() < 0.15 ? 1 : r() < 0.8 ? 2 : 3, fh = FLOOR_H.habana, h = floors * fh + 0.6;
+          const up = pick(r, ['green', 'blue', 'deco', 'green']), color = pick(r, VILLA_PAL);
+          const tileRoof = r() < 0.4;
+          addB({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, color, style: 'habana', up, ground: TEX[up + 'B'] ? up + 'B' : up, tileRoof, parapet: !tileRoof, cornice: true, aoStrip: false,
+            stone: r() < 0.75 ? 0 : 2 }); // dressed ashlar or the big weathered blocks, not brick: a mansion is rendered and painted
+          const pw = Math.min(bx1 - bx0 - 1.5, 4 + r() * 3.5), grand = floors >= 2 && r() < 0.35;
+          portico(mx - pw / 2, mx + pw / 2, front, out, grand ? 2 * fh : fh, 2.4, color, r() < 0.55);
+          if (r() < 0.7) inst.tank.push([bx0 + 1.5, h + 0.35, out < 0 ? bz1 - 1.5 : bz0 + 1.5]);
+        } else if (modern) {
+          const floors = avenue ? 5 + ((r() * 6) | 0) : 4 + ((r() * 3) | 0), fh = FLOOR_H.vedado, h = floors * fh + 0.6, color = pick(r, APT_PAL);
+          addB({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, color, style: 'vedado', up: 'modern', ground: 'lobby', parapet: floors < 6, aoStrip: false });
+          // a balcony the whole width of every floor on the street side: a thin slab and an iron railing
+          const zf = front, zo = zf + out * 1.3, z0 = Math.min(zf, zo), z1 = Math.max(zf, zo);
+          for (let f = 1; f < floors; f++) {
+            const y = f * fh;
+            plain.push(box(bx0 + 0.3, z0, bx1 - 0.3, z1, y - 0.06, y + 0.12, shade(color, 0.97)));
+            if (STONED) trim.add('grille', out > 0 ? { A: [bx0 + 0.3, zo], t: [1, 0], n: [0, 1] } : { A: [bx1 - 0.3, zo], t: [-1, 0], n: [0, -1] }, 0, bx1 - bx0 - 0.6, y + 0.12, y + 1.05, -0.04, -0.035, IRON);
+          }
+          if (floors >= 6) { // the penthouse, set back, under a flat roof that stands out over it
+            const k2 = 2 + r(), p0 = bx0 + k2, p1 = bx1 - k2, q0 = bz0 + k2, q1 = bz1 - k2;
+            if (p1 - p0 > 3 && q1 - q0 > 3) {
+              walls.modern.push(box(p0, q0, p1, q1, h + 0.35, h + 3.4, color, { uv: 'facade', fh, faces: 15, side: shade(color, 0.86), roof: '#9b968c', stone: STONED ? [0, 0.37] : undefined }));
+              plain.push(box(p0 - 1, q0 - 1, p1 + 1, q1 + 1, h + 3.4, h + 3.65, shade(color, 0.95)));
+            }
+            const p = 0.25; // its parapet, a solid band all round
+            for (const [a, b, c2, d] of [[bx0, bz0, bx1, bz0 + p], [bx0, bz1 - p, bx1, bz1], [bx0, bz0, bx0 + p, bz1], [bx1 - p, bz0, bx1, bz1]]) plain.push(box(a, b, c2, d, h + 0.35, h + 1.25, shade(color, 0.93)));
+          }
+        } else {
+          const floors = 3 + ((r() * 3) | 0), fh = FLOOR_H.vedado, h = floors * fh + 0.6, color = pick(r, r() < 0.5 ? APT_PAL : VILLA_PAL);
+          addB({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, color, style: 'vedado', up: 'deco', ground: 'lobby', parapet: true, bands: true, aoStrip: false });
+          // the entrance's fin: a pier standing out of the facade over the door and rising, stepped, over the parapet
+          const fw = 0.7 + r() * 0.5, zf = front, zo = zf + out * 0.45, cc = shade(color, 0.95);
+          plain.push(box(mx - fw, Math.min(zf, zo), mx + fw, Math.max(zf, zo), fh, h + 2.2, cc));
+          plain.push(box(mx - fw * 0.6, Math.min(zf, zo) + (out < 0 ? 0.1 : 0), mx + fw * 0.6, Math.max(zf, zo) - (out > 0 ? 0.1 : 0), h + 2.2, h + 3.3, cc));
+          if (r() < 0.6) for (let f = 1; f < floors; f++) { // speed lines: thin bands wrapping round both front corners
+            const y = f * fh + fh * 0.5, za2 = out < 0 ? bz0 - 0.08 : bz1 - 1.6, zb2 = out < 0 ? bz0 + 1.6 : bz1 + 0.08;
+            plain.push(box(bx0 - 0.08, za2, bx0 + 1.6, zb2, y, y + 0.14, cc), box(bx1 - 1.6, za2, bx1 + 0.08, zb2, y, y + 0.14, cc));
+          }
+        }
+        // the path from the gate to the door, and the garden's trees
+        const zg = out < 0 ? Math.min(front - 0.1, zStreet + g) : Math.max(front + 0.1, zStreet - g);
+        pave(mx - 0.75, Math.min(zStreet, zg), mx + 0.75, Math.max(zStreet, zg), 0.24, '#d9d0bc');
+        gates[out].push(mx);
+        const fz = (zStreet + front) / 2;
+        if (r() < 0.75) { const x = r() < 0.5 ? (x0 + mx - 1.5) / 2 : (mx + 1.5 + x1) / 2, q = r(); (q < 0.25 ? inst.flam : q < 0.45 ? inst.palm : inst.tree).push([x, fz, 0.75 + r() * 0.35]); }
+        if (two && r() < 0.5) inst.tree.push([x0 + 1.5 + r() * (x1 - x0 - 3), out < 0 ? bz1 + back / 2 : bz0 - back / 2, 0.8 + r() * 0.4]);
+      }
+    }
+    // the walls and railings round the block: piers at the corners and either side of every gate
+    const front = (z, out, gs) => {
+      let a = R.x0 + 0.3; gs.sort((p, q) => p - q);
+      for (const gx of gs) { railing(a, gx - 1.05, z, out); pier(gx - 1.05, z); pier(gx + 1.05, z); a = gx + 1.05; }
+      railing(a, R.x1 - 0.3, z, out);
+    };
+    front(R.z0 + 0.15, -1, gates['-1']);
+    if (two) front(R.z1 - 0.15, 1, gates['1']); else railing(R.x0 + 0.3, R.x1 - 0.3, R.z1 - 0.15, 1);
+    railing(R.z0 + 0.3, R.z1 - 0.3, R.x0 + 0.15, -1, true); railing(R.z0 + 0.3, R.z1 - 0.3, R.x1 - 0.15, 1, true);
+    for (const [x, z] of [[R.x0 + 0.15, R.z0 + 0.15], [R.x1 - 0.15, R.z0 + 0.15], [R.x0 + 0.15, R.z1 - 0.15], [R.x1 - 0.15, R.z1 - 0.15]]) pier(x, z, 1.9);
+  };
+
   const buildBlock = (bl) => {
     const open = bl.kind === 'plaza' || bl.kind === 'monument';
     // the sidewalk (sidewalks.js): setts in tar inside a granite kerb whose corners curve round onto the next street; every block its own
@@ -1355,7 +1520,19 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         if (st !== 'vieja' && floors >= 2 && !ruin) { if (face === 's' && bl.rw.s >= 11) arcade = 's'; else if (face === 'n' && bl.rw.n >= 11 && r() < 0.7) arcade = 'n'; }
         const poly = chamf && anyCorner && !arcade && x1 - x0 > 5 && z1 - z0 > 5 ? chamfer(x0, z0, x1, z1, corner) : null;
         const tileRoof = !ruin && !poly && floors <= 2 && r() < (bl.low ? 0.92 : 0.35);
-        addB({ x0, z0, x1, z1, h, color, style: st, faces, arcade, tileRoof, poly, parapet: !ruin && !tileRoof && r() < 0.6, cornice: !ruin, bands: !ruin && floors >= 2, ruin });
+        const parapet = !ruin && !tileRoof && r() < 0.6;
+        addB({ x0, z0, x1, z1, h, color, style: st, faces, arcade, tileRoof, poly, parapet, cornice: !ruin, bands: !ruin && floors >= 2, ruin });
+        // the eclectic skyline of Centro: a raised panel with a curved top over the middle of the parapet (where the builder put the
+        // year or his name), and on some corners a mirador, a little round lookout tower under a dome
+        if (parapet && !poly && st !== 'vieja' && floors >= 2 && x1 - x0 >= 5.5 && (face === 'n' || face === 's') && r() < 0.4) crest((x0 + x1) / 2, Math.min(x1 - x0 - 1.5, 3 + r() * 2.5), face === 's' ? z1 : z0, face === 's' ? 1 : -1, h + 0.35, shade(color, 0.95));
+        if (poly && !ruin && floors >= 3 && r() < 0.3) {
+          const k = 2.4, [px, pz] = corner.nw ? [x0 + k, z0 + k] : corner.ne ? [x1 - k, z0 + k] : corner.sw ? [x0 + k, z1 - k] : [x1 - k, z1 - k];
+          cyl(1.45, 1.45, 3.4, px, h + 0.35, pz, shade(color, 0.97), 8);
+          cyl(1.47, 1.47, 1.5, px, h + 1.3, pz, '#2c3133', 8);                                                   // its windows all round
+          cyl(1.62, 1.62, 0.25, px, h + 3.75, pz, shade(color, 0.85), 8);
+          plain.push(colorize(new THREE.SphereGeometry(1.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(px, h + 4, pz), r() < 0.5 ? '#c27a55' : '#d8d2c2'));
+          cyl(0.06, 0.1, 1.1, px, h + 5.4, pz, '#3a3a36', 6);
+        }
         const out = face === 's' || face === 'e' ? 1 : -1;
         if (face === 'n' || face === 's') {
           const zf = face === 's' ? z1 : z0;
@@ -1402,30 +1579,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         }
       }
     } else if (bl.style === 'vedado') {
-      const hw = (R.x1 - R.x0) / 2, hd = (R.z1 - R.z0) / 2, villas = r() < (bl.villas ?? 0.35);
-      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-        const x0 = R.x0 + i * hw, z0 = R.z0 + j * hd;
-        if (r() < 0.2) { for (let t = 0; t < 3; t++) inst.tree.push([x0 + 3 + r() * (hw - 6), z0 + 3 + r() * (hd - 6), 0.9 + r() * 0.5]); continue; }
-        const s = villas ? 3 + r() * 1.5 : 1.5 + r() * 2;
-        const floors = villas ? 2 + ((r() * 2) | 0) : 3 + ((r() * 7) | 0);
-        const color = pick(r, PAL.vedado), bx0 = x0 + s, bz0 = z0 + s, bx1 = x0 + hw - s, bz1 = z0 + hd - s;
-        if (villas) {
-          addB({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h: floors * 3.6 + 0.6, color, style: 'vedado', up: 'deco', ground: 'shopArch', parapet: true });
-          // neoclassical porch with columns facing the street
-          const front = j === 1 ? bz1 : bz0, out = j === 1 ? 1 : -1;
-          for (let x = bx0 + 1; x <= bx1 - 1; x += (bx1 - bx0 - 2) / 3) { const z = front + out * 2; plain.push(colorize(new THREE.CylinderGeometry(0.25, 0.3, 3.6, 10).translate(x, 1.8, z), '#f2eee4')); collide(x - 0.25, z - 0.25, x + 0.25, z + 0.25, 3.6, true); }
-          plain.push(box(bx0 + 0.5, Math.min(front, front + out * 2.4), bx1 - 0.5, Math.max(front, front + out * 2.4), 3.6, 4.0, '#f2eee4'));
-          inst.tree.push([x0 + 1.5, z0 + 1.5, 0.8]);
-        } else {
-          addB({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h: floors * FLOOR_H.vedado + 0.6, color, style: 'vedado', parapet: true });
-        }
-      }
-      if (villas) {
-        const W = '#ece5d3', t = 0.3, g = 2, mx = (R.x0 + R.x1) / 2, mz = (R.z0 + R.z1) / 2;
-        for (const [a, b, c, d] of [
-          [R.x0, R.z0, mx - g, R.z0 + t], [mx + g, R.z0, R.x1, R.z0 + t], [R.x0, R.z1 - t, mx - g, R.z1], [mx + g, R.z1 - t, R.x1, R.z1],
-          [R.x0, R.z0, R.x0 + t, mz - g], [R.x0, mz + g, R.x0 + t, R.z1], [R.x1 - t, R.z0, R.x1, mz - g], [R.x1 - t, mz + g, R.x1, R.z1]]) solid(a, b, c, d, 0, 1.1, W);
-      }
+      vedadoBlock(bl, R);
     } else if (bl.style === 'puerto') {
       const x0 = bl.x0 + 5, z0 = bl.z0 + 5, x1 = bl.x1 - 5, z1 = bl.z1 - 5, h = 9 + r() * 3, col = pick(r, PAL.puerto);
       addB({ x0, z0, x1, z1, h, color: col, style: 'puerto', cornice: false });

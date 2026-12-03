@@ -234,7 +234,7 @@ export const DISTRICTS = [
     poly: [RUN('malecon', PUNTA, [-527, -3]), RUN('infanta', [-527, -3], [-505, 333]), RUN('carlos3', [-505, 333], HUB), RUN('prado', HUB, PUNTA)],
     special: [[-470, 115, 'hospital', { n: [2, 2] }], [-172, 182, 'capitol', { n: [1, 2] }], [-168, 100, 'teatro'], [-172, 262, 'park', { name: 'PARQUE DE LA FRATERNIDAD', n: [2, 1] }],
       [-300, 200, 'chinatown', { name: 'BARRIO CHINO' }], [-380, 60, 'park'], [-250, 240, 'plaza']] },
-  { id: 'vedado', name: 'VEDADO', style: 'vedado', f: FR.vedado, label: [-930, 260], villas: 0.35,
+  { id: 'vedado', name: 'VEDADO', style: 'vedado', f: FR.vedado, label: [-930, 260], villas: 0.45,
     xs: [-520, 520, 66, [10, 10, 11], 0.1], zs: [-480, 480, 60, [10, 11, 10], 0.1], merge: 0.1,
     pins: [['x', -170, 24, { name: 'PASEO', median: true }], ['x', 110, 22, { name: 'AV. DE LOS PRESIDENTES', median: true }], ['z', -250, 13, { name: 'LÍNEA' }], ['z', -170, 10, { name: 'CALLE 17' }],
       ['z', -80, 16, { virtual: true }], ['z', 60, 11, { name: 'CALLE 27' }]],
