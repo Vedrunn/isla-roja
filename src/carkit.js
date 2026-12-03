@@ -64,11 +64,11 @@ const paint = (color) => cache(paints, color, () => {
 /** 1970 paint, the way Mafia II shows it: the palettes in car.js are bright, so every body colour is pulled back to a dusty, slightly darker, warm tone.
  *  Saturation is roughly halved (greys, creams and blacks barely move), highlights come down, and a tenth of warm grey is mixed in. Hex in, hex out, cached. */
 const vintaged = new Map();
-export function vintage(hex) {
-  return cache(vintaged, hex, () => {
+export function vintage(hex, k = 1) { // k < 1 mutes further (walls, roofs)
+  return cache(vintaged, hex + '|' + k, () => {
     const c = new THREE.Color(hex), o = {};
     c.getHSL(o, THREE.SRGBColorSpace);
-    const s = Math.min(o.s, 0.1 + o.s * 0.42);
+    const s = Math.min(o.s, 0.1 + o.s * 0.42) * k;
     const l = o.l < 0.5 ? o.l * 0.92 : 0.46 + (o.l - 0.5) * 0.9;
     c.setHSL(o.h, s, l, THREE.SRGBColorSpace).lerp(WARM_GREY, 0.1);
     return '#' + c.getHexString();
