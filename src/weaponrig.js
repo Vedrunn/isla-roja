@@ -558,7 +558,7 @@ function toShoulder(human, butt, weight, palmQ = null, cant = null) {
   const B = human.bones, hand = B.RightHand, w = human.w;
   const off = butt.sub(V().setFromMatrixPosition(hand.matrixWorld)); // hand -> butt
   const pocket = V(...POCKET).lerp(V(...POCKET_AIM), w.aim).applyQuaternion(B.Chest.getWorldQuaternion(_qa)).add(V().setFromMatrixPosition(B.RightUpperArm.matrixWorld));
-  const blade = STOCK_TWIST * w.stock * w.long * w.hold, up = V(0, 1, 0).applyQuaternion(human.group.getWorldQuaternion(_qa));
+  const blade = STOCK_TWIST * w.stock * w.twist * w.long * w.hold, up = V(0, 1, 0).applyQuaternion(human.group.getWorldQuaternion(_qa));
   const now = hand.getWorldQuaternion(new THREE.Quaternion()), turn = now.clone().premultiply(_qb.setFromAxisAngle(up, -blade));
   // hand' = hand . palm . cant . palm^-1
   if (cant && (cant[0] || cant[1])) turn.multiply(_qb.copy(palmQ)).multiply(_qc.setFromEuler(_e.set(cant[0], 0, cant[1]))).multiply(_qb.invert());

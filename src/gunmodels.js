@@ -16,13 +16,16 @@ import { loadMesh } from './meshbin.js';
 // assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
 // in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
 // colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
-let AK = null;
-/** Fetch the AK-47 mesh and its textures (once). If anything fails the built AK stands in, so the game still starts. */
+let AK = null, TOM = null;
+/** Fetch the scanned-quality guns (the AK-47 and the Tommy gun): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
 export function loadGunAssets() {
-  const img = (k) => new THREE.ImageLoader().loadAsync(`assets/guns/ak47_${k}.jpg`);
-  return (loadGunAssets.p ??= Promise.all([loadMesh('assets/guns/ak47.bin'), img('diff'), img('nor'), img('arm')])
-    .then(([mesh, diff, nor, arm]) => { AK = mesh.parts; setGunScan('ak47', { diff, nor, arm }); })
-    .catch((e) => console.warn('AK-47 model not loaded, the built one stands in:', e)));
+  const set = (name) => Promise.all(['diff', 'nor', 'arm'].map((k) => new THREE.ImageLoader().loadAsync(`assets/guns/${name}_${k}.jpg`))).then(([diff, nor, arm]) => ({ diff, nor, arm }));
+  return (loadGunAssets.p ??= Promise.all([
+    Promise.all([loadMesh('assets/guns/ak47.bin'), set('ak47')]).then(([mesh, tex]) => { AK = mesh.parts; setGunScan('ak47', tex); })
+      .catch((e) => console.warn('AK-47 model not loaded, the built one stands in:', e)),
+    Promise.all([loadMesh('assets/guns/tommy.bin'), set('tommy'), set('tdrum')]).then(([mesh, body, drum]) => { TOM = mesh.parts; setGunScan('tommy', body); setGunScan('tdrum', drum); })
+      .catch((e) => console.warn('Tommy gun model not loaded, the built one stands in:', e)),
+  ]));
 }
 
 // ---------------------------------------------------------------------------------------------------------------- shape helpers
@@ -178,7 +181,31 @@ function revolver(M) { // a .357 with a six-inch barrel
   return R;
 }
 
-function smg(M) { // a Thompson with a drum
+function smg(M) { return TOM && M.tommy && M.tdrum ? smgModel(M) : smgBuilt(M); }
+
+/**
+ * The Thompson M1928 from assets/guns (converted from the FBX the user sent: 17 000 triangles, two 2K PBR texture sets, one for the gun and one for
+ * the drum). It is already in the gun frame (cm, bore on y = 0, the rear of the receiver at x = 0, muzzle at 63.3), in four groups: 0 the body,
+ * 1 the 50-round drum with its neck, 2 the cocking knob, 3 the trigger. The anchors and the grips were measured on the mesh.
+ */
+function smgModel(M) {
+  const R = root(), piece = (i, mat) => mesh(TOM[i].clone(), mat); // (a copy: consolidate() and the picture renderer dispose what they are given)
+  const KN = part(R, R, 'knob'), DR = part(R, R, 'mag', [26.3, -8.7, 0]), TR = part(R, R, 'trigger', [20.3, -4.2, 0]);
+  R.add(piece(0, M.tommy)); DR.add(piece(1, M.tdrum)); KN.add(piece(2, M.tommy)); TR.add(piece(3, M.tommy));
+  anchor(R, R, 'muzzle', 63.4, 0); anchor(R, R, 'eject', 26.0, -0.8, 2.25);                         // the compensator; the ejection port, on the right of the receiver
+  anchor(R, R, 'support', 40.4, -9.4, 0);                                                           // the vertical foregrip (the left hand's palm and fingers go round it)
+  anchor(R, KN, 'knobGrab', 23.4, 2.4, 0);                                                           // the cocking knob on top of the receiver (it rides with the knob)
+  anchor(R, R, 'magwell', 26.3, -7.8, 0); anchor(R, DR, 'magGrab', 26.3, -12.5, -2.2);              // the well; the left face of the drum, low down
+  R.userData.grip = [14.6, -9.0]; R.userData.magAxis = [0, 1, 0];                                    // the middle of the pistol grip; the drum goes straight up into the well
+  R.userData.front = 17.8;                                                                          // the front strap of the pistol grip, where the fingers wrap (weaponrig.js)
+  R.userData.carrier = 11;                                                                          // how far the cocking knob can be drawn back
+  R.userData.butt = [-18.0, -4.5];                                                                  // the part of the butt that goes into the right shoulder (the last 3 cm of the stock stand out behind it)
+  R.userData.twist = 1.4;                                                                           // the longer gun is held more bladed, so that the left hand can reach the foregrip (humans.js)
+  R.userData.pouch = [10, -40, -26];                                                                // where the spare drum is on the belt
+  return R;
+}
+
+function smgBuilt(M) { // a Thompson with a drum, built from shapes (only if the model above could not be loaded)
   const R = root(), add = (...m) => R.add(...m);
   const KN = part(R, R, 'knob'), DR = part(R, R, 'mag', [31, -10.6, 0]), TR = part(R, R, 'trigger', [24.2, -1.8, 0]), SW = part(R, R, 'safety', [18, 3, 0]);
   add(box(10, -1.7, 38.5, 3.3, 4.0, M.blue, { r: 0.5 }));                                                                                     // receiver

@@ -268,7 +268,7 @@ function compose(p, w, phase, time, s) {
   }
   // a rifle with a true-length stock (the AK) is held bladed: the chest turns to the right so that the left shoulder comes forward and the left
   // hand reaches the handguard; the neck turns the head back to the front (weaponrig.js puts the butt into the shoulder and keeps the gun's aim)
-  const blade = STOCK_TWIST * w.stock * w.long * w.hold;
+  const blade = STOCK_TWIST * w.stock * w.twist * w.long * w.hold;
   if (blade < -0.001) { p[B.Spine][1] += blade * 0.45; p[B.Chest][1] += blade * 0.55; p[B.Neck][1] -= blade * 0.55; p[B.Head][1] -= blade * 0.45; }
   // fists up: the guard, and the punches and kicks of a fight (melee.js)
   if (w.fight > 0.001) hips += fightPose(p, w.fight, s.cur, s.from, s.mix ?? 1, move);
@@ -289,7 +289,7 @@ function skeleton() {
   RIG.forEach(([, parent], i) => { if (parent >= 0) bones[parent].add(bones[i]); });
   return bones;
 }
-const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0 });
+const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0, twist: 1 });
 /** How far (radians, to the right) the chest turns to hold a rifle that has a true-length stock (s.stock). */
 export const STOCK_TWIST = -0.6;
 
@@ -321,7 +321,7 @@ export function createHuman(look = 'calvin', level = 1) {
       const ease = (key, target, rate) => { w[key] += (target - w[key]) * (1 - Math.exp(-rate * dt)); };
       ease('move', clamp01(v / 1.1), 10); ease('run', clamp01((v - 2.9) / 2.2), 8);
       ease('crouch', s.crouch || 0, 16); ease('air', s.air ? 1 : 0, 16);
-      ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18); ease('stock', s.stock && s.hold === 'long' ? 1 : 0, 12);
+      ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18); ease('stock', s.stock && s.hold === 'long' ? 1 : 0, 12); ease('twist', s.twist ?? 1, 12);
       ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7); ease('fight', s.fight ? 1 : 0, s.fight ? 14 : 6);
       // longer strides when running, so the feet keep pace with the ground
       this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);
