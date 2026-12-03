@@ -7,6 +7,7 @@ import { rng, pick } from './util.js';
 import { surfaceMaps, wearTexture } from './surfaces.js';
 import { crown, canopy, foliageMaterial, foliageTexture } from './foliage.js';
 import { wettable } from './atmosphere.js';
+import { PAINT_Y, buildStreets, buildPaint } from './roads.js';
 
 const PAL = {
   vieja: ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#c97b63', '#9fc5a8', '#f0e2c8', '#d98c8c', '#86b3c9', '#e3b16f', '#b5d1a0', '#f4b183', '#d7c3e0'],
@@ -335,20 +336,18 @@ function canvasTex(size, draw) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 const speckle = (g, n, s, a, lo, hi, sz = 2) => { for (let i = 0; i < n; i++) { const v = (lo + Math.random() * (hi - lo)) | 0; g.fillStyle = `rgba(${v},${v},${v},${a})`; g.fillRect(Math.random() * s, Math.random() * s, sz, sz); } };
-const asphaltTex = () => canvasTex(256, (g, s) => {
-  g.fillStyle = '#7a7770'; g.fillRect(0, 0, s, s); speckle(g, 7000, s, 0.35, 55, 160, 1.5);
-  for (let i = 0; i < 7; i++) { g.fillStyle = `rgba(35,33,30,${0.06 + Math.random() * 0.1})`; g.beginPath(); g.ellipse(Math.random() * s, Math.random() * s, 10 + Math.random() * 40, 6 + Math.random() * 25, Math.random() * 3, 0, 7); g.fill(); }
-  g.strokeStyle = 'rgba(25,23,20,.4)'; g.lineWidth = 1;
-  for (let i = 0; i < 6; i++) { g.beginPath(); let x = Math.random() * s, y = Math.random() * s; g.moveTo(x, y); for (let k = 0; k < 7; k++) { x += (Math.random() - 0.5) * 34; y += (Math.random() - 0.5) * 34; g.lineTo(x, y); } g.stroke(); }
-});
-const cobbleTex = () => canvasTex(256, (g, s) => {
-  g.fillStyle = '#4e4840'; g.fillRect(0, 0, s, s);
-  for (let row = 0; row < 16; row++) for (let col = -1; col < 9; col++) {
-    const x = col * 32 + (row % 2) * 16 + (Math.random() - 0.5) * 3, y = row * 16 + (Math.random() - 0.5) * 2, v = (125 + Math.random() * 45) | 0;
-    g.fillStyle = `rgb(${v},${v - 6},${v - 16})`; g.beginPath(); g.roundRect(x + 1.5, y + 1.5, 29, 13, 5); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(x + 4, y + 3, 20, 3);
-  }
-  speckle(g, 2000, s, 0.2, 60, 200, 1.5);
+/** A cast-iron manhole cover seen from above (fills the square: a CircleGeometry maps its disc onto it): rim, rings of raised studs, rust. */
+const manholeTex = () => canvasTex(256, (g, s) => {
+  const c = s / 2, ring = (r, w, col) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(c, c, r, 0, 7); g.stroke(); };
+  g.fillStyle = '#3a3733'; g.fillRect(0, 0, s, s);
+  g.fillStyle = '#4a4640'; g.beginPath(); g.arc(c, c, c - 10, 0, 7); g.fill();
+  ring(c - 6, 10, '#2a2825'); ring(c - 13, 3, '#5d5850');                                 // the frame and the cover's edge
+  for (let k = 1; k <= 4; k++) ring((c - 20) * k / 4.4, 5, '#56514a');                       // raised rings
+  for (let a = 0; a < 16; a++) { const t = (a / 16) * Math.PI * 2; g.strokeStyle = '#524d46'; g.lineWidth = 4; g.beginPath(); g.moveTo(c + Math.cos(t) * 18, c + Math.sin(t) * 18); g.lineTo(c + Math.cos(t) * (c - 22), c + Math.sin(t) * (c - 22)); g.stroke(); }
+  for (let i = 0; i < 260; i++) { const t = Math.random() * 7, r = 20 + Math.random() * (c - 44); g.fillStyle = 'rgba(115,108,98,.75)'; g.beginPath(); g.arc(c + Math.cos(t) * r, c + Math.sin(t) * r, 2.2, 0, 7); g.fill(); } // studs
+  g.fillStyle = '#2c2a27'; g.font = '700 22px Oswald, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('HABANA', c, c);
+  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(${120 + Math.random() * 40},${62 + Math.random() * 20},30,${0.12 + Math.random() * 0.16})`; g.beginPath(); g.ellipse(c + (Math.random() - 0.5) * s * 0.7, c + (Math.random() - 0.5) * s * 0.7, 6 + Math.random() * 22, 4 + Math.random() * 14, Math.random() * 3, 0, 7); g.fill(); } // rust
+  speckle(g, 1800, s, 0.18, 40, 140, 1.5);
 });
 const pavingTex = () => canvasTex(128, (g, s) => {
   g.fillStyle = '#fff'; g.fillRect(0, 0, s, s); speckle(g, 1400, s, 0.25, 175, 255);
@@ -526,7 +525,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const blocks = layout.blocks;
   const walls = Object.fromEntries(Object.keys(TEX).map((k) => [k, []]));
   const plain = [], paved = [], grass = [];
-  const inst = { tree: [], palm: [], flam: [], royal: [], lamp: [], tank: [], white: [], yellow: [], crate: [], column: [], gutter: [], patch: [], manhole: [], tlight: [],
+  const inst = { tree: [], palm: [], flam: [], royal: [], lamp: [], tank: [], crate: [], column: [], manhole: [], tlight: [],
     ao: [], cloth: [], pole: [], bench: [], rock: [] };
   const wires = [], extras = [];
   const buildings = [], labels = [], trees = [], signs = [];
@@ -644,11 +643,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       : [[bl.x0, bl.z0, bl.x1, bl.z0 + k], [bl.x0, bl.z1 - k, bl.x1, bl.z1], [bl.x0, bl.z0 + k, bl.x0 + k, bl.z1 - k], [bl.x1 - k, bl.z0 + k, bl.x1, bl.z1 - k]];
     for (const [a, b, c, d] of kerbs) plain.push(box(a, b, c, d, 0, 0.18, '#a29b8e'));
     paved.push(box(bl.x0 + (bl.kind === 'promenade' ? 0 : k), bl.z0 + (bl.kind === 'promenade' ? 0 : k), bl.x1 - (bl.kind === 'promenade' ? 0 : k), bl.z1 - k, 0, 0.15, pave, { uv: 'tile' }));
-    // gutters on the road side of each kerb
-    const gw = 0.5;
-    if (bl.kind !== 'promenade') { inst.gutter.push([(bl.x0 + bl.x1) / 2, bl.z0 - gw / 2, bl.x1 - bl.x0, gw], [bl.x0 - gw / 2, (bl.z0 + bl.z1) / 2, gw, bl.z1 - bl.z0], [bl.x1 + gw / 2, (bl.z0 + bl.z1) / 2, gw, bl.z1 - bl.z0]); }
-    inst.gutter.push([(bl.x0 + bl.x1) / 2, bl.z1 + gw / 2, bl.x1 - bl.x0, gw]);
-    const R = { x0: bl.x0 + SIDEWALK, z0: bl.z0 + SIDEWALK, x1: bl.x1 - SIDEWALK, z1: bl.z1 - SIDEWALK };
+    // (the gutters along the kerbs are in the asphalt's shader: roads.js)
+    const R ={ x0: bl.x0 + SIDEWALK, z0: bl.z0 + SIDEWALK, x1: bl.x1 - SIDEWALK, z1: bl.z1 - SIDEWALK };
     const cx = (bl.x0 + bl.x1) / 2, cz = (bl.z0 + bl.z1) / 2;
 
     if (bl.kind === 'promenade') {
@@ -907,7 +903,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     for (const [k, list] of Object.entries(inst)) for (const e of list.slice(snap.inst[k])) {
       const iz = k === 'tank' ? 2 : k === 'cloth' ? 2 : 1;
       const [x, z] = toWorld(b, e[0], e[iz]); e[0] = x; e[iz] = z;
-      if (k in rot) e[rot[k]] += b.a; else if (k === 'gutter') e[4] = b.a;
+      if (k in rot) e[rot[k]] += b.a;
     }
     for (const e of buildings.slice(snap.buildings)) {
       const poly = (e.poly || [[e.x0, e.z0], [e.x1, e.z0], [e.x1, e.z1], [e.x0, e.z1]]).map(([x, z]) => toWorld(b, x, z));
@@ -926,7 +922,6 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const horizEdge = (a, b) => Math.abs(N[a].z - N[b].z) < 0.5;
   const crossW = (id, horiz) => { let w = 0; for (const e of N[id].adj) if (horizEdge(id, e.to) !== horiz) w = Math.max(w, e.w); return w; };
   const lampAt = (x, z, toX, toZ) => { inst.lamp.push([x, z, Math.atan2(toX, toZ)]); collide(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 5, true); };
-  const inVieja = (x, z) => x > 79 && x < 290 && z > -231 && z < 52;
   const wire = (p, q, ya, yb, sag) => {
     const n = 8; let last = null;
     for (let i = 0; i <= n; i++) {
@@ -967,9 +962,20 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     meshIn(g, new THREE.PlaneGeometry(9, 3.6), new THREE.MeshStandardMaterial({ map: billboardTex(text, bg, fg) }), 0, 4.6, 0.0);
     collide(x - 3.3, z - 0.4, x + 3.3, z + 0.4, 2, true);
   };
-  // Roads: a ribbon of asphalt (cobbles in the old town) along every street of the plan and a disc at every junction,
-  // with markings, medians, lamps, trees and wires placed along each street whatever way it runs.
-  const ribbons = { asphalt: [], cobble: [] }, mouth = (id, other) => {
+  // Roads (roads.js): one asphalt surface over every street of the plan, trimmed at the junctions and filled in between, with paint,
+  // medians, lamps, trees and wires placed along each street whatever way it runs.
+  const paint = []; // [x, z, across, along, angle, colour]
+  // Zebra crossings only where a big avenue (14 m or more) meets another wide street: about a hundred junctions, not every corner.
+  const zebraAt = (n) => n.adj.length > 2 && n.adj.some((e) => e.w >= 14) && n.adj.filter((e) => e.w >= 11).length >= 2;
+  /** Is a zebra stripe at (x, z), on the street from node `id` towards `to`, clear of every other street at that junction? (At a slanted
+   *  junction the crossings of two streets would otherwise run into each other.) */
+  const zebraClear = (id, to, x, z) => N[id].adj.every((e) => {
+    if (e.to === to) return true;
+    const n = N[id], E = N[e.to], l = Math.hypot(E.x - n.x, E.z - n.z) || 1, ex = (E.x - n.x) / l, ez = (E.z - n.z) / l;
+    const t = (x - n.x) * ex + (z - n.z) * ez, d = t < 0 ? Math.hypot(x - n.x, z - n.z) : Math.abs((x - n.x) * ez - (z - n.z) * ex);
+    return d > e.w / 2 + 1.4;
+  });
+  const mouth = (id, other) => {
     // how far along this street the junction reaches: the crossing street's half width, more when it crosses at a slant
     const n = N[id], o = N[other], ox = o.x - n.x, oz = o.z - n.z, ol = Math.hypot(ox, oz) || 1; let m = 0;
     for (const e of n.adj) {
@@ -986,15 +992,14 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     const dx = (B.x - A.x) / len, dz = (B.z - A.z) / len, px = -dz, pz = dx, ang = Math.atan2(dx, dz);
     const s0 = Math.max(mouth(a, b), 2), s1 = len - Math.max(mouth(b, a), 2);
     const at = (s, o) => [A.x + dx * s + px * o, A.z + dz * s + pz * o];
-    const strip = (list, s, o, across, along) => { const [x, z] = at(s, o); list.push([x, z, across, along, ang]); };
-    (st.style === 'vieja' ? ribbons.cobble : ribbons.asphalt).push([A.x, A.z, B.x, B.z, w, len]);
-    // wear: patches and manholes on every street
-    for (let n = 0; n < 1 + ((r() * 2.5) | 0); n++) { const [x, z] = at(s0 + 2 + r() * Math.max(1, s1 - s0 - 4), (r() - 0.5) * (w - 2)); inst.patch.push([x, z, 1.2 + r() * 3, 0.8 + r() * 2.2, r() * 3, inVieja(x, z)]); }
-    if (r() < 0.6) { const [x, z] = at(s0 + 3 + r() * Math.max(1, s1 - s0 - 6), (r() < 0.5 ? -1 : 1) * w * 0.22); inst.manhole.push([x, z]); }
+    const WHITE = '#ebe5d2', YELLOW = '#d9b54a';
+    const strip = (color, s, o, across, along) => { const [x, z] = at(s, o); paint.push([x, z, across, along, ang, color]); };
+    // manholes on most streets (the asphalt's own shader does the patches, the gutters and the wheel paths)
+    if (r() < 0.6) { const [x, z] = at(s0 + 3 + r() * Math.max(1, s1 - s0 - 6), (r() < 0.5 ? -1 : 1) * w * 0.22); inst.manhole.push([x, z, r() * 6]); }
     if (w >= 11) {
       for (let o = -w / 2 + 0.9; o <= w / 2 - 0.9; o += 1.1) {
-        if (N[a].adj.length > 2) strip(inst.white, s0 + 1.8, o, 0.55, 2.6);
-        if (N[b].adj.length > 2) strip(inst.white, s1 - 1.8, o, 0.55, 2.6);
+        if (zebraAt(N[a]) && zebraClear(a, b, ...at(s0 + 1.8, o))) strip(WHITE, s0 + 1.8, o, 0.55, 2.6);
+        if (zebraAt(N[b]) && zebraClear(b, a, ...at(s1 - 1.8, o))) strip(WHITE, s1 - 1.8, o, 0.55, 2.6);
       }
       if (st.median) {
         const m0 = s0 + 4, m1 = s1 - 4;
@@ -1014,8 +1019,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
           for (let s = m0 + 7.5; s < m1 - 2; s += 18) { const [x, z] = at(s, 0.9); lampAt(x, z, px, pz); }
           for (let s = m0 + 12; s < m1 - 2; s += 18) { const [x, z] = at(s, -1.2); benchAt(x, z, px, pz, MEDIAN_H); }
         }
-      } else if (w >= 16) for (const o of [-0.18, 0.18]) strip(inst.yellow, (s0 + s1) / 2, o, 0.12, Math.max(0, s1 - s0 - 8));
-      else for (let s = s0 + 5; s < s1 - 5; s += 7) strip(inst.white, s + 1.5, 0, 0.15, 3);
+      } else if (w >= 16) { if (s1 - s0 > 9) for (const o of [-0.18, 0.18]) strip(YELLOW, (s0 + s1) / 2, o, 0.12, s1 - s0 - 8); }
+      else for (let s = s0 + 5; s < s1 - 5; s += 7) strip(WHITE, s + 1.5, 0, 0.15, 3);
       for (const side of [-1, 1]) {
         if (st.median || (st.malecon && (side < 0) === (dx > 0))) continue; // the sea side of the Malecón has no lamps
         const o = side * (w / 2 + 0.6);
@@ -1023,7 +1028,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         if (st.style === 'vedado') for (let s = s0 + 12; s < s1 - 4; s += 12) { if ((s - s0 - 6) % 24 < 3) continue; const [x, z] = at(s, side * (w / 2 + 1.1)); (r() < 0.25 ? inst.flam : inst.tree).push([x, z, 0.85 + r() * 0.4]); }
       }
     } else if (w >= 8) {
-      for (let s = s0 + 4; s < s1 - 4; s += 7) strip(inst.white, s + 1.5, 0, 0.12, 2);
+      for (let s = s0 + 4; s < s1 - 4; s += 7) strip(WHITE, s + 1.5, 0, 0.12, 2);
     }
     // wooden utility poles and sagging overhead wires along the narrow streets
     const mxE = (A.x + B.x) / 2, mzE = (A.z + B.z) / 2;
@@ -1063,36 +1068,10 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       const x = n.x + s * (d1[0] * (e2.w / 2 + 0.8) / bs + d2[0] * (e1.w / 2 + 0.8) / bs), z = n.z + s * (d1[1] * (e2.w / 2 + 0.8) / bs + d2[1] * (e1.w / 2 + 0.8) / bs);
       inst.tlight.push([x, z, Math.atan2(n.x - x, n.z - z)]); collide(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 4, true);
     }
-  }  {
-    // the ribbons themselves
-    const asphalt = asphaltTex(), cobble = cobbleTex();
-    // relief and shine (surfaces.js): rough: [the highest points, the lowest]. Asphalt: grit and sunken cracks; cobbles: rounded stones with polished tops, rough joints
-    const RELIEF = new Map([[asphalt, { normal: 3, soften: 1, rough: [0.93, 0.78] }], [cobble, { normal: 7, soften: 2, rough: [0.55, 1] }]]);
-    const make = (list, map, discs) => {
-      const pos = [], uv = [], idx = [];
-      list.forEach(([x0, z0, x1, z1, w, len], i) => {
-        const dx = (x1 - x0) / len, dz = (z1 - z0) / len, nx = (-dz * w) / 2, nz = (dx * w) / 2, e = 0.4;
-        const ax = x0 - dx * e, az = z0 - dz * e, bx = x1 + dx * e, bz = z1 + dz * e, v = (len + 2 * e) / 8, u = w / 8;
-        pos.push(ax - nx, 0.018, az - nz, ax + nx, 0.018, az + nz, bx + nx, 0.018, bz + nz, bx - nx, 0.018, bz - nz);
-        uv.push(0, 0, u, 0, u, v, 0, v); idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
-      });
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-      const { normalMap, roughnessMap } = surfaceMaps(map, RELIEF.get(map));
-      const m = new THREE.Mesh(mergeGeometries([g, ...discs]), wettable(new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 1));
-      m.receiveShadow = true; scene.add(m);
-    };
-    const discs = { asphalt: [], cobble: [] };
-    for (const n of N) {
-      if (n.adj.length < 2 || n.rural) continue;
-      const old = n.adj.every((e) => (graph.street(n.id, e.to) || {}).style === 'vieja'), R = Math.max(...n.adj.map((e) => e.w)) / 2 + 0.3;
-      const d = new THREE.CircleGeometry(R, 20); d.rotateX(-Math.PI / 2); d.translate(n.x, 0.0185, n.z);
-      const uvs = d.attributes.uv, p = d.attributes.position; for (let i = 0; i < uvs.count; i++) uvs.setXY(i, (p.getX(i) - n.x) / 8, (p.getZ(i) - n.z) / 8);
-      (old ? discs.cobble : discs.asphalt).push(d);
-    }
-    if (ribbons.asphalt.length) make(ribbons.asphalt, asphalt, discs.asphalt);
-    if (ribbons.cobble.length) make(ribbons.cobble, cobble, discs.cobble);
   }
+  // the asphalt itself (one surface, nothing drawn twice) and the paint on it
+  buildStreets(scene, graph);
+  buildPaint(scene, paint);
 
   // -------------------------------------------------- the shore: sea wall along the coast, piers, the ferry, ships
   /** A box laid from (ax, az) to (bx, bz), `inset` metres towards the land (the right-hand side of the walk). */
@@ -1172,14 +1151,10 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   };
   const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  // (road paint and patches get wet with the street they lie on, without puddles of their own)
-  const decal = (c, f = -2, o = {}) => wettable(std(c, { polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f, roughness: 0.95, ...o }), 0);
-  instanced(flat, decal('#4e4b45', -1), inst.gutter.map(([x, z, sx, sz, ry]) => M4(x, 0.012, z, sx, 1, sz, ry)), false);
-  const patches = instanced(flat, decal('#ffffff', -1.5), inst.patch.map(([x, z, sx, sz, ry]) => M4(x, 0.014, z, sx, 1, sz, ry)), false);
-  if (patches) { const c = new THREE.Color(); inst.patch.forEach((p, i) => patches.setColorAt(i, c.set(p[5] ? '#6a655c' : '#57544e'))); }
-  instanced(new THREE.CircleGeometry(0.45, 14).rotateX(-Math.PI / 2), decal('#34322e', -3, { metalness: 0.6, roughness: 0.5 }), inst.manhole.map(([x, z]) => M4(x, 0.016, z)), false);
-  instanced(flat, decal('#ebe5d2'), inst.white.map(([x, z, sx, sz, ry]) => M4(x, 0.025, z, sx, 1, sz, ry)), false);
-  instanced(flat, decal('#d9b54a'), inst.yellow.map(([x, z, sx, sz, ry]) => M4(x, 0.025, z, sx, 1, sz, ry)), false);
+  // manhole covers: cast iron set into the asphalt (they get wet with the street, without puddles of their own)
+  const iron = manholeTex();
+  instanced(new THREE.CircleGeometry(0.42, 24).rotateX(-Math.PI / 2), wettable(std('#ffffff', { map: iron, normalMap: surfaceMaps(iron, { normal: 4, soften: 1 }).normalMap, metalness: 0.55, roughness: 0.55,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 0), inst.manhole.map(([x, z, ry]) => M4(x, PAINT_Y + 0.001, z, 1, 1, 1, ry)), false);
   // contact shadows: pavement strips along walls, blobs under trees
   const blobMat = (map, opacity) => new THREE.MeshBasicMaterial({ color: '#000000', alphaMap: map, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   instanced(flat, blobMat(gradTex(false), 0.42), inst.ao.map(([x, z, sx, sz, ry]) => M4(x, 0.158, z, sx, 1, sz, ry)), false);

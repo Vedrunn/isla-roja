@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ground } from './ground.js';
 import { SCALE, OX, OZ, GW, GH, SEA, HM, EMAX, K, FLAT, ROADS, REGIONS } from './islandData.js';
 import { Sea } from './water.js';
-import { wettable } from './atmosphere.js';
+import { asphaltMaterial, highwayGeometry, buildPaintStrips } from './roads.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -128,14 +128,83 @@ function noiseTex(size, seed) {
   g.putImageData(im, 0, 0);
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-function roadTexture(divided) {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#4f4c47'; g.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 900; i++) { const v = 60 + Math.random() * 60; g.fillStyle = `rgba(${v},${v - 3},${v - 8},.35)`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
-  g.fillStyle = '#e9e3d0'; g.fillRect(4, 0, 3, 128); g.fillRect(121, 0, 3, 128);                       // edge lines
-  if (divided) { g.fillStyle = '#d9b54a'; g.fillRect(61, 0, 2, 128); g.fillRect(65, 0, 2, 128); }     // double yellow
-  else { g.fillStyle = '#e9e3d0'; for (let y = 0; y < 128; y += 64) g.fillRect(62, y, 3, 32); }       // dashed centre
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+// ---------------------------------------------------------------- highways: junctions, wear and paint
+/**
+ * busy(road, i): does point i of a highway lie on a town's street or across another highway? Tested against the street graph as it is
+ * before the highways join it (Havana and the towns) and every other highway's centre line, through a 40 m grid.
+ */
+function junctionTest(roads, graph) {
+  const C = 40, cells = new Map(), key = (cx, cz) => cx * 65536 + cz;
+  const put = (s, margin) => {
+    for (let cx = Math.floor((Math.min(s.ax, s.bx) - margin) / C); cx <= Math.floor((Math.max(s.ax, s.bx) + margin) / C); cx++)
+      for (let cz = Math.floor((Math.min(s.az, s.bz) - margin) / C); cz <= Math.floor((Math.max(s.az, s.bz) + margin) / C); cz++) {
+        const k = key(cx, cz); let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(s);
+      }
+  };
+  const N = graph.nodes;
+  for (const [a, b] of graph.edges) {
+    const A = N[a], B = N[b]; if (A.rural || B.rural) continue;
+    const hw = graph.width(a, b) / 2; put({ ax: A.x, az: A.z, bx: B.x, bz: B.z, hw, road: null }, hw + 11);
+  }
+  for (const r of roads) for (let i = 0; i < r.pts.length - 1; i++) put({ ax: r.pts[i][0], az: r.pts[i][1], bx: r.pts[i + 1][0], bz: r.pts[i + 1][1], hw: r.w / 2, road: r }, r.w / 2 + 11);
+  return (r, i) => {
+    const [x, z] = r.pts[i], list = cells.get(key(Math.floor(x / C), Math.floor(z / C))); if (!list) return false;
+    for (const s of list) {
+      if (s.road === r) continue;
+      const ex = s.bx - s.ax, ez = s.bz - s.az, t = Math.max(0, Math.min(1, ((x - s.ax) * ex + (z - s.az) * ez) / (ex * ex + ez * ez || 1)));
+      if (Math.hypot(s.ax + ex * t - x, s.az + ez * t - z) < s.hw + r.w / 2 + 1) return true;
+    }
+    return false;
+  };
+}
+
+/** Lane wear along a highway: 1 on the open road, 0 at a junction, eased in over 9 m either side of it. */
+function laneWear(P, busy) {
+  const n = P.length, d = new Float32Array(n).fill(1e9), step = (i, j) => Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]);
+  for (let i = 0; i < n; i++) if (busy(i)) d[i] = 0;
+  for (let i = 1; i < n; i++) d[i] = Math.min(d[i], d[i - 1] + step(i, i - 1));
+  for (let i = n - 2; i >= 0; i--) d[i] = Math.min(d[i], d[i + 1] + step(i, i + 1));
+  return Array.from(d, (v) => Math.min(1, v / 9));
+}
+
+/**
+ * A highway's paint, as strips for roads.js: white edge lines, and down the middle a dashed white line (3 m on, 6 m off) or, on the
+ * divided highways, a double yellow one. Only on the open road (where the lane wear is full), each point lying on the ribbon's surface.
+ */
+function highwayPaint(P, hw, yAt, k, divided) {
+  const n = P.length, acc = [0], NX = [], NZ = [], YL = [], YR = [], out = [];
+  for (let i = 0; i < n; i++) {
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    NX.push(-dz / l); NZ.push(dx / l);
+    if (i) acc.push(acc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    YL.push(yAt(P[i][0] + NX[i] * hw, P[i][1] + NZ[i] * hw)); YR.push(yAt(P[i][0] - NX[i] * hw, P[i][1] - NZ[i] * hw)); // the ribbon's two edges
+  }
+  // a point `lat` metres left of the centre line, between points i and i + 1 (t 0..1), on the straight line from edge to edge
+  const at = (i, t, lat) => {
+    const j = Math.min(n - 1, i + 1), f = (A) => A[i] + (A[j] - A[i]) * t, nx = f(NX), nz = f(NZ), nl = Math.hypot(nx, nz) || 1;
+    const x = P[i][0] + (P[j][0] - P[i][0]) * t, z = P[i][1] + (P[j][1] - P[i][1]) * t, yl = f(YL), yr = f(YR);
+    return [x + (nx / nl) * lat, yr + (yl - yr) * (lat + hw) / (2 * hw) + 0.008, z + (nz / nl) * lat];
+  };
+  const atS = (s, lat, i0) => { let i = i0; while (i < n - 2 && acc[i + 1] < s) i++; const L = acc[i + 1] - acc[i] || 1; return at(i, Math.max(0, Math.min(1, (s - acc[i]) / L)), lat); };
+  const WHITE = '#ebe5d2', YELLOW = '#d9b54a', PIECE = 40; // points per strip (so the camera can skip the far ones)
+  for (let i0 = 0; i0 < n; ) {
+    if (k[i0] < 0.999) { i0++; continue; }
+    let i1 = i0; while (i1 + 1 < n && k[i1 + 1] >= 0.999) i1++;
+    if (i1 > i0) {
+      for (let a = i0; a < i1; a += PIECE) {
+        const b = Math.min(i1, a + PIECE), solid = (lat, width, color) => { const pts = []; for (let i = a; i <= b; i++) pts.push(at(i, 0, lat)); out.push({ pts, width, color }); };
+        solid(hw - 0.35, 0.14, WHITE); solid(-(hw - 0.35), 0.14, WHITE);
+        if (divided) { solid(0.13, 0.1, YELLOW); solid(-0.13, 0.1, YELLOW); }
+      }
+      if (!divided) for (let s = Math.ceil(acc[i0] / 9) * 9; s < acc[i1] - 0.5; s += 9) {
+        const e = Math.min(s + 3, acc[i1]); let i = i0; while (i < i1 && acc[i + 1] <= s) i++;
+        const pts = [atS(s, 0, i)]; for (let j = i + 1; j <= i1 && acc[j] < e; j++) pts.push(at(j, 0, 0)); pts.push(atS(e, 0, i));
+        out.push({ pts, width: 0.13, color: WHITE });
+      }
+    }
+    i0 = i1 + 1;
+  }
+  return out;
 }
 
 function buildIsland(isl, scene, grid, graph, city) {
@@ -243,10 +312,18 @@ function buildIsland(isl, scene, grid, graph, city) {
   const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a3a78' }));
   deep.position.y = -72; scene.add(deep);
 
-  // ---- roads: ribbons that follow the carved land, and the road graph the traffic drives on
-  const flat = (w) => w >= 14;
-  const mats = { div: wettable(new THREE.MeshStandardMaterial({ map: roadTexture(true), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.7),
-    single: wettable(new THREE.MeshStandardMaterial({ map: roadTexture(false), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.7) };
+  // ---- roads: ribbons of the streets' asphalt (roads.js) that follow the carved land, their paint, and the road graph the traffic drives on
+  // Where a highway runs into a town's streets or across another highway it is plain asphalt: no lane wear, no lines over the junction.
+  const busy = junctionTest(isl.roads, graph);
+  const strips = [];
+  for (const r of isl.roads) {
+    const hw = r.w / 2, P = r.pts, yAt = (x, z) => (r.deck ? 0 : hAt(x, z)) + 0.07;
+    const k = laneWear(P, (i) => busy(r, i));
+    const g = highwayGeometry(P, hw, yAt, (i) => k[i]);
+    if (g) { const m = new THREE.Mesh(g, asphaltMaterial()); m.receiveShadow = true; m.name = 'highway'; scene.add(m); }
+    strips.push(...highwayPaint(P, hw, yAt, k, r.w >= 14));
+  }
+  buildPaintStrips(scene, strips);
   const links = (a, b) => { const ax = a[0], az = a[1]; return Math.hypot(b[0] - ax, b[1] - az); };
   const addNode = (x, z) => {
     for (const n of graph.nodes) if (Math.abs(n.x - x) < 2.5 && Math.abs(n.z - z) < 2.5) return n;
@@ -264,16 +341,7 @@ function buildIsland(isl, scene, grid, graph, city) {
     return best;
   };
   for (const r of isl.roads) {
-    const w = r.w, hw = w / 2, P = r.pts, pos = [], uv = [], idx = [], st = { style: 'road', name: r.name, w, owner: 'island' };
-    let acc = 0;
-    for (let i = 0; i < P.length; i++) {
-      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
-      if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
-      for (const s of [-1, 1]) { const x = P[i][0] + nx * hw * s, z = P[i][1] + nz * hw * s, y = (r.deck ? 0 : hAt(x, z)) + 0.07; pos.push(x, y, z); uv.push(s < 0 ? 0 : 1, acc / 9); }
-      if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); }
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, flat(w) ? mats.div : mats.single); m.receiveShadow = true; scene.add(m);
+    const w = r.w, P = r.pts, st = { style: 'road', name: r.name, w, owner: 'island' };
     // graph: a node about every 70 m, the ends tied to Havana's streets where they meet them
     let prev = null, last = 0;
     P.forEach((p, i) => {
