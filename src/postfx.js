@@ -31,7 +31,12 @@ class ScenePass extends Pass {
     this.depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: this.depth, samples: 0 });
     this.target.texture.name = 'Scene.hdr';
-    this.copy = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+    // The copy also cleans the picture: some pixels (a very smooth surface in full sun, measured on the live map) come out of the scene as
+    // infinity or NaN, past the half float's largest number (65504), and the bloom blurred them into huge black blocks that flickered with
+    // every movement of the camera. Anything above 64 (far brighter than any lamp, and the bloom caps at 8) is brought down to it; NaN becomes mid-bright.
+    const clean = CopyShader.fragmentShader.replace('gl_FragColor = opacity * texel;',
+      'if ( any( isnan( texel.rgb ) ) ) texel.rgb = vec3( 1.0 );\n\t\t\ttexel.rgb = clamp( texel.rgb, vec3( 0.0 ), vec3( 64.0 ) );\n\t\t\tgl_FragColor = opacity * texel;');
+    this.copy = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, fragmentShader: clean, uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
   }
   /** MSAA samples (0 = off). Changing them rebuilds the target. */
   setSamples(n) { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose(); } }
