@@ -7,7 +7,8 @@ import { rng, pick } from './util.js';
 import { surfaceMaps, wearTexture } from './surfaces.js';
 import { plantTrees, startLeaves, updateTrees } from './foliage.js';
 import { wettable } from './atmosphere.js';
-import { PAINT_Y, buildStreets, buildPaint } from './roads.js';
+import { PAINT_Y, buildStreets, buildPaint, buildFills } from './roads.js';
+import { WALK_Y, KERB_W, paveLook, sidewalkSlab, promenadeSlab, paveBox, sidewalkMaterial, kerbMaterial } from './sidewalks.js';
 
 const PAL = {
   vieja: ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#c97b63', '#9fc5a8', '#f0e2c8', '#d98c8c', '#86b3c9', '#e3b16f', '#b5d1a0', '#f4b183', '#d7c3e0'],
@@ -17,7 +18,6 @@ const PAL = {
   puerto: ['#8a8d88', '#7a6a5a', '#9c8f7a', '#6f7a7d', '#8f7d66'],
 };
 export const MAP_TINT = { vieja: '#dfa48c', habana: '#d9b48c', vedado: '#c3c9a0', centro: '#cdb08f', puerto: '#aaa397' };
-const PAVING = { vieja: '#d9c6a3', habana: '#d2c2a2', vedado: '#cfc9b8', centro: '#c9b99a', puerto: '#9d978c', plaza: '#e0d3b2', promenade: '#ddd2b6' };
 const FLOOR_H = { vieja: 4.3, habana: 3.9, centro: 3.7, vedado: 3.3, puerto: 5 };
 const UPPER = { vieja: ['green', 'blue', 'wood', 'green'], habana: ['green', 'blue', 'wood', 'deco'], centro: ['deco', 'wood', 'blue'], vedado: ['deco', 'modern', 'modern'], puerto: ['warehouse'] };
 const GROUND = { vieja: ['shopArch', 'shopArch', 'shopAwning'], habana: ['shopArch', 'shopAwning'], centro: ['shopAwning', 'shopArch'], vedado: ['lobby'], puerto: ['warehouse'] };
@@ -525,6 +525,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const blocks = layout.blocks;
   const walls = Object.fromEntries(Object.keys(TEX).map((k) => [k, []]));
   const plain = [], paved = [], grass = [];
+  const walk = [], kerb = [], fills = []; // sidewalks: sett paving, granite kerbs, asphalt in the corners their curves leave (sidewalks.js)
+  let blockRadii = null;              // the corner radii of the block just built (for the sidewalk grid)
   const inst = { tree: [], palm: [], flam: [], royal: [], lamp: [], tank: [], crate: [], column: [], manhole: [], tlight: [],
     ao: [], cloth: [], pole: [], bench: [], rock: [] };
   const wires = [], extras = [];
@@ -634,15 +636,41 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   };
   const benchAt = (x, z, fx, fz, y = 0.16) => inst.bench.push([x, z, Math.atan2(-fx, -fz), y]);
 
+  // which spots lie on a street (a 30 m grid of the street plan): a sidewalk corner is rounded only where it meets two streets
+  const streetGrid = new Map(), SG = 30, sgKey = (cx, cz) => cx * 65536 + cz;
+  for (const [a, b] of graph.edges) {
+    const A = graph.nodes[a], B = graph.nodes[b], hw = graph.width(a, b) / 2, s = { ax: A.x, az: A.z, bx: B.x, bz: B.z, hw };
+    for (let cx = Math.floor((Math.min(A.x, B.x) - hw - 2) / SG); cx <= Math.floor((Math.max(A.x, B.x) + hw + 2) / SG); cx++)
+      for (let cz = Math.floor((Math.min(A.z, B.z) - hw - 2) / SG); cz <= Math.floor((Math.max(A.z, B.z) + hw + 2) / SG); cz++) {
+        const k = sgKey(cx, cz); let l = streetGrid.get(k); if (!l) streetGrid.set(k, (l = [])); l.push(s);
+      }
+  }
+  const onStreet = (x, z) => (streetGrid.get(sgKey(Math.floor(x / SG), Math.floor(z / SG))) || []).some((s) => {
+    const ex = s.bx - s.ax, ez = s.bz - s.az, t = Math.max(0, Math.min(1, ((x - s.ax) * ex + (z - s.az) * ez) / (ex * ex + ez * ez || 1)));
+    return Math.hypot(s.ax + ex * t - x, s.az + ez * t - z) < s.hw + 0.2;
+  });
+
   // -------------------------------------------------- blocks
   const buildBlock = (bl) => {
     const open = bl.kind === 'plaza' || bl.kind === 'monument';
-    const pave = open ? PAVING.plaza : PAVING[bl.style] || PAVING.vedado;
-    const k = 0.35;
-    const kerbs = bl.kind === 'promenade' ? [[bl.x0, bl.z1 - k, bl.x1, bl.z1]]
-      : [[bl.x0, bl.z0, bl.x1, bl.z0 + k], [bl.x0, bl.z1 - k, bl.x1, bl.z1], [bl.x0, bl.z0 + k, bl.x0 + k, bl.z1 - k], [bl.x1 - k, bl.z0 + k, bl.x1, bl.z1 - k]];
-    for (const [a, b, c, d] of kerbs) plain.push(box(a, b, c, d, 0, 0.18, '#a29b8e'));
-    paved.push(box(bl.x0 + (bl.kind === 'promenade' ? 0 : k), bl.z0 + (bl.kind === 'promenade' ? 0 : k), bl.x1 - (bl.kind === 'promenade' ? 0 : k), bl.z1 - k, 0, 0.15, pave, { uv: 'tile' }));
+    // the sidewalk (sidewalks.js): setts in tar inside a granite kerb whose corners curve round onto the next street; every block its own
+    // stone, contrast, sett size, laying angle and wear
+    const look = paveLook(bl.cx, bl.cz, bl.a, open ? 'plaza' : bl.style);
+    if (bl.kind === 'promenade') {
+      walk.push(paveBox(bl.x0, bl.z0, bl.x1, bl.z1 - KERB_W, -0.03, WALK_Y, look, bl.cx, bl.cz));
+      const s = promenadeSlab(bl.x0, bl.z0, bl.x1, bl.z1, look, bl.cx, bl.cz); kerb.push(s.kerb);
+      blockRadii = null;
+    } else {
+      // a corner is rounded where both its sides face a street (elsewhere it stays square, just eased)
+      const rMax = Math.min(SIDEWALK - 0.15, (bl.x1 - bl.x0) * 0.45, (bl.z1 - bl.z0) * 0.45);
+      const radii = [[bl.x0, bl.z0, -1, -1], [bl.x1, bl.z0, 1, -1], [bl.x1, bl.z1, 1, 1], [bl.x0, bl.z1, -1, 1]].map(([x, z, sx, sz]) =>
+        (onStreet(...toWorld(bl, x + sx * 0.9, z - sz * 1.6)) && onStreet(...toWorld(bl, x - sx * 1.6, z + sz * 0.9)) ? Math.max(0.4, Math.min(look.radius, rMax)) : 0.4));
+      const s = sidewalkSlab(bl.x0, bl.z0, bl.x1, bl.z1, radii, look, bl.cx, bl.cz);
+      walk.push(s.walk); kerb.push(s.kerb);
+      const along = bl.x1 - bl.x0 >= bl.z1 - bl.z0 ? [bl.c, -bl.s] : [bl.s, bl.c]; // the longer side's street, for the asphalt's grain
+      for (const pts of s.corners) fills.push({ pts: pts.map(([x, z]) => toWorld(bl, x, z)), dir: along });
+      blockRadii = radii;
+    }
     // (the gutters along the kerbs are in the asphalt's shader: roads.js)
     const R ={ x0: bl.x0 + SIDEWALK, z0: bl.z0 + SIDEWALK, x1: bl.x1 - SIDEWALK, z1: bl.z1 - SIDEWALK };
     const cx = (bl.x0 + bl.x1) / 2, cz = (bl.z0 + bl.z1) / 2;
@@ -654,8 +682,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     }
     if (bl.kind === 'park') {
       grass.push(box(R.x0 - 1, R.z0 - 1, R.x1 + 1, R.z1 + 1, 0.15, 0.2, '#ffffff', { uv: 'tile', tile: 6 }));
-      paved.push(box(cx - 1.2, R.z0 - 1, cx + 1.2, R.z1 + 1, 0.15, 0.22, pave, { uv: 'tile' }));
-      paved.push(box(R.x0 - 1, cz - 1.2, R.x1 + 1, cz + 1.2, 0.15, 0.22, pave, { uv: 'tile' }));
+      walk.push(paveBox(cx - 1.2, R.z0 - 1, cx + 1.2, R.z1 + 1, 0.15, 0.22, look, bl.cx, bl.cz)); // paths of setts across the park
+      walk.push(paveBox(R.x0 - 1, cz - 1.2, R.x1 + 1, cz + 1.2, 0.15, 0.22, look, bl.cx, bl.cz));
       solid(cx - 1.4, cz - 1.4, cx + 1.4, cz + 1.4, 0, 1.8, '#d8d0bd'); solid(cx - 0.4, cz - 0.4, cx + 0.4, cz + 0.4, 1.8, 3.6, '#6f6a5e');
       const armas = bl.id === 'vieja:6,1';
       if (armas) for (let t = 0; t <= 1; t += 0.25) for (const [x, z] of [[R.x0 + (R.x1 - R.x0) * t, R.z0 - 0.5], [R.x0 + (R.x1 - R.x0) * t, R.z1 + 0.5], [R.x0 - 0.5, R.z0 + (R.z1 - R.z0) * t], [R.x1 + 0.5, R.z0 + (R.z1 - R.z0) * t]]) if (t > 0 && t < 1 || x === R.x0 - 0.5) inst.royal.push([x, z, 0.9]);
@@ -893,11 +921,13 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const rot = { lamp: 2, ao: 4, bench: 2, cloth: 3 }; // instance records whose angle is at this index
   for (const b of blocks) {
     F = b;
-    const snap = { plain: plain.length, paved: paved.length, grass: grass.length, walls: lens(walls), inst: lens(inst), buildings: buildings.length, labels: labels.length, signs: signs.length, extras: extras.length, scene: scene.children.length };
+    const snap = { walk: walk.length, kerb: kerb.length, plain: plain.length, paved: paved.length, grass: grass.length, walls: lens(walls), inst: lens(inst), buildings: buildings.length, labels: labels.length, signs: signs.length, extras: extras.length, scene: scene.children.length };
     buildBlock({ ...b, x0: -b.hw, x1: b.hw, z0: -b.hd, z1: b.hd });
     MATRIX.makeRotationY(b.a).setPosition(b.cx, 0, b.cz);
     for (const g of plain.slice(snap.plain)) g.applyMatrix4(MATRIX);
     for (const g of paved.slice(snap.paved)) g.applyMatrix4(MATRIX);
+    for (const g of walk.slice(snap.walk)) g.applyMatrix4(MATRIX);
+    for (const g of kerb.slice(snap.kerb)) g.applyMatrix4(MATRIX);
     for (const g of grass.slice(snap.grass)) g.applyMatrix4(MATRIX);
     for (const [k, list] of Object.entries(walls)) for (const g of list.slice(snap.walls[k])) g.applyMatrix4(MATRIX);
     for (const [k, list] of Object.entries(inst)) for (const e of list.slice(snap.inst[k])) {
@@ -913,7 +943,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     for (const e of signs.slice(snap.signs)) { const [x, z] = toWorld(b, e.x, e.z); e.x = x; e.z = z; e.a = b.a; }
     for (const o of extras.slice(snap.extras)) o.applyMatrix4(MATRIX);
     for (const o of scene.children.slice(snap.scene)) o.applyMatrix4(MATRIX);
-    if (b.style !== 'puerto') sidewalks.add({ cx: b.cx, cz: b.cz, hx: b.hw, hz: b.hd, a: b.a, h: 0 });
+    if (b.style !== 'puerto') sidewalks.add({ cx: b.cx, cz: b.cz, hx: b.hw, hz: b.hd, a: b.a, h: 0, rc: blockRadii }); // (rc: its rounded corners)
   }
   F = null;
 
@@ -1141,6 +1171,9 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   add(plain, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   const paving = pavingTex(), slabs = surfaceMaps(paving, { normal: 3, soften: 1, rough: [0.8, 1] }); // pavement slabs: sunken joints
   add(paved, wettable(new THREE.MeshStandardMaterial({ map: paving, normalMap: slabs.normalMap, roughnessMap: slabs.roughnessMap, vertexColors: true, roughness: 1 }), 0.35), false);
+  add(walk.filter(Boolean), sidewalkMaterial(), false); // the sett paving of every sidewalk, plaza and park path
+  add(kerb.filter(Boolean), kerbMaterial(), false);    // the granite kerbs
+  buildFills(scene, fills);             // asphalt in the street corners the kerbs' curves leave free
   add(grass, new THREE.MeshStandardMaterial({ map: grassTex(), vertexColors: true, roughness: 1 }), false);
 
   // -------------------------------------------------- instanced details

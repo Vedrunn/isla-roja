@@ -311,6 +311,22 @@ export function buildStreets(scene, graph, { skip = (n) => n.rural } = {}) {
   return addCells(scene, cells, asphaltMaterial(), 'streets');
 }
 
+/**
+ * Asphalt over the corners a kerb's curve leaves free (sidewalks.js): each `poly` is [corner, arc points...] in the world, fanned from the
+ * corner, with `dir` [dx, dz] the street it lies along. A hair over the streets and drawn with a polygon offset, so where a corner meets a
+ * junction's polygon the two never fight.
+ */
+export function buildFills(scene, polys) {
+  const cells = new Map();
+  for (const { pts, dir } of polys) {
+    const k = cellKey(pts[0][0], pts[0][1]); let b = cells.get(k); if (!b) cells.set(k, (b = new Builder()));
+    const d = dir2(dir[0], dir[1]), ids = pts.map(([x, z]) => b.vert(x, ROAD_Y + 0.001, z, 0, 1, 0, d));
+    for (let i = 1; i < ids.length - 1; i++) b.tri(ids[0], ids[i], ids[i + 1]);
+  }
+  materials.fill ||= Object.assign(make(false), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  return addCells(scene, cells, materials.fill, 'street corners');
+}
+
 // ---------------------------------------------------------------- paint
 /**
  * Road paint from a list of flat quads [x, z, across, along, angle, colour] (angle: the direction "along" points, atan2(dx, dz)),
@@ -321,7 +337,7 @@ export function buildPaint(scene, quads, y = () => PAINT_Y) {
   for (const [x, z, across, along, ang, color] of quads) {
     const k = cellKey(x, z); let c = cells.get(k); if (!c) cells.set(k, (c = { pos: [], col: [], uv: [], dir: [], idx: [] }));
     const dx = Math.sin(ang), dz = Math.cos(ang), px = dz, pz = -dx, ha = across / 2, hl = along / 2, base = c.pos.length / 3, d = dir2(dx, dz);
-    C.set(color).convertSRGBToLinear();
+    C.set(color); // (set() already gives the linear colour)
     for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
       const qx = x + px * (u - 0.5) * 2 * ha + dx * (v - 0.5) * 2 * hl, qz = z + pz * (u - 0.5) * 2 * ha + dz * (v - 0.5) * 2 * hl;
       c.pos.push(qx, y(qx, qz), qz); c.col.push(C.r, C.g, C.b); c.uv.push(u, v * along); c.dir.push(d[0], d[1]);
@@ -339,7 +355,7 @@ export function buildPaintStrips(scene, strips) {
   for (const { pts, width, color } of strips) {
     if (pts.length < 2) continue;
     const mid = pts[pts.length >> 1], k = cellKey(mid[0], mid[2]); let c = cells.get(k); if (!c) cells.set(k, (c = { pos: [], col: [], uv: [], dir: [], idx: [] }));
-    C.set(color).convertSRGBToLinear();
+    C.set(color); // (set() already gives the linear colour)
     const base = c.pos.length / 3; let acc = 0;
     pts.forEach((p, i) => {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, nx = -(b[2] - a[2]) / l, nz = (b[0] - a[0]) / l;

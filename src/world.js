@@ -256,7 +256,12 @@ export class Grid {
     const a = this.cells.get(this._k(Math.floor(x / this.cell), Math.floor(z / this.cell)));
     if (a) for (const b of a) {
       const dx = x - b.cx, dz = z - b.cz, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
-      if (Math.abs(lx) <= b.hx && Math.abs(lz) <= b.hz) return b;
+      if (Math.abs(lx) > b.hx || Math.abs(lz) > b.hz) continue;
+      if (b.rc) { // rounded corners (a sidewalk's kerb curving round onto the next street): outside the curve is the road
+        const r = b.rc[lz < 0 ? (lx < 0 ? 0 : 1) : (lx < 0 ? 3 : 2)], ex = Math.abs(lx) - (b.hx - r), ez = Math.abs(lz) - (b.hz - r);
+        if (ex > 0 && ez > 0 && ex * ex + ez * ez > r * r) continue;
+      }
+      return b;
     }
     return null;
   }
