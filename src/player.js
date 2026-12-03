@@ -44,7 +44,7 @@ export class Player {
     const fwd = (input.any('KeyW', 'ArrowUp') ? 1 : 0) - (input.any('KeyS', 'ArrowDown') ? 1 : 0);
     let moving = side !== 0 || fwd !== 0;
     let dir = rig.yaw + Math.atan2(side, fwd); // keys move relative to the camera; only the mouse turns it
-    let run = input.down('ShiftLeft') || input.down('ShiftRight');
+    let run = input.down('ShiftLeft') || input.down('ShiftRight'), easeIn = 1;
     if (aw) {
       aw.t += dt;
       let [tx, tz] = aw.path[aw.i], d = Math.hypot(tx - this.x, tz - this.z), wait = false;
@@ -56,7 +56,11 @@ export class Player {
         } else { aw.i++; [tx, tz] = aw.path[aw.i]; d = Math.hypot(tx - this.x, tz - this.z); }
       }
       if (aw.t > aw.max) { this.walk = null; this.speed = 0; aw.fail(); return; } // stuck behind something: give up
-      moving = !wait; dir = Math.atan2(tx - this.x, tz - this.z); run = d > 6;
+      moving = !wait; dir = Math.atan2(tx - this.x, tz - this.z);
+      let rest = d; for (let k = aw.i + 1; k < aw.path.length; k++) rest += Math.hypot(aw.path[k][0] - aw.path[k - 1][0], aw.path[k][1] - aw.path[k - 1][1]);
+      run = true;                                                                     // (a jog to the door all the way round the car, not a stroll)
+      // he turns towards the next point before he sets off (no sliding sideways round a corner), and eases off over the last metres, so he arrives instead of stopping dead
+      easeIn = Math.max(0.3, Math.cos(angleWrap(dir - this.heading))) * Math.min(1, 0.2 + rest * 0.5);
       this.aiming = false; this.crouching = false;
     }
     if (input.pressed('ControlLeft') || input.pressed('ControlRight')) this.crouching = !this.crouching;
@@ -67,7 +71,7 @@ export class Player {
     const lock = this.faceLock > 0;                  // in the middle of a blow he keeps his eyes on the man and hardly moves (combat.js)
     if (lock) this.faceLock -= dt;
     else if (moving || this.aiming) this.heading += angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt));
-    this.speed = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.4 : run ? 5.6 : 2.5) * (lock ? 0.3 : 1);
+    this.speed = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.4 : run ? 5.6 : 2.5) * (lock ? 0.3 : 1) * easeIn;
     const ox = this.x, oz = this.z;
     this.x += Math.sin(dir) * this.speed * dt;
     this.z += Math.cos(dir) * this.speed * dt;

@@ -80,6 +80,9 @@ class Track {
   }
 }
 
+/** How fast a man gets out of a car and into one: the keys of FALLS.carExit / carEnter are written for 1.3 s each and played at these fractions of it (main.js times the door by them too). */
+export const CAR_OUT_Q = 0.66, CAR_IN_Q = 0.6;
+
 // ---------------------------------------------------------------- the falls
 // c: { K keys, sp speed (1 = normal), s side (±1), power, lie (seconds before a knocked-down man gets up, or Infinity) }
 const FALLS = {
@@ -301,8 +304,8 @@ const FALLS = {
    * seated figure (k) and grows to full size. It ends in the standing pose, so there is nothing for a get-up to do.
    */
   carExit(c) {
-    const { K, y0 } = c, X1 = c.stepX, Z1 = c.stepZ, at = (t, root, bones) => K.at(t, root, bones, 0, 0);
-    c.calm = true; c.exit = 1.3;
+    const { K, y0 } = c, X1 = c.stepX, Z1 = c.stepZ, at = (t, root, bones) => K.at(t * CAR_OUT_Q, root, bones, 0, 0);
+    c.calm = true; c.exit = 1.3 * CAR_OUT_Q;
     at(0.14, { w: 0.1, y: y0 }, { Sp: [-0.03, 0, 0], Hd: [0, 0.35, 0], LU: [-0.45, 0.1, 0.95], LF: [-0.5, 0, 0] });                 // a glance at the door, the left hand out to the handle
     at(0.3, { w: 0.55, k: 0.98 }, { Sp: [0, 0.05, 0], Hd: [0, 0.4, 0], LU: [-0.65, 0.15, 0.85], RU: [-0.75, 0.05, -0.1], RF: [-0.5, 0, 0], LT: [-1.45, 0, 0.2], RT: [-1.45, 0, 0], LS: [0.7, 0, 0], RS: [0.75, 0, 0] }); // the door swings open, the shoulders turn
     at(0.52, { w: 1.15, X: 0.08, k: 1 }, { Sp: [0.2, 0, 0], Hd: [-0.1, 0.45, 0], LU: [-0.8, 0.25, 0.5], LF: [-0.7, 0, 0], RU: [-0.6, 0, -0.3], LT: [-1.3, 0, 0.25], RT: [-1.4, 0, 0.1], LS: [0.45, 0, 0], RS: [0.7, 0, 0] }); // sat sideways, legs out over the sill, a hand on the frame
@@ -317,8 +320,8 @@ const FALLS = {
    * the legs in and turns to the wheel. It ends in exactly the pose of the figure baked into the car (and at its size), at the seat, so the two can trade places.
    */
   carEnter(c) {
-    const { K } = c, seat = c.seatY, kS = c.kSeat, at = (t, root, bones) => K.at(t, root, bones, 0, 0), Z0 = K.cur[ROOT.Z];
-    c.calm = true; c.exit = 1.3;
+    const { K } = c, seat = c.seatY, kS = c.kSeat, at = (t, root, bones) => K.at(t * CAR_IN_Q, root, bones, 0, 0), Z0 = K.cur[ROOT.Z];
+    c.calm = true; c.exit = 1.3 * CAR_IN_Q;
     at(0.34, { w: -1.35, X: 0.95, Z: Z0 * 0.9, y: HIP * 0.97 }, { Sp: [0.12, 0, 0], Hd: [0, 0, 0], RU: [-1.25, 0, -0.35], RF: [-0.35, 0, 0], LU: [-0.3, 0, 0.2], LF: [-0.3, 0, 0], LT: [-0.35, 0, 0.1], RT: [0.1, 0, -0.1], LS: [0.35, 0, 0], RS: [0.1, 0, 0] }); // at the sill, the right hand to the door
     at(0.62, { w: -1.2, X: 0.62, Z: Z0 * 0.5, y: 0.8, k: 1 }, { Sp: [0.55, 0, 0], Ch: [0.15, 0, 0], Hd: [-0.4, 0, 0], RU: [-1.3, 0, -0.4], RF: [-0.3, 0, 0], LU: [-0.5, 0, 0.35], LF: [-0.5, 0, 0], LT: [-1, 0, 0.3], RT: [-0.55, 0, -0.1], LS: [0.9, 0, 0], RS: [0.9, 0, 0] }); // ducking in, the left leg over the sill
     at(0.82, { w: -0.9, X: 0.3, Z: Z0 * 0.2, y: seat + 0.12 }, { Sp: [0.25, 0, 0], Ch: [0.05, 0, 0], Hd: [-0.1, 0, 0], RU: [-1.1, 0, -0.3], LU: [-0.6, 0, 0.3], LT: [-1.4, 0, 0.15], RT: [-1.25, 0, -0.05], LS: [0.6, 0, 0], RS: [0.8, 0, 0] }); // sat on the edge of the seat, legs coming in
