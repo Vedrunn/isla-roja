@@ -62,7 +62,14 @@ class AOPass extends GTAOPass {
 // ---------------------------------------------------------------- bloom at a chosen resolution (half of the screen on High, a quarter on Medium)
 class BloomPass extends UnrealBloomPass {
   // threshold 1.3 in linear HDR (before exposure): a sunlit white wall is about 1, a lit lamp or a neon tube 3 and more
-  constructor() { super(new THREE.Vector2(256, 256), 0.4, 0.55, 1.3); this.scale = 1; this.highPassUniforms.smoothWidth.value = 0.5; }
+  constructor() {
+    super(new THREE.Vector2(256, 256), 0.4, 0.55, 1.3); this.scale = 1; this.highPassUniforms.smoothWidth.value = 0.5;
+    // no fireflies: a single pixel of the sun's mirror image on smooth water is thousands of times brighter than white, and the blur's
+    // small mip levels turned it into a glowing square; capped (at 8: above any lamp or neon tube), it blooms like any other glint
+    const hp = this.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );',
+      'vec4 texel = texture2D( tDiffuse, vUv );\n\t\t\ttexel.rgb *= min( 1.0, 8.0 / max( max( texel.r, max( texel.g, texel.b ) ), 1e-4 ) );');
+  }
   setSize(w, h) { this.full = [w, h]; super.setSize(Math.max(4, Math.round(w * this.scale)), Math.max(4, Math.round(h * this.scale))); }
   setScale(k) { if (k !== this.scale) { this.scale = k; if (this.full) this.setSize(...this.full); } }
 }
