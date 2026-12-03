@@ -61,7 +61,9 @@ Havana now sits on a whole island: **Cuba shrunk Leonida-style**, 11.4 km long, 
 
 ## Graphics
 
-The pause menu (**Esc**) has a graphics setting; keys **1–5** pick **Auto, Low, Medium, High, Ultra** while paused. Auto starts on High and drops a level if the game runs slowly. High and Ultra add bloom, colour grading and smoother edges; Low turns shadows off. `F3` shows the frame rate, draw calls and triangles.
+The pause menu (**Esc**) has a graphics setting; keys **1–5** pick **Auto, Low, Medium, High, Ultra** while paused. Auto starts on Medium and drops a level if the game runs slowly. Every level renders in HDR with ACES tone mapping, a warm 1970s colour grade, vignette and grain. Medium and above add cascaded sun shadows, ambient occlusion (GTAO), and bloom on what is brighter than white (lamps, neon, the sun on chrome and water). High and Ultra sharpen the shadows and the picture; Ultra adds MSAA and full-resolution AO. Low turns shadows, AO and bloom off. Edges are smoothed with SMAA. `F3` shows the frame rate, draw calls, triangles and which of these are on.
+
+The day sky is a CC0 photograph (Poly Haven) that also lights the scene; dawn, dusk and night use the clock's colours, moon and stars. Afternoon showers grey the sky, wet the streets (darker, glossy, puddles, rain rings) and dry them again. A height haze off the sea fades the far streets and the skyline. Palms and trees are alpha-tested leaf cards that sway in the wind. People's feet stand on the kerbs, they lean into turns, passers-by glance at you, and hair and skirts swing. Testing switches: `?rain=0.8` holds the rain at that strength, `?dry` turns showers off, and `?nohaze`, `?nopost`, `?nocsm` and `?oldsky` turn single features off for comparison.
 
 ## Run locally
 
@@ -83,6 +85,7 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `world.js`, `city.js` | the street plan (`COAST`, `AVENUES` and `DISTRICTS` in `world.js`, with map-pixel coordinates; `ANCHORS` are the places missions use), oriented collision boxes, Havana's buildings, roads and shore |
 | `car.js` | driving physics and the car list (`MODELS`); `carkit.js`, `taxi.js`, `classics.js`, `muscle.js`, `police.js` are the car models |
 | `humans.js` | the animated people: one body on a 21-bone skeleton, posed in code |
+| `anim.js`, `peopleshader.js`, `wardrobe.js` | the finishing touches on every pose (`anim.js`): feet on the paving with two-bone IK on kerbs, leaning into turns, the head turning to look at something, and a spring for hair and skirt sway; the people's material, whose vertex shader moves hair and skirts by that spring (`peopleshader.js`); the clothes (`wardrobe.js`) |
 | `player.js`, `camera.js`, `input.js` | on-foot movement (including the walk by itself to a car door), solid car bodies, camera (chase, aim, scope, and the eased switch between them), mouse and keys |
 | `ejected.js`, `cardoors.js` | drivers hauled out of a stolen car: the pull, the flight, the landing and what they do next; the driver's door on its spring-loaded hinge (`carkit.js` cuts it out of the model, `DOORS` in `car.js` says where it is on each car) |
 | `deaths.js`, `fx.js`, `screenfx.js` | the death falls (`FALLS`, keyed poses, splines and a spring layer) for pedestrians, officers and the player, including the five falls off a motorbike, the jump out of a car and the calm getting in and out of one (`carBail`, `carExit`, `carEnter`); blood, smoke, tyre smoke and skid marks (`Fx`); blood on the lens and the red low-health pulse |
@@ -99,6 +102,9 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore of the harbour, La Punta, street names and what the map draws |
 | `missions.js`, `hud.js`, `audio.js` | missions, the 1970s HUD and the pan-and-zoom map, synthesised sound (`GUNS` in `audio.js` is the recipe for each weapon's shot) |
 | `comms.js`, `lines.js`, `radio.js` | dialogue: the subtitle banner, scanner, mission radio and barks (`comms.js`); every line of text and the speakers (`lines.js`); text-to-speech, radio squelch, morse and recorded clips (`radio.js`) |
-| `graphics.js`, `post.js` | quality presets, post-processing, shadow framing, FPS overlay |
+| `graphics.js`, `postfx.js` | quality presets (`PRESETS`), the FPS overlay and the pause-menu graphics settings; the post chain on three.js's EffectComposer: half-float HDR, GTAO, bloom, depth of field on the title screen, ACES, the warm LUT grade, SMAA, vignette and grain (`post.js` is the older single-pass chain, no longer used) |
+| `sky.js`, `shadows.js` | the HDR sky (photo by day, the clock's colours at dawn, dusk and night, sun and moon discs, stars) and the light it gives the scene through PMREM; cascaded sun shadows with soft PCF, snapped to texels so they do not shimmer |
+| `surfaces.js`, `foliage.js` | normal and roughness maps made from the painted textures at start-up, and the wear noise the facades use; palm crowns and tree canopies of alpha-tested leaves that move in the wind (`WIND`) |
+| `water.js`, `atmosphere.js` | the sea (two wave layers, Fresnel, a sun glitter path, calm far off); the height and salt haze, and the weather: showers, wet streets and puddles, rain streaks |
 
 Good starting points: `MODELS` in `car.js` (mass, torque, gearing, grip), `config.js` (handling constants), `MISSIONS` in `missions.js`, `PRESETS` in `graphics.js`, `WEAPONS` in `combat.js`.
