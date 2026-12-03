@@ -57,7 +57,7 @@ const paints = new Map(), pictures = new Map(), plates = new Map(), geometry = n
 const tired = (color) => { const s = Math.sin([...String(color)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) * 12.9898) * 43758.5453; return s - Math.floor(s) < 0.33; };
 const paint = (color) => cache(paints, color, () => {
   const old = tired(color);
-  const m = new THREE.MeshPhysicalMaterial({ color, roughness: old ? 0.64 : 0.52, metalness: 0.05, clearcoat: old ? 0.3 : 0.8, clearcoatRoughness: old ? 0.38 : 0.1, envMap: env, envMapIntensity: 1 });
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: old ? 0.62 : 0.45, metalness: 0.05, clearcoat: old ? 0.35 : 1, clearcoatRoughness: old ? 0.35 : 0.06, envMap: env, envMapIntensity: 1 });
   reflective.add(m); return m;
 });
 
