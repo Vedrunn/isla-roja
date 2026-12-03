@@ -22,6 +22,13 @@ const CHOICES = ['auto', 'low', 'medium', 'high', 'ultra'];
 const EV_STEPS = [-1, -0.5, 0, 0.5, 1]; // the brightness setting: exposure in stops on top of the clock's own
 const SLOW_MS = 27;        // average frame time that counts as too slow (about 37 fps)
 const WINDOW_MS = 2500;    // how long each measurement lasts
+// Dynamic resolution: the level's effects, textures and distances stay as they are; when frames take longer than 60 fps allows, the
+// picture is drawn with fewer pixels (scaled up to the screen), and they are given back when there is time to spare.
+const RES_STEPS = [1, 0.9, 0.8, 0.7, 0.6, 0.5]; // share of the level's pixel density (0.5: half as many pixels across and down)
+const RES_WINDOW = 700;    // ms of frames per verdict
+const RES_SLOW = 19;       // average frame ms that is too slow (under ~53 fps): a step down (two when far too slow)
+const RES_FAST = 17.6;     // average frame ms that counts as holding 60 fps
+const RES_UP_WAIT = 3000;  // ms of holding 60 before trying a step up; doubled each time a try fails (up to a minute)
 
 const CSS = `
 #topright, #minimap-wrap, #route-info, #gauge, #prompt, #toasts { zoom: var(--ui, 1); } /* the mission card and weapon panel sit inside #topright, which scales them */
@@ -55,6 +62,8 @@ export class Graphics {
     this.name = this.choice === 'auto' ? 'medium' : this.choice; // auto starts in the middle and only ever steps down when the game is slow
     this.last = performance.now(); this.acc = 0; this.n = 0; this.slow = 0; this.hold = 0;
     this.fps = 60; this.fpsT = 0; this.showFps = false;
+    this.dyn = attempt(() => localStorage.getItem('islaRoja.dynres')) !== '0'; // on unless turned off in the settings
+    this.res = 0; this.resAcc = 0; this.resN = 0; this.resHold = 0; this.resGood = 0; this.resWait = RES_UP_WAIT; this.resTry = false;
     renderer.info.autoReset = false; // the post-processing passes would otherwise hide most of the draw calls
 
     const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
@@ -84,7 +93,8 @@ export class Graphics {
     const p = PRESETS[name], { r, sun, scene } = this;
     this.name = name;
     this.g?.city?.grass?.setRange({ low: 12, medium: 20, high: 26, ultra: 32 }[name] ?? 26); // how far the grass blades reach (grass.js)
-    r.setPixelRatio(Math.min(devicePixelRatio, p.pixel));
+    this.res = 0; this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; // a new level starts at its full resolution
+    r.setPixelRatio(this.pixelRatio(p));
     r.setSize(innerWidth, innerHeight);
     this.shadows?.apply(p.shadow ? name : null); // cascades from Medium up (they hide the sun light and stand in for it)
     setStoneQuality(name); // the stone's relief from Medium up, and how far its carved stonework is drawn (stone.js)
@@ -130,10 +140,49 @@ export class Graphics {
     sun.position.set(x + dir.x * 181, y + dir.y * 181, z + dir.z * 181); sun.target.position.set(x, y, z);
   }
 
+  /** The level's pixel density times the dynamic resolution's share. */
+  pixelRatio(p = this.preset) { return Math.min(devicePixelRatio, p.pixel) * this.resScale; }
+  get resScale() { return this.dyn ? RES_STEPS[this.res] : 1; }
+
+  /** Turns dynamic resolution on or off (the settings screen). */
+  setDyn(on) {
+    this.dyn = !!on; attempt(() => localStorage.setItem('islaRoja.dynres', on ? '1' : '0'));
+    this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; this.setRes(0);
+    this.drawMenu();
+  }
+
+  setRes(i) {
+    this.res = Math.max(0, Math.min(RES_STEPS.length - 1, i));
+    this.r.setPixelRatio(this.pixelRatio()); this.fx?.resize();
+    this.resHold = 500; this.resAcc = 0; this.resN = 0; // the targets are remade: let that hitch pass before judging again
+  }
+
+  /** Dynamic resolution: a verdict on every RES_WINDOW ms of frames. Too slow: fewer pixels at once. Holding 60 for a while: one
+   *  step back up, kept if it still holds 60, undone (and tried again only after twice as long) if not. */
+  resolution(frame) {
+    if (!this.dyn) return;
+    if (this.resHold > 0) { this.resHold -= frame; return; }
+    if (frame > 250) { this.resAcc = 0; this.resN = 0; return; } // a hitch or the tab hidden: no verdict on the graphics
+    this.resAcc += frame; this.resN++;
+    if (this.resAcc < RES_WINDOW) return;
+    const avg = this.resAcc / this.resN; this.resAcc = 0; this.resN = 0;
+    const last = RES_STEPS.length - 1;
+    if (avg > RES_SLOW) {
+      this.resGood = 0;
+      if (this.resTry) { this.resTry = false; this.resWait = Math.min(60000, this.resWait * 2); this.setRes(this.res + 1); return; } // the step up did not hold
+      if (this.res < last) this.setRes(this.res + (avg > 28 ? 2 : 1));
+      return;
+    }
+    if (this.resTry) { this.resTry = false; this.resWait = RES_UP_WAIT; } // the step up held
+    if (avg > RES_FAST || this.res === 0) { this.resGood = 0; return; }
+    if ((this.resGood += RES_WINDOW) >= this.resWait) { this.resGood = 0; this.resTry = true; this.setRes(this.res - 1); }
+  }
+
   /** Called once per frame, instead of renderer.render(). */
   render(dt) {
     const now = performance.now(), frame = now - this.last; this.last = now;
     this.measure(frame);
+    this.resolution(frame);
     this.r.info.reset();
     this.weather?.update(dt);
     this.shadows?.update(this.g.clock?.sunVec);
@@ -144,7 +193,7 @@ export class Graphics {
       this.fps += (1000 / Math.max(1, frame) - this.fps) * 0.1; this.fpsT += frame;
       if (this.fpsT > 400) {
         this.fpsT = 0; const i = this.r.info.render;
-        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.shadows?.on ? ` · shadows ${this.shadows.level.cascades}×${this.shadows.level.size}` : ''}${this.usePost ? ` + post${this.preset.ao ? ' + AO' : ''}${this.preset.msaa ? ` + MSAA ${this.preset.msaa}x` : ' + SMAA'}` : ''}${this.weather?.rain > 0.01 ? ` · rain ${this.weather.rain.toFixed(2)}` : ''}`;
+        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.dyn ? ` · res ${Math.round(this.resScale * 100)}%` : ''}${this.shadows?.on ? ` · shadows ${this.shadows.level.cascades}×${this.shadows.level.size}` : ''}${this.usePost ? ` + post${this.preset.ao ? ' + AO' : ''}${this.preset.msaa ? ` + MSAA ${this.preset.msaa}x` : ' + SMAA'}` : ''}${this.weather?.rain > 0.01 ? ` · rain ${this.weather.rain.toFixed(2)}` : ''}`;
       }
     }
   }
@@ -163,7 +212,8 @@ export class Graphics {
     this.acc += frame; this.n++;
     if (this.acc < WINDOW_MS) return;
     const average = this.acc / this.n; this.acc = 0; this.n = 0;
-    this.slow = this.auto && average > SLOW_MS ? this.slow + 1 : 0;
+    // (with dynamic resolution on, a level is dropped only once the resolution has gone as low as it goes)
+    this.slow = this.auto && average > SLOW_MS && (!this.dyn || this.res === RES_STEPS.length - 1) ? this.slow + 1 : 0;
     const order = Object.keys(PRESETS), i = order.indexOf(this.name);
     if (this.slow >= 1 && i > 0) {
       this.slow = 0; this.apply(order[i - 1]);
@@ -182,10 +232,12 @@ export class Graphics {
     }
     if (!slot) return;
     slot.innerHTML = `<div class="pills" id="gfx-buttons" style="justify-content:flex-start">${CHOICES.map((c, i) => `<button class="pill" data-q="${c}">${i + 1} ${c.toUpperCase()}</button>`).join('')}</div><div id="gfx-note"></div>
+      <div class="set-row"><span>DYNAMIC RESOLUTION<small>fewer pixels whenever the game runs under 60 fps</small></span><div class="pills" id="gfx-dyn"><button class="pill" data-dyn="1">ON</button><button class="pill" data-dyn="0">OFF</button></div></div>
       <div class="set-row"><span>BRIGHTNESS<small>exposure, on top of the time of day</small></span><div class="pills" id="gfx-ev">${EV_STEPS.map((v) => `<button class="pill" data-ev="${v}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) === 0.5 ? '½' : Math.abs(v)}</button>`).join('')}</div></div>`;
     slot.querySelectorAll('button[data-q]').forEach((b) => b.addEventListener('click', () => this.choose(b.dataset.q)));
     slot.querySelectorAll('button[data-ev]').forEach((b) => b.addEventListener('click', () => this.setEv(Number(b.dataset.ev))));
-    this.buttons = [...slot.querySelectorAll('button[data-q]')]; this.evButtons = [...slot.querySelectorAll('button[data-ev]')]; this.note = slot.querySelector('#gfx-note');
+    slot.querySelectorAll('button[data-dyn]').forEach((b) => b.addEventListener('click', () => this.setDyn(b.dataset.dyn === '1')));
+    this.buttons = [...slot.querySelectorAll('button[data-q]')]; this.evButtons = [...slot.querySelectorAll('button[data-ev]')]; this.dynButtons = [...slot.querySelectorAll('button[data-dyn]')]; this.note = slot.querySelector('#gfx-note');
   }
   /** The brightness setting, in stops (-1 to +1); the clock applies it with its own exposure. */
   setEv(v) {
@@ -197,6 +249,7 @@ export class Graphics {
     if (!this.buttons) return;
     this.buttons.forEach((b) => b.classList.toggle('on', b.dataset.q === this.choice));
     this.evButtons.forEach((b) => b.classList.toggle('on', Number(b.dataset.ev) === this.ev));
+    this.dynButtons.forEach((b) => b.classList.toggle('on', (b.dataset.dyn === '1') === this.dyn));
     this.note.textContent = this.choice === 'auto'
       ? `Auto picks the best level your computer keeps smooth. Now: ${this.preset.name}.`
       : `${this.preset.name}: ${this.preset.shadow ? 'shadows, ' : 'no shadows, '}${this.usePost ? `${this.preset.ao ? 'ambient occlusion, ' : ''}${this.preset.bloom ? 'bloom, ' : ''}colour grading, ` : ''}${this.preset.traffic} cars of traffic.`;
