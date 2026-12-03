@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ground } from './ground.js';
 import { SCALE, OX, OZ, GW, GH, SEA, HM, EMAX, K, FLAT, ROADS, REGIONS } from './islandData.js';
+import { RIVER, RIVER_W, BRIDGES, onBridge, riverDist } from './world.js';
 import { Sea } from './water.js';
 import { asphaltMaterial, highwayGeometry, buildPaintStrips } from './roads.js';
 import { sceneryParts, depthMaterial } from './foliage.js';
@@ -38,6 +39,22 @@ export async function loadIsland(base = 'assets/island/') {
       if (w > 0) h += (SEA + (-0.04 - SEA) * ss(0, 3, sd) - h) * w;
     }
     HG[i] = h;
+  }
+  // the Río Almendares (world.js): a channel between stone quays, its bed under the sea's level so the water shows in it
+  const RV = new Uint8Array(N); // the pixels near the river: there the ground is the quays' (flat), not the coarse carved grid
+  {
+    const half = RIVER_W / 2, bed = SEA - 2.8;
+    for (let k = 0; k < RIVER.length - 1; k++) {
+      const [ax, az] = RIVER[k], [bx, bz] = RIVER[k + 1], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1, R = half + 8;
+      const px0 = Math.floor((Math.min(ax, bx) - R - OX) / SCALE), px1 = Math.ceil((Math.max(ax, bx) + R - OX) / SCALE);
+      const pz0 = Math.floor((Math.min(az, bz) - R - OZ) / SCALE), pz1 = Math.ceil((Math.max(az, bz) + R - OZ) / SCALE);
+      for (let iz = Math.max(0, pz0); iz <= Math.min(GH - 1, pz1); iz++) for (let ix = Math.max(0, px0); ix <= Math.min(GW - 1, px1); ix++) {
+        const wx = OX + (ix + 0.5) * SCALE, wz = OZ + (iz + 0.5) * SCALE, t = Math.max(0, Math.min(1, ((wx - ax) * ex + (wz - az) * ez) / l2));
+        const d = Math.hypot(ax + ex * t - wx, az + ez * t - wz), i = iz * GW + ix;
+        if (d < half + 1) HG[i] = Math.min(HG[i], bed + (d > half - 3 ? (d - half + 3) * 0.35 : 0));
+        if (d < half + 12 && SD[i] > 0) RV[i] = 1;
+      }
+    }
   }
   const hAt = (x, z) => {
     const px = (x - OX) / SCALE - 0.5, pz = (z - OZ) / SCALE - 0.5, ix = Math.floor(px), iz = Math.floor(pz), fx = px - ix, fz = pz - iz;
@@ -87,13 +104,15 @@ export async function loadIsland(base = 'assets/island/') {
     for (let i = 0; i < N; i++) if (bestD[i] < roadW[i] + 9) roadNear[i] = 1;
   }
 
-  // ---- the ground hook: heights, slopes, water. The old Havana map keeps its flat, walled ground.
-  const gy = (x, z) => (inCore(x, z) ? 0 : hAt(x, z));
+  // ---- the ground hook: heights, slopes, water. The old Havana map keeps its flat, walled ground; a bridge's deck is street level.
+  const nearRiver = (x, z) => { const ix = Math.floor((x - OX) / SCALE), iz = Math.floor((z - OZ) / SCALE); return ix >= 0 && iz >= 0 && ix < GW && iz < GH && RV[iz * GW + ix] === 1; };
+  const flat = (x, z) => inCore(x, z) || (BRIDGES.length && onBridge(x, z)) || (nearRiver(x, z) && riverDist(x, z) > RIVER_W / 2 + 0.2);
+  const gy = (x, z) => (flat(x, z) ? 0 : hAt(x, z));
   ground.set({
     y: gy,
-    gx: (x, z) => (inCore(x, z) ? 0 : (hAt(x + 2, z) - hAt(x - 2, z)) / 4),
-    gz: (x, z) => (inCore(x, z) ? 0 : (hAt(x, z + 2) - hAt(x, z - 2)) / 4),
-    blocked: (x, z) => !inCore(x, z) && hAt(x, z) < SEA - 0.45,
+    gx: (x, z) => (flat(x, z) ? 0 : (hAt(x + 2, z) - hAt(x - 2, z)) / 4),
+    gz: (x, z) => (flat(x, z) ? 0 : (hAt(x, z + 2) - hAt(x, z - 2)) / 4),
+    blocked: (x, z) => !flat(x, z) && hAt(x, z) < SEA - 0.45,
   });
 
   const island = {

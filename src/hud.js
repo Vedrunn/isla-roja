@@ -8,9 +8,9 @@ import { Navigator } from './route.js';
 
 const $ = (id) => document.getElementById(id);
 const MS = 1.5;   // minimap bitmap: px per metre
-const MSB = 3;    // city plan bitmap: px per metre (drawn the first time the plan is opened)
+const MSB = 2;    // city plan bitmap: px per metre (drawn the first time the plan is opened; the city is 2.6 km across)
 // What the city plan (M) shows. North is up, as on the map of Havana the plan follows.
-const CITY_PLAN = { x0: -440, x1: 480, z0: -380, z1: 320 };
+const CITY_PLAN = { x0: BOUNDS.minX, x1: BOUNDS.maxX, z0: BOUNDS.minZ, z1: BOUNDS.maxZ };
 const ISLAND_PLAN = { x0: OX, x1: OX + GW * SCALE, z0: OZ, z1: OZ + GH * SCALE };
 const ZOOM_MAX = 7; // px per metre on screen at the closest zoom
 

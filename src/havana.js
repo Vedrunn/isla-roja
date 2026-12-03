@@ -1,7 +1,7 @@
 // What surrounds the streets: the far side of the harbour (La Cabaña, El Morro, Casablanca, Cristo), the Castillo de la
 // Punta, the names of the big avenues and places, and what the city plan (M) draws under the blocks.
 import * as THREE from 'three';
-import { P, LAND, FAR_SHORE, AVENUES, pointInPoly } from './world.js';
+import { P, LAND, FAR_SHORE, AVENUES, pointInPoly, RIVER, RIVER_W } from './world.js';
 import { rng, pick } from './util.js';
 
 const mats = {};
@@ -90,11 +90,19 @@ export function buildHavana(scene, grid, graph, city) {
   }
 
   // ------------------------------------------------------------ names of the avenues and places
-  for (const av of AVENUES) { const a = av.pts[Math.floor(av.pts.length / 2)]; if (av.name && !['sur', 'oeste'].includes(av.id)) city.labels.push({ text: av.name, x: a[0], z: a[1], kind: 'street' }); }
+  for (const av of AVENUES) { const a = av.pts[Math.floor(av.pts.length / 2)]; if (av.name) city.labels.push({ text: av.name, x: a[0], z: a[1], kind: 'street' }); }
+  { // the districts' named streets (Galiano, Neptuno, Línea, Paseo...): the name at the middle of each one's longest stretch
+    const best = new Map(), N = graph.nodes;
+    for (const [a, b, len] of graph.edges) {
+      const st = graph.street(a, b); if (!st || !st.name || st.owner === 'avenue') continue;
+      const cur = best.get(st.name); if (!cur || len > cur.len) best.set(st.name, { len, x: (N[a].x + N[b].x) / 2, z: (N[a].z + N[b].z) / 2 });
+    }
+    for (const [name, e] of best) city.labels.push({ text: name, x: e.x, z: e.z, kind: 'street' });
+  }
   const lab = (text, px, py, kind = 'poi') => { const [x, z] = P(px, py); city.labels.push({ text, x, z, kind }); };
-  lab('CHINATOWN', 120, 520); lab('PARQUE CENTRAL', 300, 440); lab('PARQUE DE LA FRATERNIDAD', 272, 590); lab('CASTILLO DE LA PUNTA', 326, 180);
+  lab('CASTILLO DE LA PUNTA', 326, 180);
   lab('TÚNEL DE LA HABANA', 372, 150, 'water'); lab('BAHÍA DE LA HABANA', 500, 215, 'water'); lab('STRAITS OF FLORIDA', 120, 190, 'water'); lab('EL MORRO', 394, 76); lab('LA CABAÑA', 500, 150);
-  lab('CRISTO', 644, 236); lab('CASABLANCA', 690, 300); lab('TERMINAL DE FERRIS', 600, 540); lab('GALIANO', 168, 400, 'street'); lab('NEPTUNO', 150, 430, 'street'); lab('MUELLE DE LUZ', 600, 484);
+  lab('CRISTO', 644, 236); lab('CASABLANCA', 690, 300); lab('TERMINAL DE FERRIS', 600, 540); lab('MUELLE DE LUZ', 600, 484);
 
   // what the big map draws below the blocks: the far shore and the mainland
   city.extras = {
@@ -103,6 +111,9 @@ export function buildHavana(scene, grid, graph, city) {
       fill(FAR_SHORE, '#c9c9a0', 'rgba(60,45,30,.55)');
       g.fillStyle = '#b3b383'; for (const [[x, z], rx, rz] of hills.slice(0, 2)) { g.beginPath(); g.ellipse(X(x), Z(z), rx * MS, rz * MS, 0, 0, 7); g.fill(); }
       fill(LAND, '#c3cf9f', 'rgba(60,45,30,.6)');
+      for (const d of city.districts || []) if (d.outline) fill(d.poly, d.style === 'vedado' ? '#cdd6a8' : '#d9d2b0'); // the city's districts, as the printer tints them
+      g.strokeStyle = '#6fa3a0'; g.lineWidth = RIVER_W * MS; g.lineJoin = g.lineCap = 'round'; // the Almendares
+      g.beginPath(); RIVER.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke(); g.lineCap = 'butt';
     },
   };
   return city.extras;

@@ -1,4 +1,4 @@
-// Trinidad, Santiago de Cuba and the sprawl of Havana, as street-grid districts for the same generator that built old Havana.
+// Trinidad and Santiago de Cuba, as street-grid districts for the same generator that builds Havana.
 import { EXTRA } from './world.js';
 import { K } from './islandData.js';
 
@@ -24,19 +24,6 @@ export function registerTowns() {
     poly: at(S, [[-350, -40], [-250, -190], [0, -235], [250, -190], [350, -30], [300, 140], [100, 235], [-180, 220], [-330, 120]]), edgeW: [12, 12, 12, 12, 12, 12, 12, 12, 12],
     special: { at: [[at(S, [[0, 0]])[0], 'plaza'], [at(S, [[-60, -70]])[0], 'park'], [at(S, [[80, 60]])[0], 'park'], [at(S, [[-150, 50]])[0], 'cathedral']] },
   });
-  // Havana beyond the old map: Vedado and Miramar to the west, Cerro and Diez de Octubre to the south
-  EXTRA.push({
-    id: 'vedado', name: 'VEDADO · MIRAMAR', style: 'vedado', origin: [-990, 395], angle: 0.0,
-    xs: [V(-560, 12), ...lines(-530, 530, 58, [11, 11, 12]), V(560, 12)], zs: [V(-420, 16), ...lines(-400, 400, 56, [11, 12, 11]), V(420, 12)],
-    poly: [[-1530, -10], [-456, -10], [-456, 800], [-1530, 800]], edgeW: [14, 12, 12, 12],
-    // the Hotel Nacional on the Malecón, FOCSA and the Habana Libre, the Plaza de la Revolución with its memorial tower
-    special: { at: [[[-1140, 30], 'nacional'], [[-1020, 154], 'focsa'], [[-1075, 100], 'tower'], [[-1140, 714], 'monument'], [[-1198, 714], 'plaza'], [[-1082, 714], 'plaza'], [[-1300, 200], 'park'], [[-900, 120], 'park'], [[-760, 420], 'park'], [[-1000, 560], 'park']] },
-  });
-  EXTRA.push({
-    id: 'cerro', name: 'CERRO · 10 DE OCTUBRE', style: 'centro', origin: [-163, 600], angle: 0.07,
-    xs: [V(-300, 14), ...lines(-270, 270, 34, [8, 8, 12]), V(300, 14)], zs: [V(-320, 14), ...lines(-290, 290, 30, [8, 12, 8]), V(320, 14)],
-    poly: [[-430, 292], [104, 292], [104, 910], [-430, 910]], edgeW: [14, 12, 14, 12],
-    special: { at: [[[-300, 520], 'park'], [[-120, 680], 'park'], [[-300, 780], 'park']] },
-  });
+  // (Havana itself, Vedado, Miramar, Cerro and the rest, is the city plan in world.js)
   for (const d of EXTRA) d.island = true; // streets and blocks keep to dry land
 }

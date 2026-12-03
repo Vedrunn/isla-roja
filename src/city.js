@@ -2,7 +2,7 @@
 // (shutters, glass, iron, stone — keeps its own colour), so one texture serves every pastel building.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P, pointInPoly } from './world.js';
+import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P, pointInPoly, SEAWALL_PTS, riverDist, RIVER_W } from './world.js';
 import { rng, pick } from './util.js';
 import { surfaceMaps, wearTexture } from './surfaces.js';
 import { plantTrees, startLeaves, updateTrees } from './foliage.js';
@@ -1000,6 +1000,172 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     return Math.hypot(s.ax + ex * t - x, s.az + ez * t - z) < s.hw + 0.2;
   });
 
+  // -------------------------------------------------- the new city's landmarks (block kinds set in world.js), built in the block's frame
+  const spinners = []; // Coney Island's big wheel turns
+  const lawn = (bl, x0, z0, x1, z1) => { if (x1 - x0 < 2 || z1 - z0 < 2) return; grass.push(box(x0, z0, x1, z1, 0.15, 0.2, '#ffffff', { uv: 'tile', tile: 6 })); lawnAt(bl, x0, z0, x1, z1, 0.2); };
+  const pave = (x0, z0, x1, z1, y = 0.2, color = '#d6ccb4') => paved.push(box(x0, z0, x1, z1, 0.02, y, color, { uv: 'tile' }));
+  const cyl = (r0, r1, h, x, y, z, color, seg = 12) => plain.push(colorize(new THREE.CylinderGeometry(r0, r1, h, seg).translate(x, y + h / 2, z), color));
+  /** A box turned by `ry` in the block's frame, with its collision (oriented, in world space). */
+  const turned = (x, z, w, d, y0, y1, ry, color, hit = true) => {
+    plain.push(colorize(new THREE.BoxGeometry(w, y1 - y0, d).rotateY(ry).translate(x, (y0 + y1) / 2, z), color));
+    if (hit) { const [wx, wz] = toWorld(F, x, z); grid.add({ cx: wx, cz: wz, hx: w / 2, hz: d / 2, a: F.a + ry, h: y1 }); }
+  };
+  const landmark = (bl, R, cx, cz) => {
+    const W = R.x1 - R.x0, D = R.z1 - R.z0, label = (t, x = cx, z = cz) => labels.push({ text: t, x, z, kind: 'poi' });
+    switch (bl.kind) {
+      case 'chinatown': { // the Barrio Chino: a red gate over the street, and the block as Centro builds it
+        if (bl.rw.s >= 7) {
+          const z0 = bl.z1 - 0.8, z1 = bl.z1 + bl.rw.s + 0.8, red = '#b3241e';
+          for (const z of [z0, z1]) { cyl(0.45, 0.5, 6.6, cx, 0, z, red, 10); collide(cx - 0.5, z - 0.5, cx + 0.5, z + 0.5, 6.6, true); }
+          plain.push(box(cx - 0.6, z0 - 1, cx + 0.6, z1 + 1, 6.6, 7.4, red));
+          plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(1.8, 1.3, (z1 - z0) / Math.SQRT2 + 2.4).translate(cx, 8, (z0 + z1) / 2), '#2f6b4a'));
+          plain.push(box(cx - 0.7, (z0 + z1) / 2 - 2.2, cx + 0.7, (z0 + z1) / 2 + 2.2, 5.2, 6.5, '#d9b54a'));
+        }
+        label(bl.name || 'BARRIO CHINO');
+        return false;
+      }
+      case 'university': { // the Universidad on its rise: the rectorate, two wings, the great stairway and the Alma Mater
+        const c = '#ece4cf', st = '#e2dccb';
+        if (W < 70 || D < 70) { addB({ x0: R.x0 + 2, z0: R.z0 + 2, x1: R.x1 - 2, z1: R.z1 - 2, h: 16, color: c, style: 'vedado', up: 'deco', ground: 'shopArch', parapet: true, stone: 0 }); label('UNIVERSIDAD DE LA HABANA'); return true; }
+        const b0 = R.z0 + 4, mx = cx;
+        pave(R.x0, R.z0, R.x1, R.z1, 0.2, '#d9cfb6');
+        addB({ x0: mx - 34, z0: b0, x1: mx + 34, z1: b0 + 20, h: 18, color: c, style: 'vedado', up: 'deco', ground: 'shopArch', parapet: true, stone: 0 });
+        for (const s of [-1, 1]) addB({ x0: s < 0 ? R.x0 + 2 : R.x1 - 18, z0: b0 + 24, x1: s < 0 ? R.x0 + 18 : R.x1 - 2, z1: R.z1 - 30, h: 13, color: shade(c, 0.96), style: 'vedado', up: 'deco', ground: 'shopArch', parapet: true, stone: 0 });
+        solid(mx - 30, b0 + 20, mx + 30, b0 + 27, 0, 1.5, st);                     // the terrace in front of the portico
+        for (let x = mx - 14; x <= mx + 14.1; x += 4) { cyl(0.55, 0.6, 11, x, 1.5, b0 + 25, '#f3efe4', 14); collide(x - 0.5, b0 + 24.5, x + 0.5, b0 + 25.5, 12.5, true); }
+        plain.push(box(mx - 16.5, b0 + 20, mx + 16.5, b0 + 26.5, 12.5, 13.8, '#efe9da'));
+        for (let i = 0; i < 8; i++) plain.push(box(mx - 18, b0 + 27 + i * 1.8, mx + 18, b0 + 28.8 + i * 1.8, 0, 1.5 - i * 0.19, st)); // the stairway (walked through, not climbed)
+        const sz = b0 + 46;
+        solid(mx - 1.6, sz - 1.6, mx + 1.6, sz + 1.6, 0, 2.6, '#d9d2c0'); cyl(0.7, 0.95, 2.4, mx, 2.6, sz, '#6e5f45', 10); plain.push(colorize(new THREE.SphereGeometry(0.45, 10, 8).translate(mx, 5.4, sz), '#6e5f45'));
+        lawn(bl, R.x0 + 22, sz + 5, mx - 4, R.z1 - 2); lawn(bl, mx + 4, sz + 5, R.x1 - 22, R.z1 - 2);
+        for (let z = sz + 6; z < R.z1 - 3; z += 8) for (const x of [R.x0 + 21, R.x1 - 21]) inst.royal.push([x, z, 1]);
+        label('UNIVERSIDAD DE LA HABANA');
+        return true;
+      }
+      case 'cemetery': { // the Necrópolis de Colón: walls, the gate, avenues of tombs, the chapel in the middle
+        const wall = '#e4dccb', t = 0.8, h = 3.2, gw = 10, gx = cx;
+        pave(R.x0, R.z0, R.x1, R.z1, 0.18, '#cfc5ab');
+        solid(R.x0, R.z0, R.x1, R.z0 + t, 0, h, wall); solid(R.x0, R.z0, R.x0 + t, R.z1, 0, h, wall); solid(R.x1 - t, R.z0, R.x1, R.z1, 0, h, wall);
+        solid(R.x0, R.z1 - t, gx - gw / 2, R.z1, 0, h, wall); solid(gx + gw / 2, R.z1 - t, R.x1, R.z1, 0, h, wall);
+        for (const s of [-1, 1]) solid(gx + s * (gw / 2 + 1.6) - 1.6, R.z1 - 2.4, gx + s * (gw / 2 + 1.6) + 1.6, R.z1 + 0.6, 0, 15, '#ddd5c2');
+        plain.push(box(gx - gw / 2 - 3.2, R.z1 - 2.4, gx + gw / 2 + 3.2, R.z1 + 0.6, 11.5, 15, '#ddd5c2'));
+        plain.push(box(gx - 3, R.z1 - 1.8, gx + 3, R.z1, 15, 18.5, '#cfc7b3'));
+        pave(gx - 4, R.z0 + t, gx + 4, R.z1 - t, 0.22, '#b9b098'); pave(R.x0 + t, cz - 4, R.x1 - t, cz + 4, 0.22, '#b9b098');
+        cyl(9, 9, 11, cx, 0, cz, '#ebe5d6', 8); plain.push(colorize(new THREE.SphereGeometry(8.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(cx, 11, cz), '#d3cdbf'));
+        cyl(1, 1.2, 3, cx, 19, cz, '#ebe5d6', 8); collide(cx - 8.5, cz - 8.5, cx + 8.5, cz + 8.5, 12);
+        const TOMB = ['#eeeae0', '#e2ddd2', '#d4cfc4', '#c9c3b6', '#f2efe8'];
+        for (let x = R.x0 + 4.5; x < R.x1 - 3; x += 6) for (let z = R.z0 + 4.5; z < R.z1 - 4; z += 5) {
+          if (Math.abs(x - gx) < 7 || Math.abs(z - cz) < 7 || Math.hypot(x - cx, z - cz) < 16 || r() < 0.08) continue;
+          if (r() < 0.05) { // a family mausoleum
+            const hh = 4 + r() * 3; solid(x - 1.8, z - 1.8, x + 1.8, z + 1.8, 0, hh, pick(r, TOMB));
+            plain.push(colorize(new THREE.ConeGeometry(2.6, 1.6, 4).rotateY(Math.PI / 4).translate(x, hh + 0.8, z), '#bdb7a9'));
+          } else solid(x - 1, z - 0.6, x + 1, z + 0.6, 0, 0.8 + r() * 0.9, pick(r, TOMB));
+        }
+        for (let z = R.z0 + 8; z < R.z1 - 6; z += 12) if (Math.abs(z - cz) > 12) for (const s of [-1, 1]) inst.tree.push([gx + s * 5.5, z, 0.8]);
+        label(bl.name || 'CEMENTERIO DE COLÓN');
+        return true;
+      }
+      case 'riviera': { // the Hotel Riviera on the Malecón: a slab tower over a podium, and the casino's dome
+        const hw = Math.min(W / 2 - 1, 30), hd = Math.min(D / 2 - 1, 24);
+        addB({ x0: cx - hw, z0: cz - hd, x1: cx + hw, z1: cz + hd, h: 7, color: '#e6e2d6', style: 'vedado', up: 'modern', ground: 'lobby', parapet: true });
+        addB({ x0: cx - hw + 4, z0: cz - 6, x1: cx + hw * 0.45, z1: cz + 6, h: 62, color: '#eeebe2', style: 'vedado', up: 'modern', ground: 'lobby', aoStrip: false });
+        plain.push(colorize(new THREE.SphereGeometry(9, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1).translate(cx + hw - 11, 7.3, cz), '#cfd9d6'));
+        plain.push(box(cx - hw + 6, cz - 6.2, cx + hw * 0.45 - 2, cz - 6.1, 56, 60, '#3f6f9a'));
+        label(bl.name || 'HOTEL RIVIERA');
+        return true;
+      }
+      case 'coney': { // Coney Island: the fairground by the sea, its big wheel, the carousel and the roller coaster
+        pave(R.x0, R.z0, R.x1, R.z1, 0.2, '#d9cdb0');
+        const fence = '#c8102e';
+        for (const [a, b, c2, d] of [[R.x0, R.z0, R.x1, R.z0 + 0.3], [R.x0, R.z0, R.x0 + 0.3, R.z1], [R.x1 - 0.3, R.z0, R.x1, R.z1], [R.x0, R.z1 - 0.3, cx - 5, R.z1], [cx + 5, R.z1 - 0.3, R.x1, R.z1]]) solid(a, b, c2, d, 0, 1.3, fence);
+        for (const s of [-1, 1]) { cyl(0.25, 0.25, 6, cx + s * 5, 0, R.z1, '#efe3c6', 8); collide(cx + s * 5 - 0.3, R.z1 - 0.3, cx + s * 5 + 0.3, R.z1 + 0.3, 6, true); }
+        { const m = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.2), new THREE.MeshStandardMaterial({ map: signTex('CONEY ISLAND', '#c8102e'), side: THREE.DoubleSide })); m.position.set(cx, 6.2, R.z1); extras.push(m); }
+        // the big wheel
+        const wx = R.x0 + Math.min(W * 0.3, 32), wz = cz, g = new THREE.Group(); g.position.set(wx, 0, wz); extras.push(g);
+        const white = new THREE.MeshStandardMaterial({ color: '#efe9dc', roughness: 0.6, metalness: 0.3 }), red = new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: 0.7 });
+        for (const s of [-1, 1]) for (const k of [-1, 1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 17, 0.5), white); leg.position.set(k * 4, 8, s * 2.2); leg.rotation.z = k * 0.27; leg.castShadow = true; g.add(leg); }
+        const wheel = new THREE.Group(); wheel.position.y = 16; g.add(wheel); spinners.push(wheel);
+        for (const z of [-1.2, 1.2]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(13, 0.22, 6, 48), white); ring.position.z = z; ring.castShadow = true; wheel.add(ring); }
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2, sp = new THREE.Mesh(new THREE.BoxGeometry(0.15, 13, 0.15), white); sp.position.set(Math.cos(a) * 6.5, Math.sin(a) * 6.5, 0); sp.rotation.z = a - Math.PI / 2; wheel.add(sp);
+          const car = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.4, 2), i % 2 ? red : white); car.position.set(Math.cos(a) * 13, Math.sin(a) * 13 - 1, 0); car.castShadow = true; wheel.add(car);
+        }
+        collide(wx - 5.5, wz - 3, wx + 5.5, wz + 3, 30);
+        // the carousel
+        const kx = R.x1 - Math.min(W * 0.28, 30), kz = cz - Math.min(D * 0.18, 18);
+        cyl(7, 7, 0.6, kx, 0, kz, '#d9b54a', 20); cyl(0.5, 0.5, 5, kx, 0.6, kz, '#efe3c6', 8); cyl(7.4, 7.4, 0.5, kx, 4.6, kz, '#c8102e', 20);
+        plain.push(colorize(new THREE.ConeGeometry(7.6, 2.6, 20).translate(kx, 6.4, kz), '#efe3c6'));
+        for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; cyl(0.06, 0.06, 4, kx + Math.cos(a) * 5.5, 0.6, kz + Math.sin(a) * 5.5, '#d9b54a', 5); }
+        collide(kx - 7, kz - 7, kx + 7, kz + 7, 7);
+        // the roller coaster along the back fence: trestles and a track rising and dipping
+        const z1 = R.z0 + 6, x0 = R.x0 + 8, x1 = R.x1 - 8, n = Math.max(6, Math.round((x1 - x0) / 6)), hAt = (i) => 4 + 5 * Math.abs(Math.sin(i * 0.55)) + (i === 2 ? 4 : 0);
+        for (let i = 0; i <= n; i++) {
+          const x = x0 + ((x1 - x0) * i) / n, hh = hAt(i); plain.push(box(x - 0.15, z1 - 1, x + 0.15, z1 + 1, 0, hh, '#e9e2d2')); collide(x - 0.2, z1 - 1, x + 0.2, z1 + 1, hh, true);
+          if (i < n) { const xb = x0 + ((x1 - x0) * (i + 1)) / n, hb = hAt(i + 1), L = Math.hypot(xb - x, hb - hh); plain.push(colorize(new THREE.BoxGeometry(L, 0.35, 1.8).rotateZ(Math.atan2(hb - hh, xb - x)).translate((x + xb) / 2, (hh + hb) / 2 + 0.2, z1), '#c8102e')); }
+        }
+        for (let i = 0; i < 10; i++) inst.palm.push([R.x0 + 3 + r() * (W - 6), R.z1 - 3 - r() * 8]);
+        label(bl.name || 'CONEY ISLAND');
+        return true;
+      }
+      case 'revolucion': { // the Plaza de la Revolución: the great square, and the Memorial José Martí's star-shaped tower on its terraces
+        pave(R.x0, R.z0, R.x1, R.z1, 0.18, '#cfc8b8');
+        const stone = '#d8d2c2', mx = cx, mz = R.z0 + Math.min(42, D * 0.36);
+        solid(mx - 30, mz - 26, mx + 30, mz + 26, 0, 1.6, shade(stone, 0.95)); solid(mx - 22, mz - 19, mx + 22, mz + 19, 1.6, 3.2, shade(stone, 0.97)); solid(mx - 14, mz - 12, mx + 14, mz + 12, 3.2, 4.8, stone);
+        const star = []; for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? 3.8 : 8.5; star.push([mx + Math.cos(a) * rr, mz + Math.sin(a) * rr]); }
+        plain.push(prism(star, 4.8, 92, '#e1dccf'));
+        plain.push(box(mx - 3.4, mz - 3.4, mx + 3.4, mz + 3.4, 92, 97, '#cfc9bb')); cyl(0.12, 0.12, 6, mx, 97, mz, '#3a3a36', 5);
+        collide(mx - 7, mz - 7, mx + 7, mz + 7, 97);
+        solid(mx - 3, mz + 26, mx + 3, mz + 33, 0, 4.6, '#cfc7b3'); plain.push(box(mx - 1.4, mz + 27.6, mx + 1.4, mz + 30.2, 4.6, 9, '#ece7da')); // Martí, seated, in white marble
+        for (let x = R.x0 + 3; x < R.x1 - 2; x += 12) inst.royal.push([x, R.z1 - 3, 1.1]);
+        for (let z = R.z0 + 4; z < R.z1 - 6; z += 12) for (const x of [R.x0 + 3, R.x1 - 3]) inst.lamp.push([x, z, 0, 0.18]);
+        label(bl.name || 'PLAZA DE LA REVOLUCIÓN', cx, R.z1 - 12); label('MEMORIAL JOSÉ MARTÍ', mx, mz);
+        return true;
+      }
+      case 'stadium': { // the Estadio Latinoamericano: tiered stands round the ball field, and its light towers
+        pave(R.x0, R.z0, R.x1, R.z1, 0.2, '#c4a57a');
+        const a = W / 2 - 14, b = D / 2 - 14;
+        if (a < 20 || b < 20) { lawn(bl, R.x0 + 2, R.z0 + 2, R.x1 - 2, R.z1 - 2); label('ESTADIO LATINOAMERICANO'); return true; }
+        lawn(bl, cx - a * 0.68, cz - b * 0.68, cx + a * 0.68, cz + b * 0.68);
+        const hx = cx - a * 0.5, hz = cz + b * 0.5, s = Math.min(a, b) * 0.55; // the infield: a diamond of red earth from home plate
+        plain.push(colorize(new THREE.BoxGeometry(s, 0.06, s).rotateY(Math.PI / 4).translate(hx + s * 0.5, 0.24, hz - s * 0.5), '#a8774a'));
+        const n = 40;
+        for (let i = 0; i < n; i++) {
+          if (i % 10 === 5) continue; // the gates
+          const t = ((i + 0.5) / n) * Math.PI * 2, px = Math.cos(t) * a, pz = Math.sin(t) * b, nl = Math.hypot(Math.cos(t) / a, Math.sin(t) / b), nx = Math.cos(t) / a / nl, nz = Math.sin(t) / b / nl;
+          const len = (Math.hypot(a * Math.sin(t), b * Math.cos(t)) * Math.PI * 2) / n + 0.6, ry = Math.atan2(-nx, -nz); // (the box's length along the stand, its depth along the normal)
+          const outfield = Math.cos(t) > 0.55 && Math.sin(t) < -0.2; // low bleachers out past centre field
+          turned(cx + px + nx * 3, cz + pz + nz * 3, len, 6, 0, outfield ? 2.5 : 5, ry, '#d9d2c2');
+          if (!outfield) { turned(cx + px + nx * 8.5, cz + pz + nz * 8.5, len * 1.1, 5, 0, 10, ry, '#cfc8b8'); turned(cx + px + nx * 11.5, cz + pz + nz * 11.5, len * 1.12, 1.2, 10, 13.5, ry, '#b9b2a2', false); }
+        }
+        for (let i = 0; i < 6; i++) {
+          const t = (i / 6) * Math.PI * 2 + 0.3, x = cx + Math.cos(t) * (a + 12), z = cz + Math.sin(t) * (b + 12);
+          cyl(0.45, 0.7, 34, x, 0, z, '#9a9a94', 8); plain.push(box(x - 2.6, z - 0.5, x + 2.6, z + 0.5, 34, 37.5, '#3a3a38')); collide(x - 0.7, z - 0.7, x + 0.7, z + 0.7, 34, true);
+        }
+        label(bl.name || 'ESTADIO LATINOAMERICANO');
+        return true;
+      }
+      case 'station': { // the Estación Central: a long hall with two towers, the platforms and a train behind it
+        const c = '#d9b48c';
+        if (W < 40 || D < 24) return false;
+        const fz = R.z1 - 2, bz = Math.max(R.z0 + 14, fz - 22);
+        addB({ x0: R.x0 + 6, z0: bz, x1: R.x1 - 6, z1: fz, h: 13, color: c, style: 'centro', up: 'deco', ground: 'shopArch', parapet: true, bands: true, stone: 1 });
+        for (const x of [R.x0 + 6, R.x1 - 14]) {
+          addB({ x0: x, z0: fz - 8, x1: x + 8, z1: fz, h: 30, color: shade(c, 0.97), style: 'centro', up: 'green', ground: 'shopArch', aoStrip: false, stone: 1 });
+          plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(8 / Math.SQRT2 + 0.6, 4.5, 8 / Math.SQRT2 + 0.6).translate(x + 4, 30.35 + 2.25, fz - 4), '#b3593b'));
+        }
+        pave(R.x0, R.z0, R.x1, bz, 0.12, '#8d877a');
+        for (let k = 0; k < 3; k++) { const z = R.z0 + 3 + k * 4; plain.push(box(R.x0 + 1, z - 0.8, R.x1 - 1, z - 0.7, 0.12, 0.3, '#5a5a56')); plain.push(box(R.x0 + 1, z + 0.7, R.x1 - 1, z + 0.8, 0.12, 0.3, '#5a5a56')); }
+        const pz = R.z0 + 9; plain.push(box(R.x0 + 4, pz - 1.2, R.x1 - 4, pz + 1.2, 0.12, 0.9, '#bfb6a2'));
+        for (let x = R.x0 + 8; x < R.x1 - 6; x += 9) cyl(0.12, 0.12, 4, x, 0.9, pz, '#3a3d3a', 6);
+        plain.push(box(R.x0 + 4, pz - 3, R.x1 - 4, pz + 3, 4.9, 5.2, '#7a2a22'));
+        for (let k = 0; k < 4; k++) { const x0 = R.x0 + 10 + k * 15; if (x0 + 13 > R.x1 - 4) break; solid(x0, R.z0 + 1.6, x0 + 13, R.z0 + 4.4, 0.3, 3.8, k ? '#5a3b2a' : '#26231f'); }
+        label(bl.name || 'ESTACIÓN CENTRAL');
+        return true;
+      }
+    }
+    return false;
+  };
+
   // -------------------------------------------------- blocks
   const buildBlock = (bl) => {
     const open = bl.kind === 'plaza' || bl.kind === 'monument';
@@ -1027,7 +1193,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
 
     if (bl.kind === 'promenade') {
       for (let x = bl.x0 + 11; x < bl.x1; x += 22) inst.lamp.push([x, bl.z1 - 0.7, 0, WALK_Y]);
-      for (let x = bl.x0 + 4; x < bl.x1 - 2; x += 22) benchAt(x, SEAWALL_Z + 1.1, 0, -1);
+      for (let x = bl.x0 + 4; x < bl.x1 - 2; x += 22) benchAt(x, bl.z0 + 1.1, 0, -1);
       return;
     }
     if (bl.kind === 'park') {
@@ -1037,7 +1203,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       walk.push(paveBox(cx - 1.2, R.z0 - 1, cx + 1.2, R.z1 + 1, 0.15, 0.22, look, bl.cx, bl.cz)); // paths of setts across the park
       walk.push(paveBox(R.x0 - 1, cz - 1.2, R.x1 + 1, cz + 1.2, 0.15, 0.22, look, bl.cx, bl.cz));
       solid(cx - 1.4, cz - 1.4, cx + 1.4, cz + 1.4, 0, 1.8, '#d8d0bd'); solid(cx - 0.4, cz - 0.4, cx + 0.4, cz + 0.4, 1.8, 3.6, '#6f6a5e');
-      const armas = bl.id === 'vieja:6,1';
+      const armas = bl.name === 'PLAZA DE ARMAS';
       if (armas) for (let t = 0; t <= 1; t += 0.25) for (const [x, z] of [[R.x0 + (R.x1 - R.x0) * t, R.z0 - 0.5], [R.x0 + (R.x1 - R.x0) * t, R.z1 + 0.5], [R.x0 - 0.5, R.z0 + (R.z1 - R.z0) * t], [R.x1 + 0.5, R.z0 + (R.z1 - R.z0) * t]]) if (t > 0 && t < 1 || x === R.x0 - 0.5) inst.royal.push([x, z, 0.9]);
       for (let t = 0; t < 12; t++) {
         const x = R.x0 + r() * (R.x1 - R.x0), z = R.z0 + r() * (R.z1 - R.z0);
@@ -1046,18 +1212,22 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         (armas ? inst.royal : bl.style === 'vieja' ? (k < 0.5 ? inst.palm : inst.tree) : k < 0.3 ? inst.flam : k < 0.45 ? inst.royal : inst.tree).push([x, z, 0.9 + r() * 0.4]);
       }
       benchAt(cx + 5, cz - 1.9, 0, 1, 0.2); benchAt(cx - 5, cz + 1.9, 0, -1, 0.2); benchAt(cx - 1.9, cz - 5, 1, 0, 0.2); benchAt(cx + 1.9, cz + 5, -1, 0, 0.2);
-      labels.push({ text: bl.id === 'vieja:0,10' ? 'PARQUE CENTRAL' : armas ? 'PLAZA DE ARMAS' : 'PARQUE', x: cx, z: cz, kind: 'poi' });
+      if (bl.name) labels.push({ text: bl.name, x: cx, z: cz, kind: 'poi' });
       return;
     }
-    if (bl.kind === 'hospital' || bl.kind === 'gunshop' || bl.kind === 'cemetery' || bl.kind === 'university') return; // built by places.js and havana.js
+    if (bl.kind === 'hospital' || bl.kind === 'gunshop') return; // built by places.js
+    if (landmark(bl, R, cx, cz)) return;                         // the new city's big places (see landmark below)
     if (bl.kind === 'plaza') {
       if (bl.style === 'vieja') {
         plain.push(colorize(new THREE.CylinderGeometry(3, 3.2, 0.8, 16).translate(cx, 0.4, cz), '#d9cfb8'));
         plain.push(colorize(new THREE.CylinderGeometry(0.5, 0.7, 2.8, 8).translate(cx, 1.4, cz), '#cfc3a8'));
         collide(cx - 3, cz - 3, cx + 3, cz + 3, 0.9);
         for (const [x, z] of [[R.x0 + 1, R.z0 + 1], [R.x1 - 1, R.z0 + 1], [R.x0 + 1, R.z1 - 1], [R.x1 - 1, R.z1 - 1]]) inst.palm.push([x, z]);
-        labels.push({ text: 'PLAZA VIEJA', x: cx, z: cz, kind: 'poi' });
-      } else for (let i = 0; i < 4; i++) inst.palm.push([R.x0 + 2 + r() * (R.x1 - R.x0 - 4), R.z0 + 2 + r() * (R.z1 - R.z0 - 4)]);
+        labels.push({ text: bl.name || 'PLAZA', x: cx, z: cz, kind: 'poi' });
+      } else {
+        for (let i = 0; i < 4; i++) inst.palm.push([R.x0 + 2 + r() * (R.x1 - R.x0 - 4), R.z0 + 2 + r() * (R.z1 - R.z0 - 4)]);
+        if (bl.name) labels.push({ text: bl.name, x: cx, z: cz, kind: 'poi' });
+      }
       return;
     }
     if (bl.kind === 'monument') {
@@ -1070,7 +1240,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       addB({ x0: cx - 15, z0: cz - 18, x1: cx + 15, z1: cz + 18, h: 8, color: '#d9d2c2', style: 'vedado', ground: 'lobby', up: 'modern' });
       addB({ x0: cx - 11, z0: cz - 9, x1: cx + 11, z1: cz + 9, h: 72, color: '#ebe6da', style: 'vedado', ground: 'lobby', up: 'modern' });
       plain.push(box(cx - 8, cz - 9.2, cx + 8, cz - 9.1, 64, 70, '#c8102e'));
-      labels.push({ text: 'HOTEL', x: cx, z: cz, kind: 'poi' });
+      labels.push({ text: bl.name || 'HOTEL', x: cx, z: cz, kind: 'poi' });
       return;
     }
     if (bl.kind === 'warehouse') {
@@ -1099,7 +1269,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       addB({ x0: R.x1 - 4.5, z0: R.z1 - 5, x1: R.x1, z1: R.z1, h: 26, color: stone, style: 'vieja', up: 'green', ground: 'shopArch', stone: 2 });
       plain.push(box(R.x0 + 4.5, R.z1 - 1, R.x1 - 4.5, R.z1, 16, 20, shade(stone, 0.95)));
       for (const x of [R.x0 + 2.25, R.x1 - 2.25]) plain.push(colorize(new THREE.ConeGeometry(2.6, 5, 4).rotateY(Math.PI / 4).translate(x, 29, R.z1 - 2.5), shade(stone, 0.85)));
-      labels.push({ text: 'CATEDRAL', x: cx, z: cz, kind: 'poi' });
+      labels.push({ text: bl.name || 'CATEDRAL', x: cx, z: cz, kind: 'poi' });
       return;
     }
 
@@ -1142,7 +1312,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         plain.push(colorize(new THREE.SphereGeometry(1.9, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(x, h + 6, z), '#cfc8b6'));
         plain.push(colorize(new THREE.ConeGeometry(0.25, 2.2, 8).translate(x, h + 8.4, z), '#3a3a36'));
       }
-      labels.push({ text: 'GRAN TEATRO', x: cx, z: cz, kind: 'poi' });
+      labels.push({ text: bl.name || 'GRAN TEATRO', x: cx, z: cz, kind: 'poi' });
       return;
     }
     if (bl.kind === 'fuerza') {
@@ -1232,7 +1402,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         }
       }
     } else if (bl.style === 'vedado') {
-      const hw = (R.x1 - R.x0) / 2, hd = (R.z1 - R.z0) / 2, villas = r() < 0.35;
+      const hw = (R.x1 - R.x0) / 2, hd = (R.z1 - R.z0) / 2, villas = r() < (bl.villas ?? 0.35);
       for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
         const x0 = R.x0 + i * hw, z0 = R.z0 + j * hd;
         if (r() < 0.2) { for (let t = 0; t < 3; t++) inst.tree.push([x0 + 3 + r() * (hw - 6), z0 + 3 + r() * (hd - 6), 0.9 + r() * 0.5]); continue; }
@@ -1481,6 +1651,30 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     const dx = (bx - ax) / len, dz = (bz - az) / len;
     for (let s = 0; s < len; s += 3) inst.rock.push([ax + dx * s + dz * (2.1 + r() * 2.4), az + dz * s - dx * (2.1 + r() * 2.4), 0.7 + r() * 1.1]);
   }
+  // west of the old map the sea wall follows the island's shore past Vedado to Miramar, a promenade along it (the river mouth stays open)
+  for (const pts of SEAWALL_PTS) for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], len = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / len, dz = (bz - az) / len;
+    if (ax > -436 || riverDist((ax + bx) / 2, (az + bz) / 2) < RIVER_W / 2 + 6) continue;
+    laid(ax - dx * 0.3, az - dz * 0.3, bx + dx * 0.3, bz + dz * 0.3, 1.6, -1.5, 1.0, '#ddd3bb', true, 0.8);
+    laid(ax - dx * 0.3, az - dz * 0.3, bx + dx * 0.3, bz + dz * 0.3, 7.6, -0.4, 0.13, '#cfc6b0', false, 5.4);
+    for (let s = 0; s < len; s += 3) inst.rock.push([ax + dx * s + dz * (2.1 + r() * 2.4), az + dz * s - dx * (2.1 + r() * 2.4), 0.7 + r() * 1.1]);
+    if (i % 2 === 0) { const x = (ax + bx) / 2 - dz * 8.6, z = (az + bz) / 2 + dx * 8.6; inst.lamp.push([x, z, Math.atan2(-dz, dx), 0.13]); }
+    else benchAt((ax + bx) / 2 - dz * 2.6, (az + bz) / 2 + dx * 2.6, dz, -dx, 0.13);
+  }
+  // the little squares left where an avenue cuts a block's corner off (world.js: `wedge`): paved, a tree or two, a bench
+  for (const b of blocks) {
+    if (!b.wedge) continue;
+    const g = prism(b.wedge, -0.3, 0.12, '#d2c8b0'), pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+    for (let i = 0; i < pos.count; i++) if (nor.getY(i) > 0.5) uv.setXY(i, pos.getX(i) / 2, pos.getZ(i) / 2);
+    paved.push(g);
+    let area = 0; for (let i = 0; i < b.wedge.length; i++) { const p = b.wedge[i], q = b.wedge[(i + 1) % b.wedge.length]; area += p[0] * q[1] - q[0] * p[1]; }
+    area = Math.abs(area) / 2 - b.hw * b.hd * 4;
+    // a point well inside the wedge, off the block: the wedge's centroid pulled away from the block's centre
+    const [mx, mz] = centroid(b.wedge), ox = mx - b.cx, oz = mz - b.cz, ol = Math.hypot(ox, oz) || 1, k = Math.min(Math.max(b.hw, b.hd) + 3, ol + 4);
+    const tx = b.cx + (ox / ol) * k, tz = b.cz + (oz / ol) * k, ex = tx - b.cx, ez = tz - b.cz;
+    const offBlock = Math.abs(ex * b.c - ez * b.s) > b.hw + 1.5 || Math.abs(ex * b.s + ez * b.c) > b.hd + 1.5;
+    if (area > 90 && offBlock && pointInPoly(b.wedge, tx, tz)) { (r() < 0.35 ? inst.flam : inst.tree).push([tx, tz, 0.8 + r() * 0.3]); if (r() < 0.6) benchAt(tx + (ox / ol) * 2.2, tz + (oz / ol) * 2.2, -ox, -oz, 0.12); }
+  }
   // the avenue's billboards face the street
   for (const i of [1, 3, 5, 8]) { const [ax, az] = COAST[i], [bx, bz] = COAST[i + 1], l = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / l, dz = (bz - az) / l; billboard(ax - dz * 3.4, az + dx * 3.4, -dz, dx); }
   // piers into the harbour: the ferry's, and two with freighters moored between them
@@ -1651,13 +1845,14 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   scene.add(sunDisc);
   const sunDir = new V3(-0.55, 0.35, 0.45).normalize(); // the day/night clock moves this every frame
 
-  for (const d of layout.districts || DISTRICTS) { const c = d.poly.reduce((s, p) => [s[0] + p[0] / d.poly.length, s[1] + p[1] / d.poly.length], [0, 0]); labels.push({ text: d.name, x: c[0], z: c[1], kind: 'district' }); }
+  for (const d of layout.districts || DISTRICTS) { const c = d.label || d.poly.reduce((s, p) => [s[0] + p[0] / d.poly.length, s[1] + p[1] / d.poly.length], [0, 0]); labels.push({ text: d.name, x: c[0], z: c[1], kind: 'district' }); }
 
   const spray = [];
   let t = 0;
   function update(dt, cam) {
     t += dt;
     trim?.update(cam);    // the carved stonework is drawn near the camera only
+    for (const w of spinners) w.rotation.z += dt * 0.09; // Coney Island's big wheel
     updateTrees(dt, cam); // knocked trees swinging back, falling leaves
     streetLamps.update(dt, cam); // near lamps in full detail, flickering, knocked lamps shuddering or falling
     for (const s of spray) {
@@ -1687,5 +1882,5 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const openGround = (x, z) => (pointInPoly(LAND, x, z) && !onStreet(x, z) && !sidewalks.pointIn(x, z) ? 0 : null);
   const grassArea = grassField(scene, lawns, { ground: openGround, blocked: (x, z) => !!grid.pointIn(x, z) });
   const lamps = streetLamps.bulbs; // [x, z, y]: the bulb in its lantern on top of the post
-  return { blocks, buildings, sidewalks, labels, trees, update, roads, sky, sunDisc, sunDir, lamps, lampMat: null, lampGlow, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea };
+  return { blocks, buildings, sidewalks, labels, trees, update, roads, districts: layout.districts, sky, sunDisc, sunDir, lamps, lampMat: null, lampGlow, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea };
 }

@@ -34,11 +34,7 @@ export function buildLandmarks(scene, grid) {
   };
   const ring = (n, r, f) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; f(Math.cos(a) * r, Math.sin(a) * r, a, i); } };
 
-  // Havana
-  place(2.96, 1.97, 0, (m) => { // Estadio Latinoamericano: the baseball stadium, open ring with the field inside and four light towers
-    m.cyl(60, 64, 17, 0, 0, 0, 'cream', 28, true); m.cyl(46, 46, 0.3, 0, 0, 0, 'grass', 28); m.cyl(56, 56, 3, 0, 14, 0, 'red', 28, true);
-    ring(4, 52, (x, z) => { m.cyl(0.8, 1.1, 42, x, 0, z, 'grey', 6); m.box(7, 3, 1.4, x, 42, z, 'white'); });
-  });
+  // Havana (the Estadio Latinoamericano is one of the city's blocks now: city.js)
   place(3.05, 2.64, 0.12, (m) => { // José Martí airport: a runway with its dashes, apron, terminal and control tower
     m.box(1500, 0.3, 42, 0, 0.05, 0, 'dark'); for (let x = -700; x < 700; x += 60) m.box(26, 0.34, 1.4, x, 0.12, 0, 'white');
     m.box(300, 0.3, 70, 0, 0.05, 80, 'grey'); m.box(130, 13, 34, -30, 0, 130, 'white'); m.box(132, 2, 36, -30, 13, 130, 'blue'); m.cyl(4.2, 5, 38, 60, 0, 130, 'white', 10, false, true); m.box(11, 6, 11, 60, 38, 130, 'blue');

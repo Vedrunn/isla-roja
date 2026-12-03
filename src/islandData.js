@@ -16,7 +16,7 @@ export const toPx = (x, z) => [(x - OX) / SCALE, (z - OZ) / SCALE];
 
 // Ground that is levelled to the city's sea-level plane: [centre km, radii km, blend km]
 export const FLAT = [
-  { name: 'havana', c: [2.75, 1.45], r: [1.35, 0.78], blend: 0.4 },
+  { name: 'havana', c: [2.72, 1.62], r: [1.45, 0.97], blend: 0.4 }, // the whole city, Miramar to Luyanó (world.js)
   { name: 'habana-este', c: [4.15, 1.5], r: [0.42, 0.34], blend: 0.3 },
   { name: 'trinidad', c: [7.0, 2.75], r: [0.52, 0.4], blend: 0.3 },
   { name: 'santiago', c: [10.05, 3.28], r: [0.6, 0.42], blend: 0.3 },
@@ -24,12 +24,13 @@ export const FLAT = [
   { name: 'varadero', c: [7.0, 0.55], r: [0.55, 0.14], blend: 0.2 },
 ];
 
-// Roads in concept km, west to east where it matters. w = width in metres. `join` ends are tied to the Havana street graph.
+// Roads in concept km, west to east where it matters. w = width in metres. The ends in Havana are tied to its street graph: the
+// Autopista runs into the west end of the ring road, the Carretera Central and the Circuito Sur into its east end at Luyanó.
 export const ROADS = [
-  { id: 'central', name: 'CARRETERA CENTRAL', w: 11, pts: [[10.1, 3.18], [9.7, 2.8], [9.2, 2.4], [8.6, 2.15], [8.1, 2.3], [7.6, 2.62], [7.0, 2.68], [6.6, 2.4], [6.1, 2.1], [5.5, 1.85], [4.9, 1.72], [4.3, 1.92], [3.9, 2.1], [3.45, 2.08]] },
-  { id: 'autopista', name: 'AUTOPISTA NACIONAL', w: 18, pts: [[0.28, 2.2], [0.6, 1.9], [0.95, 1.68], [1.3, 1.52], [1.55, 1.42], [1.8, 1.45], [2.2, 1.43], [2.6, 1.42], [2.8, 1.44], [3.006, 1.456]] },
+  { id: 'central', name: 'CARRETERA CENTRAL', w: 11, pts: [[10.1, 3.18], [9.7, 2.8], [9.2, 2.4], [8.6, 2.15], [8.1, 2.3], [7.6, 2.62], [7.0, 2.68], [6.6, 2.4], [6.1, 2.1], [5.5, 1.85], [4.9, 1.72], [4.3, 1.92], [3.9, 2.1], [3.62, 2.07], [3.468, 2.037]] },
+  { id: 'autopista', name: 'AUTOPISTA NACIONAL', w: 18, pts: [[0.28, 2.2], [0.6, 1.9], [0.95, 1.68], [1.22, 1.6], [1.41, 1.648]] },
   { id: 'viablanca', name: 'VÍA BLANCA', w: 16, pts: [[3.44, 1.03], [3.56, 1.02], [3.72, 0.99], [3.95, 1.02], [4.6, 1.04], [5.3, 0.98], [5.95, 0.96], [6.2, 1.2], [6.5, 0.98], [6.85, 0.68], [7.25, 0.45]] },
-  { id: 'sur', name: 'CIRCUITO SUR', w: 11, pts: [[7.0, 2.75], [6.6, 2.85], [6.0, 3.0], [5.4, 3.18], [4.8, 3.15], [4.36, 3.18], [4.1, 2.9], [3.8, 2.5], [3.55, 2.2], [3.45, 2.08]] },
+  { id: 'sur', name: 'CIRCUITO SUR', w: 11, pts: [[7.0, 2.75], [6.6, 2.85], [6.0, 3.0], [5.4, 3.18], [4.8, 3.15], [4.36, 3.18], [4.1, 2.9], [3.8, 2.5], [3.6, 2.22], [3.5, 2.1], [3.468, 2.037]] },
   { id: 'farola', name: 'LA FAROLA', w: 9, pts: [[10.1, 3.18], [10.5, 3.34], [11.0, 3.24], [11.3, 3.08], [11.36, 2.95], [11.44, 2.86], [11.5, 2.76]] },
   { id: 'east', name: 'CARRETERA ORIENTAL', w: 9, pts: [[8.6, 2.15], [9.3, 2.0], [9.9, 1.98], [10.5, 2.1]] },
   // the harbour tunnel from La Punta under the channel to La Cabaña (drawn as a causeway), in game metres

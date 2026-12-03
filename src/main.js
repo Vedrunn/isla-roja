@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Input } from './input.js';
 import { Grid, RoadGraph, districtAt, buildLayout, snapAnchors, ANCHORS, circleContacts } from './world.js';
 import { buildCity } from './city.js';
+import { buildRiver } from './river.js';
 import { loadIsland } from './island.js';
 import { loadRoadTextures } from './roads.js';
 import { loadSidewalkTextures } from './sidewalks.js';
@@ -80,6 +81,7 @@ const layout = buildLayout(); // the street plan: districts, avenues and their b
 const graph = new RoadGraph(layout.segments);
 await progress(0.4, 'Raising the old town');
 const city = buildCity(scene, grid, graph, layout, { island: true });
+buildRiver(scene, grid, city); // the Almendares' quays and bridges
 bakeLawn(renderer); // the lawn's ground, rendered from the grass scan's clumps (grass.js)
 await progress(0.62, 'Hanging the balconies');
 buildHavana(scene, grid, graph, city); // the far shore of the harbour, La Punta, the names on the map
@@ -102,7 +104,7 @@ const G = {
 await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
-G.peds = new Pedestrians(scene, city.blocks.filter((b) => !b.district || ['vieja', 'centro'].includes(b.district) && b.cx > -450 && b.cx < 500 && b.cz < 340), grid, 70);
+G.peds = new Pedestrians(scene, city.blocks.filter((b) => b.district && !['trinidad', 'santiago'].includes(b.district) && b.style !== 'puerto'), grid, 70); // people on the sidewalks of every Havana district
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
 G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
@@ -167,12 +169,13 @@ G.removeAI = (car) => {
   G.police.remove(car);
 };
 
+const nearEdges = [];
 function randomEdgeNear(px, pz, min, max) {
-  const E = G.graph.edges, N = G.graph.nodes;
-  for (let k = 0; k < 40; k++) {
+  const E = G.graph.edgesNear(px, pz, min, max, nearEdges), N = G.graph.nodes; // (the city is too big to pick at random from all of it)
+  if (!E.length) return null;
+  for (let k = 0; k < 24; k++) {
     const [a, b] = E[Math.floor(Math.random() * E.length)];
-    const mx = (N[a].x + N[b].x) / 2, mz = (N[a].z + N[b].z) / 2, d = dist(mx, mz, px, pz);
-    if (d < min || d > max) continue;
+    const mx = (N[a].x + N[b].x) / 2, mz = (N[a].z + N[b].z) / 2;
     if (G.cars.some((c) => dist(c.x, c.z, mx, mz) < 14)) continue;
     return Math.random() < 0.5 ? [a, b] : [b, a];
   }
@@ -691,7 +694,7 @@ function updatePlay(dt) {
   G.missions.update(dt);
   G.places.update(dt);
 
-  { const dn = districtAt(P.x, P.z), core = P.x > -450 && P.x < 500 && P.z > -400 && P.z < 340; G.hud.districtName = core || !(dn.startsWith('HAVANA') || dn.startsWith('STRAITS')) ? dn : island.placeName(P.x, P.z); }
+  G.hud.districtName = districtAt(P.x, P.z) || island.placeName(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region
   G.rig.update(dt, {
     x: P.x, z: P.z, ground: ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
