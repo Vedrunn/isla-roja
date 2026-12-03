@@ -3,6 +3,10 @@
 import * as THREE from 'three';
 import { PostFX } from './postfx.js';
 import { Shadows } from './shadows.js';
+import { installHaze, Weather } from './atmosphere.js';
+
+// the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
+if (!new URLSearchParams(location.search).has('nohaze')) attempt(() => installHaze());
 
 // The post chain (postfx.js) runs at every level the graphics card allows; the levels choose which passes and how sharp they are.
 // bloom: strength (0 = off), bloomScale: its resolution, ao: ambient occlusion and aoScale its resolution, msaa: samples on the scene.
@@ -32,7 +36,7 @@ const HELP = [
   ['R', 'reload · reset car'], ['C', 'camera distance'], ['M', 'city map'], ['K', 'mute'], ['J', 'subtitles on / off'], ['V', 'voice volume'], ['F3', 'show FPS'],
 ];
 
-const attempt = (fn, fallback = null) => { try { return fn(); } catch (e) { console.warn(e); return fallback; } };
+function attempt(fn, fallback = null) { try { return fn(); } catch (e) { console.warn(e); return fallback; } }
 const TITLE_TARGET = new THREE.Vector3(150, 0, -80); // where the main menu's camera looks (main.js titleCam)
 
 export class Graphics {
@@ -42,6 +46,7 @@ export class Graphics {
     this.ev = Number(attempt(() => localStorage.getItem('islaRoja.ev'))) || 0; if (!EV_STEPS.includes(this.ev)) this.ev = 0;
     if (new URLSearchParams(location.search).has('nopost')) this.fx = null; // testing: straight to the screen
     this.shadows = new URLSearchParams(location.search).has('nocsm') ? null : attempt(() => new Shadows(renderer, scene, camera, sun)); // ?nocsm: the old single map
+    this.weather = attempt(() => new Weather(G, scene, camera, sun)); // showers, wet streets, the wind in the trees (atmosphere.js)
     const forced = new URLSearchParams(location.search).get('gfx');
     const saved = forced || attempt(() => localStorage.getItem('islaRoja.gfx'));
     this.choice = CHOICES.includes(saved) ? saved : 'auto';
@@ -127,6 +132,7 @@ export class Graphics {
     const now = performance.now(), frame = now - this.last; this.last = now;
     this.measure(frame);
     this.r.info.reset();
+    this.weather?.update(dt);
     this.shadows?.update(this.g.clock?.sunVec);
     if (this.usePost) { this.fx.setDof(this.cinematic()); this.fx.render(dt); }
     else this.r.render(this.scene, this.camera);
@@ -135,7 +141,7 @@ export class Graphics {
       this.fps += (1000 / Math.max(1, frame) - this.fps) * 0.1; this.fpsT += frame;
       if (this.fpsT > 400) {
         this.fpsT = 0; const i = this.r.info.render;
-        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.shadows?.on ? ` · shadows ${this.shadows.level.cascades}×${this.shadows.level.size}` : ''}${this.usePost ? ` + post${this.preset.ao ? ' + AO' : ''}${this.preset.msaa ? ` + MSAA ${this.preset.msaa}x` : ' + SMAA'}` : ''}`;
+        this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${this.preset.name}${this.auto ? ' (auto)' : ''}${this.shadows?.on ? ` · shadows ${this.shadows.level.cascades}×${this.shadows.level.size}` : ''}${this.usePost ? ` + post${this.preset.ao ? ' + AO' : ''}${this.preset.msaa ? ` + MSAA ${this.preset.msaa}x` : ' + SMAA'}` : ''}${this.weather?.rain > 0.01 ? ` · rain ${this.weather.rain.toFixed(2)}` : ''}`;
       }
     }
   }
