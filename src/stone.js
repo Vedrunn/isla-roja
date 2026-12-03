@@ -13,12 +13,14 @@
 // ?nostone: the old painted plaster, for comparison.
 import * as THREE from 'three';
 
+// (contrast: how much of the scan's light and shade shows through the paint. Kept low: a limewashed wall reads as one colour with the
+// stones under it, not as a photograph of stones; the bare stone shows where the paint is gone.)
 export const LAYERS = [ // metres one repeat covers (across, up), mean linear albedo, normal strength, relief depth (m), contrast
-  { name: 'sandstone', size: [3.0, 1.8318], mean: [0.12312, 0.11382, 0.09155], normal: 1.1, depth: 0.028, contrast: 0.9 },
-  { name: 'brick', size: [2.0, 2.0], mean: [0.2515, 0.21227, 0.17231], normal: 1.0, depth: 0.022, contrast: 0.8 },
-  { name: 'blocks', size: [2.055, 2.055], mean: [0.08285, 0.06655, 0.0469], normal: 1.0, depth: 0.03, contrast: 0.62 },
-  { name: 'rubble', size: [1.9, 1.9], mean: [0.22256, 0.20614, 0.17643], normal: 1.1, depth: 0.03, contrast: 0.85 },
-  { name: 'tiles', size: [2.0, 2.0], mean: [0.24403, 0.21469, 0.15139], normal: 1.0, depth: 0.016, contrast: 0.85 },
+  { name: 'sandstone', size: [3.0, 1.8318], mean: [0.12312, 0.11382, 0.09155], normal: 0.95, depth: 0.028, contrast: 0.5 },
+  { name: 'brick', size: [2.0, 2.0], mean: [0.2515, 0.21227, 0.17231], normal: 0.85, depth: 0.022, contrast: 0.42 },
+  { name: 'blocks', size: [2.055, 2.055], mean: [0.08285, 0.06655, 0.0469], normal: 0.9, depth: 0.03, contrast: 0.38 },
+  { name: 'rubble', size: [1.9, 1.9], mean: [0.22256, 0.20614, 0.17643], normal: 0.85, depth: 0.03, contrast: 0.4 },
+  { name: 'tiles', size: [2.0, 2.0], mean: [0.24403, 0.21469, 0.15139], normal: 0.9, depth: 0.016, contrast: 0.5 },
 ];
 export const ROOF_LAYER = 4;  // flat roofs are laid in the seaworn tiles
 // the band strip: 3 m across, 0.61 m high in the scan
@@ -39,15 +41,19 @@ export const SU = {
   uTrAlb: { value: null }, uTrNor: { value: null }, uTrArm: { value: null },
   uTrMean: { value: new THREE.Vector4(...TRIM.mean, 0.75) },
   uStPom: { value: 1 },
+  uStNear: { value: 130 }, // within this the windows' shutters are 3D (trim.js) and the painted ones are taken off the wall
 };
-/** ready: the textures are in (otherwise the city keeps its painted plaster); far: how far the carved trim is drawn (metres). */
-export const STONE = { ready: false, far: 260 };
-const DETAIL_FAR = { low: 140, medium: 240, high: 320, ultra: 450 };
+/** ready: the textures are in (otherwise the city keeps its painted plaster); far: how far the carved trim is drawn (metres);
+ *  near: how far the wooden shutters are drawn in 3D. */
+export const STONE = { ready: false, far: 220, near: 130 };
+const DETAIL_FAR = { low: 140, medium: 220, high: 300, ultra: 420 };
+const SHUTTER_NEAR = { low: 80, medium: 130, high: 170, ultra: 240 };
 
-/** Graphics level: parallax relief from Medium up, and how far the carved stonework is drawn (graphics.js calls this). */
+/** Graphics level: parallax relief from Medium up, and how far the carved stonework and the shutters are drawn (graphics.js calls this). */
 export function setStoneQuality(name) {
   SU.uStPom.value = name === 'low' ? 0 : 1;
-  STONE.far = DETAIL_FAR[name] ?? 240;
+  STONE.far = DETAIL_FAR[name] ?? 220;
+  STONE.near = SU.uStNear.value = SHUTTER_NEAR[name] ?? 130;
 }
 
 // ---------------------------------------------------------------- loading
@@ -138,8 +144,8 @@ void stoneAt( vec3 W, vec3 Nw, float layerIn, float seed, out vec3 alb, out vec3
 vec3 stoneTint( vec3 alb, vec4 M ) {
   vec3 rel = alb / M.rgb;
   float l = dot( rel, vec3( 0.2126, 0.7152, 0.0722 ) );
-  rel = mix( vec3( l ), rel, 0.35 );
-  return clamp( mix( vec3( 1.0 ), rel, M.w ), 0.18, 2.4 );
+  rel = mix( vec3( l ), rel, 0.18 );
+  return clamp( mix( vec3( 1.0 ), rel, M.w ), 0.35, 1.8 );
 }
 `;
 
