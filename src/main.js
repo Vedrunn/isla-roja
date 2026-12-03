@@ -21,6 +21,7 @@ import { Player, carPush } from './player.js';
 import { CameraRig } from './camera.js';
 import { Suspicion } from './suspicion.js';
 import { MissionRunner, MISSIONS, FAILS, PASSAGE } from './missions.js';
+import { Jobs } from './jobs.js';
 import { HUD } from './hud.js';
 import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
@@ -105,6 +106,7 @@ const G = {
 await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
+G.jobs = new Jobs(G);     // taxi fares between the city's landmarks (its taxi stands go on the map, so before the HUD)
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
 G.peds = new Pedestrians(scene, city.blocks.filter((b) => b.district && !['trinidad', 'santiago'].includes(b.district) && b.style !== 'puerto'), grid, 70); // people on the sidewalks of every Havana district
 await progress(0.88, 'Printing the maps');
@@ -280,6 +282,7 @@ G.missionEnded = (m, win, reason) => {
 };
 
 function arrested(reason = 'arrest') {
+  G.jobs.stop(); // (the shift ends with an arrest or a death)
   const m = G.missions.active;
   if (m) { G.missions.end(false, reason); return; }
   G.missionEnded(null, false, reason);
@@ -647,10 +650,10 @@ function updatePlay(dt) {
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
-  for (const hit of hits) if (hit.car === car) { G.comms.bark('hit', hit.ped); report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
+  for (const hit of hits) if (hit.car === car) { G.comms.bark('hit', hit.ped); G.jobs.scare(60); report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
   if (car && car.impact > 4) {
     const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15);
-    G.missions.onImpact(car, s);
+    G.missions.onImpact(car, s); G.jobs.onImpact(car, s);
     if (car.impactKind === 'car' && car.impactWith?.police) report(30 + s, 'HIT A POLICE CAR', '', Math.max(1, wf));
     else if (car.impactKind === 'car') report((s - 2) * 2, 'CRASH', '', wf);
     else if (s > 6) report((s - 3) * 1.4, 'CRASH', '', wf);
@@ -694,6 +697,7 @@ function updatePlay(dt) {
     if (near) G.hud.prompt('F', near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
   }
   G.missions.update(dt);
+  G.jobs.update(dt);
   G.places.update(dt);
 
   G.hud.districtName = districtAt(P.x, P.z) || island.placeName(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region

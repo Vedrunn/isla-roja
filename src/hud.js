@@ -109,11 +109,16 @@ export class HUD {
     for (const p of this.pois) {
       const [x, y] = to(p.x, p.z);
       if (clipR && Math.hypot(x - clipR, y - clipR) > clipR - 12) continue;
-      const r = 8 * scale;
+      const r = (p.icon === 'taxi' ? 6 : 8) * scale; // (the taxi stands are many: smaller)
       ctx.fillStyle = p.icon === 'cross' ? '#f4f1e8' : p.icon === 'gun' ? '#1c1a16' : '#8a8478'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
       if (p.icon === 'cross') { ctx.fillStyle = '#c8102e'; ctx.fillRect(x - r * 0.2, y - r * 0.6, r * 0.4, r * 1.2); ctx.fillRect(x - r * 0.6, y - r * 0.2, r * 1.2, r * 0.4); }
       else if (p.icon === 'gun') { ctx.fillStyle = '#d9a441'; ctx.fillRect(x - r * 0.6, y - r * 0.25, r * 1.1, r * 0.3); ctx.fillRect(x - r * 0.1, y - r * 0.05, r * 0.3, r * 0.6); }
+      else if (p.icon === 'taxi') { // a taxi stand (jobs.js): a little yellow cab
+        ctx.fillStyle = '#f2c14e'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1c1a16'; ctx.fillRect(x - r * 0.62, y - r * 0.05, r * 1.24, r * 0.38); ctx.fillRect(x - r * 0.34, y - r * 0.38, r * 0.68, r * 0.36);
+        ctx.fillStyle = '#f2c14e'; ctx.fillRect(x - r * 0.25, y - r * 0.3, r * 0.5, r * 0.22);
+      }
       else { ctx.fillStyle = '#f4f1e8'; ctx.fillRect(x - r * 0.12, y - r * 0.6, r * 0.24, r * 1.2); ctx.fillRect(x - r * 0.45, y - r * 0.3, r * 0.9, r * 0.24); }
     }
   }
@@ -253,7 +258,13 @@ export class HUD {
 
   mission(i, title) {
     this.el.card.classList.toggle('hidden', i < 0);
-    if (i >= 0) { this.el.num.textContent = ROMAN[i]; this.el.title.textContent = title; this.el.timer.textContent = ''; this.el.extra.innerHTML = ''; }
+    if (i >= 0) { this.el.num.textContent = ROMAN[i]; this.el.num.previousSibling.nodeValue = 'OPERATION '; this.el.title.textContent = title; this.el.timer.textContent = ''; this.el.extra.innerHTML = ''; }
+  }
+  /** The same card for a taxi shift (jobs.js): LIBRE or OCUPADO. */
+  jobCard(title) {
+    this.el.card.classList.remove('hidden');
+    if (this.el.num.textContent !== 'TAXI') { this.el.num.textContent = 'TAXI'; this.el.num.previousSibling.nodeValue = 'RADIO '; this.el.timer.textContent = ''; this.el.extra.innerHTML = ''; }
+    this.el.title.textContent = title;
   }
   objective(es, en) { this.el.obj.textContent = es; this.el.objEn.textContent = en; }
   missionExtra(html, timer) {
@@ -309,7 +320,7 @@ export class HUD {
     if (tg) {
       let [x, y] = to(tg[0], tg[1]); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
       if (dd > R - 14) { x = R + (dx / dd) * (R - 14); y = R + (dy / dd) * (R - 14); }
-      ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
+      ctx.fillStyle = g.missions.active || g.jobs?.carrying ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2;
       star(ctx, x, y, 8); ctx.fill(); ctx.stroke();
     }
     (this.nav?.marks || []).forEach((mk, i) => { // the player's marks, pinned to the rim when far away
@@ -513,7 +524,7 @@ export class HUD {
     ctx.fillStyle = '#f2c14e'; ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', 0, -36); ctx.restore();
     // the gold or red mission star, the police, the green hideouts
     const tg = g.missions.target;
-    if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 13); ctx.fill(); ctx.stroke(); }
+    if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active || g.jobs?.carrying ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 13); ctx.fill(); ctx.stroke(); }
     for (const cop of g.police.cops) { const [x, y] = to(cop.car.x, cop.car.z); ctx.fillStyle = '#1f4f9a'; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
     for (const h of g.hideouts.list) refuge(ctx, ...to(h.x, h.z), 8);
     // the player: an arrow that points the way they face
