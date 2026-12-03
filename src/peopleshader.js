@@ -1,13 +1,24 @@
 // One material for every person. It is MeshStandardMaterial with a patch that reads the extra vertex data person.js writes:
 //   color  = base colour (with baked occlusion), color2 = second colour (stripes, camouflage, …)
-//   surf   = (roughness, bump strength, metalness, skin flag)      pat = (pattern id, size in metres, duty, strength)
+//   surf   = (roughness, bump strength, metalness, kind: 0 cloth, 1 skin, 2 shirt, 3 trousers, 4 skirt)      pat = (pattern id, size in metres, duty, strength)
 //   clip   = > 0 where the shader trims a garment exactly at its hem or neckline
 // Patterns are worked out per pixel from the rest-pose position, so cloth, hair and skin keep fine detail at any distance.
 import * as THREE from 'three';
 
 const VERT_DECL = `
 attribute vec3 color2; attribute vec4 surf; attribute vec4 pat; attribute float clip;
-varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind;`;
+varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind;
+uniform vec4 uSway;`;
+
+// hair and skirts trail the body (anim.js springs uSway per person): long hair from the crown down (the face and a beard stay put),
+// a skirt (surf.w = 4) from the hips to the hem
+const SWAY = `
+  {
+    float swayK = 0.0;
+    if (int(pat.x + 0.5) == 13) swayK = smoothstep(1.64, 1.3, position.y) * (1.0 - smoothstep(0.02, 0.07, position.z));
+    else if (surf.w > 3.5) swayK = smoothstep(0.95, 0.5, position.y);
+    transformed += uSway.xyz * swayK;
+  }`;
 
 const FRAG_DECL = `
 varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind;
@@ -87,13 +98,21 @@ void tailoring(float sw, vec3 p, float inside, inout vec3 col, inout float h) {
 }`;
 
 let material = null;
-export function peopleMaterial() {
-  if (material) return material;
+/**
+ * The people material. `own`: a material of one's own (same shader program) for an animated person, whose hair and skirt sway by its
+ * userData.sway uniform; without it, the one shared material (frozen and far copies, drivers: no sway).
+ */
+export function peopleMaterial(own = false) {
+  if (material && !own) return material;
+  const sway = { value: new THREE.Vector4() };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+  m.userData.sway = own ? sway : null;
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.uSway = sway;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>' + VERT_DECL)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vC2 = color2; vSurf = surf; vPat = pat; vClip = clip; vBind = position;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vC2 = color2; vSurf = surf; vPat = pat; vClip = clip; vBind = position;')
+      .replace('#include <skinning_vertex>', '#include <skinning_vertex>' + SWAY);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>' + FRAG_DECL)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (vClip > 0.0) discard;')
@@ -105,7 +124,7 @@ export function peopleMaterial() {
         float inside = -vClip;
         float seam = (1.0 - smoothstep(0.0012, 0.0026, abs(inside - 0.011))) * step(0.0, inside) * step(inside, 0.03);
         baseCol *= (0.78 + 0.22 * smoothstep(0.0, 0.006, inside)) * (1.0 - 0.16 * seam);
-        if (vSurf.w > 1.5) tailoring(vSurf.w, vBind, inside, baseCol, pH);
+        if (vSurf.w > 1.5 && vSurf.w < 3.5) tailoring(vSurf.w, vBind, inside, baseCol, pH);
         if (!gl_FrontFacing) baseCol *= 0.55;
         diffuseColor.rgb *= baseCol;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;')
@@ -124,7 +143,7 @@ export function peopleMaterial() {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += step(0.5, vSurf.w) * step(vSurf.w, 1.5) * diffuseColor.rgb * vec3(0.12, 0.045, 0.03) * (0.5 + 0.5 * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.0));`);
   };
-  m.customProgramCacheKey = () => 'people-v2';
-  material = m;
+  m.customProgramCacheKey = () => 'people-v3';
+  if (!own) material = m;
   return m;
 }
