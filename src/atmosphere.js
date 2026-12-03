@@ -161,7 +161,13 @@ export class Weather {
       const u = sky.u, fog = this.scene.fog.color;
       const grey = (col, k, to = GREY) => { const l = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b; col.lerp(this.tmp.copy(to).multiplyScalar(l / 0.29), k); };
       grey(u.hor.value, 0.75 * r); grey(u.top.value, 0.8 * r, DARK_GREY); grey(u.fogC.value, 0.7 * r); grey(fog, 0.7 * r);
-      u.dayK.value *= 1 - 0.85 * r; u.sunI.value *= 1 - r; u.glow.value *= 1 - r;
+      // an overcast sky is a good deal darker than a clear one, and it is the sky that lights the streets (the environment map)
+      const dim = 1 - 0.4 * r;
+      u.hor.value.multiplyScalar(dim); u.top.value.multiplyScalar(dim); u.fogC.value.multiplyScalar(dim); fog.multiplyScalar(dim);
+      // the sunny photograph gives way to the clock's grey ceiling, and its clouds lose the sun on their near side
+      // (its bright cumulus are HDR: even a tenth of the photograph reads as white clouds in a blue sky)
+      u.dayK.value *= (1 - r) * (1 - r); u.sunI.value *= 1 - r; u.glow.value *= 1 - r;
+      u.cloudLit.value.multiplyScalar(1 - 0.85 * r); grey(u.cloudShade.value, r, DARK_GREY); u.cloudShade.value.multiplyScalar(1 - 0.35 * r);
       const hide = clamp(1 - 1.6 * r, 0, 1); // the clouds close over the moon and the stars (gone in a proper shower)
       u.moonI.value *= hide; u.mglow.value *= hide; u.starsK.value *= hide;
       this.sun.intensity *= 1 - (0.72 + 0.23 * (clock.night ?? 0)) * r; // overcast: little direct sun, and no moonlight to speak of
