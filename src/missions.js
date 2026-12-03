@@ -123,7 +123,6 @@ export class MissionRunner {
   get next() { return MISSIONS[this.g.save.done] || null; }
   get target() {
     if (this.active) { const s = this.active.steps[this.i]; if (s?.type === 'enterCar') return [this.g.playerCar.x, this.g.playerCar.z]; return s && s.at ? s.at : this.courier ? [this.courier.car.x, this.courier.car.z] : null; }
-    if (this.g.jobs?.target) return this.g.jobs.target; // on a taxi shift: the fare, or where they are going (jobs.js)
     return this.next ? this.next.start : null;
   }
 

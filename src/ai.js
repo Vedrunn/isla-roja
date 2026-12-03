@@ -263,7 +263,6 @@ export class Pedestrians {
   update(dt, cars, px, pz) {
     const hits = [];
     for (const p of this.list) {
-      if (p.fare) { const mx = p.x - (p.fx ?? p.x), mz = p.z - (p.fz ?? p.z); p.phase += Math.hypot(mx, mz) * 6; p.fx = p.x; p.fz = p.z; continue; } // playing a taxi fare: jobs.js moves them
       if (!p.b || dist(p.x, p.z, px, pz) > 125) { this.respawn(p, px, pz, p.b ? 60 : 8, 115); if (!p.b) continue; }
       if (p.down) { p.downT -= dt; if (p.downT <= 0) { if (p.dead) this.respawn(p, px, pz, 60, 115); else { p.down = false; p.fleeT = 2; } } }
       else {
