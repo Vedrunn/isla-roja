@@ -311,10 +311,10 @@ function buildIsland(isl, scene, grid, graph, city) {
 
   // ---- sea: a see-through plane over the baked sea floor (water.js: moving waves, the sky mirrored towards the horizon, the sun's glitter),
   // and a deep dark floor under everything
-  const sea = new Sea({ color: '#3fb0b4', opacity: 0.6 });
+  const sea = new Sea({ color: '#4d8f92', opacity: 0.62 });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), sea.material);
   water.position.y = SEA - 0.4; water.renderOrder = 2; scene.add(water); // a little under the shoreline: a wet-sand strip, and no z-fighting far off
-  const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a3a78' }));
+  const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#12324f' }));
   deep.position.y = -72; scene.add(deep);
 
   // ---- roads: ribbons of the streets' asphalt (roads.js) that follow the carved land, their paint, and the road graph the traffic drives on
