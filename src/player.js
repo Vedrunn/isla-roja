@@ -5,38 +5,60 @@ import { ground } from './ground.js';
 import { angleWrap, damp, clamp } from './util.js';
 import { createHuman } from './humans.js';
 
-const tmp = [];
+const tmp = [], PUSH = [0, 0];
 /**
- * Keep a walker (a circle of radius `r` at p.x, p.z) out of a car: the car's whole body, an oriented rectangle rounded at the corners, so there is no
- * gap between a car's collision circles to walk through (the old circles left holes in the middle of the longer cars and the bikes).
+ * How far a circle of radius `r` at (x, z) has to move to be out of a car: the car's whole body, an oriented rectangle rounded at the corners, so there is
+ * no gap between a car's collision circles to walk (or fall) through (the old circles left holes in the middle of the longer cars and the bikes).
+ * Returns [dx, dz] in world coordinates (a shared array), or null when the circle is clear of the car.
  */
-export function pushOutOfCar(p, car, r) {
+export function carPush(x, z, car, r) {
   const s = car.spec, sn = Math.sin(car.heading), cs = Math.cos(car.heading);
-  const dx = p.x - car.x, dz = p.z - car.z, fwd = dx * sn + dz * cs, lat = dx * cs - dz * sn; // along the car, and out to its left
+  const dx = x - car.x, dz = z - car.z, fwd = dx * sn + dz * cs, lat = dx * cs - dz * sn; // along the car, and out to its left
   const hl = s.len / 2 - 0.03, hw = s.wid / 2 - 0.03 + (s.bike ? 0.14 : 0); // (a bike's saddlebags, pipes and boards stand out past its width)
   const ex = lat - clamp(lat, -hw, hw), ez = fwd - clamp(fwd, -hl, hl), d = Math.hypot(ex, ez);
   let pl = 0, pf = 0;
-  if (d > 1e-4) { if (d >= r) return; const k = (r - d) / d; pl = ex * k; pf = ez * k; }
+  if (d > 1e-4) { if (d >= r) return null; const k = (r - d) / d; pl = ex * k; pf = ez * k; }
   else { // the centre is inside the body (a car dropped on him, a spawn): out through the nearest side
     const dl = hw - Math.abs(lat), df = hl - Math.abs(fwd);
     if (dl < df) pl = (lat < 0 ? -1 : 1) * (dl + r); else pf = (fwd < 0 ? -1 : 1) * (df + r);
   }
-  p.x += pl * cs + pf * sn; p.z += pf * cs - pl * sn;
+  PUSH[0] = pl * cs + pf * sn; PUSH[1] = pf * cs - pl * sn;
+  return PUSH;
+}
+/** Keep a walker (a circle of radius `r` at p.x, p.z) out of a car. */
+export function pushOutOfCar(p, car, r) {
+  const d = carPush(p.x, p.z, car, r);
+  if (d) { p.x += d[0]; p.z += d[1]; }
 }
 export class Player {
   constructor(scene) {
-    this.x = 0; this.z = 0; this.heading = 0; this.speed = 0; this.inCar = null; this.phase = 0;
+    this.x = 0; this.z = 0; this.heading = 0; this.speed = 0; this.inCar = null; this.phase = 0; this.walk = null;
     this.human = createHuman('calvin', 0); // animated every frame by combat.js, which knows what the hands hold
     const g = (this.mesh = this.human.group);
     this.y = 0; this.vy = 0; this.crouching = false; this.crouch = 0; this.aiming = false; this.moveSign = 1; this.faceLock = 0;
     scene.add(g);
   }
   update(dt, input, grid, cars, rig) {
+    const aw = this.walk; // walking by himself to a spot beside a car to get in (main.js): the way (corners to go round), and what happens when he is there
     const side = (input.any('KeyA', 'ArrowLeft') ? 1 : 0) - (input.any('KeyD', 'ArrowRight') ? 1 : 0);
     const fwd = (input.any('KeyW', 'ArrowUp') ? 1 : 0) - (input.any('KeyS', 'ArrowDown') ? 1 : 0);
-    const moving = side !== 0 || fwd !== 0;
-    const dir = rig.yaw + Math.atan2(side, fwd); // keys move relative to the camera; only the mouse turns it
-    const run = input.down('ShiftLeft') || input.down('ShiftRight');
+    let moving = side !== 0 || fwd !== 0;
+    let dir = rig.yaw + Math.atan2(side, fwd); // keys move relative to the camera; only the mouse turns it
+    let run = input.down('ShiftLeft') || input.down('ShiftRight');
+    if (aw) {
+      aw.t += dt;
+      let [tx, tz] = aw.path[aw.i], d = Math.hypot(tx - this.x, tz - this.z), wait = false;
+      const last = aw.i === aw.path.length - 1;
+      if (d < (last ? 0.12 : 0.45)) {
+        if (last) {
+          if (aw.hold?.()) wait = true;                                 // he is there, but something has still to be got out of the way: he waits
+          else { this.walk = null; this.x = tx; this.z = tz; this.speed = 0; this.sync(); aw.done(); return; }
+        } else { aw.i++; [tx, tz] = aw.path[aw.i]; d = Math.hypot(tx - this.x, tz - this.z); }
+      }
+      if (aw.t > aw.max) { this.walk = null; this.speed = 0; aw.fail(); return; } // stuck behind something: give up
+      moving = !wait; dir = Math.atan2(tx - this.x, tz - this.z); run = d > 6;
+      this.aiming = false; this.crouching = false;
+    }
     if (input.pressed('ControlLeft') || input.pressed('ControlRight')) this.crouching = !this.crouching;
     if (run && moving) this.crouching = false;
     if (input.pressed('Space') && this.y === 0) { this.vy = 4.8; this.crouching = false; }

@@ -33,7 +33,7 @@ export class Riders {
    * `car`'s rider comes off. { dead (killed: he stays where he lands), info (the hit that did it), fall (a fall by name), side (-1 left,
    * +1 right), human (the figure to use: the player's own), lie (seconds before a live man gets up) }. Returns { human, death }.
    */
-  fall(car, { dead = true, info = null, fall = null, side = 0, human = null, lie = 2.4, vx = car.vx, vz = car.vz, head = false } = {}) {
+  fall(car, { dead = true, info = null, fall = null, side = 0, human = null, lie = 2.4, vx = car.vx, vz = car.vz, head = false, solid = false } = {}) {
     const g = this.g, seat = car.seat, body = seat?.children[0];
     if (!body) return null;
     const at = g.ejected.seatAt(car), speed = Math.hypot(vx, vz), look = seat.userData.look || 'civ0';
@@ -42,7 +42,7 @@ export class Riders {
     ridePose(h);
     const name = fall || pickFall(car, info, speed, head);
     const death = g.deaths.start(h, {
-      x: at.x, z: at.z, heading: car.heading, lethal: dead, fall: name, side, hips: at.y, vx, vz, carry: 0.9, speed, lie,
+      x: at.x, z: at.z, heading: car.heading, lethal: dead, fall: name, side, hips: at.y, vx, vz, carry: 0.9, speed, lie, car, solid,
       info: info ? { ...info, kind: 'ride' } : { kind: 'ride', power: 0.7, dx: Math.sin(car.heading), dz: Math.cos(car.heading) },
     });
     // the seated copy on the bike goes, and the bike goes over
@@ -76,7 +76,7 @@ export class Riders {
         dth.release();
         this.g.scene.remove(e.h.group);
         if (e.h.group.parent) e.h.group.parent.remove(e.h.group);
-        this.g.ejected.adopt(e.h, dth.bx, dth.bz, dth.yaw, e.look);
+        this.g.ejected.adopt(e.h, dth.px, dth.pz, dth.yaw, e.look);
         e.gone = true;
       }
     }

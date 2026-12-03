@@ -57,18 +57,19 @@ export class Ejected {
    * `car`'s driver is pulled out of the door on the driver's side. { dead } for a driver who was shot at the wheel:
    * he is dragged out limp and does not get up. Returns the new figure (or null when the car has no visible driver).
    */
-  eject(car, { dead = false } = {}) {
+  eject(car, { dead = false, away = 0 } = {}) {
     const seat = car.seat, body = seat?.children[0];
     if (!body) return null;
     const look = seat.userData.look || 'civ0', cop = look.startsWith('police');
     const at = this.seatAt(car);
     const h = createHuman(look, 1), wrap = new THREE.Group();
     h.group.position.y = -HIP; wrap.add(h.group); this.g.scene.add(wrap);
-    const lx = Math.cos(car.heading), lz = -Math.sin(car.heading); // the car's left, where the driver sits
+    // out to the car's left, where the driver sits; a man who is standing at the door gets him thrown a good way ahead of him (away = 1) or behind him (-1), not through him
+    const a = away * 0.8, lx = Math.cos(car.heading) * Math.cos(a) + Math.sin(car.heading) * Math.sin(a), lz = -Math.sin(car.heading) * Math.cos(a) + Math.cos(car.heading) * Math.sin(a);
     const e = {
       h, wrap, look, cop, dead, x: at.x, z: at.z, y: at.y, heading: car.heading, vx: 0, vz: 0, vy: 0, side: -1, // rolls out to the left (+x of the car)
       // first the door swings open and he is hauled across the seat (the 'pull'); only then is he thrown into the road
-      state: 'pull', wait: dead ? 0.4 : 0.3, kick: dead ? 0.9 : 2.6 + Math.random() * 0.8,
+      state: 'pull', wait: dead ? 0.4 : 0.3, kick: dead ? 1.4 : 2.6 + Math.random() * 0.8,
       t: 0, roll: 0, lieT: dead ? 26 : (cop ? 1.9 : 2.4) + Math.random() * 0.8, car, down: false, phase: Math.random() * 6,
     };
     e.outX = lx; e.outZ = lz;

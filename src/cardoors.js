@@ -15,21 +15,31 @@ export class Doors {
   open(car, hold = 1) {
     const d = car.door; if (!d) return false;
     if (d.target <= 0 && d.angle < 0.05) this.g.sound.door?.(true);
-    d.target = d.max; d.hold = hold; d.shut = false; d.tub.visible = true;
+    d.target = d.max; d.hold = hold; d.shut = false;
     this.active.add(car);
     return true;
   }
   close(car) { const d = car.door; if (d && d.target > 0) { d.target = 0; d.hold = 0; d.shut = true; this.active.add(car); } }
+  /** Is the player on foot standing where the open door would swing through (so that it waits for him to step away rather than shut through him)? */
+  blocked(car) {
+    const P = this.g.player, d = car.door;
+    if (!P || P.inCar) return false;
+    const sn = Math.sin(car.heading), cs = Math.cos(car.heading), dx = P.x - car.x, dz = P.z - car.z, lat = dx * cs - dz * sn, fwd = dx * sn + dz * cs;
+    return lat > d.x - 0.3 && fwd < d.z + 0.3 && Math.hypot(lat - d.x, fwd - d.z) < d.len + 0.3;
+  }
   /** 0 (shut) .. 1 (wide open) */
   openness(car) { return car.door ? clamp(car.door.angle / car.door.max, 0, 1) : 0; }
-  reset() { for (const c of this.active) if (c.door) { c.door.angle = c.door.vel = c.door.target = 0; c.door.pivot.rotation.y = 0; c.door.tub.visible = false; } this.active.clear(); }
+  reset() { for (const c of this.active) if (c.door) { c.door.angle = c.door.vel = c.door.target = 0; c.door.pivot.rotation.y = 0; } this.active.clear(); }
 
   update(dt) {
     dt = Math.min(dt, 0.05);
     for (const car of this.active) {
       const d = car.door;
       if (!d) { this.active.delete(car); continue; }
-      if (d.target > 0 && d.angle > d.max * 0.9 && d.hold !== Infinity) { d.hold -= dt; if (d.hold <= 0) { d.target = -0.08; d.shut = true; } }
+      if (d.target > 0 && d.angle > d.max * 0.9 && d.hold !== Infinity) {
+        d.hold -= dt;
+        if (d.hold <= 0) { if (this.blocked(car)) d.hold = 0.1; else { d.target = -0.08; d.shut = true; } } // (it waits while somebody stands in its swing)
+      }
       // semi-implicit Euler in small steps: a stiff spring needs them
       const steps = Math.ceil(dt / 0.004), h = dt / steps;
       for (let i = 0; i < steps; i++) {
@@ -47,7 +57,7 @@ export class Doors {
       if (d.angle > 0.05) d.slam = false;
       d.pivot.rotation.y = -d.angle;
       const shut = d.angle <= 0.0005 && d.target <= 0 && Math.abs(d.vel) < 0.05;
-      if (shut) { d.angle = d.vel = 0; d.pivot.rotation.y = 0; d.tub.visible = false; d.slam = false; this.active.delete(car); }
+      if (shut) { d.angle = d.vel = 0; d.pivot.rotation.y = 0; d.slam = false; this.active.delete(car); }
     }
   }
 }

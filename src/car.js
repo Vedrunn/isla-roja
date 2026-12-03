@@ -350,7 +350,7 @@ export class Car {
     }
     if (brk > 0) vF = slow(vF, s.brake * brk * dt);
     if (this.handbrake) vF = slow(vF, 4 * dt);
-    if (!this.driver) vF = slow(vF, 8 * dt);
+    if (!this.driver) { vF = slow(vF, 8 * dt); this.steer = damp(this.steer, 0, 4, dt); } // nobody holds the wheel: it swings back to centre, so an empty car rolls straight
     vF = slow(vF, (P.rolling + ((s.cda * 0.6) / s.mass) * vF * vF) * dt);
     { // hills: uphill slows the car, downhill speeds it up, a side slope pulls it down the hill a little
       const sx = ground.gx(this.x, this.z), sz = ground.gz(this.x, this.z);

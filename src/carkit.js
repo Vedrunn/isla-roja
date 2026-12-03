@@ -135,7 +135,7 @@ export function driverFigure({ x, y, z, hat }) {
 
 // ---------------------------------------------------------------- the driver's door
 // The driver's door is cut out of the car's own close-up mesh (panel, window, handle, lettering: every triangle inside the door's box) and hung on a hinge
-// at its front edge, so it swings open for real and the hole it leaves shows a dark cabin. The far model keeps the door painted on.
+// at its front edge, so it swings open for real and the hole it leaves shows the car's own interior. The far model keeps the door painted on.
 let doorHint = null;
 /** car.js says which door the next makeCar() should carve: { x0, zf, zr, y0, top, max } in car coordinates (+x is the driver's side). */
 export function useDoor(spec) { doorHint = spec; }
@@ -263,8 +263,6 @@ class CarLOD extends THREE.LOD {
   update(camera) { super.update(camera); const near = this.getCurrentLevel() === 0; for (const w of this.wheels) w.visible = near; }
 }
 
-const TUB = new THREE.MeshStandardMaterial({ color: '#5c4a3a', roughness: 0.95, side: THREE.BackSide }); // worn upholstery brown
-
 /** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }. */
 export function makeCar(data, c1, c2) {
   const [matte, chrome, glass, head, tail] = shared();
@@ -288,13 +286,9 @@ export function makeCar(data, c1, c2) {
     // the door: hinged at its front edge, swinging outwards (negative turn about the vertical axis)
     const pivot = new THREE.Group(); pivot.position.set(xh, 0, cut.zf); g.add(pivot);
     for (const part of panel) add(pivot, part, both(materialFor(part.group)));
-    // the doorway: a dark cabin behind the hole (only its inside faces are drawn), with a seat cushion; shown only while the door is not shut
-    const x1 = 0.08, x2 = xh - 0.07, y1 = cut.y0 + 0.03, y2 = cut.top - 0.03, z1 = cut.zr + 0.03, z2 = cut.zf - 0.03;
-    const tub = new THREE.Group();
-    const room = new THREE.Mesh(cache(boxes, `tub${x2 - x1},${y2 - y1},${z2 - z1}`, () => new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1)), TUB);
-    room.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2); tub.add(room);
-    tub.visible = false; g.add(tub);
-    door = { pivot, tub, max: cut.max, angle: 0, vel: 0, target: 0, hold: 0, x: xh, z: cut.zf, len: cut.zf - cut.zr, y0: cut.y0, top: cut.top };
+    // (no stand-in cabin behind the hole: through it you see the car's own seats, dashboard and far door card, like in the real thing. The brown box that
+    // used to be drawn there showed up through every window.)
+    door = { pivot, max: cut.max, angle: 0, vel: 0, target: 0, hold: 0, x: xh, z: cut.zf, len: cut.zf - cut.zr, y0: cut.y0, top: cut.top };
     return g;
   };
   // past FAR the car is one merged mesh (wheels included) plus its lamps and pictures: ~4 draws instead of ~20

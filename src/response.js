@@ -79,7 +79,7 @@ export class Response {
     const g = this.g;
     burnOut(c, g.scene);
     c.seatHide = Infinity; // whoever was at the wheel is gone from the seat
-    if (c.door) { const d = c.door; d.target = d.max * 0.5; d.hold = Infinity; d.shut = false; d.tub.visible = true; g.doors.active.add(c); }
+    if (c.door) { const d = c.door; d.target = d.max * 0.5; d.hold = Infinity; d.shut = false; g.doors.active.add(c); }
     if (g.fx) for (let i = 0; i < 26; i++) {
       const a = Math.random() * Math.PI * 2, v = 3 + Math.random() * 7;
       g.fx.drops.emit({ x: c.x + (Math.random() - 0.5) * 1.5, y: 0.8 + Math.random() * 0.8, z: c.z + (Math.random() - 0.5) * 1.5, vx: Math.cos(a) * v, vy: 4 + Math.random() * 7, vz: Math.sin(a) * v, life: 0.8 + Math.random() * 0.9, s0: 0.06, s1: 0.015, a: 1, r: 1, g: 0.5 + Math.random() * 0.3, b: 0.15, grav: 9.8, drag: 0.35, kind: 2, spin: 0 });

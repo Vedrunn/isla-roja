@@ -5,9 +5,21 @@ import { ground } from './ground.js';
 import { angleWrap, damp, clamp } from './util.js';
 
 const tmp = [];
+/** One step of a critically damped spring pulling the offset `x` (with velocity `v`) to nothing: it starts without a kick and does not overshoot. */
+function settle(x, v, dt, w) {
+  const e = Math.exp(-w * dt);
+  for (const a of ['x', 'y', 'z']) { const t = v[a] + w * x[a]; x[a] = (x[a] + t * dt) * e; v[a] = (v[a] - w * t * dt) * e; }
+}
 export class CameraRig {
-  constructor(camera) { this.cam = camera; this.yaw = 0; this.cur = 6; this.far = false; this.shake = 0; this.look = new THREE.Vector3(); this.pitch = 0; this.idle = 9; this.free = false; }
-  snap(t) { this.yaw = t.heading; this.pitch = 0; this.idle = 9; this.cur = t.inCar ? 7 : 4.5; }
+  constructor(camera) {
+    this.cam = camera; this.yaw = 0; this.cur = 6; this.far = false; this.shake = 0; this.look = new THREE.Vector3(); this.pitch = 0; this.idle = 9; this.free = false;
+    this.mode = -1; this.since = 9; this.ramp = 1; this.lastPos = new THREE.Vector3(); this.lastLook = new THREE.Vector3(); this.aim = new THREE.Vector3();
+    this.dPos = new THREE.Vector3(); this.dLook = new THREE.Vector3(); this.vPos = new THREE.Vector3(); this.vLook = new THREE.Vector3();
+  }
+  snap(t) {
+    this.yaw = t.heading; this.pitch = 0; this.idle = 9; this.cur = t.inCar ? 7 : 4.5; this.mode = -1; this.since = 9; this.ramp = 1;
+    this.dPos.set(0, 0, 0); this.dLook.set(0, 0, 0); this.vPos.set(0, 0, 0); this.vLook.set(0, 0, 0);
+  }
   /** Armed on foot: look over the right shoulder, straight down the line of fire. */
   aimView(dt, t, grid, lift) {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), cp = Math.cos(this.pitch);
@@ -48,7 +60,31 @@ export class CameraRig {
     this.yaw = angleWrap(this.yaw - clamp(dx, -200, 200) * 0.0025);
     this.pitch = clamp(this.pitch + clamp(dy, -200, 200) * 0.002, -1.05, 1); // far enough up to look at a helicopter
   }
+  /**
+   * Getting into a car or out of one changes the camera's rule (the shoulder camera on foot, the chase camera behind a car): the view does not cut from one to
+   * the other, it eases across (what the camera was showing, minus what it is going to show, dies away on a critically damped spring: no kick at the start, no
+   * overshoot, over about half a second).
+   */
   update(dt, t, grid) {
+    const mode = t.inCar ? 1 : 0, cam = this.cam, switched = this.mode >= 0 && this.mode !== mode;
+    // (and the chase camera does not whip round behind the car at once: its swing starts gently and takes up speed over the next half second)
+    this.since = switched ? 0 : Math.min(9, this.since + dt);
+    const r = clamp(this.since / 0.7, 0, 1); this.ramp = r * r * (3 - 2 * r);
+    this.solve(dt, t, grid);
+    if (switched) {
+      this.dPos.copy(this.lastPos).sub(cam.position); this.vPos.set(0, 0, 0);
+      this.dLook.copy(this.lastLook).sub(this.look); this.vLook.set(0, 0, 0);
+    }
+    this.mode = mode;
+    if (this.dPos.lengthSq() > 1e-6 || this.dLook.lengthSq() > 1e-6) {
+      cam.position.add(this.dPos);
+      cam.lookAt(this.aim.copy(this.look).add(this.dLook));
+      this.lastLook.copy(this.aim);
+      settle(this.dPos, this.vPos, dt, 7); settle(this.dLook, this.vLook, dt, 7);
+    } else { this.dPos.set(0, 0, 0); this.dLook.set(0, 0, 0); this.lastLook.copy(this.look); }
+    this.lastPos.copy(cam.position);
+  }
+  solve(dt, t, grid) {
     const inCar = t.inCar, sp = Math.abs(t.vF || 0);
     const big = Math.max(0, (t.len || 5) - 5);
     const want = inCar ? (this.far ? 11 : 7.2) + sp * 0.05 + big * 0.9 : this.far ? 6.5 : 4.6;
@@ -56,7 +92,7 @@ export class CameraRig {
     this.idle += dt;
     // On foot only the mouse turns the camera. A car pulls it back, unless the captured mouse moved recently or the car is stopped.
     if (inCar && (!this.free || (this.idle > 1.5 && sp > 1))) {
-      this.yaw += angleWrap(t.heading - this.yaw) * (1 - Math.exp(-(inCar ? 4.5 : 6) * dt));
+      this.yaw += angleWrap(t.heading - this.yaw) * (1 - Math.exp(-(inCar ? 4.5 : 6) * dt * this.ramp));
       this.pitch = damp(this.pitch, 0, 3, dt);
     }
     const lift = (t.lift || 0) * 0.7 - (t.crouch || 0) * 0.45;
@@ -69,7 +105,7 @@ export class CameraRig {
     const dx = -fx * flat, dy = Math.sin(el) * len, dz = -fz * flat;
     const hit = raycast(grid, px, py, pz, px + dx, py + dy, pz + dz);
     const allowed = Math.max(0.6, len * hit - 0.4);
-    this.cur = allowed < this.cur ? allowed : Math.min(allowed, damp(this.cur, len, 3, dt));
+    this.cur = allowed < this.cur ? allowed : Math.min(allowed, damp(this.cur, len, 3 * (0.3 + 0.7 * this.ramp), dt));
     const k = this.cur / len;
     let cx = px + dx * k, cy = Math.max(ground.y(px + dx * k, pz + dz * k) + 0.7, py + dy * k), cz = pz + dz * k;
     for (const c of circleContacts(grid, cx, cz, 0.35, tmp)) { cx += c.nx * c.pen; cz += c.nz * c.pen; }
