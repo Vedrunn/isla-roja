@@ -131,7 +131,7 @@ function havana(r, g, b) {
   r *= 1.025; b *= 0.965;                                          // the whole picture a shade warmer
   if (g > r && g > b) { const k = (g - Math.max(r, b)) * 0.28; r += k; g -= k * 0.25; } // greens towards olive
   const M = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  r = M + (r - M) * 1.07; g = M + (g - M) * 1.07; b = M + (b - M) * 1.07;            // saturation
+  r = M + (r - M) * 0.84; g = M + (g - M) * 0.84; b = M + (b - M) * 0.84;            // saturation: pulled back, the faded colours of a 1970 print
   const lo = 0.028, top = 0.975;                                    // the faded print: blacks never quite black
   return [lo + Math.min(1, Math.max(0, r)) * (top - lo), lo + Math.min(1, Math.max(0, g)) * (top - lo), lo + Math.min(1, Math.max(0, b)) * (top - lo)];
 }
