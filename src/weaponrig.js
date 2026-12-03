@@ -313,7 +313,8 @@ class GunRig {
 // the anchor; the fingers go round it. Without a hold the hand is only put on the point, as animated.
 const AXIS_X = V(1, 0, 0), AXIS_Z = V(0, 0, 1), _hs = new THREE.Quaternion();
 const HAND_C = V(-0.018, -0.075, -0.014);   // where the left hand's fingers curl round, from the wrist (m, hand frame): see handgrip.js
-const _hm = new THREE.Matrix4(), _hx = V(), _hy = V(), _hz = V(), _hq = new THREE.Quaternion(), _hr = new THREE.Quaternion();
+const _hm = new THREE.Matrix4(), _hx = V(), _hy = V(), _hz = V(), _hq = new THREE.Quaternion(), _hr = new THREE.Quaternion(), _ht = new THREE.Quaternion(), _hu = new THREE.Quaternion();
+const FORE_SHARE = 0.55;                    // how much of the hand's turn about the forearm the forearm itself takes
 /** The turn of a left hand (hand frame -> gun frame) whose fingers point along f and whose palm faces n: fingers are -y, the palm normal -x, the thumb +z. */
 function holdQuat(f, n, out) {
   _hy.copy(f).normalize().negate(); _hx.copy(n).normalize().negate(); _hz.crossVectors(_hx, _hy);
@@ -336,8 +337,15 @@ function leftHand(human, model, at, hold, k, weight, frame = model) {
   reachHand(human, 1, target, POLE, weight);
   if (held) {
     human.group.updateMatrixWorld(true);
-    const hand = B.LeftHand, want = hand.parent.getWorldQuaternion(_hq).invert().multiply(_hr);
-    hand.quaternion.slerp(want, k * weight);
+    const hand = B.LeftHand, fore = B.LeftForearm, f = k * weight, wantNow = () => hand.parent.getWorldQuaternion(_hq).invert().multiply(_hr);
+    // the turn of the hand about the length of the forearm is shared with the forearm (its roll, as the radius does), so that it is not all wrung out at the wrist
+    const w0 = wantNow(); _ht.set(0, w0.y, 0, w0.w);
+    if (_ht.lengthSq() > 1e-8) {
+      _ht.normalize(); if (_ht.w < 0) _ht.set(-_ht.x, -_ht.y, -_ht.z, -_ht.w);
+      fore.quaternion.multiply(_hu.identity().slerp(_ht, FORE_SHARE * f));
+      human.group.updateMatrixWorld(true);
+    }
+    hand.quaternion.slerp(wantNow(), f);
     human.group.updateMatrixWorld(true);
   }
 }
