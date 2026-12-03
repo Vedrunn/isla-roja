@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { PostFX } from './postfx.js';
 import { Shadows } from './shadows.js';
 import { installHaze, Weather } from './atmosphere.js';
+import { setStoneQuality } from './stone.js';
 
 // the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
 if (!new URLSearchParams(location.search).has('nohaze')) attempt(() => installHaze());
@@ -85,6 +86,7 @@ export class Graphics {
     r.setPixelRatio(Math.min(devicePixelRatio, p.pixel));
     r.setSize(innerWidth, innerHeight);
     this.shadows?.apply(p.shadow ? name : null); // cascades from Medium up (they hide the sun light and stand in for it)
+    setStoneQuality(name); // the stone's relief from Medium up, and how far its carved stonework is drawn (stone.js)
     sun.castShadow = p.shadow > 0 && !this.shadows?.on;
     if (sun.castShadow) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;

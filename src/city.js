@@ -9,6 +9,8 @@ import { plantTrees, startLeaves, updateTrees } from './foliage.js';
 import { wettable } from './atmosphere.js';
 import { PAINT_Y, buildStreets, buildPaint, buildFills } from './roads.js';
 import { WALK_Y, KERB_W, paveLook, sidewalkSlab, promenadeSlab, paveBox, sidewalkMaterial, kerbMaterial } from './sidewalks.js';
+import { STONE, SU, STONE_FRAG, STONE_VERT_PARS, STONE_VERT, dressedMaterial } from './stone.js';
+import { Trim } from './trim.js';
 
 const PAL = {
   vieja: ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#c97b63', '#9fc5a8', '#f0e2c8', '#d98c8c', '#86b3c9', '#e3b16f', '#b5d1a0', '#f4b183', '#d7c3e0'],
@@ -143,7 +145,8 @@ function shopRoom(kind, inter, lights, P) {
 }
 /** The awning shopfront: wide window either side of a door, a stall riser under it. */
 function awningShop(kind) {
-  return facade((C, det, S, inter) => {
+  let awning = null; // its stripes' colour, for the awning built out over it (trim.js)
+  const t = facade((C, det, S, inter) => {
     const P = { x: 10, y: 50, w: 108, h: 50 }, lights = [];
     det('#d9d4c6', rect(6, 44, 116, 70));
     det('#1f2629', rect(10, 48, 108, 62));
@@ -156,10 +159,12 @@ function awningShop(kind) {
     inter('#8a6a44', rect(D.x, D.y, D.w, D.h)); inter('#5b4a35', rect(D.x, D.y + 14, D.w, D.h - 14)); inter('#e8c35a', circle(D.x + 7, D.y + 17, 2.2)); dl.push([D.x + 7, D.y + 17]);
     finishPane(C, D, dl);
     det('#241810', rect(D.x + D.w / 2 - 0.6, D.y, 1.2, D.h)); det('#241810', rect(D.x, D.y + 14, D.w, 1.2));
-    const awn = Math.random() < 0.5 ? '#c8102e' : '#2f6f6a';
+    const awn = Math.random() < 0.5 ? '#c8102e' : '#2f6f6a'; awning = awn;
     for (let i = 0; i < 8; i++) det(i % 2 ? awn : '#efe3c6', (g) => { g.fillRect(i * 16, 22, 16, 18); g.fillRect(i * 16 + 2, 40, 12, 4); });
     det('#cfc5b0', rect(0, 114, 128, 14));
   }, 256);
+  t.userData.awning = awning;
+  return t;
 }
 /** The arched shopfront: a lit fanlight over a double door whose upper panels are glazed. */
 function archShop(kind) {
@@ -211,7 +216,8 @@ function lobbyShop(kind) {
     det('#bdb6a6', rect(0, 114, 128, 14));
   }, 256);
 }
-function colonial(shutter, arch, closed) {
+/** A colonial window bay. `bare`: without the painted balconette (the building has carved ones in stone and iron: trim.js). */
+function colonial(shutter, arch, closed, bare = false) {
   return facade((C, det) => {
     const x0 = 38, x1 = 90, y0 = 18, y1 = 110, cx = 64, r = (x1 - x0) / 2;
     const opening = (g, inset = 0) => {
@@ -231,6 +237,7 @@ function colonial(shutter, arch, closed) {
       det(sh, (g) => { for (let y = y0 + 10; y < y1 - 2; y += 4) { g.fillRect(x0 - 14, y, 10, 1.3); g.fillRect(x1 + 4, y, 10, 1.3); } });
       det('#4c5a5e', (g) => { g.fillRect(cx - 1, y0 + 8, 2, y1 - y0 - 8); g.fillRect(x0 + 2, 60, x1 - x0 - 4, 2); });
     }
+    if (bare) { det('#2a2622', (g) => g.fillRect(x0, 106, x1 - x0, 4)); return; }       // just the threshold of the balcony door
     det('#d8cfba', (g) => g.fillRect(x0 - 12, 108, x1 - x0 + 24, 5));                     // balcony slab
     det('#23201c', (g) => { g.fillRect(x0 - 11, 86, x1 - x0 + 22, 2.5); g.fillRect(x0 - 11, 104, x1 - x0 + 22, 2); for (let x = x0 - 10; x < x1 + 11; x += 4) g.fillRect(x, 86, 1.3, 20); });
   });
@@ -240,6 +247,7 @@ function buildTextures() {
   TEX.green = colonial('#4f8a5c', true, false);
   TEX.blue = colonial('#4a7ea8', false, false);
   TEX.wood = colonial('#7a5234', false, true);
+  if (STONE.ready) { TEX.greenB = colonial('#4f8a5c', true, false, true); TEX.blueB = colonial('#4a7ea8', false, false, true); TEX.woodB = colonial('#7a5234', false, true, true); }
   TEX.deco = facade((C, det) => {
     C.fillStyle = 'rgba(0,0,0,.07)'; C.fillRect(0, 0, 12, 128); C.fillRect(116, 0, 12, 128);
     C.fillStyle = 'rgba(0,0,0,.08)'; C.fillRect(0, 12, 128, 2); C.fillRect(0, 17, 128, 2);
@@ -281,18 +289,38 @@ function tinted(map, ground = false) {
   const { normalMap } = surfaceMaps(map, { normal: 2.5, base: 128, soften: 1, height: facadeHeight });
   WEAR.value ??= wearTexture();
   const m = new THREE.MeshStandardMaterial({ map, normalMap, vertexColors: true, roughness: 0.92 });
-  if (ground) m.defines = { FACADE_GROUND: '' };
+  m.defines = {};
+  if (ground) m.defines.FACADE_GROUND = '';
+  // the walls are stone (stone.js): the building's scan, tinted with its paint, takes the place of the painted plaster wherever the tile
+  // is wall; windows, doors, shutters and shopfronts are the tile's own
+  const stone = STONE.ready;
+  if (stone) m.defines.FACADE_STONE = '';
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = NIGHT; sh.uniforms.uWear = WEAR;
-    sh.fragmentShader = 'uniform float uNight;\nuniform sampler2D uWear;\n' + sh.fragmentShader
+    if (stone) {
+      Object.assign(sh.uniforms, SU);
+      sh.vertexShader = STONE_VERT_PARS + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + STONE_VERT);
+    }
+    sh.fragmentShader = (stone ? STONE_FRAG : '') + 'uniform float uNight;\nuniform sampler2D uWear;\n' + sh.fragmentShader
       // the glass is found from a blurred copy of the texture (a mip level): dark, and no speckle to make the panes flicker
       .replace('#include <map_fragment>', `vec4 fTex = texture2D( map, vMapUv ); diffuseColor.rgb *= fTex.rgb;
-        float fLum = dot( textureLod( map, vMapUv, 2.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );`)
+        float fLum = dot( textureLod( map, vMapUv, 2.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+        #ifdef FACADE_STONE
+          vec3 sAlb, sNw, sArm; int sL;
+          stoneAt( vStW, normalize( vStN ), vStone.x, vStone.y, sAlb, sNw, sArm, sL );
+        #endif`)
       // alpha: 1 wall (tinted), 0.5 detail, 0.16 the room behind a shop window (see facade())
       .replace('#include <color_fragment>', `float fMask = smoothstep( 0.62, 0.9, fTex.a );
         float fRoom = 1.0 - smoothstep( 0.2, 0.4, fTex.a );
         float fGlass = ( 1.0 - smoothstep( 0.022, 0.05, fLum ) ) * ( 1.0 - fRoom ) * ( 1.0 - fMask );
-        diffuseColor.rgb = mix( fTex.rgb, diffuseColor.rgb * vColor, fMask );
+        #ifdef FACADE_STONE
+          // the paint over the stone: the scan's light and shade and its joints, with the tile's own grime and streaks
+          float fPl = dot( fTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+          vec3 fWallC = vColor * stoneTint( sAlb, uStMean[ sL ] ) * mix( 1.0, sArm.r, 0.45 ) * mix( 0.88, fPl, 0.5 );
+        #else
+          vec3 fWallC = diffuseColor.rgb * vColor;
+        #endif
+        diffuseColor.rgb = mix( fTex.rgb, fWallC, fMask );
         // weathering, on the street faces only (roofs and blank sides have a single texture coordinate, so no derivative): blotches of grime over
         // a few bays and floors, rain streaks, splash grime at the foot of the shops, and bare grey plaster where the paint has peeled off
         vec2 fd = fwidth( vMapUv );
@@ -308,12 +336,31 @@ function tinted(map, ground = false) {
         float fP = texture2D( uWear, vMapUv * vec2( 0.83, 0.71 ) ).b * 0.65 + fW.r * 0.45;
         float fPeel = smoothstep( 0.86, 0.88, fP ) * fMask * fFace;
         diffuseColor.rgb *= 1.0 - smoothstep( 0.8, 0.86, fP ) * ( 1.0 - fPeel ) * 0.18 * fMask * fFace;
-        diffuseColor.rgb = mix( diffuseColor.rgb, fTex.rgb * vec3( 0.6, 0.57, 0.52 ), fPeel );
+        #ifdef FACADE_STONE
+          // the bare stone under the paint, at the light of a pale limestone whatever the scan's own (the weathered blocks are dark)
+          vec3 sBare = sAlb * ( 0.32 / max( dot( uStMean[ sL ].rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.02 ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, sBare, fPeel );
+        #else
+          diffuseColor.rgb = mix( diffuseColor.rgb, fTex.rgb * vec3( 0.6, 0.57, 0.52 ), fPeel );
+        #endif
         diffuseColor.rgb *= 1.0 - fDirt * ( 0.45 + 0.55 * fMask ) * ( 1.0 - fGlass );`)
       // plaster matt, painted wood and iron satin, glass smooth (it mirrors the sky); the shop rooms are seen through glass too
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix( 0.6, roughness, fMask );
+      .replace('#include <roughnessmap_fragment>', `#ifdef FACADE_STONE
+          float roughnessFactor = mix( 0.6, clamp( sArm.g * 1.05, 0.45, 1.0 ), fMask );
+        #else
+          float roughnessFactor = mix( 0.6, roughness, fMask );
+        #endif
         roughnessFactor = mix( roughnessFactor, 0.05, max( fGlass, fRoom * 0.9 ) );
         roughnessFactor = min( 1.0, roughnessFactor + fDirt * 0.15 * ( 1.0 - fGlass ) );`)
+      // the stone's own relief on the wall (the tile's relief on the windows and doors), and its joints and hollows kept from the sky light
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifdef FACADE_STONE
+          normal = normalize( mix( normal, ( viewMatrix * vec4( sNw, 0.0 ) ).xyz, fMask ) );
+        #endif`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        #ifdef FACADE_STONE
+          { float sAo = mix( 1.0, sArm.r, 0.8 * fMask ); reflectedLight.indirectDiffuse *= sAo; reflectedLight.indirectSpecular *= sAo; }
+        #endif`)
       // at night some rooms have the light on. Which tiles is a hash of the tile alone: the building's own offset in the texture coordinates
       // makes every wall different, and nothing that varies smoothly (vertex colour, position) goes into it, so it cannot turn into static
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -416,6 +463,13 @@ function box(x0, z0, x1, z1, y0, y1, color, o = {}) {
     }
   }
   g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return o.stone ? stoned(g, o.stone) : g;
+}
+/** Marks a geometry's stone (stone.js): o.stone = [layer, seed] on every vertex. */
+function stoned(g, [layer, seed]) {
+  const n = g.attributes.position.count, a = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { a[i * 4] = layer; a[i * 4 + 1] = seed; }
+  g.setAttribute('aStone', new THREE.BufferAttribute(a, 4));
   return g;
 }
 function colorize(g, color) {
@@ -476,7 +530,7 @@ function prism(pts, y0, y1, color, o = {}) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
+  return o.stone ? stoned(g, o.stone) : g;
 }
 const rotRect = (cx, cz, w, d, a) => { const c = Math.cos(a), s = Math.sin(a); return [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([x, z]) => [cx + x * c - z * s, cz + x * s + z * c]); };
 /** Rectangle with chamfered corners (Havana's "ochavas"). */
@@ -555,43 +609,204 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     return true; // chamfers and angled walls are always street-facing
   };
 
+  // -------------------------------------------------- stone (stone.js, trim.js)
+  // Every building is built in one of the five scans (picked from where it stands, so the city's own random sequence is untouched), keeps
+  // its paint over it, and gets carved and dressed stonework: a moulded cornice, string courses, quoins, window hoods and keystones,
+  // balconettes on brackets with iron railings, a plinth, shop awnings, pilasters, canopies and sun shades.
+  const STONED = STONE.ready;
+  const trim = STONED ? new Trim() : null;
+  const dressedGeo = [];          // roof slabs, parapets, balcony slabs: dressed stone, always drawn
+  const pending = [];             // the buildings of the block being built, dressed once their balconies are known
+  let lastDress = null;
+  const IRON = [1, 1, 1];
+  const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+  /** A random sequence of a building's own, from where it stands in the world. */
+  const own = (x, z, salt = 0) => {
+    const [wx, wz] = F ? toWorld(F, x, z) : [x, z];
+    let s = (Math.imul(Math.round(wx * 8) | 0, 73856093) ^ Math.imul(Math.round(wz * 8) | 0, 19349663) ^ Math.imul(salt + 1, 83492791)) >>> 0;
+    return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  };
+  // how often each style is built in each scan: sandstone ashlar, brick, the big weathered blocks, rubble, the sea-worn tiles
+  const STONE_PICK = { vieja: [3, 2, 2.5, 2.5, 0], habana: [3.5, 2.5, 2, 2, 0], centro: [3, 3.5, 2, 1.5, 0], vedado: [4, 1.5, 2, 1, 1.5], puerto: [0.5, 4.5, 3, 2, 0],
+    modern: [4, 0.5, 2, 0, 2.5] }; // (the slabs and towers of the fifties: ashlar or tile cladding, no rubble)
+  const pickLayer = (R, style) => {
+    const w = STONE_PICK[style] || STONE_PICK.habana; let x = R() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < w.length; i++) { x -= w[i]; if (x < 0) return i; }
+    return 0;
+  };
+  /** The walls of a convex footprint: each from its left end seen from outside (A) along t, with outward normal n; its neighbours at
+   *  either end (pa, pb), the mitre with each (tan of half the turn), and which side of the block frame it faces (key). */
+  const edgesOf = (pts, facFn) => {
+    const n = pts.length, [cx, cz] = centroid(pts), E = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n], ex = b[0] - a[0], ez = b[1] - a[1], len = Math.hypot(ex, ez);
+      if (len < 1e-3) continue;
+      let nx = ez / len, nz = -ex / len;
+      if (nx * ((a[0] + b[0]) / 2 - cx) + nz * ((a[1] + b[1]) / 2 - cz) < 0) { nx = -nx; nz = -nz; }
+      const t = [nz, -nx], fwd = ex * t[0] + ez * t[1] > 0;
+      E.push({ A: fwd ? a : b, B: fwd ? b : a, t, n: [nx, nz], len, fac: !!facFn(a, b) });
+    }
+    const same = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) < 1e-3;
+    for (const e of E) {
+      e.pa = E.find((f) => f !== e && same(f.B, e.A)); e.pb = E.find((f) => f !== e && same(f.A, e.B));
+      const k = (f) => (f ? Math.tan(Math.acos(Math.max(-1, Math.min(1, e.n[0] * f.n[0] + e.n[1] * f.n[1]))) / 2) : 0);
+      e.ka = k(e.pa); e.kb = k(e.pb);
+      e.key = Math.abs(e.n[1]) > 0.9 ? (e.n[1] > 0 ? 'z+' : 'z-') : Math.abs(e.n[0]) > 0.9 ? (e.n[0] > 0 ? 'x+' : 'x-') : '';
+    }
+    return E;
+  };
+  const rectPts = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  /** A wall standing out of wall E at `a` metres along it (the side panels of a railing): along E's normal, facing back along E. */
+  const side = (e, a) => ({ A: [e.A[0] + e.t[0] * a, e.A[1] + e.t[1] * a], t: e.n, n: [-e.t[0], -e.t[1]] });
+
+  /** The carved and dressed stonework of one building (see addB). */
+  const dress = (d) => {
+    const { o, R, h, fh, gT, color, style, up, gr, seed, classic, balc, skip, edges, gEdges, trimC } = d;
+    const tc = lin(trimC), cc = lin(shade(color, 0.92)), dk = lin(shade(color, 0.62));
+    const V = Math.max(1, Math.round((h - fh) / fh)), th = (h - fh) / V, upper = h > fh + 0.5;
+    const facs = edges.filter((e) => e.fac);
+    const kA = (e) => (e.pa && e.pa.fac ? e.ka : 0), kB = (e) => (e.pb && e.pb.fac ? e.kb : 0);
+    // the cornice: the sandstone's moulded band all round under the roof slab, mitred at the corners, often on a row of brackets
+    let top = h - 0.1;
+    if (o.cornice !== false && up !== 'modern' && style !== 'puerto') {
+      const brackets = classic && h > 7 && R() < 0.5, y1 = brackets ? h - 0.55 : h - 0.15, s = R();
+      for (const e of edges) trim.add('band', e, 0, e.len, y1 - 0.62, y1, 0, 0.27, tc, 0, s, e.ka, e.kb);
+      if (brackets) for (const e of facs) {
+        const n = Math.max(1, Math.floor(e.len / 0.8));
+        for (let i = 0; i < n; i++) { const a = ((i + 0.5) * e.len) / n; trim.add('bracket', e, a - 0.08, a + 0.08, h - 0.55, h - 0.15, 0, 0.29, tc, 0, s); }
+      }
+      top = y1 - 0.64;
+    }
+    // string courses (the band's lighter cut) along the street walls at the floors
+    if (upper && up !== 'modern' && up !== 'warehouse') {
+      const js = o.bands ? [...Array(V).keys()] : classic && R() < 0.5 ? [0] : [];
+      for (const j of js) { const y = fh + j * th, s = R(); for (const e of facs) trim.add('course', e, 0, e.len, y - 0.12, y + 0.38, 0, 0.15, tc, 0, s, kA(e), kB(e)); }
+    }
+    // quoins: dressed blocks up the corners, long and short in turn, interlocking round a free corner
+    if (classic && upper && R() < 0.42) {
+      const yb = gr.startsWith('shopArch') ? Math.max(0.3, 0.11 * gT) + 0.02 : fh, n = Math.floor((top - yb) / 0.48), dep = 0.055;
+      for (const e of facs) {
+        const bw = e.len / Math.max(1, Math.round(e.len / BAY)), wl = Math.min(0.62, bw * 0.16), ws = wl * 0.62;
+        for (const [end, nb] of [[0, e.pa], [1, e.pb]]) {
+          const free = nb && nb.fac && Math.abs(e.n[0] * nb.n[0] + e.n[1] * nb.n[1]) < 0.2;
+          for (let c = 0; c < n; c++) {
+            const long = free ? (c % 2 === 0) === (end === 0) : c % 2 === 0, w = long ? wl : ws, ext = free && long ? dep : 0, y0 = yb + c * 0.48 + 0.015;
+            if (end === 0) trim.add('block', e, -ext, w, y0, y0 + 0.45, 0, dep, tc, 0, seed);
+            else trim.add('block', e, e.len - w, e.len + ext, y0, y0 + 0.45, 0, dep, tc, 0, seed);
+          }
+        }
+      }
+    }
+    // the plinth: a course of the dark blocks along the foot of the street walls
+    if (style !== 'puerto' && R() < 0.75) for (const e of gEdges) if (e.fac) trim.add('block', e, e.pa && e.pa.fac ? -0.06 : 0, e.len, -0.05, Math.max(0.3, 0.11 * gT), 0, 0.06, dk, 2, seed);
+    // the windows of the upper floors, bay by bay (where the facade tile has them)
+    const hoods = R() < 0.6;
+    if (upper && up !== 'warehouse') for (const e of facs) {
+      const U = Math.max(1, Math.round(e.len / BAY)), bw = e.len / U, noBalc = skip.has(e.key);
+      for (let j = 0; j < V; j++) {
+        const Y = (v) => fh + j * th + v * th;
+        if (up === 'modern') { // Vedado: a sun shade along every floor, fins between the bays
+          trim.add('block', e, 0, e.len, Y(0.72), Y(0.72) + 0.09, 0, 0.55, cc, 0, seed);
+          for (let i = 0; i <= U; i++) trim.add('block', e, Math.max(0, i * bw - 0.06), Math.min(e.len, i * bw + 0.06), Y(0.05), Y(0.72), 0, 0.42, cc, 0, seed);
+          continue;
+        }
+        for (let i = 0; i < U; i++) {
+          const A = (u) => (i + u) * bw;
+          if (up === 'deco') { // a sill and a thin eyebrow over the window
+            trim.add('block', e, A(0.21), A(0.79), Y(0.16), Y(0.205), 0, 0.09, tc, 0, seed);
+            trim.add('block', e, A(0.23), A(0.77), Y(0.785), Y(0.81), 0, 0.2, tc, 0, seed);
+            continue;
+          }
+          if (up === 'green') trim.add('block', e, A(0.48), A(0.52), Y(0.875), Y(0.94), 0, 0.07, tc, 0, seed); // the arch's keystone
+          else if (hoods) trim.add('course', e, A(0.22), A(0.78), Y(0.915), Y(0.915) + 0.24, 0, 0.12, tc, 0, seed); // a hood moulding
+          if (balc && !noBalc) { // a balconette: a stone slab on two brackets, an iron railing round it
+            const s0 = Y(0.117), s1 = Y(0.156), a0 = A(0.2), a1 = A(0.8);
+            trim.add('block', e, a0, a1, s0, s1, 0, 0.36, tc, 0, seed);
+            for (const u of [0.27, 0.73]) trim.add('bracket', e, A(u) - 0.045, A(u) + 0.045, s0 - 0.3, s0, 0, 0.3, tc, 0, seed);
+            trim.add('grille', e, a0 + 0.02, a1 - 0.02, s1, s1 + 0.9, 0.33, 0.335, IRON);
+            for (const a of [a0 + 0.02, a1 - 0.02]) trim.add('grille', side(e, a), 0.01, 0.33, s1, s1 + 0.9, 0, 0.005, IRON);
+          }
+        }
+      }
+    }
+    // the ground floor: striped awnings over the shops, pilasters and keystones round the arches, a canopy over a lobby
+    for (const e of gEdges) {
+      if (!e.fac) continue;
+      const U = Math.max(1, Math.round(e.len / BAY)), bw = e.len / U, arc = e.key && e.key === d.arcadeKey;
+      if (gr.startsWith('shopAwning') && !arc) {
+        const ac = lin(TEX[gr].userData.awning || '#c8102e');
+        for (let i = 0; i < U; i++) trim.add('awning', e, i * bw + 0.15, (i + 1) * bw - 0.15, 0.577 * gT, 0.84 * gT, 0, 1.25, ac);
+      } else if (gr.startsWith('shopArch')) {
+        for (let i = 0; i < U; i++) {
+          const A = (u) => (i + u) * bw;
+          for (const [u0, u1] of [[0.145, 0.19], [0.81, 0.855]]) {
+            trim.add('block', e, A(u0), A(u1), Math.max(0.3, 0.11 * gT), 0.86 * gT, 0, 0.07, tc, 0, seed);
+            trim.add('block', e, A(u0) - 0.03, A(u1) + 0.03, 0.86 * gT, 0.86 * gT + 0.12, 0, 0.1, tc, 0, seed);
+          }
+          trim.add('block', e, A(0.47), A(0.53), 0.865 * gT, 0.94 * gT, 0, 0.09, tc, 0, seed);
+        }
+      } else if (gr.startsWith('lobby') && !arc && e.len > 1) trim.add('block', e, 0.3, e.len - 0.3, 0.78 * gT, 0.78 * gT + 0.14, 0, 1.3, cc, 0, seed);
+    }
+  };
+
   /** A building: ground floor (shopfront texture) + upper floors, party walls blank, optional arcade or footprint polygon. */
   const addB = (o) => {
     let { x0, z0, x1, z1 } = o;
     const { h, color, style, poly } = o, fh = FLOOR_H[style], faces = o.faces ?? 15;
     if (poly && x0 === undefined) { x0 = Math.min(...poly.map((q) => q[0])); x1 = Math.max(...poly.map((q) => q[0])); z0 = Math.min(...poly.map((q) => q[1])); z1 = Math.max(...poly.map((q) => q[1])); }
     const side = shade(color, 0.86), roof = o.roof || '#9b968c';
-    const up = o.up || pick(r, UPPER[style]), gr = shopKind(o.ground || pick(r, GROUND[style]), x0, z0);
+    const up0 = o.up || pick(r, UPPER[style]), gr = shopKind(o.ground || pick(r, GROUND[style]), x0, z0);
     let gz0 = z0, gz1 = z1;
     if (o.arcade === 's') gz1 = z1 - 2.4;
     if (o.arcade === 'n') gz0 = z0 + 2.4;
     const groundTop = Math.min(h, fh), floors = Math.round(h / fh);
+    // its stone, its seed (where in the scan its walls start) and its dressings: from a sequence of its own
+    const R = STONED ? own(x0, z0, 7) : null;
+    const layer = STONED ? o.stone ?? pickLayer(R, up0 === 'modern' ? 'modern' : style) : 0, seed = STONED ? R() : 0, st = STONED ? [layer, seed] : undefined;
+    const classic = style === 'vieja' || style === 'habana' || style === 'centro' || (style === 'vedado' && up0 === 'deco');
+    const balc = STONED && !o.ruin && classic && !!TEX[up0 + 'B'] && R() < 0.65; // carved balconettes (and window tiles without the painted ones)
+    const up = balc ? up0 + 'B' : up0;
+    const trimC = !STONED ? color : R() < 0.45 ? '#' + new THREE.Color(color).lerp(new THREE.Color('#efe8d6'), 0.6).getHexString() : shade(color, 0.94);
+    const roofTop = '#' + new THREE.Color(shade(color, 0.82)).lerp(new THREE.Color('#b7795a'), 0.5).getHexString(); // the roof's tiles
+    const slab = (g) => (STONED ? dressedGeo : plain).push(g);
     if (poly) {
       const facade = o.allFacade ? () => true : edgeFacade(faces, x0, z0, x1, z1);
-      walls[gr].push(prism(poly, 0, groundTop, shade(color, 0.9), { uv: 'facade', fh: groundTop, facade, side, roof, ao: 0.62 }));
-      if (h > fh + 0.5) walls[up].push(prism(poly, fh, h, color, { uv: 'facade', fh, facade, side, roof }));
-      if (o.cornice !== false) plain.push(prism(offsetPoly(poly, 0.3), h - 0.15, h + 0.35, shade(color, 0.82)));
-      if (o.bands) for (let f = 1; f < floors; f++) plain.push(prism(offsetPoly(poly, 0.12), f * fh - 0.1, f * fh + 0.08, shade(color, 0.9)));
+      walls[gr].push(prism(poly, 0, groundTop, shade(color, 0.9), { uv: 'facade', fh: groundTop, facade, side, roof, ao: 0.62, stone: st }));
+      if (h > fh + 0.5) walls[up].push(prism(poly, fh, h, color, { uv: 'facade', fh, facade, side, roof, stone: st }));
+      if (o.cornice !== false) slab(prism(offsetPoly(poly, 0.3), h - 0.15, h + 0.35, shade(color, 0.82), STONED ? { roof: roofTop, stone: [0, seed] } : {}));
+      if (o.bands && !STONED) for (let f = 1; f < floors; f++) plain.push(prism(offsetPoly(poly, 0.12), f * fh - 0.1, f * fh + 0.08, shade(color, 0.9)));
     } else {
-      walls[gr].push(box(x0, gz0, x1, gz1, 0, groundTop, shade(color, 0.9), { uv: 'facade', fh: groundTop, faces, side, roof, ao: 0.62 }));
-      if (h > fh + 0.5) walls[up].push(box(x0, z0, x1, z1, fh, h, color, { uv: 'facade', fh, faces, side, roof }));
-      else if (o.arcade) plain.push(box(x0, z0, x1, z1, groundTop - 0.4, groundTop, color));
+      walls[gr].push(box(x0, gz0, x1, gz1, 0, groundTop, shade(color, 0.9), { uv: 'facade', fh: groundTop, faces, side, roof, ao: 0.62, stone: st }));
+      if (h > fh + 0.5) walls[up].push(box(x0, z0, x1, z1, fh, h, color, { uv: 'facade', fh, faces, side, roof, stone: st }));
+      else if (o.arcade) slab(box(x0, z0, x1, z1, groundTop - 0.4, groundTop, color, { stone: st }));
       if (o.arcade) {
         const zc = o.arcade === 's' ? z1 - 0.35 : z0 + 0.35;
         for (let x = x0 + 0.5; x <= x1 - 0.4; x += Math.max(2.8, (x1 - x0 - 1) / Math.max(1, Math.round((x1 - x0 - 1) / 3.2)))) {
           inst.column.push([x, zc, fh]); collide(x - 0.25, zc - 0.25, x + 0.25, zc + 0.25, fh, true);
         }
       }
-      if (o.cornice !== false) plain.push(box(x0 - 0.3, z0 - 0.3, x1 + 0.3, z1 + 0.3, h - 0.15, h + 0.35, shade(color, 0.82)));
-      if (o.bands) for (let f = 1; f < floors; f++) plain.push(box(x0 - 0.12, z0 - 0.12, x1 + 0.12, z1 + 0.12, f * fh - 0.1, f * fh + 0.08, shade(color, 0.9)));
+      if (o.cornice !== false) slab(box(x0 - 0.3, z0 - 0.3, x1 + 0.3, z1 + 0.3, h - 0.15, h + 0.35, shade(color, 0.82), STONED ? { roof: roofTop, stone: [0, seed] } : {}));
+      if (o.bands && !STONED) for (let f = 1; f < floors; f++) plain.push(box(x0 - 0.12, z0 - 0.12, x1 + 0.12, z1 + 0.12, f * fh - 0.1, f * fh + 0.08, shade(color, 0.9)));
       if (o.tileRoof) {
         const w = x1 - x0, d = z1 - z0;
         plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(w / Math.SQRT2 + 0.4, 2.2, d / Math.SQRT2 + 0.4).translate((x0 + x1) / 2, h + 0.35 + 1.1, (z0 + z1) / 2), '#b3593b'));
       } else if (o.parapet) {
         const p = 0.25, c = shade(color, 0.92);
-        for (const [a, b, c2, d] of [[x0, z0, x1, z0 + p], [x0, z1 - p, x1, z1], [x0, z0, x0 + p, z1], [x1 - p, z0, x1, z1]]) plain.push(box(a, b, c2, d, h + 0.35, h + 1.1, c));
+        for (const [a, b, c2, d] of [[x0, z0, x1, z0 + p], [x0, z1 - p, x1, z1], [x0, z0, x0 + p, z1], [x1 - p, z0, x1, z1]]) slab(box(a, b, c2, d, h + 0.35, h + 1.1, c, STONED ? { stone: st } : {}));
+        if (STONED) { // a coping of dressed stone along its top
+          const k = 0.06;
+          for (const [a, b, c2, d] of [[x0 - k, z0 - k, x1 + k, z0 + p + k], [x0 - k, z1 - p - k, x1 + k, z1 + k], [x0 - k, z0 + p + k, x0 + p + k, z1 - p - k], [x1 - p - k, z0 + p + k, x1 + k, z1 - p - k]])
+            dressedGeo.push(box(a, b, c2, d, h + 1.1, h + 1.2, trimC, { roof: trimC, stone: [0, seed] }));
+        }
       }
     }
+    if (STONED && !o.ruin) {
+      const edges = edgesOf(poly || rectPts(x0, z0, x1, z1), o.allFacade ? () => true : edgeFacade(faces, x0, z0, x1, z1));
+      const gEdges = poly ? edges : edgesOf(rectPts(x0, gz0, x1, gz1), edgeFacade(faces, x0, gz0, x1, gz1));
+      lastDress = { o, R, h, fh, gT: groundTop, color, style, up: up0, gr, seed, classic, balc, skip: new Set(), edges, gEdges, trimC,
+        arcadeKey: o.arcade === 's' ? 'z+' : o.arcade === 'n' ? 'z-' : null };
+      pending.push(lastDress);
+    } else lastDress = null;
     if (o.aoStrip !== false) aoStrip(x0, gz0, x1, gz1, faces);
     collide(x0, gz0, x1, gz1, h + 0.4);
     buildings.push({ x0, z0, x1, z1, style, h, poly });
@@ -601,23 +816,43 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     if (r() > 0.12) return;
     for (let i = 0; i < 3 + ((r() * 2) | 0); i++) inst.cloth.push([x + (alongX ? (i - 1.5) * 0.7 : 0), y, z + (alongX ? 0 : (i - 1.5) * 0.7), alongX ? 0 : Math.PI / 2]);
   };
+  /** With stone: the slab is dressed stone on brackets, the railing wrought iron round three sides (E: the wall, L: the balcony's length). */
+  const stoneBalcony = (E, L, y, color) => {
+    const s = lastDress ? lastDress.seed : 0, bc = lin(shade(color, 0.78));
+    trim.add('grille', E, 0, L, y + 0.16, y + 1.05, 0.7, 0.705, IRON);
+    for (const a of [0, L]) trim.add('grille', side(E, a), 0, 0.7, y + 0.16, y + 1.05, 0, 0.005, IRON);
+    const n = Math.max(2, Math.round(L / 1.6));
+    for (let i = 0; i < n; i++) { const a = 0.25 + ((L - 0.5) * i) / (n - 1); trim.add('bracket', E, a - 0.05, a + 0.05, y - 0.4, y, 0, 0.7, bc, 0, s); }
+  };
   const balconies = (x0, x1, zFace, out, floors, fh, color) => {
     if (x1 - x0 < 4.5) return;
+    if (STONED && lastDress) lastDress.skip.add(out > 0 ? 'z+' : 'z-');
     for (let f = 1; f < floors; f++) {
       const y = f * fh + 0.05, za = out > 0 ? zFace : zFace - 0.75, zb = out > 0 ? zFace + 0.75 : zFace;
-      plain.push(box(x0 + 0.5, za, x1 - 0.5, zb, y, y + 0.16, shade(color, 0.78)));
-      const zr = out > 0 ? zFace + 0.7 : zFace - 0.75;
-      plain.push(box(x0 + 0.5, zr, x1 - 0.5, zr + 0.05, y + 0.16, y + 1.05, '#26231f'));
+      if (STONED) {
+        dressedGeo.push(box(x0 + 0.5, za, x1 - 0.5, zb, y, y + 0.16, shade(color, 0.78), { stone: [0, lastDress ? lastDress.seed : 0] }));
+        stoneBalcony(out > 0 ? { A: [x0 + 0.5, zFace], t: [1, 0], n: [0, 1] } : { A: [x1 - 0.5, zFace], t: [-1, 0], n: [0, -1] }, x1 - x0 - 1, y, color);
+      } else {
+        plain.push(box(x0 + 0.5, za, x1 - 0.5, zb, y, y + 0.16, shade(color, 0.78)));
+        const zr = out > 0 ? zFace + 0.7 : zFace - 0.75;
+        plain.push(box(x0 + 0.5, zr, x1 - 0.5, zr + 0.05, y + 0.16, y + 1.05, '#26231f'));
+      }
       laundry((x0 + x1) / 2, y + 0.65, zFace + out * 0.82, true);
     }
   };
   const balconiesX = (z0, z1, xFace, out, floors, fh, color) => {
     if (z1 - z0 < 4.5) return;
+    if (STONED && lastDress) lastDress.skip.add(out > 0 ? 'x+' : 'x-');
     for (let f = 1; f < floors; f++) {
       const y = f * fh + 0.05, xa = out > 0 ? xFace : xFace - 0.75, xb = out > 0 ? xFace + 0.75 : xFace;
-      plain.push(box(xa, z0 + 0.5, xb, z1 - 0.5, y, y + 0.16, shade(color, 0.78)));
-      const xr = out > 0 ? xFace + 0.7 : xFace - 0.75;
-      plain.push(box(xr, z0 + 0.5, xr + 0.05, z1 - 0.5, y + 0.16, y + 1.05, '#26231f'));
+      if (STONED) {
+        dressedGeo.push(box(xa, z0 + 0.5, xb, z1 - 0.5, y, y + 0.16, shade(color, 0.78), { stone: [0, lastDress ? lastDress.seed : 0] }));
+        stoneBalcony(out > 0 ? { A: [xFace, z1 - 0.5], t: [0, -1], n: [1, 0] } : { A: [xFace, z0 + 0.5], t: [0, 1], n: [-1, 0] }, z1 - z0 - 1, y, color);
+      } else {
+        plain.push(box(xa, z0 + 0.5, xb, z1 - 0.5, y, y + 0.16, shade(color, 0.78)));
+        const xr = out > 0 ? xFace + 0.7 : xFace - 0.75;
+        plain.push(box(xr, z0 + 0.5, xr + 0.05, z1 - 0.5, y + 0.16, y + 1.05, '#26231f'));
+      }
       laundry(xFace + out * 0.82, y + 0.65, (z0 + z1) / 2, false);
     }
   };
@@ -729,7 +964,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       return;
     }
     if (bl.kind === 'capitol') {
-      addB({ x0: R.x0, z0: R.z0 + 2, x1: R.x1, z1: R.z1 - 2, h: 13, color: '#e6dfcd', style: 'centro', up: 'deco', ground: 'shopArch', cornice: true });
+      addB({ x0: R.x0, z0: R.z0 + 2, x1: R.x1, z1: R.z1 - 2, h: 13, color: '#e6dfcd', style: 'centro', up: 'deco', ground: 'shopArch', cornice: true, stone: 0 });
       for (let z = R.z0 + 4; z < R.z1 - 4; z += 2.2) plain.push(colorize(new THREE.CylinderGeometry(0.4, 0.45, 10, 10).translate(R.x0 - 0.8, 5.2, z), '#efe9da'));
       solid(R.x0 - 2.2, R.z0 + 2, R.x0, R.z1 - 2, 0, 0.8, '#d9d2c0');
       plain.push(box(R.x0 - 1.4, R.z0 + 3, R.x0, R.z1 - 3, 10.2, 11, '#e6dfcd'));
@@ -742,9 +977,9 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     }
     if (bl.kind === 'cathedral') {
       const stone = '#cdb991';
-      addB({ x0: R.x0 + 2, z0: R.z0, x1: R.x1 - 2, z1: R.z1 - 4, h: 16, color: stone, style: 'vieja', up: 'wood', ground: 'shopArch' });
-      addB({ x0: R.x0, z0: R.z1 - 5, x1: R.x0 + 4.5, z1: R.z1, h: 26, color: stone, style: 'vieja', up: 'green', ground: 'shopArch' });
-      addB({ x0: R.x1 - 4.5, z0: R.z1 - 5, x1: R.x1, z1: R.z1, h: 26, color: stone, style: 'vieja', up: 'green', ground: 'shopArch' });
+      addB({ x0: R.x0 + 2, z0: R.z0, x1: R.x1 - 2, z1: R.z1 - 4, h: 16, color: stone, style: 'vieja', up: 'wood', ground: 'shopArch', stone: 2 });
+      addB({ x0: R.x0, z0: R.z1 - 5, x1: R.x0 + 4.5, z1: R.z1, h: 26, color: stone, style: 'vieja', up: 'green', ground: 'shopArch', stone: 2 });
+      addB({ x0: R.x1 - 4.5, z0: R.z1 - 5, x1: R.x1, z1: R.z1, h: 26, color: stone, style: 'vieja', up: 'green', ground: 'shopArch', stone: 2 });
       plain.push(box(R.x0 + 4.5, R.z1 - 1, R.x1 - 4.5, R.z1, 16, 20, shade(stone, 0.95)));
       for (const x of [R.x0 + 2.25, R.x1 - 2.25]) plain.push(colorize(new THREE.ConeGeometry(2.6, 5, 4).rotateY(Math.PI / 4).translate(x, 29, R.z1 - 2.5), shade(stone, 0.85)));
       labels.push({ text: 'CATEDRAL', x: cx, z: cz, kind: 'poi' });
@@ -783,7 +1018,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     }
     if (bl.kind === 'teatro') {
       const c = '#ebe4d2', h = 19;
-      addB({ x0: R.x0, z0: R.z0, x1: R.x1, z1: R.z1, h, color: c, style: 'habana', up: 'green', ground: 'shopArch', bands: true, parapet: true });
+      addB({ x0: R.x0, z0: R.z0, x1: R.x1, z1: R.z1, h, color: c, style: 'habana', up: 'green', ground: 'shopArch', bands: true, parapet: true, stone: 0 });
       for (const [x, z] of [[R.x0, R.z0], [R.x1, R.z0], [R.x0, R.z1], [R.x1, R.z1]]) {
         plain.push(colorize(new THREE.CylinderGeometry(1.7, 1.7, 6, 14).translate(x, h + 3, z), c));
         plain.push(colorize(new THREE.SphereGeometry(1.9, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(x, h + 6, z), '#cfc8b6'));
@@ -806,9 +1041,9 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     }
     if (bl.kind === 'bacardi') {
       const c = '#d9a77a';
-      addB({ x0: R.x0, z0: R.z0, x1: R.x1, z1: R.z1, h: 17, color: c, style: 'centro', up: 'deco', ground: 'lobby', bands: true });
-      addB({ x0: R.x0 + 2.5, z0: R.z0 + 2.5, x1: R.x1 - 2.5, z1: R.z1 - 2.5, h: 29, color: shade(c, 0.96), style: 'centro', up: 'deco', ground: 'lobby', aoStrip: false });
-      addB({ x0: R.x0 + 4.5, z0: R.z0 + 4.5, x1: R.x1 - 4.5, z1: R.z1 - 4.5, h: 37, color: '#c98f62', style: 'centro', up: 'deco', ground: 'lobby', aoStrip: false });
+      addB({ x0: R.x0, z0: R.z0, x1: R.x1, z1: R.z1, h: 17, color: c, style: 'centro', up: 'deco', ground: 'lobby', bands: true, stone: 1 });
+      addB({ x0: R.x0 + 2.5, z0: R.z0 + 2.5, x1: R.x1 - 2.5, z1: R.z1 - 2.5, h: 29, color: shade(c, 0.96), style: 'centro', up: 'deco', ground: 'lobby', aoStrip: false, stone: 1 });
+      addB({ x0: R.x0 + 4.5, z0: R.z0 + 4.5, x1: R.x1 - 4.5, z1: R.z1 - 4.5, h: 37, color: '#c98f62', style: 'centro', up: 'deco', ground: 'lobby', aoStrip: false, stone: 1 });
       plain.push(colorize(new THREE.ConeGeometry(0.9, 4, 8).translate(cx, 39.4, cz), '#2f2b26'));
       labels.push({ text: 'EDIFICIO BACARDÍ', x: cx, z: cz, kind: 'poi' });
       return;
@@ -832,7 +1067,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
         if (st !== 'vieja' && floors >= 2 && !ruin) { if (face === 's' && bl.rw.s >= 11) arcade = 's'; else if (face === 'n' && bl.rw.n >= 11 && r() < 0.7) arcade = 'n'; }
         const poly = chamf && anyCorner && !arcade && x1 - x0 > 5 && z1 - z0 > 5 ? chamfer(x0, z0, x1, z1, corner) : null;
         const tileRoof = !ruin && !poly && floors <= 2 && r() < (bl.low ? 0.92 : 0.35);
-        addB({ x0, z0, x1, z1, h, color, style: st, faces, arcade, tileRoof, poly, parapet: !ruin && !tileRoof && r() < 0.6, cornice: !ruin, bands: !ruin && floors >= 2 });
+        addB({ x0, z0, x1, z1, h, color, style: st, faces, arcade, tileRoof, poly, parapet: !ruin && !tileRoof && r() < 0.6, cornice: !ruin, bands: !ruin && floors >= 2, ruin });
         const out = face === 's' || face === 'e' ? 1 : -1;
         if (face === 'n' || face === 's') {
           const zf = face === 's' ? z1 : z0;
@@ -921,10 +1156,15 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const rot = { lamp: 2, ao: 4, bench: 2, cloth: 3 }; // instance records whose angle is at this index
   for (const b of blocks) {
     F = b;
-    const snap = { walk: walk.length, kerb: kerb.length, plain: plain.length, paved: paved.length, grass: grass.length, walls: lens(walls), inst: lens(inst), buildings: buildings.length, labels: labels.length, signs: signs.length, extras: extras.length, scene: scene.children.length };
+    const snap = { walk: walk.length, kerb: kerb.length, plain: plain.length, paved: paved.length, grass: grass.length, walls: lens(walls), inst: lens(inst), buildings: buildings.length, labels: labels.length, signs: signs.length, extras: extras.length, scene: scene.children.length, dressed: dressedGeo.length };
+    const trimMark = trim?.mark();
     buildBlock({ ...b, x0: -b.hw, x1: b.hw, z0: -b.hd, z1: b.hd });
+    for (const d of pending) dress(d); // its buildings' stonework, now that their balconies are known
+    pending.length = 0; lastDress = null;
     MATRIX.makeRotationY(b.a).setPosition(b.cx, 0, b.cz);
     for (const g of plain.slice(snap.plain)) g.applyMatrix4(MATRIX);
+    for (const g of dressedGeo.slice(snap.dressed)) g.applyMatrix4(MATRIX);
+    if (trim) trim.place(trimMark, (x, z) => toWorld(b, x, z), b.a);
     for (const g of paved.slice(snap.paved)) g.applyMatrix4(MATRIX);
     for (const g of walk.slice(snap.walk)) g.applyMatrix4(MATRIX);
     for (const g of kerb.slice(snap.kerb)) g.applyMatrix4(MATRIX);
@@ -1169,6 +1409,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   };
   for (const [k, list] of Object.entries(walls)) add(list, tinted(TEX[k], k.startsWith('shop') || k.startsWith('lobby')));
   add(plain, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  if (STONED) { add(dressedGeo, dressedMaterial()); trim.build(scene); } // roof slabs and parapets; the carved stonework near the camera
   const paving = pavingTex(), slabs = surfaceMaps(paving, { normal: 3, soften: 1, rough: [0.8, 1] }); // pavement slabs: sunken joints
   add(paved, wettable(new THREE.MeshStandardMaterial({ map: paving, normalMap: slabs.normalMap, roughnessMap: slabs.roughnessMap, vertexColors: true, roughness: 1 }), 0.35), false);
   add(walk.filter(Boolean), sidewalkMaterial(), false); // the sett paving of every sidewalk, plaza and park path
@@ -1296,6 +1537,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   let t = 0;
   function update(dt, cam) {
     t += dt;
+    trim?.update(cam);    // the carved stonework is drawn near the camera only
     updateTrees(dt, cam); // knocked trees swinging back, falling leaves
     for (const s of spray) {
       s.t += dt;
