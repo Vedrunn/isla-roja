@@ -279,7 +279,7 @@ export function circleContacts(grid, x, z, r, out) {
       if (m === l) { nlx = -1; nlz = 0; pen = l + r; } else if (m === rr) { nlx = 1; nlz = 0; pen = rr + r; }
       else if (m === t) { nlx = 0; nlz = -1; pen = t + r; } else { nlx = 0; nlz = 1; pen = bt + r; }
     }
-    out.push({ nx: nlx * b.c + nlz * b.s, nz: -nlx * b.s + nlz * b.c, pen }); // local normal back to world
+    out.push({ nx: nlx * b.c + nlz * b.s, nz: -nlx * b.s + nlz * b.c, pen, box: b }); // local normal back to world (and what was hit)
   }
   return out;
 }

@@ -6,6 +6,7 @@ import { hurtPed } from './ballistics.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { now } from './deaths.js';
 import { burnOut } from './wreck.js';
+import { blastTrees } from './foliage.js';
 
 const HELI_HP = 260, GUNSHIP_HP = 380; // a few magazines bring one down
 const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
@@ -93,6 +94,7 @@ export class Response {
     for (let i = 0; i < 6; i++) this.puff(x + (Math.random() - 0.5) * radius * 0.5, y + 0.5 + Math.random() * 2, z + (Math.random() - 0.5) * radius * 0.5, '#2a2623', radius * 0.3 + Math.random(), 3.2, 3);
     g.combat.bang(240, clamp(1 - dist(x, z, P.x, P.z) / 260, 0, 1));
     g.rig.shake = Math.max(g.rig.shake, clamp(1 - dist(x, z, P.x, P.z) / 60, 0, 1));
+    blastTrees(x, z, radius * 2.2, 14); // the trees round the blast are thrown back and shed their leaves
     const d = dist(x, z, P.x, P.z);
     if (d < radius) {
       const k = 1 - d / radius, car = g.player.inCar;

@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P } from './world.js';
 import { rng, pick } from './util.js';
 import { surfaceMaps, wearTexture } from './surfaces.js';
-import { crown, canopy, foliageMaterial, foliageTexture } from './foliage.js';
+import { plantTrees, startLeaves, updateTrees } from './foliage.js';
 import { wettable } from './atmosphere.js';
 import { PAINT_Y, buildStreets, buildPaint } from './roads.js';
 
@@ -1160,26 +1160,17 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   instanced(flat, blobMat(gradTex(false), 0.42), inst.ao.map(([x, z, sx, sz, ry]) => M4(x, 0.158, z, sx, 1, sz, ry)), false);
   const blobs = [...inst.tree, ...inst.palm, ...inst.flam, ...inst.royal].map(([x, z, s = 1]) => { const k = 2.6 * s; return M4(x, sidewalks.pointIn(x, z) ? 0.21 : 0.02, z, k, 1, k); });
   instanced(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), blobMat(gradTex(true), 0.4), blobs, false);
-  // trees and palms
-  const treeM = inst.tree.map(([x, z, s = 1]) => { trees.push([x, z]); collide(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 4, true); return M4(x, 0, z, s, s, s, r() * 6); });
-  // (foliage.js: leaf cards and fronds, alpha-tested, moved by the wind; a dark core inside each canopy so it never looks hollow)
-  instanced(new THREE.CylinderGeometry(0.16, 0.26, 3, 6).translate(0, 1.5, 0), std('#6b4f36'), treeM);
-  instanced(new THREE.IcosahedronGeometry(1.1, 0).scale(1.1, 0.85, 1.1).translate(0.3, 4.5, 0.1), std('#3d5a2c'), treeM);
-  instanced(canopy({ center: [0.3, 4.6, 0.1], rx: 2.5, ry: 1.9, cards: 26, size: 2.4, seed: 5 }), foliageMaterial(foliageTexture('leaves')), treeM);
-  const palmM = inst.palm.map(([x, z]) => { trees.push([x, z]); collide(x - 0.25, z - 0.25, x + 0.25, z + 0.25, 4, true); const s = 0.9 + r() * 0.35; return M4(x, 0, z, s, s, s, r() * 6); });
-  instanced(new THREE.CylinderGeometry(0.16, 0.24, 8, 6).translate(0, 4, 0), std('#8a7458'), palmM);
-  instanced(crown({ y: 7.9, fronds: 12, young: 3, length: [2.8, 3.5], width: 1.4, seed: 3 }), foliageMaterial(foliageTexture('frond')), palmM);
-  instanced(crown({ y: 7.6, fronds: 4, young: 0, length: [2.2, 2.6], width: 1.1, rise: [-20, -5], droop: [40, 60], seed: 9 }), foliageMaterial(foliageTexture('tired')), palmM); // old fronds hanging down
-  // flamboyán: wide, flat, flame-red canopy
-  const flamM = inst.flam.map(([x, z, s = 1]) => { trees.push([x, z]); collide(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 4, true); return M4(x, 0, z, s, s, s, r() * 6); });
-  instanced(new THREE.CylinderGeometry(0.18, 0.3, 3.4, 6).translate(0, 1.7, 0), std('#5e4632'), flamM);
-  instanced(new THREE.SphereGeometry(1, 8, 5).scale(1.9, 0.38, 1.9).translate(0.2, 4.45, -0.1), std('#3f4a24'), flamM);
-  instanced(canopy({ center: [0.2, 4.5, -0.1], rx: 3.2, ry: 0.8, cards: 30, size: 2.6, lift: 0.7, seed: 7 }), foliageMaterial(foliageTexture('flame')), flamM);
-  // royal palms: tall pale trunks, green crownshaft, a big crown of long fronds
-  const royalM = inst.royal.map(([x, z, s = 1]) => { trees.push([x, z]); collide(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 6, true); return M4(x, 0, z, s, s, s, r() * 6); });
-  instanced(new THREE.CylinderGeometry(0.2, 0.32, 13, 8).translate(0, 6.5, 0), std('#cfc8b8'), royalM);
-  instanced(new THREE.CylinderGeometry(0.24, 0.22, 1.6, 8).translate(0, 13.8, 0), std('#6f8f45'), royalM);
-  instanced(crown({ y: 14.5, fronds: 14, young: 3, length: [3.6, 4.4], width: 1.7, rise: [18, 58], droop: [70, 110], seed: 4 }), foliageMaterial(foliageTexture('frond')), royalM);
+  // trees and palms (foliage.js): bark, limbs and leaf-card crowns, palms with ringed curving trunks and frond crowns, a dark core inside
+  // each canopy so it never looks hollow; all of it bends in the wind (shadows too), and a tree a car hits swings and sheds leaves
+  // (its collision box is marked, car.js tells foliage.js)
+  const planted = { tree: [], palm: [], flam: [], royal: [] };
+  const trunk = (x, z, hw, h) => { collide(x - hw, z - hw, x + hw, z + hw, h, true).tree = true; trees.push([x, z]); };
+  for (const [x, z, s = 1] of inst.tree) { trunk(x, z, 0.3, 4); planted.tree.push([x, z, s, r() * 6]); }
+  for (const [x, z] of inst.palm) { trunk(x, z, 0.25, 4); const s = 0.9 + r() * 0.35; planted.palm.push([x, z, s, r() * 6]); }
+  for (const [x, z, s = 1] of inst.flam) { trunk(x, z, 0.3, 4); planted.flam.push([x, z, s, r() * 6]); } // flamboyán: wide, flat, flame-red crown
+  for (const [x, z, s = 1] of inst.royal) { trunk(x, z, 0.3, 6); planted.royal.push([x, z, s, r() * 6]); } // royal palms: tall pale trunks, green crownshaft
+  plantTrees(scene, planted);
+  startLeaves(scene);
   // utility poles and overhead wires
   const poleM = inst.pole.map(([x, z, ry]) => M4(x, 0, z, 1, 1, 1, ry));
   instanced(new THREE.CylinderGeometry(0.11, 0.15, 7.6, 7).translate(0, 3.8, 0), std('#5b4632'), poleM);
@@ -1272,6 +1263,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   let t = 0;
   function update(dt, cam) {
     t += dt;
+    updateTrees(dt, cam); // knocked trees swinging back, falling leaves
     for (const s of spray) {
       s.t += dt;
       if (s.t > s.life) {

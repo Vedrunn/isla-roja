@@ -155,6 +155,7 @@ export class Shadows {
     }
     for (const list of tiles.values()) {
       const t = new THREE.InstancedMesh(o.geometry, o.material, list.length);
+      t.customDepthMaterial = o.customDepthMaterial; t.customDistanceMaterial = o.customDistanceMaterial; // (trees: shadows that sway with them)
       list.forEach((i, j) => { o.getMatrixAt(i, M); t.setMatrixAt(j, M); });
       t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale);
       t.castShadow = true; t.receiveShadow = false; t.layers.set(SHADOW); if (big) t.layers.enable(BIG);

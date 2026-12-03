@@ -6,6 +6,7 @@ import { ground } from './ground.js';
 import { SCALE, OX, OZ, GW, GH, SEA, HM, EMAX, K, FLAT, ROADS, REGIONS } from './islandData.js';
 import { Sea } from './water.js';
 import { asphaltMaterial, highwayGeometry, buildPaintStrips } from './roads.js';
+import { sceneryParts, depthMaterial } from './foliage.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -259,18 +260,13 @@ function buildIsland(isl, scene, grid, graph, city) {
   const lodFor = (d, cur) => { const k = cur === undefined ? 1 : 1.12; return d < 780 * (cur === 0 ? k : 1) ? 0 : d < 1750 * (cur === 1 ? k : 1) ? 1 : 2; };
 
   // ---- scenery per chunk: forest, palms, mangroves and farmhouses, scattered by the baked biome weights (deterministic per chunk)
-  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, flatShading: true, ...o });
   const paint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g.index ? g.toNonIndexed() : g; };
   const merge = (...gs) => mergeGeometries(gs);
   const GEO = {
-    treeA: merge(paint(new THREE.CylinderGeometry(0.24, 0.4, 3.4, 5).translate(0, 1.7, 0), '#6b4f36'), paint(new THREE.IcosahedronGeometry(2.3, 0).translate(0, 4.6, 0), '#4f7a3a')),
-    treeB: merge(paint(new THREE.CylinderGeometry(0.24, 0.4, 3.4, 5).translate(0, 1.7, 0), '#6b4f36'), paint(new THREE.IcosahedronGeometry(2.1, 0).scale(1, 1.25, 1).translate(0, 4.8, 0), '#3b6a36')),
-    palm: merge(paint(new THREE.CylinderGeometry(0.18, 0.3, 9.5, 6).translate(0, 4.75, 0), '#cfc8b8'), paint(new THREE.ConeGeometry(3.4, 1.9, 7, 1, true).translate(0, 9.9, 0), '#4e7a35')),
-    bush: paint(new THREE.IcosahedronGeometry(1.5, 0).translate(0, 0.9, 0), '#2f5a3a'),
     house: merge(paint(new THREE.BoxGeometry(5.2, 2.6, 4).translate(0, 1.3, 0), '#e9d8a6'), paint(new THREE.ConeGeometry(4.6, 1.9, 4).rotateY(Math.PI / 4).translate(0, 3.5, 0), '#a88c4c')),
   };
-  const SM = { vc: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, side: THREE.DoubleSide }), house: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }) };
-  const GREENS = ['#4f7a3a', '#3f6e38', '#5b8a43', '#456f37', '#6a9448'], BUSH = ['#2f5a3a', '#3a6a44', '#27493c'], WALLS = ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#9fc5a8', '#f0e2c8', '#86b3c9'];
+  const SM = { house: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }) };
+  const WALLS = ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#9fc5a8', '#f0e2c8', '#86b3c9'];
   const M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), V3 = new THREE.Vector3(), S3 = new THREE.Vector3(), YA = new THREE.Vector3(0, 1, 0), C3 = new THREE.Color();
   const inZone = (x, z) => zones.some((zn) => Math.hypot((x - zn.cx) / zn.rx, (z - zn.cz) / zn.rz) < 1.08);
   function makeScenery(ix, iz, lod) {
@@ -296,10 +292,19 @@ function buildIsland(isl, scene, grid, graph, city) {
       list.forEach((e, n) => { const [x, y, z, sx, sy, sz, ry] = place(e); m.setMatrixAt(n, M4.compose(V3.set(x, y, z), Q4.setFromAxisAngle(YA, ry), S3.set(sx, sy, sz))); if (color) m.setColorAt(n, C3.set(color(e))); });
       m.castShadow = cast; m.frustumCulled = true; g.add(m); return m;
     };
-    inst(GEO.treeA, SM.vc, L.tree.filter((e) => e[5] < 0.55), (e) => [e[0], e[1], e[2], e[3], e[3] * (0.9 + e[5] * 0.5), e[3], e[4]]);
-    inst(GEO.treeB, SM.vc, L.tree.filter((e) => e[5] >= 0.55), (e) => [e[0], e[1], e[2], e[3], e[3] * (0.9 + e[5] * 0.3), e[3], e[4]]);
-    inst(GEO.palm, SM.vc, L.palm, (e) => [e[0], e[1], e[2], e[3], e[3], e[3], e[4]]);
-    inst(GEO.bush, SM.vc, L.bush, (e) => [e[0], e[1], e[2], e[3], e[3], e[3], e[4]]);
+    // trees, palms and bushes (foliage.js): bark and leaf-card or frond crowns near, simpler shapes further off; all of them move in the
+    // wind, their shadows too, and each crown takes its own shade of green
+    const plant = (kind, list, place) => {
+      if (!list.length) return;
+      for (const [geo, mat, tinted] of sceneryParts(kind, lod)) {
+        const m = inst(geo, mat, list, place);
+        m.customDepthMaterial = depthMaterial(mat); m.receiveShadow = !tinted;
+        if (tinted) list.forEach((e, n) => m.setColorAt(n, C3.setRGB(0.8 + ((e[4] * 7.13) % 1) * 0.26, 0.86 + ((e[4] * 3.31) % 1) * 0.2, 0.76 + ((e[4] * 5.77) % 1) * 0.22)));
+      }
+    };
+    plant('tree', L.tree, (e) => [e[0], e[1] - 0.1, e[2], e[3], e[3] * (0.9 + e[5] * 0.4), e[3], e[4]]);
+    plant('palm', L.palm, (e) => [e[0], e[1] - 0.1, e[2], e[3], e[3], e[3], e[4]]);
+    plant('bush', L.bush, (e) => [e[0], e[1] - 0.05, e[2], e[3], e[3], e[3], e[4]]);
     inst(GEO.house, SM.house, L.house, (e) => [e[0], e[1], e[2], e[3], e[3], e[3], e[4]], (e) => WALLS[(e[5] * WALLS.length) | 0]);
     return g;
   }

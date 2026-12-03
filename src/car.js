@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { DRIVE } from './config.js';
 import { circleContacts } from './world.js';
+import { hitTree } from './foliage.js';
 import { ground } from './ground.js';
 import { clamp, damp } from './util.js';
 import { seatDriver } from './humans.js';
@@ -404,7 +405,7 @@ export class Car {
 
   collideStatic(grid) {
     const s = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), e = DRIVE.restitution;
-    let worst = 0;
+    let worst = 0, tree = null, treeV = 0;
     for (const off of s.offs) {
       const ox = fx * off, oz = fz * off;
       for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts)) {
@@ -412,6 +413,7 @@ export class Car {
         const pvx = this.vx + this.yaw * oz, pvz = this.vz - this.yaw * ox;
         const vn = pvx * c.nx + pvz * c.nz;
         if (vn >= 0) continue;
+        if (c.box.tree && -vn > treeV) { tree = c; treeV = -vn; }
         const pn = oz * c.nx - ox * c.nz;
         const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
         this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
@@ -421,6 +423,7 @@ export class Car {
       }
     }
     if (worst > 3) this.hit(worst, 'wall', null);
+    if (tree) hitTree(tree.box.cx, tree.box.cz, -tree.nx, -tree.nz, treeV); // the tree swings away from the car and sheds leaves
   }
 
   hit(strength, kind, other) {
