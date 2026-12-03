@@ -4,7 +4,23 @@ import { raycast, circleContacts } from './world.js';
 import { ground } from './ground.js';
 import { angleWrap, damp, clamp } from './util.js';
 
-const tmp = [];
+const tmp = [], qs = [];
+/**
+ * The camera's way back from the pivot (px, pz) along the unit direction (ux, uz), for up to `max` metres: how far it may go before it would sit right at a trunk,
+ * a lamp post or a pole. The wall ray (world.js raycast) ignores those small things, but a dark trunk half a metre from the lens fills most of the screen
+ * (a black band with the player hidden behind it), so the camera stops short of them. A pole the pivot itself stands beside does not count.
+ */
+function smallClear(grid, px, pz, ux, uz, max, margin = 0.75) {
+  let best = max;
+  grid.query(Math.min(px, px + ux * max) - 1.5, Math.min(pz, pz + uz * max) - 1.5, Math.max(px, px + ux * max) + 1.5, Math.max(pz, pz + uz * max) + 1.5, qs);
+  for (const b of qs) {
+    if (!b.small || b.hx > 1.5 || b.hz > 1.5) continue;          // (the invisible walls at the edge of the world are small too, and huge)
+    const rx = b.cx - px, rz = b.cz - pz, along = rx * ux + rz * uz, perp = Math.abs(rx * uz - rz * ux), R = Math.max(b.hx, b.hz) + margin;
+    if (perp >= R || Math.hypot(rx, rz) < R) continue;
+    best = Math.min(best, along - Math.sqrt(R * R - perp * perp)); // where the way back enters the circle round it
+  }
+  return best;
+}
 /** One step of a critically damped spring pulling the offset `x` (with velocity `v`) to nothing: it starts without a kick and does not overshoot. */
 function settle(x, v, dt, w) {
   const e = Math.exp(-w * dt);
@@ -40,7 +56,10 @@ export class CameraRig {
     const k = open >= 1 ? 1 : Math.max(0, open - 0.25);
     const px = t.x - fz * side * k, pz = t.z + fx * side * k;
     const hit = raycast(grid, px, py, pz, px - dir.x * back, py - dir.y * back, pz - dir.z * back);
-    const d = Math.max(0.5, back * hit - 0.3);
+    const flat = Math.hypot(dir.x, dir.z) || 1;
+    let d = Math.max(0.5, Math.min(back * hit - 0.3, smallClear(grid, px, pz, -dir.x / flat, -dir.z / flat, back * flat) / flat));
+    // (it comes in at once when something is in the way, and goes back out gently when the way is clear again: no hopping as a pole slides across the view)
+    this.dA = this.dA === undefined || d <= this.dA || dt <= 0 ? d : damp(this.dA, d, 7, dt); d = this.dA;
     let cx = px - dir.x * d, cz = pz - dir.z * d;
     const cy = Math.max(ground.y(cx, cz) + 0.35, py - dir.y * d);
     for (const c of circleContacts(grid, cx, cz, 0.3, tmp)) { cx += c.nx * c.pen; cz += c.nz * c.pen; }
@@ -104,7 +123,7 @@ export class CameraRig {
     const el = clamp(Math.atan2(height - py, want) + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
     const dx = -fx * flat, dy = Math.sin(el) * len, dz = -fz * flat;
     const hit = raycast(grid, px, py, pz, px + dx, py + dy, pz + dz);
-    const allowed = Math.max(0.6, len * hit - 0.4);
+    const allowed = Math.max(0.6, Math.min(len * hit - 0.4, smallClear(grid, px, pz, dx / flat, dz / flat, flat) * len / flat));
     this.cur = allowed < this.cur ? allowed : Math.min(allowed, damp(this.cur, len, 3 * (0.3 + 0.7 * this.ramp), dt));
     const k = this.cur / len;
     let cx = px + dx * k, cy = Math.max(ground.y(px + dx * k, pz + dz * k) + 0.7, py + dy * k), cz = pz + dz * k;
