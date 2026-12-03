@@ -47,6 +47,7 @@ function materials() {
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Qy = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), AX = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), C = new THREE.Color();
+const VIEW = new THREE.Frustum(), PV = new THREE.Matrix4(), BALL = new THREE.Sphere();
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 /**
@@ -79,6 +80,8 @@ export function buildLamps(scene, list, collide) {
     group.forEach((L, k) => { L.lo = [...lo, ...far]; L.loIdx = k; L.tile = set; });
   }
   const hi = make(A.hi.parts, HI_N, false), slots = new Array(HI_N).fill(null);
+  // the full models (30 000 triangles each) are drawn only for the slots in view, packed at the front of each mesh (see showHi)
+  const hiDrawn = hi.slice();
   // the near lamps' shadows come from the light copy (a shadow-only mesh the camera never draws): 30 000 triangles are not needed for a shadow
   const hiShadow = new THREE.InstancedMesh(A.lo.parts[0], iron, HI_N); hiShadow.castShadow = true; hiShadow.layers.set(SHADOW); hiShadow.name = 'street lamp'; scene.add(hiShadow);
   hi.push(hiShadow);
@@ -93,7 +96,7 @@ export function buildLamps(scene, list, collide) {
   };
   const write = (L) => {
     const mx = matrixOf(L), c = C.setRGB(L.glow, L.glow, L.glow);
-    if (L.hi >= 0) for (const m of hi) { m.setMatrixAt(L.hi, mx); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) { m.setColorAt(L.hi, c); m.instanceColor.needsUpdate = true; } }
+    if (L.hi >= 0) { hiShadow.setMatrixAt(L.hi, mx); hiShadow.instanceMatrix.needsUpdate = true; } // (the drawn full models: showHi, every frame)
     for (const m of L.lo) { m.setMatrixAt(L.loIdx, L.hi >= 0 ? ZERO : mx); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) { m.setColorAt(L.loIdx, c); m.instanceColor.needsUpdate = true; } }
   };
   for (const L of lamps) write(L);
@@ -184,6 +187,7 @@ export function buildLamps(scene, list, collide) {
         if (moved || L.flick) write(L);
         if (!L.fall && !L.flick && !L.vx && !L.vz && !L.tx && !L.tz) active.delete(L);
       }
+      showHi(cam);
       // the hum of a failing lamp, quiet, and only near one
       hum += ((night > 0.05 ? buzz : 0) - hum) * Math.min(1, dt * 6);
       api.sound?.lampHum?.(hum);
@@ -191,6 +195,19 @@ export function buildLamps(scene, list, collide) {
   };
   LAMP_HITS.hit = api.hit;
   const camDist = (L) => (api.cam ? Math.hypot(L.x - api.cam.position.x, L.z - api.cam.position.z) : 1e9);
+  // The full models in view, packed at the front of each mesh and only those drawn (the mesh's count): a slot behind the camera, or an
+  // empty one, costs nothing. The ball round a lamp (4.6 m from its foot) holds it standing, shuddering or lying on the ground.
+  function showHi(cam) {
+    cam.updateMatrixWorld(); VIEW.setFromProjectionMatrix(PV.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    let n = 0;
+    for (const L of slots) {
+      if (!L || !VIEW.intersectsSphere(BALL.set(V.set(L.x, L.y + 1.6, L.z), 4.6))) continue;
+      const mx = matrixOf(L), c = C.setRGB(L.glow, L.glow, L.glow);
+      for (const m of hiDrawn) { m.setMatrixAt(n, mx); if (m.instanceColor) m.setColorAt(n, c); }
+      n++;
+    }
+    for (const m of hiDrawn) { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  }
   function setGlow(L, g) { if (L.broken) g = 0; if (L.glow === g) return; L.glow = g; api.onLevel?.(L.i, g); }
   function startFlicker(L, len, out) { L.flick = { t: 0, len, out, outPhase: 0, next: 0 }; }
   function tick(L) { const s = api.sound, near = Math.max(0, 1 - camDist(L) / 30); if (s && near > 0 && night > 0.05) s.lampTick?.(near * near); }

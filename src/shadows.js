@@ -32,6 +32,21 @@ export const SHADOW_LEVELS = {
   ultra: { cascades: 4, size: 3072, splits: [12, 36, 110, 320], near: 3 },
 };
 
+// The street lamps' point lights (daynight.js: five, reaching 30 m) were lit into every pixel of every lit material, by day too (at zero
+// strength) and far beyond their reach. A light that does not reach a pixel has a colour of exactly zero there, and RE_Direct adds
+// nothing for it; it is skipped instead. Same picture, a sliver of the work. Applied to whichever lights chunk is in use (the stock one,
+// or the CSM addon's, which it installs when the cascades are made).
+export function skipDarkPointLights() {
+  const C = THREE.ShaderChunk, src = C.lights_fragment_begin;
+  if (src.includes('/* dark point lights skipped */')) return;
+  const at = src.indexOf('NUM_POINT_LIGHTS > 0'), end = src.indexOf('#pragma unroll_loop_end', at);
+  if (at < 0 || end < 0) return;
+  const loop = src.slice(at, end), call = 'RE_Direct( directLight,';
+  if (loop.split(call).length !== 2) return; // not the chunk this was written for: leave it alone
+  C.lights_fragment_begin = '/* dark point lights skipped */\n' + src.slice(0, at) + loop.replace(call, 'if ( directLight.visible ) ' + call) + src.slice(end);
+}
+skipDarkPointLights();
+
 const LIT = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial;
 const DEFAULT_KEY = THREE.Material.prototype.customProgramCacheKey;
 const V = new THREE.Vector3(), M = new THREE.Matrix4();
@@ -76,6 +91,7 @@ export class Shadows {
       lightDirection: this.dir.clone(), lightIntensity: this.sun.intensity, lightNear: 1, lightFar: LIGHT_FAR, lightMargin: MARGIN,
       customSplitsCallback: (n, near, f, out) => { for (const s of L.splits) out.push(Math.min(1, s / f)); },
     });
+    skipDarkPointLights(); // (the addon has just put in its own lights chunk)
     this.csm.fade = true; // neighbouring cascades are blended, no seam where one ends
     this.key = `${L.cascades}|fade`;
     this.csm.lights.forEach((l, i) => {
@@ -84,7 +100,7 @@ export class Shadows {
     });
     this.sun.visible = false; // the cascades are the sun now
     this.csm.updateFrustums(); this.sizes(); this.uniforms();
-    this.view.fov = -1; this.frame = 0;
+    this.view.fov = -1; this.frame = 0; this.drawn = [];
   }
 
   off() {
@@ -169,18 +185,49 @@ export class Shadows {
     const csm = this.csm;
     if (!csm) return;
     const cam = this.camera, v = this.view;
+    let all = false; // every cascade redrawn this frame (the framing or the sun changed)
     if (cam.fov !== v.fov || cam.aspect !== v.aspect || cam.near !== v.near) { // resize, aiming, the rifle scope
       v.fov = cam.fov; v.aspect = cam.aspect; v.near = cam.near;
-      csm.updateFrustums(); this.sizes(); this.uniforms();
+      csm.updateFrustums(); this.sizes(); this.uniforms(); all = true;
     }
     if (sunVec) {
       V.copy(sunVec); V.y = Math.max(V.y, MIN_SUN_Y); V.normalize().negate(); // from the sun towards the ground
-      if (V.angleTo(csm.lightDirection) > STEP) csm.lightDirection.copy(V);
+      if (V.angleTo(csm.lightDirection) > STEP) { csm.lightDirection.copy(V); all = true; }
     }
     const sun = this.sun, lit = sun.intensity > 0.01;
-    for (const l of csm.lights) { l.color.copy(sun.color); l.intensity = sun.intensity; l.shadow.autoUpdate = lit; }
+    if (lit && !this.wasLit) all = true;
+    this.wasLit = lit;
     if (this.frame++ % 30 === 0) this.tagBig();
     cam.updateMatrixWorld(); // this frame's camera, not last frame's: no lag at speed
     csm.update();
+    // The two far cascades take turns (Ultra: 36-110 m every second frame, 110-320 m, big casters only, every third), which saves a third
+    // of the shadow work; the near two, where shadows are sharp and traffic and people move, are drawn every frame. A cascade not redrawn
+    // keeps its last map AND the matrix it was drawn with (three.js only updates a shadow's matrix when it draws it), so map and lookup
+    // always agree: the ground does not see a shadow slide, only something moving 36+ m away has its shadow a frame behind. And a stale
+    // map is only kept while it still covers all of its slice of the view (checked below): a fast turn redraws it at once.
+    const f = this.frame, n = csm.lights.length;
+    csm.lights.forEach((l, i) => {
+      l.color.copy(sun.color); l.intensity = sun.intensity;
+      const turn = i < n - 2 ? 0 : i === n - 2 ? f % 2 : f % 3; // 0: due this frame
+      l.shadow.autoUpdate = lit && (all || turn === 0 || !this.covers(i));
+      if (l.shadow.autoUpdate) this.drawn[i] = true; // its matrix is set when it is drawn, this frame
+    });
+  }
+
+  /** Whether cascade i's last-drawn map still covers its whole slice of the view (with the cross-fade margin), as seen through the matrix
+   *  it was drawn with. */
+  covers(i) {
+    const csm = this.csm, cam = this.camera, l = csm.lights[i], fr = csm.frustums[i];
+    if (!this.drawn?.[i]) return false;
+    const range = Math.max(cam.far, csm.maxFar) - cam.near;
+    for (const set of [fr.vertices.near, fr.vertices.far]) {
+      for (const p of set) {
+        const z = Math.abs(p.z), fade = 0.25 * (z / range) ** 2 * range; // the cascades' cross-fade reaches this far past each end
+        const k = set === fr.vertices.far ? (z + fade + 1) / z : Math.max(cam.near, z - fade - 1) / z;
+        V.copy(p).multiplyScalar(k).applyMatrix4(cam.matrixWorld).applyMatrix4(l.shadow.matrix);
+        if (V.x < 0.01 || V.x > 0.99 || V.y < 0.01 || V.y > 0.99 || V.z < 0 || V.z > 1) return false;
+      }
+    }
+    return true;
   }
 }

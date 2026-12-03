@@ -279,11 +279,11 @@ export function palmWood({ h = 7.9, r0 = 0.26, r1 = 0.17, bend = 0.6, coconuts =
 }
 
 /** A royal palm: a tall pale trunk swelling a little near the foot and the middle, and the green crownshaft at the top. */
-export function royalWood({ h = 13, seed = 4 } = {}) {
+export function royalWood({ h = 13, segs = 10, rings = 14, seed = 4 } = {}) {
   const rand = seeded(seed), g = new Geo(), az = rand() * TAU, bx = Math.cos(az) * 0.25, bz = Math.sin(az) * 0.25;
   const axis = (t) => [bx * t * t, h * t, bz * t * t];
-  tube(g, axis, (t) => 0.22 + 0.1 * Math.pow(1 - t, 3) + 0.04 * Math.sin(t * Math.PI), { segs: 10, rings: 14, uvU: 1, uvV: 1.6, color: [1, 1, 1] });
-  tube(g, (t) => [bx, h + t * 1.7, bz], (t) => 0.25 - 0.04 * t, { segs: 10, rings: 3, uvU: 1, uvV: 1.6, color: [0.55, 0.78, 0.38], v0: h }); // crownshaft
+  tube(g, axis, (t) => 0.22 + 0.1 * Math.pow(1 - t, 3) + 0.04 * Math.sin(t * Math.PI), { segs, rings, uvU: 1, uvV: 1.6, color: [1, 1, 1] });
+  tube(g, (t) => [bx, h + t * 1.7, bz], (t) => 0.25 - 0.04 * t, { segs, rings: 3, uvU: 1, uvV: 1.6, color: [0.55, 0.78, 0.38], v0: h }); // crownshaft
   return g.build(true);
 }
 
@@ -456,28 +456,31 @@ function core(geo) {
   return geo;
 }
 
-/** The parts of each kind of city tree: [geometry, material, tinted?]. Made once. */
+/** The parts of each kind of city tree: [geometry, material, tinted?, lighter geometry for trees past LOD_NEAR (the wood only)]. Made once. */
+const TREE_WOOD = { h: 3.3, r0: 0.25, r1: 0.13, limbs: 4, crownY: 4.5, reach: 1.5, spread: 0.35, seed: 11 };
+const FLAM_WOOD = { h: 2.6, r0: 0.3, r1: 0.17, limbs: 5, crownY: 4.3, reach: 2.4, spread: 0.75, seed: 17 };
+const LITE_WOOD = { segs: 5, rings: 4, limbSegs: 3, limbRings: 3 }; // the same trunk and limbs (same seed), fewer sides
 let cityParts = null;
 function partsOfCity() {
   if (cityParts) return cityParts;
   return (cityParts = {
     tree: [
-      [wood({ h: 3.3, r0: 0.25, r1: 0.13, limbs: 4, crownY: 4.5, reach: 1.5, spread: 0.35, seed: 11 }), woodMaterial('tree', 'bark')],
+      [wood(TREE_WOOD), woodMaterial('tree', 'bark'), false, wood({ ...TREE_WOOD, ...LITE_WOOD })],
       [core(new THREE.IcosahedronGeometry(0.95, 1).scale(1.1, 0.8, 1.1).translate(0.25, 4.6, 0.1)), coreMaterial('tree', '#2f4a24')],
       [canopy({ lobes: [[0.3, 4.7, 0.1, 1.7, 1.3, 2], [-0.9, 4.2, 0.6, 1.2, 1.0, 1], [1.1, 4.3, -0.7, 1.2, 1.0, 1], [0.2, 5.5, -0.2, 1.1, 0.8, 1]], cards: 34, size: 2.2, seed: 5 }), foliageMaterial('tree', 'leaves'), true],
     ],
     flam: [
-      [wood({ h: 2.6, r0: 0.3, r1: 0.17, limbs: 5, crownY: 4.3, reach: 2.4, spread: 0.75, seed: 17 }), woodMaterial('flam', 'bark')],
+      [wood(FLAM_WOOD), woodMaterial('flam', 'bark'), false, wood({ ...FLAM_WOOD, ...LITE_WOOD })],
       [core(new THREE.SphereGeometry(1, 10, 6).scale(1.6, 0.34, 1.6).translate(0.2, 4.45, -0.1)), coreMaterial('flam', '#3a4422')],
       [canopy({ lobes: [[0.2, 4.55, -0.1, 2.6, 0.7, 3], [-1.6, 4.35, 0.8, 1.4, 0.55, 1], [1.7, 4.4, -0.9, 1.4, 0.55, 1]], cards: 38, size: 2.4, lift: 0.75, seed: 7 }), foliageMaterial('flam', 'flame'), true],
     ],
     palm: [
-      [palmWood({ h: 7.9, bend: 0.55, seed: 3 }), woodMaterial('palm', 'palm', true)],
+      [palmWood({ h: 7.9, bend: 0.55, seed: 3 }), woodMaterial('palm', 'palm', true), false, palmWood({ h: 7.9, bend: 0.55, seed: 3, segs: 5, rings: 6 })],
       [crown({ y: 7.95, at: [0.55 * Math.cos(seeded(3)() * TAU), 0.55 * Math.sin(seeded(3)() * TAU)], fronds: 13, young: 3, length: [2.8, 3.6], width: 1.45, seed: 3 }), foliageMaterial('palm', 'frond'), true],
       [crown({ y: 7.7, at: [0.55 * Math.cos(seeded(3)() * TAU), 0.55 * Math.sin(seeded(3)() * TAU)], fronds: 4, young: 0, length: [2.2, 2.6], width: 1.1, rise: [-20, -5], droop: [40, 60], seed: 9 }), foliageMaterial('palm', 'tired')],
     ],
     royal: [
-      [royalWood({ h: 13, seed: 4 }), woodMaterial('royal', 'royal', true)],
+      [royalWood({ h: 13, seed: 4 }), woodMaterial('royal', 'royal', true), false, royalWood({ h: 13, seed: 4, segs: 6, rings: 7 })],
       [crown({ y: 14.6, at: [0.25 * Math.cos(seeded(4)() * TAU), 0.25 * Math.sin(seeded(4)() * TAU)], fronds: 15, young: 3, length: [3.6, 4.5], width: 1.7, rise: [18, 58], droop: [70, 110], seed: 4 }), foliageMaterial('royal', 'frond'), true],
     ],
   });
@@ -496,10 +499,20 @@ export function plantTrees(scene, sets) {
     for (const e of list) { const k = `${Math.floor(e[0] / TILE)},${Math.floor(e[1] / TILE)}`; (tiles.get(k) || tiles.set(k, []).get(k)).push(e); }
     for (const group of tiles.values()) {
       const mx = group.map(([x, z, s = 1, ry = 0]) => matrix(x, 0, z, s, ry)), tints = group.map(() => [0.86 + rand() * 0.2, 0.9 + rand() * 0.16, 0.82 + rand() * 0.18]);
-      for (const [geo, mat, tinted] of P[kind]) {
+      const lod = { trees: group.map(([x, z], i) => ({ x, z, mx: mx[i], near: true })), pairs: [], cx: 0, cz: 0, r: 0 };
+      for (const [geo, mat, tinted, lite] of P[kind]) {
         const m = treePart(geo, mat, mx, { receive: !tinted }); if (!m) continue;
         if (tinted) tints.forEach((c, i) => m.setColorAt(i, tint.setRGB(...c)));
         m.name = `tree:${kind}`; scene.add(m);
+        if (lite) { // the same trees in the lighter wood, drawn for those past LOD_NEAR (none to start with: see treeLOD)
+          const f = treePart(lite, mat, mx, { receive: !tinted }); f.boundingSphere = m.boundingSphere; f.count = 0; f.visible = false;
+          f.name = `tree:${kind}:far`; scene.add(f); lod.pairs.push([m, f]);
+        }
+      }
+      if (lod.pairs.length) {
+        for (const t of lod.trees) { lod.cx += t.x / group.length; lod.cz += t.z / group.length; }
+        for (const t of lod.trees) lod.r = Math.max(lod.r, Math.hypot(t.x - lod.cx, t.z - lod.cz));
+        LOD_TILES.push(lod);
       }
     }
     for (const [x, z, s = 1] of list) registerTree(x, z, kind, s);
@@ -655,4 +668,36 @@ export function updateTrees(dt, cam) {
     TREE_HIT.value[i].set(s.x, s.z, s.dx, s.dz);
   });
   if (leaves && cam) leaves.update(dt, cam);
+  if (cam) treeLOD(dt, cam);
+}
+
+// ---------------------------------------------------------------- the city trees' wood in two levels of detail
+// Past LOD_NEAR metres a trunk is a few pixels wide: its wood is drawn with fewer sides and rings (the same trunk and limbs, from the same
+// seed; leaves, cores and everything else unchanged), well under half the triangles, in the picture and in the shadows. Each tile keeps
+// both meshes and splits its trees between them, re-sorted a few times a second; a tree near the line keeps its side for a few metres.
+const LOD_NEAR = 75, LOD_STICK = 4, LOD_TILES = [];
+let lodWait = 0;
+function treeLOD(dt, cam) {
+  if ((lodWait -= dt) > 0) return;
+  lodWait = 0.15;
+  const px = cam.position.x, pz = cam.position.z;
+  for (const T of LOD_TILES) {
+    if (T.allFar && Math.hypot(T.cx - px, T.cz - pz) - T.r > LOD_NEAR + LOD_STICK) continue; // nothing in this tile is near, and it is drawn so already
+    let changed = T.allFar === undefined; // (the first time: everything starts in the full meshes)
+    for (const t of T.trees) {
+      const near = Math.hypot(t.x - px, t.z - pz) < LOD_NEAR + (t.near ? LOD_STICK : 0);
+      if (near !== t.near) { t.near = near; changed = true; }
+    }
+    if (!changed) continue;
+    let n = 0, f = 0;
+    for (const t of T.trees) {
+      for (const [near, far] of T.pairs) { if (t.near) near.setMatrixAt(n, t.mx); else far.setMatrixAt(f, t.mx); }
+      if (t.near) n++; else f++;
+    }
+    for (const [near, far] of T.pairs) {
+      near.count = n; far.count = f; near.visible = n > 0; far.visible = f > 0;
+      near.instanceMatrix.needsUpdate = far.instanceMatrix.needsUpdate = true;
+    }
+    T.allFar = n === 0;
+  }
 }

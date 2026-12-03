@@ -4,8 +4,8 @@
 //         ─► GTAO ambient occlusion (half resolution on Medium)          linear HDR
 //         ─► bloom (only what is brighter than white: lamps, neon, glints)
 //         ─► depth of field (cinematic cameras only)
-//         ─► ACES Filmic tone mapping with the exposure, then sRGB         (OutputPass)
-//         ─► the "Havana 1970" colour grade, a 32³ LUT built here         (LUTPass)
+//         ─► ACES Filmic tone mapping with the exposure, then sRGB,
+//            then the "Havana 1970" colour grade, a 32³ LUT built here     (GradePass: OutputPass + LUTPass in one)
 //         ─► SMAA anti-aliasing
 //         ─► vignette, film grain and dithering ─► screen
 //
@@ -18,7 +18,6 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { LUTPass } from 'three/addons/postprocessing/LUTPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 
@@ -45,6 +44,7 @@ class ScenePass extends Pass {
     const keep = renderer.autoClear; renderer.autoClear = true;
     renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(this.scene, this.camera);
     renderer.autoClear = keep;
+    if (this.handOff) return; // the AO pass reads the target itself, cleaning it as it darkens it (one full-screen pass instead of three)
     this.copy.material.uniforms.tDiffuse.value = this.target.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : readBuffer); this.copy.render(renderer);
   }
@@ -52,16 +52,87 @@ class ScenePass extends Pass {
 }
 
 // ---------------------------------------------------------------- ambient occlusion from the scene's own depth (no second scene render)
+// The stock pass rebuilt each pixel's normal from nine depth reads every time it needed one: once for the AO, then 13 more times in
+// the denoise (once per neighbour it weighs), 126 depth reads a pixel. Here the same normals (the same code, the same depth texels) are
+// worked out once into a texture both read. And instead of copying the picture and then darkening the copy, one pass reads the scene
+// target, cleans it (see ScenePass) and multiplies the AO in.
+const NormalShader = {
+  uniforms: { tDepth: { value: null }, cameraProjectionMatrixInverse: { value: new THREE.Matrix4() } },
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform highp sampler2D tDepth; uniform mat4 cameraProjectionMatrixInverse; varying vec2 vUv;
+    vec3 getViewPosition(const in vec2 screenPosition, const in float depth) {
+      vec4 clipSpacePosition = vec4(vec3(screenPosition, depth) * 2.0 - 1.0, 1.0);
+      vec4 viewSpacePosition = cameraProjectionMatrixInverse * clipSpacePosition;
+      return viewSpacePosition.xyz / viewSpacePosition.w;
+    }
+    float fetchDepth(const ivec2 uv) { return texelFetch(tDepth, uv.xy, 0).x; }
+    // GTAOShader's computeNormalFromDepth (three r170), unchanged
+    vec3 computeNormalFromDepth(const vec2 uv) {
+      vec2 size = vec2(textureSize(tDepth, 0));
+      ivec2 p = ivec2(uv * size);
+      float c0 = fetchDepth(p);
+      float l2 = fetchDepth(p - ivec2(2, 0));
+      float l1 = fetchDepth(p - ivec2(1, 0));
+      float r1 = fetchDepth(p + ivec2(1, 0));
+      float r2 = fetchDepth(p + ivec2(2, 0));
+      float b2 = fetchDepth(p - ivec2(0, 2));
+      float b1 = fetchDepth(p - ivec2(0, 1));
+      float t1 = fetchDepth(p + ivec2(0, 1));
+      float t2 = fetchDepth(p + ivec2(0, 2));
+      float dl = abs((2.0 * l1 - l2) - c0);
+      float dr = abs((2.0 * r1 - r2) - c0);
+      float db = abs((2.0 * b1 - b2) - c0);
+      float dt = abs((2.0 * t1 - t2) - c0);
+      vec3 ce = getViewPosition(uv, c0).xyz;
+      vec3 dpdx = (dl < dr) ? ce - getViewPosition((uv - vec2(1.0 / size.x, 0.0)), l1).xyz : -ce + getViewPosition((uv + vec2(1.0 / size.x, 0.0)), r1).xyz;
+      vec3 dpdy = (db < dt) ? ce - getViewPosition((uv - vec2(0.0, 1.0 / size.y)), b1).xyz : -ce + getViewPosition((uv + vec2(0.0, 1.0 / size.y)), t1).xyz;
+      return normalize(cross(dpdx, dpdy));
+    }
+    void main() { gl_FragColor = vec4(computeNormalFromDepth(vUv), 1.0); }`,
+};
+const ComposeShader = {
+  uniforms: { tScene: { value: null }, tAO: { value: null }, intensity: { value: 1 } },
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tScene, tAO; uniform float intensity; varying vec2 vUv;
+    void main() {
+      vec4 texel = texture2D(tScene, vUv);
+      if (any(isnan(texel.rgb))) texel.rgb = vec3(1.0);         // ScenePass's clean
+      texel.rgb = clamp(texel.rgb, vec3(0.0), vec3(64.0));
+      vec4 ao = texture2D(tAO, vUv);                             // GTAOBlendShader, as its multiply blend did it
+      gl_FragColor = texel * vec4(mix(vec3(1.0), ao.rgb, intensity), ao.a);
+    }`,
+};
+
 class AOPass extends GTAOPass {
-  constructor(scene, camera, depth) {
+  constructor(scene, camera, depth, sceneTarget) {
     super(scene, camera, 2, 2);
-    this.scale = 0.5;
-    this.setGBuffer(depth); // after the constructor: r170 crashes if the depth texture is handed to it directly (it reads a target it has not made)
-    this.gtaoMaterial.needsUpdate = this.pdMaterial.needsUpdate = true;
-    this.output = GTAOPass.OUTPUT.Default;
+    this.scale = 0.5; this.sceneTarget = sceneTarget;
+    this.normals = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+    this.normals.texture.name = 'AO.normals';
+    this.normalQuad = new FullScreenQuad(new THREE.ShaderMaterial({ ...NormalShader, uniforms: THREE.UniformsUtils.clone(NormalShader.uniforms), depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+    this.normalQuad.material.uniforms.tDepth.value = depth;
+    this.setGBuffer(depth, this.normals.texture); // after the constructor: r170 crashes if the depth texture is handed to it directly (it reads a target it has not made)
+    for (const m of [this.gtaoMaterial, this.pdMaterial]) { m.defines.NORMAL_VECTOR_TYPE = 2; m.needsUpdate = true; } // read as stored (not packed in 0-1)
+    this.output = GTAOPass.OUTPUT.Off; // the compose below is the output
+    this.compose = new FullScreenQuad(new THREE.ShaderMaterial({ ...ComposeShader, uniforms: THREE.UniformsUtils.clone(ComposeShader.uniforms), depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
   }
-  setSize(w, h) { this.full = [w, h]; super.setSize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale))); }
+  setSize(w, h) {
+    this.full = [w, h];
+    this.normals.setSize(w, h); // the depth texture's size: one normal per depth texel, as the shaders computed them
+    super.setSize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale)));
+  }
   setScale(k) { if (k !== this.scale) { this.scale = k; if (this.full) this.setSize(...this.full); } }
+  render(renderer, writeBuffer, readBuffer) {
+    this.normalQuad.material.uniforms.cameraProjectionMatrixInverse.value.copy(this.camera.projectionMatrixInverse);
+    renderer.setRenderTarget(this.normals); this.normalQuad.render(renderer);
+    super.render(renderer, writeBuffer, readBuffer); // AO, then its denoise
+    const u = this.compose.material.uniforms;
+    u.tScene.value = this.sceneTarget.texture; u.tAO.value = this.pdRenderTarget.texture; u.intensity.value = this.blendIntensity;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.compose.render(renderer);
+  }
+  dispose() { super.dispose(); this.normals.dispose(); this.normalQuad.dispose(); this.compose.dispose(); }
 }
 
 // ---------------------------------------------------------------- bloom at a chosen resolution (half of the screen on High, a quarter on Medium)
@@ -147,6 +218,29 @@ export function makeLUT(fn = havana, N = 32) {
   return t;
 }
 
+/** three.js's OutputPass (tone mapping with the exposure, then sRGB) with LUTPass's lookup added at its end: the same maths as the two
+ *  passes one after the other, without writing the picture out and reading it back in between. */
+class GradePass extends OutputPass {
+  constructor(lut, intensity = 1) {
+    super();
+    const m = this.material;
+    m.uniforms.lut = { value: lut }; m.uniforms.lutSize = { value: lut.image.width }; m.uniforms.lutIntensity = { value: intensity };
+    // OutputShader is GLSL ES 1.0, which has no 3D textures: the same shader in GLSL ES 3.0
+    m.glslVersion = THREE.GLSL3;
+    m.vertexShader = m.vertexShader.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out');
+    m.fragmentShader = m.fragmentShader
+      .replace(/\bvarying\b/g, 'in').replace(/\btexture2D\b/g, 'texture')
+      .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\n\t\tprecision highp sampler3D;\n\t\tuniform sampler3D lut;\n\t\tuniform float lutSize, lutIntensity;\n\t\tout highp vec4 pc_fragColor;\n\t\t#define gl_FragColor pc_fragColor')
+      .replace(/(#ifdef SRGB_TRANSFER[\s\S]*?#endif)/, `$1
+			// rounded to half floats, as when OutputPass wrote it into the half-float target LUTPass read (the result is the same to the bit)
+			gl_FragColor.rgb = vec3( unpackHalf2x16( packHalf2x16( gl_FragColor.rg ) ), unpackHalf2x16( packHalf2x16( vec2( gl_FragColor.b, 0.0 ) ) ).x );
+			// LUTPass (three r170): pulled in by half a texel so the lookup starts at the centre of the edge texels
+			vec3 uvw = vec3( 0.5 / lutSize ) + gl_FragColor.rgb * ( 1.0 - 1.0 / lutSize );
+			gl_FragColor = mix( gl_FragColor, vec4( texture( lut, uvw ).rgb, gl_FragColor.a ), lutIntensity );`);
+    if (!m.fragmentShader.includes('texture( lut')) throw new Error('postfx: OutputShader has changed, the grade cannot be added');
+  }
+}
+
 export class PostFX {
   /** Returns null if this graphics card cannot draw into half-float targets (the game then draws straight to the screen). */
   static create(renderer, scene, camera) {
@@ -158,17 +252,16 @@ export class PostFX {
     Object.assign(this, { r: renderer, scene, camera });
     this.composer = new EffectComposer(renderer); // its two ping-pong targets are half float
     this.scenePass = new ScenePass(scene, camera);
-    this.ao = new AOPass(scene, camera, this.scenePass.depth);
+    this.ao = new AOPass(scene, camera, this.scenePass.depth, this.scenePass.target);
     this.ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     this.ao.blendIntensity = 0.85;
     this.bloom = new BloomPass();
     this.dof = new DofPass(scene, camera, this.scenePass.depth);
-    this.output = new OutputPass();
-    this.lut = new LUTPass({ lut: makeLUT(), intensity: 1 });
+    this.output = new GradePass(makeLUT()); // tone mapping, sRGB and the colour grade in one pass
     this.smaa = new SMAAPass(2, 2);
     this.film = new ShaderPass(FilmShader);
-    for (const p of [this.scenePass, this.ao, this.bloom, this.dof, this.output, this.lut, this.smaa, this.film]) this.composer.addPass(p);
+    for (const p of [this.scenePass, this.ao, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
     this.ao.enabled = false; this.dof.enabled = false;
     this.time = 0;
     this.resize();
@@ -176,7 +269,7 @@ export class PostFX {
 
   /** p: the quality preset ({ ao, aoScale, bloom, bloomScale, msaa, smaa, grain, vignette }). */
   apply(p) {
-    this.ao.enabled = !!p.ao; this.ao.setScale(p.aoScale ?? 0.5);
+    this.ao.enabled = this.scenePass.handOff = !!p.ao; this.ao.setScale(p.aoScale ?? 0.5);
     this.bloom.enabled = (p.bloom ?? 0) > 0; this.bloom.strength = p.bloom ?? 0; this.bloom.setScale(p.bloomScale ?? 1);
     this.scenePass.setSamples(p.msaa ?? 0);
     this.smaa.enabled = p.smaa !== false;
