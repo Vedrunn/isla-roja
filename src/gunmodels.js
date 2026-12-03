@@ -1,7 +1,7 @@
 // 3D models of the seven weapons. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
 // (renderGunImages), and held in the hands of Calvin and the officers (weaponrig.js animates the moving parts).
 // Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z (the shooter's right).
-// The AK-47 is a scanned-quality model with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
+// The AK-47 and the Tommy gun are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
 // from shapes: silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
 // Every gun comes back as a group whose userData holds:
 //   parts    the pieces that move (slide, hammer, trigger, mag, cylinder, bolt, pump ...), each a group with its pivot at the origin of the part
