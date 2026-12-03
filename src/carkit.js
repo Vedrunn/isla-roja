@@ -57,9 +57,24 @@ const paints = new Map(), pictures = new Map(), plates = new Map(), geometry = n
 const tired = (color) => { const s = Math.sin([...String(color)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) * 12.9898) * 43758.5453; return s - Math.floor(s) < 0.33; };
 const paint = (color) => cache(paints, color, () => {
   const old = tired(color);
-  const m = new THREE.MeshPhysicalMaterial({ color, roughness: old ? 0.62 : 0.45, metalness: 0.05, clearcoat: old ? 0.35 : 1, clearcoatRoughness: old ? 0.35 : 0.06, envMap: env, envMapIntensity: 1 });
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: old ? 0.64 : 0.52, metalness: 0.05, clearcoat: old ? 0.3 : 0.8, clearcoatRoughness: old ? 0.38 : 0.1, envMap: env, envMapIntensity: 1 });
   reflective.add(m); return m;
 });
+
+/** 1970 paint, the way Mafia II shows it: the palettes in car.js are bright, so every body colour is pulled back to a dusty, slightly darker, warm tone.
+ *  Saturation is roughly halved (greys, creams and blacks barely move), highlights come down, and a tenth of warm grey is mixed in. Hex in, hex out, cached. */
+const vintaged = new Map();
+export function vintage(hex) {
+  return cache(vintaged, hex, () => {
+    const c = new THREE.Color(hex), o = {};
+    c.getHSL(o, THREE.SRGBColorSpace);
+    const s = Math.min(o.s, 0.1 + o.s * 0.42);
+    const l = o.l < 0.5 ? o.l * 0.92 : 0.46 + (o.l - 0.5) * 0.9;
+    c.setHSL(o.h, s, l, THREE.SRGBColorSpace).lerp(WARM_GREY, 0.1);
+    return '#' + c.getHexString();
+  });
+}
+const WARM_GREY = new THREE.Color('#8b8070');
 
 function texture(t) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; }
 const picture = (url) => cache(pictures, url, () => std({ map: texture(new THREE.TextureLoader().load(url)), roughness: 0.5 }));
@@ -265,6 +280,7 @@ class CarLOD extends THREE.LOD {
 
 /** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }. */
 export function makeCar(data, c1, c2) {
+  c1 = vintage(c1); c2 = vintage(c2);
   const [matte, chrome, glass, head, tail] = shared();
   const number = data.randomPlate ? plate((Math.random() * 24) | 0) : null;
   const spec = doorHint; doorHint = null;
