@@ -627,17 +627,17 @@ const STATIC = {};
 export function staticGun(id, closed = false) {
   const M = gunMats();
   if (!STATIC[id]) {
-    const built = MODELS[id](M), { grip, butt, front, rake, hold } = built.userData, s = built.userData.anchors?.support;
+    const built = MODELS[id](M), { grip, butt, front, rake, hold } = built.userData, s = built.userData.anchors?.support, twist = built.userData.twist ?? 1;
     built.updateMatrixWorld(true); const support = butt && s ? s.getWorldPosition(V()).toArray() : null; // (where the left hand goes, in gun cm)
     const model = consolidate(built, mergeGeometries);
     model.userData = {}; // (the parts and anchors are not needed, and cloning would copy them)
-    STATIC[id] = { model, grip, butt, support, front, rake: rake || 0, hold: hold?.support || null, at: built.userData.handAt || [0, 0, 0] };
+    STATIC[id] = { model, grip, butt, support, front, twist, rake: rake || 0, hold: hold?.support || null, at: built.userData.handAt || [0, 0, 0] };
   }
-  const { model, grip, butt, support, front, rake, hold, at } = STATIC[id], palm = new THREE.Group(), holder = new THREE.Group();
+  const { model, grip, butt, support, front, twist, rake, hold, at } = STATIC[id], palm = new THREE.Group(), holder = new THREE.Group();
   palm.rotation.x = Math.PI / 2 + rake; palm.position.set(...palmAt(id, grip, closed, front).map((v, i) => v + (closed ? at[i] * 0.01 : 0)));
   holder.rotation.y = -Math.PI / 2; holder.scale.setScalar(0.01); holder.position.set(0, -grip[1] * 0.01, -grip[0] * 0.01);
   holder.add(model.clone(true)); palm.add(holder);
-  if (butt) Object.assign(palm.userData, { butt, support, rake, hold });
+  if (butt) Object.assign(palm.userData, { butt, support, rake, hold, twist });
   return palm;
 }
 /**

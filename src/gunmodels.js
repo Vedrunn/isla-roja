@@ -282,7 +282,8 @@ function rifleModel(M) {
   R.userData.front = 5.18;                                                                        // the front strap of the grip, where the fingers wrap (weaponrig.js)
   R.userData.carrier = 7.4;                                                                       // how far the bolt carrier runs back
   R.userData.handAt = [1, 0, 1.25];                                                                 // (fitted: the fingers close on the pistol grip without sinking in)
-  R.userData.hold = { support: { f: [0, 0, 1], n: [0, 1, 0], d: [3.25, 1.5, 0] }, mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0.5, 0.5, 1.5], spin: -0.15, tilt: -0.5 }, charge: { at: 'chargeGrab', f: [0, 0, 1], n: [0, -1, 0], d: [-5, -1, 1] } };                     // the left hand cups the handguard from below: palm up, the fingers round its right side (weaponrig.js leftHand)
+  R.userData.hold = { support: { f: [0, -0.53, 0.848], n: [0, 0.848, 0.53], d: [2.75, 3, 0], spin: -0.15, tilt: -0.1 }, mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0.5, 0.5, 1.5], spin: -0.15, tilt: -0.5 }, charge: { at: 'chargeGrab', f: [0, 0, 1], n: [0, -1, 0], d: [-5, -1, 1] } };                     // the left hand cups the handguard from below and to its left (the palm turned up and a third of the way round), the fingers go under it and up its right side, below the top (weaponrig.js leftHand)
+  R.userData.twist = 1.4;                                                                         // bladed like the Tommy, so that the left hand reaches the middle of the handguard (humans.js)
   R.userData.butt = [-22.4, -2.6];                                                                // the part of the butt plate that goes into the shoulder
   R.userData.pouch = [-23, -43, -26];                                                             // the magazine pouch on the belt, held at the low ready
   return R;

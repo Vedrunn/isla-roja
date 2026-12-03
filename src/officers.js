@@ -271,7 +271,7 @@ export class Officers {
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
     const hold = o.soldier ? 'long' : chasing ? 'pistol' : null;
-    human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down', stock: !!gun.userData.butt });
+    human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down', stock: !!gun.userData.butt, twist: gun.userData.twist ?? 1 });
     if (o.soldier) shoulderGun(human, gun); // the AK's butt into his shoulder, his left hand on the handguard
   }
 }
