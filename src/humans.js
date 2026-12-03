@@ -12,6 +12,7 @@ const BASE = { skin: '#c08a62', shirt: '#f2efe6', sleeves: 'short', pants: '#3a3
 import { LOOKS, CIVILIANS } from './looks.js';
 import { fightPose } from './melee.js';
 import { now } from './deaths.js';
+import { Motion, footing } from './anim.js';
 export { LOOKS, CIVILIANS };
 
 // ---------------------------------------------------------------- body builder
@@ -284,7 +285,7 @@ const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold
 /** A person to place in the scene: move `group`, then call update() with what they are doing. */
 export function createHuman(look = 'calvin', level = 1) {
   const group = new THREE.Group(), list = skeleton();
-  const mesh = new THREE.SkinnedMesh(body(look, level), material());
+  const mesh = new THREE.SkinnedMesh(body(look, level), peopleMaterial(true)); // (a material of his own: his hair and skirt sway by it)
   mesh.add(list[0]);
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
@@ -295,9 +296,14 @@ export function createHuman(look = 'calvin', level = 1) {
   const human = {
     group, mesh, look, level, list, w, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
     phase: Math.random() * 6.28, time: Math.random() * 20,
+    motion: new Motion(),
     /** Switch to a coarser or finer model (the skeleton stays the same). */
     setLevel(n) { if (n !== this.level) { this.level = n; mesh.geometry = body(look, n); } },
-    /** s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, fight (guard up), cur / from / mix (the move that is going, see melee.js), reload, recoil 0-1, down } */
+    /**
+     * s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, fight (guard up), cur / from / mix
+     * (the move that is going, see melee.js), reload, recoil 0-1, down, look (a world point to turn the head to), lookW, ik (false: no foot IK) }
+     * Place `group` first: the leaning, the footing and the sway (anim.js) follow how it moves.
+     */
     update(dt, s = {}) {
       const speed = s.speed || 0, v = Math.abs(speed);
       const ease = (key, target, rate) => { w[key] += (target - w[key]) * (1 - Math.exp(-rate * dt)); };
@@ -309,10 +315,12 @@ export function createHuman(look = 'calvin', level = 1) {
       this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);
       this.time += dt;
       const hips = compose(pose, w, this.phase, this.time, s);
-      list[0].position.y = hips;
+      const up = this.motion.before(this, dt, s, pose); // lean and look (into `pose`); how high the ground under him is
+      list[0].position.y = hips + up;
       for (let i = 0; i < list.length; i++) list[i].rotation.set(pose[i][0], pose[i][1], pose[i][2]);
       const fall = w.down * w.down * (3 - 2 * w.down);
       mesh.rotation.x = (-Math.PI / 2) * fall; mesh.position.y = 0.15 * fall;
+      this.motion.after(this, dt, s);                    // feet on the ground, hair and skirt sway
     },
   };
   human.update(0);
@@ -477,7 +485,7 @@ export function rideDriver(seat, P) {
 export class Crowd {
   constructor(scene, count) {
     this.scene = scene; this.near = []; this.last = [];
-    this.dummy = new THREE.Object3D();
+    this.dummy = new THREE.Object3D(); this.eye = new THREE.Vector3();
     this.far = CIVILIANS.map((look) => {
       const m = new THREE.InstancedMesh(bake(look, 'stand', STAND, 3), material(), Math.ceil(count / CIVILIANS.length));
       m.frustumCulled = false; m.count = 0; scene.add(m); return m;
@@ -496,6 +504,7 @@ export class Crowd {
       was.x = q.x; was.z = q.z;
       if (away < 48) {
         if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant], 2); this.scene.add(h.group); }
+        if (!h.group.visible) { h.w.move = h.w.run = 0; h.motion.reset(); } // (back from a far standing copy: start from standing too)
         h.group.visible = true;
         h.mesh.castShadow = away < 32;
         if (away < 12) h.setLevel(1); else if (away > 16) h.setLevel(2);   // the detailed model only when they are close
@@ -509,14 +518,17 @@ export class Crowd {
         } else if (!q.down && q.death) { q.death.release(); q.death = null; }
         if (q.death) return;
         h.group.position.set(q.x, 0, q.z); h.group.rotation.y = q.heading;
-        h.update(dt, { speed: q.down ? 0 : was.speed, down: q.down });
+        // close by, some of them look at you as they pass (a hash of the slot picks who); the feet are fitted to the kerbs within 25 m
+        const curious = (i * 0.618) % 1 < 0.6 && away < 7;
+        if (curious) this.eye.set(px, footing(px, pz) + 1.6, pz);
+        h.update(dt, { speed: q.down ? 0 : was.speed, down: q.down, look: curious ? this.eye : null, lookW: clamp01((7 - away) / 3), ik: away < 25 });
         return;
       }
       if (h) { if (q.death) { q.death.release(); q.death = null; } h.group.visible = false; }
       if (away > 150) return;
-      const m = this.far[variant];
-      if (q.down) { d.position.set(q.x, 0.15, q.z); d.rotation.set(-Math.PI / 2, q.heading, 0, 'YXZ'); }
-      else { d.position.set(q.x, Math.abs(Math.sin(q.phase)) * 0.04, q.z); d.rotation.set(0, q.heading, 0); }
+      const m = this.far[variant], y = footing(q.x, q.z);
+      if (q.down) { d.position.set(q.x, y + 0.15, q.z); d.rotation.set(-Math.PI / 2, q.heading, 0, 'YXZ'); }
+      else { d.position.set(q.x, y + Math.abs(Math.sin(q.phase)) * 0.04, q.z); d.rotation.set(0, q.heading, 0); }
       d.updateMatrix(); m.setMatrixAt(m.count++, d.matrix);
     });
     for (const m of this.far) m.instanceMatrix.needsUpdate = true;
