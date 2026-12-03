@@ -432,14 +432,31 @@ function routeTo(car, st) {
   path.push(at(hw, end * hl), [st.x, st.z]);
   return path;
 }
+/**
+ * Where he stands to pull the driver out and to get in: the doorstep, or, where a wall or another car is in the way of it, the nearest spot beside the door that is
+ * free (a little closer to the car, or further back along it: never ahead of the door, which swings out there). Null if there is none.
+ */
+function doorSpot(car, at) {
+  const st = doorstep(car, at), sn = Math.sin(car.heading), cs = Math.cos(car.heading);
+  for (const dl of [0, -0.25, -0.45]) for (const df of [0, -0.5, -1.0, -1.5]) {
+    const lat = st.lat + dl, fwd = st.fwd + df, x = car.x + cs * lat + sn * fwd, z = car.z - sn * lat + cs * fwd;
+    if (standable(x, z, car)) return { ...st, lat, fwd, x, z };
+  }
+  return null;
+}
 /** Into a car that stands still: he walks to the door, then climbs in. False if there is no room beside the door (he is in at once). */
 function climbIn(car, swap, ej) {
-  const p = G.player, at = G.ejected.seatAt(car), st = doorstep(car, at);
-  if (!standable(st.x, st.z, car)) return false;
+  const p = G.player, at = G.ejected.seatAt(car), st = doorSpot(car, at);
+  if (!st) return false;
   car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;    // (nobody is at the wheel until he sits down)
-  const go = () => beginEnter(car, swap), fail = () => sitDown(car, swap);
-  // the man who is being dragged out of the seat is thrown clear first: he stands at the door until the other is down in the road
-  const hold = ej ? () => !ej.gone && (ej.state === 'pull' || ej.state === 'fly' || (ej.state === 'lie' && ej.t < 0.15)) : null;
+  const go = () => beginEnter(car, swap), fail = () => { G.ejected.release(ej); sitDown(car, swap); };
+  // the man at the wheel sits there scared until the player is at the door; then he is pulled out (the player's hand on his collar) and thrown clear:
+  // the player stands at the door until the other is down in the road
+  const hold = ej ? () => {
+    G.ejected.arrive(ej);
+    const w = G.player.walk; if (w) w.max = Math.max(w.max, w.t + 5);   // (the pull takes a few seconds: the walk must not give up in the middle of it)
+    return G.ejected.busy(ej);
+  } : null;
   const there = dist(p.x, p.z, st.x, st.z) < 0.3;
   if (there && !(hold && hold())) go();
   else p.walk = { path: there ? [[st.x, st.z]] : routeTo(car, st), i: 0, t: 0, max: 8, hold, done: go, fail };
@@ -516,8 +533,8 @@ function toggleCar() {
   const wf = Suspicion.witness(G.peds.near(p.x, p.z, 22), G.copInfo.seeing);
   const swap = G.wanted.swapping(best); // a different car throws the police off
   let ej = null;                        // the man who is dragged out of the car, if there is one
-  const seatNow = best.seat && !best.spec.bike ? G.ejected.seatAt(best) : null;
-  const away = seatNow && (p.x - seatNow.x) * Math.sin(best.heading) + (p.z - seatNow.z) * Math.cos(best.heading) > 0.4 ? -1 : 1; // he is thrown away from the man who stands at his door
+  // a car that stands still: he walks to the door, pulls the driver out and climbs in; one that is rolling is jumped into at once (the driver is thrown out as he gets in)
+  const walkIn = !!(best.door && !best.spec.bike && best.seat && Math.hypot(best.vx, best.vz) < 3);
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
     if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
@@ -525,20 +542,21 @@ function toggleCar() {
       const sx = (p.x - best.x) * Math.cos(best.heading) - (p.z - best.z) * Math.sin(best.heading); // + : you are on its left
       G.riders.fall(best, { dead: false, fall: 'rideSide', side: sx > 0 ? -1 : 1, vx: best.vx * 0.6, vz: best.vz * 0.6, lie: 3.2, info: { kind: 'ride', power: 0.6 } });
     } else {
-      G.doors.open(best, 1.1); // the door is yanked open ...
-      ej = G.ejected.eject(best, { away }); // ... and the man at the wheel is dragged out and thrown into the road
+      // the driver stays in his seat (scared) until you are at the door: then it is yanked open and he is pulled out and thrown into the road
+      if (!walkIn) G.doors.open(best, 1.1);
+      ej = G.ejected.eject(best, { wait: walkIn });
     }
-    best.seatHide = 0.36;    // you slide into the seat once he is out of it
+    best.seatHide = 0.9;     // you slide into the seat once he is out of it (a rolling car: he is hauled out over the seat in the first 0.8 s)
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
   } else {
-    G.doors.open(best, best.slumped ? 1.3 : 0.7);
-    if (best.slumped) { ej = G.ejected.eject(best, { dead: true, away }); best.seatHide = 0.44; } // a driver who was shot at the wheel is pulled out too
+    if (!(walkIn && best.slumped)) G.doors.open(best, best.slumped ? 1.3 : 0.7);
+    if (best.slumped) { ej = G.ejected.eject(best, { dead: true, wait: walkIn }); best.seatHide = 1.15; } // a driver who was shot at the wheel is pulled out too
     else best.seatHide = 0.22;
     if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
   }
   best.owned = true;
-  // a car that stands still: he walks to the door and climbs in (the crime is done, and the driver is out, from the moment he pressed the key); one that is rolling is jumped into at once
-  if (best.door && !best.spec.bike && best.seat && Math.hypot(best.vx, best.vz) < 3 && climbIn(best, swap, ej)) return;
+  if (walkIn && climbIn(best, swap, ej)) return;
+  G.ejected.release(ej);     // (no room beside the door, or a car that is rolling: he comes out as the player gets in)
   sitDown(best, swap);
 }
 
