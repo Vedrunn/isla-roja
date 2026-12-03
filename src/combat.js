@@ -467,10 +467,13 @@ export class Combat {
     const db = this.g.driveby, ride = !!p.inCar;
     if (!ride) {
       db.release();
+      // he looks where the camera looks (anim.js turns the head within what a neck can do; aiming, the arms and the gun follow it instead)
+      const rig = this.g.rig, cp = Math.cos(rig.pitch), look = (this.lookAt ??= new THREE.Vector3());
+      look.set(p.x + Math.sin(rig.yaw) * cp * 20, p.mesh.position.y + 1.6 - Math.sin(rig.pitch) * 20, p.z + Math.cos(rig.yaw) * cp * 20);
       p.human.update(dt, {
         speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch,
         fight: fighting, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
-        reload: this.reloadT > 0, recoil: this.recoil * 0.5,
+        reload: this.reloadT > 0, recoil: this.recoil * 0.5, look,
       });
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
