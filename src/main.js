@@ -25,7 +25,7 @@ import { Riders } from './riders.js';
 import { DriveBy } from './driveby.js';
 import { Doors } from './cardoors.js';
 import { Fx, surface } from './fx.js';
-import { Deaths, now, drivePose } from './deaths.js';
+import { Deaths, now, drivePose, CAR_OUT_Q, CAR_IN_Q } from './deaths.js';
 import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
@@ -475,10 +475,10 @@ function beginEnter(car, swap) {
 /** The door and the sequence of the climb: the door swings open as his hand reaches it, and shuts behind him as he sits. */
 function boardingStep() {
   const b = G.dying.board, tc = G.dying.death.tc;
-  if (b.kind === 'out') { if (!b.opened && tc > 0.12) { b.opened = true; G.doors.open(b.car, 0.5); } }  // (it waits while he stands in its way)
+  if (b.kind === 'out') { if (!b.opened && tc > 0.12 * CAR_OUT_Q) { b.opened = true; G.doors.open(b.car, 0.35); } }  // (it waits while he stands in its way)
   else {
-    if (!b.opened && tc > 0.1) { b.opened = true; G.doors.open(b.car, Infinity); }
-    if (!b.shut && tc > 1.05) { b.shut = true; G.doors.close(b.car); }
+    if (!b.opened && tc > 0.1 * CAR_IN_Q) { b.opened = true; G.doors.open(b.car, Infinity); }
+    if (!b.shut && tc > 1.05 * CAR_IN_Q) { b.shut = true; G.doors.close(b.car); }
   }
 }
 function finishEnter() {
