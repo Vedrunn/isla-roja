@@ -5,6 +5,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P } from './world.js';
 import { rng, pick } from './util.js';
 import { surfaceMaps, wearTexture } from './surfaces.js';
+import { crown, canopy, foliageMaterial, foliageTexture } from './foliage.js';
+import { wettable } from './atmosphere.js';
 
 const PAL = {
   vieja: ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#c97b63', '#9fc5a8', '#f0e2c8', '#d98c8c', '#86b3c9', '#e3b16f', '#b5d1a0', '#f4b183', '#d7c3e0'],
@@ -1077,7 +1079,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
       const { normalMap, roughnessMap } = surfaceMaps(map, RELIEF.get(map));
-      const m = new THREE.Mesh(mergeGeometries([g, ...discs]), new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      const m = new THREE.Mesh(mergeGeometries([g, ...discs]), wettable(new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 1));
       m.receiveShadow = true; scene.add(m);
     };
     const discs = { asphalt: [], cobble: [] };
@@ -1159,7 +1161,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   for (const [k, list] of Object.entries(walls)) add(list, tinted(TEX[k], k.startsWith('shop') || k.startsWith('lobby')));
   add(plain, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   const paving = pavingTex(), slabs = surfaceMaps(paving, { normal: 3, soften: 1, rough: [0.8, 1] }); // pavement slabs: sunken joints
-  add(paved, new THREE.MeshStandardMaterial({ map: paving, normalMap: slabs.normalMap, roughnessMap: slabs.roughnessMap, vertexColors: true, roughness: 1 }), false);
+  add(paved, wettable(new THREE.MeshStandardMaterial({ map: paving, normalMap: slabs.normalMap, roughnessMap: slabs.roughnessMap, vertexColors: true, roughness: 1 }), 0.35), false);
   add(grass, new THREE.MeshStandardMaterial({ map: grassTex(), vertexColors: true, roughness: 1 }), false);
 
   // -------------------------------------------------- instanced details
@@ -1170,7 +1172,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   };
   const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const decal = (c, f = -2, o = {}) => std(c, { polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f, roughness: 0.95, ...o });
+  // (road paint and patches get wet with the street they lie on, without puddles of their own)
+  const decal = (c, f = -2, o = {}) => wettable(std(c, { polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f, roughness: 0.95, ...o }), 0);
   instanced(flat, decal('#4e4b45', -1), inst.gutter.map(([x, z, sx, sz, ry]) => M4(x, 0.012, z, sx, 1, sz, ry)), false);
   const patches = instanced(flat, decal('#ffffff', -1.5), inst.patch.map(([x, z, sx, sz, ry]) => M4(x, 0.014, z, sx, 1, sz, ry)), false);
   if (patches) { const c = new THREE.Color(); inst.patch.forEach((p, i) => patches.setColorAt(i, c.set(p[5] ? '#6a655c' : '#57544e'))); }
@@ -1184,22 +1187,24 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   instanced(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), blobMat(gradTex(true), 0.4), blobs, false);
   // trees and palms
   const treeM = inst.tree.map(([x, z, s = 1]) => { trees.push([x, z]); collide(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 4, true); return M4(x, 0, z, s, s, s, r() * 6); });
+  // (foliage.js: leaf cards and fronds, alpha-tested, moved by the wind; a dark core inside each canopy so it never looks hollow)
   instanced(new THREE.CylinderGeometry(0.16, 0.26, 3, 6).translate(0, 1.5, 0), std('#6b4f36'), treeM);
-  instanced(new THREE.IcosahedronGeometry(2.1, 0).translate(0, 4.3, 0), std('#4f6e36', { flatShading: true }), treeM);
-  instanced(new THREE.IcosahedronGeometry(1.4, 0).translate(0.9, 5.4, 0.4), std('#5f7f40', { flatShading: true }), treeM);
+  instanced(new THREE.IcosahedronGeometry(1.1, 0).scale(1.1, 0.85, 1.1).translate(0.3, 4.5, 0.1), std('#3d5a2c'), treeM);
+  instanced(canopy({ center: [0.3, 4.6, 0.1], rx: 2.5, ry: 1.9, cards: 26, size: 2.4, seed: 5 }), foliageMaterial(foliageTexture('leaves')), treeM);
   const palmM = inst.palm.map(([x, z]) => { trees.push([x, z]); collide(x - 0.25, z - 0.25, x + 0.25, z + 0.25, 4, true); const s = 0.9 + r() * 0.35; return M4(x, 0, z, s, s, s, r() * 6); });
   instanced(new THREE.CylinderGeometry(0.16, 0.24, 8, 6).translate(0, 4, 0), std('#8a7458'), palmM);
-  instanced(new THREE.ConeGeometry(2.8, 1.4, 7, 1, true).translate(0, 7.8, 0), std('#4e7a35', { flatShading: true, side: THREE.DoubleSide }), palmM);
+  instanced(crown({ y: 7.9, fronds: 12, young: 3, length: [2.8, 3.5], width: 1.4, seed: 3 }), foliageMaterial(foliageTexture('frond')), palmM);
+  instanced(crown({ y: 7.6, fronds: 4, young: 0, length: [2.2, 2.6], width: 1.1, rise: [-20, -5], droop: [40, 60], seed: 9 }), foliageMaterial(foliageTexture('tired')), palmM); // old fronds hanging down
   // flamboyán: wide, flat, flame-red canopy
   const flamM = inst.flam.map(([x, z, s = 1]) => { trees.push([x, z]); collide(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 4, true); return M4(x, 0, z, s, s, s, r() * 6); });
   instanced(new THREE.CylinderGeometry(0.18, 0.3, 3.4, 6).translate(0, 1.7, 0), std('#5e4632'), flamM);
-  instanced(new THREE.SphereGeometry(1, 10, 6).scale(3, 0.9, 3).translate(0, 4.2, 0), std('#d2472a', { flatShading: true }), flamM);
-  instanced(new THREE.SphereGeometry(1, 8, 5).scale(2.4, 0.6, 2.4).translate(0.6, 4.9, -0.4), std('#e5672f', { flatShading: true }), flamM);
-  // royal palms: tall pale trunks, green crownshaft
+  instanced(new THREE.SphereGeometry(1, 8, 5).scale(1.9, 0.38, 1.9).translate(0.2, 4.45, -0.1), std('#3f4a24'), flamM);
+  instanced(canopy({ center: [0.2, 4.5, -0.1], rx: 3.2, ry: 0.8, cards: 30, size: 2.6, lift: 0.7, seed: 7 }), foliageMaterial(foliageTexture('flame')), flamM);
+  // royal palms: tall pale trunks, green crownshaft, a big crown of long fronds
   const royalM = inst.royal.map(([x, z, s = 1]) => { trees.push([x, z]); collide(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 6, true); return M4(x, 0, z, s, s, s, r() * 6); });
   instanced(new THREE.CylinderGeometry(0.2, 0.32, 13, 8).translate(0, 6.5, 0), std('#cfc8b8'), royalM);
   instanced(new THREE.CylinderGeometry(0.24, 0.22, 1.6, 8).translate(0, 13.8, 0), std('#6f8f45'), royalM);
-  instanced(new THREE.ConeGeometry(3.2, 1.8, 8, 1, true).translate(0, 14.8, 0), std('#4e7a35', { flatShading: true, side: THREE.DoubleSide }), royalM);
+  instanced(crown({ y: 14.5, fronds: 14, young: 3, length: [3.6, 4.4], width: 1.7, rise: [18, 58], droop: [70, 110], seed: 4 }), foliageMaterial(foliageTexture('frond')), royalM);
   // utility poles and overhead wires
   const poleM = inst.pole.map(([x, z, ry]) => M4(x, 0, z, 1, 1, 1, ry));
   instanced(new THREE.CylinderGeometry(0.11, 0.15, 7.6, 7).translate(0, 3.8, 0), std('#5b4632'), poleM);
