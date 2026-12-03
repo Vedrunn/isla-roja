@@ -3,6 +3,7 @@
 // Everything sits inside `body`, so the whole machine (wheels, forks, rider) leans, dives and pops wheelies together.
 import * as THREE from 'three';
 import { rideDriver } from './humans.js';
+import { vintage } from './carkit.js';
 import {
   std, chrome, steel, black, lens, amber, tail, leather, cache,
   put, box, ball, tube, torus, rod, pipe, loft, plate, plane, lamp, mirror, bikeWheel, bake,
@@ -56,6 +57,7 @@ function bikeWheels(v, { rz, fz, Rr, Rf, rearW, frontW, headY, headZ, white = fa
 
 // ---------------------------------------------------------------- chopper
 export function buildChopper(c1, c2) {
+  c1 = vintage(c1); c2 = vintage(c2);
   const v = newBike(), b = v.body, P = twoSided(c1), rz = -0.95, fz = 0.95, Rr = 0.34, Rf = 0.34, headY = 0.98, headZ = fz - 0.55;
   const { front, wy, wz } = bikeWheels(v, { rz, fz, Rr, Rf, rearW: 0.22, frontW: 0.075, headY, headZ });
   // springer front end: two rods per side with coil springs, a very long rake
@@ -103,6 +105,7 @@ export function buildChopper(c1, c2) {
 
 // ---------------------------------------------------------------- roadster
 export function buildRoadster(c1, c2) {
+  c1 = vintage(c1); c2 = vintage(c2);
   const v = newBike(), b = v.body, P = twoSided(c1), C = twoSided(c2), rz = -0.81, fz = 0.81, Rr = 0.37, Rf = 0.35, headY = 1.0, headZ = fz - 0.3;
   const { front, wy, wz } = bikeWheels(v, { rz, fz, Rr, Rf, rearW: 0.16, frontW: 0.12, headY, headZ, white: true });
   side((s) => {   // fork legs with chrome covers, pullback bars, mirrors, indicators
