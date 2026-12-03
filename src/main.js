@@ -7,6 +7,8 @@ import { loadIsland } from './island.js';
 import { loadRoadTextures } from './roads.js';
 import { loadSidewalkTextures } from './sidewalks.js';
 import { loadStoneTextures } from './stone.js';
+import { loadLampAssets } from './lamps.js';
+import { loadGrassAssets, bakeLawn } from './grass.js';
 import { registerTowns } from './islandTowns.js';
 import { buildLandmarks } from './landmarks.js';
 import { ground } from './ground.js';
@@ -70,13 +72,14 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [island] = await Promise.all([loadIsland(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures()]); // the whole of Cuba around Havana: terrain, sea, highways (its ground decides where the towns may build); the asphalt and sett scans (roads.js, sidewalks.js)
+const [island] = await Promise.all([loadIsland(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets()]); // the whole of Cuba around Havana: terrain, sea, highways (its ground decides where the towns may build); the asphalt and sett scans (roads.js, sidewalks.js); the lamp and grass packs (lamps.js, grass.js)
 await progress(0.3, 'Drawing the streets of Havana');
 registerTowns(); // Trinidad, Santiago and the Havana suburbs join the street plan
 const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
 const graph = new RoadGraph(layout.segments);
 await progress(0.4, 'Raising the old town');
 const city = buildCity(scene, grid, graph, layout, { island: true });
+bakeLawn(renderer); // the lawn's ground, rendered from the grass scan's clumps (grass.js)
 await progress(0.62, 'Hanging the balconies');
 buildHavana(scene, grid, graph, city); // the far shore of the harbour, La Punta, the names on the map
 snapAnchors(graph); // mission places and the safehouse go onto the nearest street
@@ -107,6 +110,7 @@ G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 surface.sidewalks = city.sidewalks;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
+city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
 G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
 G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx;
@@ -758,6 +762,12 @@ function advance(dt) {
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
   city.update(dt, camera);
+  { // the grass round the camera: what walks or drives through it presses it down (grass.js)
+    const pushers = [], px = camera.position.x, pz = camera.position.z, me = G.player;
+    if (me && !me.inCar) pushers.push([me.x, me.z, 0.45]);
+    for (const c of G.cars) if (Math.abs(c.x - px) < 40 && Math.abs(c.z - pz) < 40) { const fx = Math.sin(c.heading), fz = Math.cos(c.heading), L = (c.spec?.len || 4.4) * 0.3; pushers.push([c.x + fx * L, c.z + fz * L, 1.15], [c.x - fx * L, c.z - fz * L, 1.15]); }
+    city.grass.update(dt, camera, pushers);
+  }
   island.update(camera, dt, scene.fog.far * 1.05, G.state === 'title' ? 12 : 5);
   G.gfx.render(dt);
   Input.endFrame();

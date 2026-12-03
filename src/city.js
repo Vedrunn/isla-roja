@@ -2,12 +2,14 @@
 // (shutters, glass, iron, stone — keeps its own colour), so one texture serves every pastel building.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P } from './world.js';
+import { DISTRICTS, SIDEWALK, Grid, toWorld, COAST, LAND, WORLD, P, pointInPoly } from './world.js';
 import { rng, pick } from './util.js';
 import { surfaceMaps, wearTexture } from './surfaces.js';
 import { plantTrees, startLeaves, updateTrees } from './foliage.js';
 import { wettable } from './atmosphere.js';
 import { PAINT_Y, buildStreets, buildPaint, buildFills } from './roads.js';
+import { buildLamps } from './lamps.js';
+import { grassField, lawnMaterial } from './grass.js';
 import { WALK_Y, KERB_W, paveLook, sidewalkSlab, promenadeSlab, paveBox, sidewalkMaterial, kerbMaterial } from './sidewalks.js';
 import { STONE, SU, STONE_FRAG, STONE_VERT_PARS, STONE_VERT, dressedMaterial } from './stone.js';
 import { Trim } from './trim.js';
@@ -489,11 +491,6 @@ const pavingTex = () => canvasTex(128, (g, s) => {
   for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, s); g.moveTo(0, i * 32); g.lineTo(s, i * 32); g.stroke(); }
   for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(80,70,60,.12)'; g.fillRect(((Math.random() * 4) | 0) * 32, ((Math.random() * 4) | 0) * 32, 32, 32); }
 });
-const grassTex = () => canvasTex(128, (g, s) => {
-  g.fillStyle = '#6f8f45'; g.fillRect(0, 0, s, s);
-  for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(${(60 + Math.random() * 70) | 0},${(100 + Math.random() * 70) | 0},${(30 + Math.random() * 40) | 0},.5)`; g.fillRect(Math.random() * s, Math.random() * s, 1.5, 3); }
-  for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(150,130,80,.15)'; g.beginPath(); g.ellipse(Math.random() * s, Math.random() * s, 8 + Math.random() * 14, 5 + Math.random() * 8, 0, 0, 7); g.fill(); }
-});
 const waterTex = () => canvasTex(256, (g, s) => {
   g.fillStyle = '#fff'; g.fillRect(0, 0, s, s);
   for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(150,200,210,${0.15 + Math.random() * 0.3})`; g.fillRect(Math.random() * s, Math.random() * s, 8 + Math.random() * 30, 1.5); }
@@ -668,6 +665,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const plain = [], paved = [], grass = [];
   const walk = [], kerb = [], fills = []; // sidewalks: sett paving, granite kerbs, asphalt in the corners their curves leave (sidewalks.js)
   let blockRadii = null;              // the corner radii of the block just built (for the sidewalk grid)
+  const lawns = [];                   // grass.js: the lawns in the world, { cx, cz, hx, hz, a, y }
+  const lawnAt = (F, x0, z0, x1, z1, y) => { const [cx, cz] = toWorld(F, (x0 + x1) / 2, (z0 + z1) / 2); lawns.push({ cx, cz, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, a: F.a, y }); };
   const inst = { tree: [], palm: [], flam: [], royal: [], lamp: [], tank: [], crate: [], column: [], manhole: [], tlight: [],
     ao: [], cloth: [], pole: [], bench: [], rock: [] };
   const wires = [], extras = [];
@@ -1027,12 +1026,14 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     const cx = (bl.x0 + bl.x1) / 2, cz = (bl.z0 + bl.z1) / 2;
 
     if (bl.kind === 'promenade') {
-      for (let x = bl.x0 + 11; x < bl.x1; x += 22) { inst.lamp.push([x, bl.z1 - 0.7, 0]); collide(x - 0.15, bl.z1 - 0.85, x + 0.15, bl.z1 - 0.55, 5, true); }
+      for (let x = bl.x0 + 11; x < bl.x1; x += 22) inst.lamp.push([x, bl.z1 - 0.7, 0, WALK_Y]);
       for (let x = bl.x0 + 4; x < bl.x1 - 2; x += 22) benchAt(x, SEAWALL_Z + 1.1, 0, -1);
       return;
     }
     if (bl.kind === 'park') {
       grass.push(box(R.x0 - 1, R.z0 - 1, R.x1 + 1, R.z1 + 1, 0.15, 0.2, '#ffffff', { uv: 'tile', tile: 6 }));
+      // the lawn's four quarters between the paths (grass.js grows blades on them)
+      for (const [a, b, c2, d] of [[R.x0 - 1, R.z0 - 1, cx - 1.2, cz - 1.2], [cx + 1.2, R.z0 - 1, R.x1 + 1, cz - 1.2], [R.x0 - 1, cz + 1.2, cx - 1.2, R.z1 + 1], [cx + 1.2, cz + 1.2, R.x1 + 1, R.z1 + 1]]) lawnAt(bl, a, b, c2, d, 0.2);
       walk.push(paveBox(cx - 1.2, R.z0 - 1, cx + 1.2, R.z1 + 1, 0.15, 0.22, look, bl.cx, bl.cz)); // paths of setts across the park
       walk.push(paveBox(R.x0 - 1, cz - 1.2, R.x1 + 1, cz + 1.2, 0.15, 0.22, look, bl.cx, bl.cz));
       solid(cx - 1.4, cz - 1.4, cx + 1.4, cz + 1.4, 0, 1.8, '#d8d0bd'); solid(cx - 0.4, cz - 0.4, cx + 0.4, cz + 0.4, 1.8, 3.6, '#6f6a5e');
@@ -1104,6 +1105,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
 
     if (bl.kind === 'nacional') {
       grass.push(box(R.x0, R.z0, R.x1, R.z1, 0.15, 0.2, '#ffffff', { uv: 'tile', tile: 6 }));
+      lawnAt(bl, R.x0, R.z0, R.x1, R.z1, 0.2); // (the hotel's own footprint is kept clear by its collision boxes)
       const c = '#e8dcbd', mx = (R.x0 + R.x1) / 2, fz = cz - 3;
       addB({ x0: mx - 13, z0: fz, x1: mx + 13, z1: fz + 9, h: 24, color: c, style: 'habana', up: 'blue', ground: 'shopArch', bands: true, parapet: true });
       addB({ x0: mx - 13, z0: fz + 9, x1: mx - 6, z1: R.z1 - 1.5, h: 20, color: c, style: 'habana', up: 'blue', ground: 'shopArch', bands: true });
@@ -1307,7 +1309,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const N = graph.nodes;
   const horizEdge = (a, b) => Math.abs(N[a].z - N[b].z) < 0.5;
   const crossW = (id, horiz) => { let w = 0; for (const e of N[id].adj) if (horizEdge(id, e.to) !== horiz) w = Math.max(w, e.w); return w; };
-  const lampAt = (x, z, toX, toZ) => { inst.lamp.push([x, z, Math.atan2(toX, toZ)]); collide(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 5, true); };
+  const lampAt = (x, z, toX, toZ, y) => inst.lamp.push([x, z, Math.atan2(toX, toZ), y]); // (lamps.js gives each its collision box)
   const wire = (p, q, ya, yb, sag) => {
     const n = 8; let last = null;
     for (let i = 0; i <= n; i++) {
@@ -1402,7 +1404,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
           slab.computeVertexNormals();
           plain.push(colorize(slab.rotateY(ang).translate(mx, MEDIAN_H / 2, mz), '#ddd0b0'));
           for (let s = m0 + 3; s < m1 - 2; s += 9) { const [x, z] = at(s, 0); inst.palm.push([x, z]); }
-          for (let s = m0 + 7.5; s < m1 - 2; s += 18) { const [x, z] = at(s, 0.9); lampAt(x, z, px, pz); }
+          for (let s = m0 + 7.5; s < m1 - 2; s += 18) { const [x, z] = at(s, 0.9); lampAt(x, z, px, pz, MEDIAN_H); }
           for (let s = m0 + 12; s < m1 - 2; s += 18) { const [x, z] = at(s, -1.2); benchAt(x, z, px, pz, MEDIAN_H); }
         }
       } else if (w >= 16) { if (s1 - s0 > 9) for (const o of [-0.18, 0.18]) strip(YELLOW, (s0 + s1) / 2, o, 0.12, s1 - s0 - 8); }
@@ -1531,7 +1533,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   add(walk.filter(Boolean), sidewalkMaterial(), false); // the sett paving of every sidewalk, plaza and park path
   add(kerb.filter(Boolean), kerbMaterial(), false);    // the granite kerbs
   buildFills(scene, fills);             // asphalt in the street corners the kerbs' curves leave free
-  add(grass, new THREE.MeshStandardMaterial({ map: grassTex(), vertexColors: true, roughness: 1 }), false);
+  add(grass, lawnMaterial(), false); // the lawns: ground rendered from the grass scan's own clumps (grass.js)
 
   // -------------------------------------------------- instanced details
   const instanced = (geo, material, mats, shadow = true) => {
@@ -1581,29 +1583,32 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const rockM = inst.rock.map(([x, z, s]) => new THREE.Matrix4().compose(new V3(x, -0.85, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 6, r() * 6, r() * 6)), new V3(s * 1.3, s * 0.8, s)));
   instanced(new THREE.DodecahedronGeometry(1, 0), std('#6a6358', { flatShading: true }), rockM);
   for (const e of extras) scene.add(e);
-  // lamps
-  const lampM = inst.lamp.map(([x, z, ry, y = 0]) => M4(x, y, z, 1, 1, 1, ry));
-  instanced(new THREE.CylinderGeometry(0.07, 0.11, 5, 6).translate(0, 2.5, 0), std('#2d2f2c', { metalness: 0.5 }), lampM);
-  instanced(new THREE.BoxGeometry(0.08, 0.08, 0.9).translate(0, 4.95, 0.4), std('#2d2f2c', { metalness: 0.5 }), lampM);
-  instanced(new THREE.ConeGeometry(0.34, 0.22, 8).translate(0, 5.02, 0.85), std('#2d2f2c', { metalness: 0.5 }), lampM);
-  const lampHead = instanced(new THREE.BoxGeometry(0.34, 0.4, 0.34).translate(0, 4.75, 0.85), std('#fff1c4', { emissive: '#ffd27a', emissiveIntensity: 0.35 }), lampM, false);
-  // after dark every street lamp lights up: a halo round the bulb and a warm pool of light on the street under it (lampGlow, driven by the clock)
-  let lampGlow = () => {};
+  // street lamps (lamps.js): cast-iron posts with glazed lanterns, standing on the paving (or the Prado's median), near ones in full detail
+  const streetLamps = buildLamps(scene, inst.lamp.map(([x, z, ry, y]) => [x, z, ry, y ?? (sidewalks.pointIn(x, z) ? WALK_Y : 0)]), collide);
+  // after dark every lamp lights up: a halo round the lantern and a warm pool of light on the ground under it (lampGlow, driven by the clock);
+  // a lamp that flickers or is knocked down takes its halo and pool with it
+  let lampGlow = (v) => streetLamps.setNight(v);
   if (inst.lamp.length) {
     const gc = document.createElement('canvas'); gc.width = gc.height = 128;
     const gx = gc.getContext('2d'), grad = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
     for (const [s, a] of [[0, 1], [0.22, 0.6], [0.55, 0.16], [1, 0]]) grad.addColorStop(s, `rgba(255,255,255,${a})`);
     gx.fillStyle = grad; gx.fillRect(0, 0, 128, 128);
     const glowMap = new THREE.CanvasTexture(gc); glowMap.colorSpace = THREE.SRGBColorSpace;
-    const bulbs = inst.lamp.map(([x, z, ry, y = 0]) => [x + Math.sin(ry) * 0.85, y, z + Math.cos(ry) * 0.85]);
+    const bulbs = streetLamps.bulbs; // [x, z, y of the bulb]
     const poolMat = new THREE.MeshBasicMaterial({ map: glowMap, color: '#ffc470', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, bulbs.length);
-    bulbs.forEach(([x, y, z], i) => pools.setMatrixAt(i, M4(x, y + 0.3, z, 17, 1, 17)));
+    bulbs.forEach(([x, z], i) => { pools.setMatrixAt(i, M4(x, 0.3, z, 13, 1, 13)); pools.setColorAt(i, new THREE.Color(1, 1, 1)); });
     pools.frustumCulled = false; pools.renderOrder = 3; pools.visible = false; scene.add(pools);
-    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.flatMap(([x, y, z]) => [x, y + 4.7, z]), 3));
-    const haloMat = new THREE.PointsMaterial({ map: glowMap, color: '#ffd08a', size: 3.4, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.flatMap(([x, z, y]) => [x, y, z]), 3));
+    hg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(bulbs.length * 3).fill(1), 3));
+    const haloMat = new THREE.PointsMaterial({ map: glowMap, color: '#ffd08a', size: 2.6, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, vertexColors: true });
     const halos = new THREE.Points(hg, haloMat); halos.frustumCulled = false; halos.renderOrder = 3; halos.visible = false; scene.add(halos);
-    lampGlow = (v) => { poolMat.opacity = 0.62 * v; haloMat.opacity = 0.95 * v; pools.visible = halos.visible = v > 0.02; };
+    lampGlow = (v) => { streetLamps.setNight(v); poolMat.opacity = 0.62 * v; haloMat.opacity = 0.95 * v; pools.visible = halos.visible = v > 0.02; };
+    const hc = hg.attributes.color, gcol = new THREE.Color();
+    streetLamps.onLevel = (i, g) => { // (additive: black is no light at all)
+      pools.setColorAt(i, gcol.setRGB(g, g, g)); pools.instanceColor.needsUpdate = true;
+      hc.setXYZ(i, g, g, g); hc.needsUpdate = true;
+    };
   }
   // traffic lights
   const tlM = inst.tlight.map(([x, z, ry]) => M4(x, 0, z, 1, 1, 1, ry));
@@ -1626,10 +1631,9 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   signs.forEach((s, i) => { const m = new THREE.Mesh(signGeo, signMats[i % signMats.length]); m.position.set(s.x, s.y, s.z); m.rotation.y = Math.PI / 2 + (s.a || 0); scene.add(m); });
 
   // -------------------------------------------------- ground, cobbles, water, sky
-  const land = grassTex(); land.repeat.set(1, 1); // the ground between the streets: grass and dust
   const gGeo = new THREE.ShapeGeometry(new THREE.Shape(LAND.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2);
   const gu = gGeo.attributes.uv, gq = gGeo.attributes.position; for (let i = 0; i < gu.count; i++) gu.setXY(i, gq.getX(i) / 8, gq.getZ(i) / 8);
-  const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ map: land, color: '#a39d7c', roughness: 1 }));
+  const ground = new THREE.Mesh(gGeo, lawnMaterial(true)); // the ground between the streets: dry, dusty grass (grass.js)
   ground.receiveShadow = true; scene.add(ground);
 
   const wt = waterTex(); wt.repeat.set(60, 30);
@@ -1655,6 +1659,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     t += dt;
     trim?.update(cam);    // the carved stonework is drawn near the camera only
     updateTrees(dt, cam); // knocked trees swinging back, falling leaves
+    streetLamps.update(dt, cam); // near lamps in full detail, flickering, knocked lamps shuddering or falling
     for (const s of spray) {
       s.t += dt;
       if (s.t > s.life) {
@@ -1677,6 +1682,10 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   }
   const roads = graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; });
   // what the day/night clock needs: the sky dome, the sun, the street lamps (their positions and glowing bulbs)
-  const lamps = inst.lamp.map(([x, z, ry]) => [x + Math.sin(ry) * 0.85, z + Math.cos(ry) * 0.85]); // the bulb hangs out over the street
-  return { blocks, buildings, sidewalks, labels, trees, update, roads, sky, sunDisc, sunDir, lamps, lampMat: lampHead ? lampHead.material : null, lampGlow };
+  // the grass (grass.js): blades on every lawn round the camera, and sparser on the open ground of the old town (not on a street, a
+  // pavement or anything solid)
+  const openGround = (x, z) => (pointInPoly(LAND, x, z) && !onStreet(x, z) && !sidewalks.pointIn(x, z) ? 0 : null);
+  const grassArea = grassField(scene, lawns, { ground: openGround, blocked: (x, z) => !!grid.pointIn(x, z) });
+  const lamps = streetLamps.bulbs; // [x, z, y]: the bulb in its lantern on top of the post
+  return { blocks, buildings, sidewalks, labels, trees, update, roads, sky, sunDisc, sunDir, lamps, lampMat: null, lampGlow, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea };
 }

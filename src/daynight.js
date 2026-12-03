@@ -231,9 +231,10 @@ export class DayNight {
       near.sort((a, b) => a[0] - b[0]); near.length = Math.min(near.length, this.lampLights.length);
       const want = new Set(near.map((n) => n[1]));
       for (const l of this.lampLights) if (!want.has(l.userData.lamp)) l.userData.lamp = -1; else want.delete(l.userData.lamp);
-      for (const l of this.lampLights) if (l.userData.lamp < 0 && want.size) { const i = want.values().next().value; want.delete(i); l.userData.lamp = i; l.position.set(L[i][0], 4.5, L[i][1]); }
+      for (const l of this.lampLights) if (l.userData.lamp < 0 && want.size) { const i = want.values().next().value; want.delete(i); l.userData.lamp = i; l.position.set(L[i][0], L[i][2] ?? 4.5, L[i][1]); }
     }
-    for (const l of this.lampLights) l.intensity = on && l.userData.lamp >= 0 ? 26 * this.lamps : 0;
+    const level = this.city.lampLevel || (() => 1); // a lamp that flickers or is knocked down (lamps.js)
+    for (const l of this.lampLights) l.intensity = on && l.userData.lamp >= 0 ? 26 * this.lamps * level(l.userData.lamp) : 0;
     // the player's car lights the road ahead
     const h = this.head;
     if (on && car) {

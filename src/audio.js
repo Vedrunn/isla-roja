@@ -369,5 +369,40 @@ export class Sound {
     }
   }
   /** Night is quieter in the street: the murmur follows the time of day. */
+  /**
+   * The hum of a failing street lamp near you (lamps.js), `level` 0..1 with the distance in it: the 120 Hz buzz of a magnetic ballast on
+   * Cuba's 60 Hz mains, a little brighter in its harmonics, and a faint fizz. Kept very quiet; made the first time it is needed.
+   */
+  lampHum(level) {
+    if (!this.ctx) return;
+    if (!this.hum) {
+      const C = this.ctx, g = (this.hum = C.createGain()); g.gain.value = 0;
+      const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 120;
+      const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 360; bp.Q.value = 0.9;
+      const o2 = C.createOscillator(); o2.type = 'sine'; o2.frequency.value = 240; const g2 = C.createGain(); g2.gain.value = 0.35;
+      const fz = C.createBufferSource(); fz.buffer = this.noise; fz.loop = true; const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4500; const g3 = C.createGain(); g3.gain.value = 0.12;
+      o.connect(bp).connect(g); o2.connect(g2).connect(g); fz.connect(hp).connect(g3).connect(g); g.connect(this.out);
+      o.start(); o2.start(); fz.start();
+    }
+    this.hum.gain.setTargetAtTime(Math.min(1, level) * 0.03, this.ctx.currentTime, 0.05);
+  }
+  /** The tick of a street lamp striking on again, `level` 0..1 with the distance in it. */
+  lampTick(level) {
+    if (!this.ctx || level <= 0.01) return;
+    const t = this.ctx.currentTime + 0.001;
+    this.burst(t, { type: 'highpass', freq: 2600, level: 0.05 * level, length: 0.02, q: 0.6 });
+    this.tone(t, { type: 'square', from: 1700, to: 900, level: 0.012 * level, length: 0.012 });
+  }
+  /** A car hitting a street lamp: a dull knock on the iron post, or (`down`) the clang of it falling and the lantern's glass breaking. */
+  lampCrash(level, down) {
+    if (!this.ctx || level <= 0.02) return;
+    const t = this.ctx.currentTime + 0.002, v = Math.min(1, level);
+    if (!down) { this.tone(t, { from: 190, to: 120, level: 0.25 * v, length: 0.25 }); this.tone(t, { from: 470, to: 430, level: 0.08 * v, length: 0.5 }); return; }
+    for (const [f, l, len] of [[212, 0.32, 1.4], [563, 0.16, 1.1], [1017, 0.08, 0.8], [1630, 0.05, 0.5]]) this.tone(t, { from: f, to: f * 0.97, level: l * v, length: len, send: 0.2 }); // cast iron rings, inharmonic
+    this.burst(t, { type: 'lowpass', freq: 900, to: 120, level: 0.4 * v, length: 0.3 });                                                 // the thud
+    this.burst(t + 0.01, { type: 'highpass', freq: 5200, to: 3000, level: 0.22 * v, length: 0.35, send: 0.15 });                          // the glass
+    for (let i = 0; i < 9; i++) this.tink(t + 0.03 + Math.random() * 0.4, 2800 + Math.random() * 3500, 0.05 * v * Math.random(), 0.02);  // shards
+  }
+
   setNight(k) { if (this.murmur) this.murmur.gain.setTargetAtTime(0.06 - 0.03 * k, this.ctx.currentTime, 1); }
 }

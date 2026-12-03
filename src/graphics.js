@@ -83,6 +83,7 @@ export class Graphics {
   apply(name) {
     const p = PRESETS[name], { r, sun, scene } = this;
     this.name = name;
+    this.g?.city?.grass?.setRange({ low: 12, medium: 20, high: 26, ultra: 32 }[name] ?? 26); // how far the grass blades reach (grass.js)
     r.setPixelRatio(Math.min(devicePixelRatio, p.pixel));
     r.setSize(innerWidth, innerHeight);
     this.shadows?.apply(p.shadow ? name : null); // cascades from Medium up (they hide the sun light and stand in for it)

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { dist, clamp } from './util.js';
 import { toWorld } from './world.js';
+import { lawnMaterial } from './grass.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 
 export const START_CASH = 600;
@@ -166,8 +167,10 @@ export class Places {
     this.wall(R.x0 + 2, R.z0 + 14, R.x0 + 12, R.z1 - 2, 0, 19, '#e2ded0');
     this.wall(R.x1 - 12, R.z0 + 14, R.x1 - 2, R.z1 - 2, 0, 19, '#e2ded0');
     // grass court and the porch
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(R.x1 - R.x0 - 26, R.z1 - R.z0 - 29).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#7e9a55', roughness: 1 }));
-    grass.position.set(cx, 0.17, (R.z0 + 14 + R.z1 - 2) / 2); this.root.add(grass);
+    const gw = R.x1 - R.x0 - 26, gd = R.z1 - R.z0 - 29, gz = (R.z0 + 14 + R.z1 - 2) / 2;
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(gw, gd).rotateX(-Math.PI / 2), lawnMaterial()); // the lawn of the grass scan (grass.js)
+    grass.position.set(cx, 0.17, gz); grass.receiveShadow = true; this.root.add(grass);
+    { const [wx, wz] = this.world(cx, gz); this.g.city.grass?.addLawn({ cx: wx, cz: wz, hx: gw / 2, hz: gd / 2, a: this.F.a, y: 0.17 }); } // and its blades
     this.solid(cx - 4.2, R.z0 + 14, cx + 4.2, R.z0 + 19.5, 0, 4.2, M('#d8d3c4'));
     for (const x of [cx - 3.6, cx + 3.6]) this.solid(x - 0.3, R.z0 + 19, x + 0.3, R.z0 + 19.6, 0, 4.2, M('#f2eee4'));
     this.plane(7, 7, crossTexture(), cx, 15.5, R.z0 + 14.06);
