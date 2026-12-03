@@ -195,13 +195,15 @@ function smgModel(M) {
   anchor(R, R, 'muzzle', 63.4, 0); anchor(R, R, 'eject', 26.0, -0.8, 2.25);                         // the compensator; the ejection port, on the right of the receiver
   anchor(R, R, 'support', 40.4, -9.4, 0);                                                           // the vertical foregrip (the left hand's palm and fingers go round it)
   anchor(R, KN, 'knobGrab', 23.4, 2.4, 0);                                                           // the cocking knob on top of the receiver (it rides with the knob)
-  anchor(R, R, 'magwell', 26.3, -7.8, 0); anchor(R, DR, 'magGrab', 26.3, -12.5, -2.2);              // the well; the left face of the drum, low down
+  anchor(R, R, 'magwell', 26.3, -7.8, 0); anchor(R, DR, 'magGrab', 33.2, -8.7, -2.2);              // the well; the front rim of the drum (the hand carries it by that)
   R.userData.grip = [14.6, -9.0]; R.userData.magAxis = [0, 1, 0];                                    // the middle of the pistol grip; the drum goes straight up into the well
   R.userData.front = 17.8;                                                                          // the front strap of the pistol grip, where the fingers wrap (weaponrig.js)
   R.userData.carrier = 11;                                                                          // how far the cocking knob can be drawn back
   R.userData.butt = [-18.0, -4.5];                                                                  // the part of the butt that goes into the right shoulder (the last 3 cm of the stock stand out behind it)
   R.userData.twist = 1.4;                                                                           // the longer gun is held more bladed, so that the left hand can reach the foregrip (humans.js)
   R.userData.pouch = [10, -40, -26];                                                                // where the spare drum is on the belt
+  R.userData.handAt = [1, 1, 0.25];                                                                  // the pistol grip a little nearer the palm and up: where the fingers just close on it (cm, hand frame; fitted, see weaponrig.js placePalm)
+  R.userData.hold = { support: { f: [1, 0, 0], n: [0, 0, 1], d: [-1, 0, 0], spin: -0.3, tilt: 0.2 }, mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0, -0.5, -0.5], spin: 0.3 }, knob: { at: 'knobGrab', f: [1, 0, 0], n: [0, -1, 0], d: [0, -2.25, -0.25], spin: -0.15, tilt: 0.05 } };                       // the left hand grips the front grip from its left: the fingers go forward and round it (weaponrig.js leftHand)
   return R;
 }
 
@@ -279,6 +281,8 @@ function rifleModel(M) {
   R.userData.grip = [3.1, -7.3]; R.userData.magAxis = [-0.08, 1, 0];                              // the middle of the pistol grip; the magazine's way in
   R.userData.front = 5.18;                                                                        // the front strap of the grip, where the fingers wrap (weaponrig.js)
   R.userData.carrier = 7.4;                                                                       // how far the bolt carrier runs back
+  R.userData.handAt = [1, 0, 1.25];                                                                 // (fitted: the fingers close on the pistol grip without sinking in)
+  R.userData.hold = { support: { f: [0, 0, 1], n: [0, 1, 0], d: [3.25, 1.5, 0] }, mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0.5, 0.5, 1.5], spin: -0.15, tilt: -0.5 }, charge: { at: 'chargeGrab', f: [0, 0, 1], n: [0, -1, 0], d: [-5, -1, 1] } };                     // the left hand cups the handguard from below: palm up, the fingers round its right side (weaponrig.js leftHand)
   R.userData.butt = [-22.4, -2.6];                                                                // the part of the butt plate that goes into the shoulder
   R.userData.pouch = [-23, -43, -26];                                                             // the magazine pouch on the belt, held at the low ready
   return R;

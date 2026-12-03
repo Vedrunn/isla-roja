@@ -6,7 +6,8 @@ export const GRIP = {
   knuckle: 0.815,        // height of the knuckle line in the rest pose
   centre: 0.2645,        // distance of the finger line from the middle of the body (x)
   slope: 0.43,           // how far the fingers drift towards the palm as they go down, per metre of length
-  radius: 0.0225,        // radius of the curl (the finger's centre line)
+  radius: 0.0225,        // radius of the curl (the finger's centre line): the right hand closes on a pistol grip
+  radiusLeft: 0.029,     // the left hand holds the fat things (a handguard, a foregrip, a pump): its fingers curl a little wider
   angle: 2.7,            // how far the fingers go round (radians), the last part of each finger runs straight on
   thumb: 0.0,            // reserved
 };
@@ -21,7 +22,7 @@ export function gripHands(o, G = GRIP) {
   if (o.gripped) return o;
   o.gripped = true;
   const { position: p, normal: nr, skinIndex: si, skinWeight: sw, count: n } = o;
-  const r = G.radius, phiMax = G.angle, yk = G.knuckle;
+  const phiMax = G.angle, yk = G.knuckle;
   for (let i = 0; i < n; i++) {
     let wl = 0, wr = 0;
     for (let k = 0; k < 4; k++) { const b = si[i * 4 + k]; if (b === LEFT_HAND) wl += sw[i * 4 + k]; else if (b === RIGHT_HAND) wr += sw[i * 4 + k]; }
@@ -29,6 +30,7 @@ export function gripHands(o, G = GRIP) {
     if (!side) continue;
     const y = p[i * 3 + 1];
     if (y >= yk) continue;
+    const r = side > 0 ? G.radiusLeft ?? G.radius : G.radius;
     const sigma = -side, xc = side * G.centre;                  // the palm faces the body: towards -x for the left hand
     const s = yk - y, u = sigma * (p[i * 3] - (xc + sigma * G.slope * s));   // (the fingers hang a little curled in: measure from their own centre line)
     const phi = Math.min(s / r, phiMax), c = Math.cos(phi), sn = Math.sin(phi);

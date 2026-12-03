@@ -259,10 +259,10 @@ export class Sound {
       click(0.16, 1500, 0.1); land(0.16); cloth(0.3); click(0.34, 1300, 0.05, 0.03);
       clunk(0.6, 330, 0.2); click(0.61, 2100, 0.12); click(0.7, 1700, 0.08, 0.03);
       if (empty) { click(0.85, 1500, 0.15, 0.06); clunk(0.86, 240, 0.12); clunk(0.9, 230, 0.22); click(0.9, 1900, 0.14, 0.04); }
-    } else if (kind === 'smg') {
-      click(0.16, 1100, 0.11, 0.05); clunk(0.25, 200, 0.16); land(0.26, 0.12); cloth(0.42); click(0.45, 1200, 0.05, 0.03);
-      clunk(0.7, 280, 0.24); click(0.71, 1600, 0.12); click(0.79, 1300, 0.08, 0.03);
-      click(0.89, 1200, 0.15, 0.06); clunk(0.9, 220, 0.14); clunk(0.92, 230, 0.24); click(0.92, 1700, 0.13, 0.04);
+    } else if (kind === 'smg') { // (timed with tommyReload in weaponrig.js) catch, drum slides out and falls, the belt, a new one brought up, slid in and slapped; cocked only when empty
+      click(0.16, 1100, 0.11, 0.05); clunk(0.27, 200, 0.14); land(0.29, 0.12); cloth(0.42); click(0.46, 1200, 0.05, 0.03);
+      click(0.62, 1500, 0.07, 0.03); clunk(0.755, 280, 0.24); click(0.76, 1600, 0.12); click(0.8, 1300, 0.08, 0.03);
+      if (empty) { click(0.885, 1200, 0.06, 0.02); click(0.905, 1200, 0.15, 0.06); clunk(0.92, 220, 0.14); clunk(0.945, 230, 0.26); click(0.945, 1700, 0.14, 0.05); }
     } else if (kind === 'rifle') { // (timed with akReload in weaponrig.js) paddle, magazine out and falling, belt, the new one hooked and rocked home; cocked only when empty
       click(0.17, 1200, 0.12, 0.05); clunk(0.27, 210, 0.12); land(0.29, 0.13); cloth(0.44); click(0.47, 1300, 0.05, 0.03);
       click(0.66, 1500, 0.1, 0.03); clunk(0.76, 310, 0.24); click(0.765, 1800, 0.12);
