@@ -13,7 +13,6 @@ import { grassField, lawnMaterial } from './grass.js';
 import { WALK_Y, KERB_W, paveLook, sidewalkSlab, promenadeSlab, paveBox, sidewalkMaterial, kerbMaterial } from './sidewalks.js';
 import { STONE, SU, STONE_FRAG, STONE_VERT_PARS, STONE_VERT, dressedMaterial } from './stone.js';
 import { Trim } from './trim.js';
-import { vintage } from './carkit.js';
 
 const PAL = {
   vieja: ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#c97b63', '#9fc5a8', '#f0e2c8', '#d98c8c', '#86b3c9', '#e3b16f', '#b5d1a0', '#f4b183', '#d7c3e0'],
@@ -22,7 +21,6 @@ const PAL = {
   centro: ['#c9a27e', '#b9b29d', '#d8c3a5', '#a7a492', '#c48f74', '#d4b483', '#9fb2a5'],
   puerto: ['#8a8d88', '#7a6a5a', '#9c8f7a', '#6f7a7d', '#8f7d66'],
 };
-for (const k of Object.keys(PAL)) PAL[k] = PAL[k].map((c) => vintage(c, 0.7)); // the wall paints, dusty and sun-faded like the cars
 export const MAP_TINT = { vieja: '#dfa48c', habana: '#d9b48c', vedado: '#c3c9a0', centro: '#cdb08f', puerto: '#aaa397' };
 const FLOOR_H = { vieja: 4.3, habana: 3.9, centro: 3.7, vedado: 3.3, puerto: 5 };
 const UPPER = { vieja: ['green', 'blue', 'wood', 'green'], habana: ['green', 'blue', 'wood', 'deco'], centro: ['deco', 'wood', 'blue'], vedado: ['deco', 'modern', 'modern'], puerto: ['warehouse'] };
@@ -163,7 +161,7 @@ function awningShop(kind) {
     inter('#8a6a44', rect(D.x, D.y, D.w, D.h)); inter('#5b4a35', rect(D.x, D.y + 14, D.w, D.h - 14)); inter('#e8c35a', circle(D.x + 7, D.y + 17, 2.2)); dl.push([D.x + 7, D.y + 17]);
     finishPane(C, D, dl);
     det('#241810', rect(D.x + D.w / 2 - 0.6, D.y, 1.2, D.h)); det('#241810', rect(D.x, D.y + 14, D.w, 1.2));
-    const awn = vintage(Math.random() < 0.5 ? '#c8102e' : '#2f6f6a', 0.85); awning = awn;
+    const awn = Math.random() < 0.5 ? '#c8102e' : '#2f6f6a'; awning = awn;
     for (let i = 0; i < 8; i++) det(i % 2 ? awn : '#efe3c6', (g) => { g.fillRect(i * 16, 22, 16, 18); g.fillRect(i * 16 + 2, 40, 12, 4); });
     det('#cfc5b0', rect(0, 114, 128, 14));
   }, 256);
@@ -500,7 +498,7 @@ const waterTex = () => canvasTex(256, (g, s) => {
 });
 function signTex(text, bg = '#c8102e', fg = '#efe3c6', w = 512, h = 160) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
-  g.fillStyle = vintage(bg, 0.85); g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
+  g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
   g.fillStyle = fg; g.font = `700 ${Math.round(h * 0.5)}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 4);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
@@ -883,7 +881,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     const balc = STONED && !o.ruin && classic && !!TEX[up0 + 'B'] && R() < 0.45; // carved balconettes (and window tiles without the painted ones)
     const up = balc ? up0 + 'B' : up0;
     const trimC = !STONED ? color : R() < 0.45 ? '#' + new THREE.Color(color).lerp(new THREE.Color('#efe8d6'), 0.6).getHexString() : shade(color, 0.94);
-    const roofTop = '#' + new THREE.Color(shade(color, 0.82)).lerp(new THREE.Color(vintage('#b7795a', 0.8)), 0.5).getHexString(); // the roof's tiles
+    const roofTop = '#' + new THREE.Color(shade(color, 0.82)).lerp(new THREE.Color('#b7795a'), 0.5).getHexString(); // the roof's tiles
     const slab = (g) => (STONED ? dressedGeo : plain).push(g);
     if (poly) {
       const facade = o.allFacade ? () => true : edgeFacade(faces, x0, z0, x1, z1);
@@ -905,7 +903,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       if (o.bands && !STONED) for (let f = 1; f < floors; f++) plain.push(box(x0 - 0.12, z0 - 0.12, x1 + 0.12, z1 + 0.12, f * fh - 0.1, f * fh + 0.08, shade(color, 0.9)));
       if (o.tileRoof) {
         const w = x1 - x0, d = z1 - z0;
-        plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(w / Math.SQRT2 + 0.4, 2.2, d / Math.SQRT2 + 0.4).translate((x0 + x1) / 2, h + 0.35 + 1.1, (z0 + z1) / 2), vintage('#b3593b', 0.8)));
+        plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(w / Math.SQRT2 + 0.4, 2.2, d / Math.SQRT2 + 0.4).translate((x0 + x1) / 2, h + 0.35 + 1.1, (z0 + z1) / 2), '#b3593b'));
       } else if (o.parapet) {
         const p = 0.25, c = shade(color, 0.92);
         for (const [a, b, c2, d] of [[x0, z0, x1, z0 + p], [x0, z1 - p, x1, z1], [x0, z0, x0 + p, z1], [x1 - p, z0, x1, z1]]) slab(box(a, b, c2, d, h + 0.35, h + 1.1, c, STONED ? { stone: st } : {}));
@@ -1114,7 +1112,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       addB({ x0: mx + 6, z0: fz + 9, x1: mx + 13, z1: R.z1 - 1.5, h: 20, color: c, style: 'habana', up: 'blue', ground: 'shopArch', bands: true });
       for (const tx of [mx - 11.5, mx + 7]) {
         addB({ x0: tx, z0: fz - 1, x1: tx + 4.5, z1: fz + 3.5, h: 32, color: shade(c, 0.97), style: 'habana', up: 'green', ground: 'shopArch', cornice: true, aoStrip: false });
-        plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(4.5 / Math.SQRT2 + 0.5, 3.4, 4.5 / Math.SQRT2 + 0.5).translate(tx + 2.25, 32.35 + 1.7, fz + 1.25), vintage('#b3593b', 0.8)));
+        plain.push(colorize(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(4.5 / Math.SQRT2 + 0.5, 3.4, 4.5 / Math.SQRT2 + 0.5).translate(tx + 2.25, 32.35 + 1.7, fz + 1.25), '#b3593b'));
       }
       for (let x = R.x0 + 2; x <= R.x1 - 2; x += 5) inst.royal.push([x, R.z0 + 2, 1]);
       for (const x of [R.x0 + 2, R.x1 - 2]) for (let z = R.z0 + 7; z < R.z1 - 2; z += 6) inst.royal.push([x, z, 1]);
