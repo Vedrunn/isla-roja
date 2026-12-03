@@ -6,6 +6,7 @@ import { buildCity } from './city.js';
 import { loadIsland } from './island.js';
 import { loadRoadTextures } from './roads.js';
 import { loadSidewalkTextures } from './sidewalks.js';
+import { loadStoneTextures } from './stone.js';
 import { registerTowns } from './islandTowns.js';
 import { buildLandmarks } from './landmarks.js';
 import { ground } from './ground.js';
@@ -69,7 +70,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [island] = await Promise.all([loadIsland(), loadRoadTextures(), loadSidewalkTextures()]); // the whole of Cuba around Havana: terrain, sea, highways (its ground decides where the towns may build); the asphalt and sett scans (roads.js, sidewalks.js)
+const [island] = await Promise.all([loadIsland(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures()]); // the whole of Cuba around Havana: terrain, sea, highways (its ground decides where the towns may build); the asphalt and sett scans (roads.js, sidewalks.js)
 await progress(0.3, 'Drawing the streets of Havana');
 registerTowns(); // Trinidad, Santiago and the Havana suburbs join the street plan
 const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
