@@ -185,9 +185,21 @@ function drawMaps() {
   };
 }
 
+// Texture sets of the guns modelled outside the game (gunmodels.js loadGunAssets): id -> { diff, nor, arm } images.
+const SCANS = {};
+export function setGunScan(id, images) { SCANS[id] = images; }
+/** A physically based material from a texture set: colour, normal map, and roughness (green) with metalness (blue) in one picture.
+ *  Each call makes its own textures from the shared pictures, because every renderer (the HUD pictures, the game) uploads its own. */
+function scanned({ diff, nor, arm }) {
+  const T = (img, srgb) => { const t = new THREE.Texture(img); t.anisotropy = 16; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+  const rm = T(arm);
+  return std({ color: '#ffffff', map: T(diff, true), normalMap: T(nor), normalScale: new THREE.Vector2(1, 1), roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1 });
+}
+
 /** All the weapon materials, finished and ready to share between every gun. */
 export function gunMaterials() {
   const { blue, park, bright, nick, walnut, walnutDark, ak, check, checkPlastic, bake, black, skin, cloth } = drawMaps();
+  const scans = {}; for (const id in SCANS) scans[id] = scanned(SCANS[id]);
 
   const T = (c, o) => texture(c, o), N = (c, rep) => texture(c, { srgb: false, repeat: rep });
   const metal = (m, o = {}) => std({ color: '#ffffff', map: T(m.map, { repeat: [0.2, 0.2] }), normalMap: N(m.normal, [0.2, 0.2]), roughnessMap: N(m.rough, [0.2, 0.2]), normalScale: new THREE.Vector2(0.6, 0.6), metalness: 0.95, roughness: 1, ...o });
@@ -209,6 +221,7 @@ export function gunMaterials() {
       clearcoat: 0.16, clearcoatRoughness: 0.38, sheen: 0.25, sheenColor: new THREE.Color('#e88a70'), sheenRoughness: 0.55 }),
     cloth: phys({ color: '#ffffff', vertexColors: true, map: T(cloth.map, { repeat: [1, 1] }), normalMap: N(cloth.normal, [1, 1]), normalScale: new THREE.Vector2(0.9, 0.9), metalness: 0, roughness: 0.9,
       sheen: 0.7, sheenColor: new THREE.Color('#fff6e4'), sheenRoughness: 0.65, side: THREE.DoubleSide }),
+    ...scans, // ak47 (once loaded)
   };
 }
 

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { createHuman, LOOKS } from './humans.js';
-import { staticGun, closedHands } from './weaponrig.js';
+import { staticGun, closedHands, shoulderGun } from './weaponrig.js';
 import { popTyre } from './ballistics.js';
 
 const BEAT = 2;        // officers patrolling around the player
@@ -271,6 +271,7 @@ export class Officers {
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
     const hold = o.soldier ? 'long' : chasing ? 'pistol' : null;
-    human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down' });
+    human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down', stock: !!gun.userData.butt });
+    if (o.soldier) shoulderGun(human, gun); // the AK's butt into his shoulder, his left hand on the handguard
   }
 }

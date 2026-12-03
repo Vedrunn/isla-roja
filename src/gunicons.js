@@ -73,7 +73,7 @@ const ART = {
 
 let IMAGES = null;
 /** Draw the 3D models into pictures (only once; it takes a moment). Safe to call again. */
-export function prepareGunImages() { return (IMAGES ??= renderGunImages(560, 224)); }
+export function prepareGunImages() { return (IMAGES ??= renderGunImages(840, 336, 2)); } // (HD: drawn at 1680 × 672, filtered down)
 
 /** The picture for a weapon id as an HTML string: a render of the 3D model, or a flat drawing when there is no WebGL.
  *  `cls` is added to the element; `view` is 'hero' (three quarters) or 'side' (flat on). */

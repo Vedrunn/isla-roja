@@ -473,7 +473,7 @@ export class Combat {
       p.human.update(dt, {
         speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch,
         fight: fighting, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
-        reload: this.reloadT > 0, recoil: this.recoil * 0.5, look,
+        reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt,
       });
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun

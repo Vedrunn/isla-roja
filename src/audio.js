@@ -263,10 +263,10 @@ export class Sound {
       click(0.16, 1100, 0.11, 0.05); clunk(0.25, 200, 0.16); land(0.26, 0.12); cloth(0.42); click(0.45, 1200, 0.05, 0.03);
       clunk(0.7, 280, 0.24); click(0.71, 1600, 0.12); click(0.79, 1300, 0.08, 0.03);
       click(0.89, 1200, 0.15, 0.06); clunk(0.9, 220, 0.14); clunk(0.92, 230, 0.24); click(0.92, 1700, 0.13, 0.04);
-    } else if (kind === 'rifle') {
-      click(0.17, 1200, 0.12, 0.05); clunk(0.3, 210, 0.15); land(0.3, 0.13); cloth(0.44); click(0.47, 1300, 0.05, 0.03);
-      click(0.66, 1500, 0.1, 0.03); clunk(0.76, 310, 0.24); click(0.77, 1800, 0.12); click(0.82, 1400, 0.07, 0.03);
-      click(0.9, 1100, 0.15, 0.06); clunk(0.92, 200, 0.14); clunk(0.94, 220, 0.26); click(0.94, 1500, 0.14, 0.05);
+    } else if (kind === 'rifle') { // (timed with akReload in weaponrig.js) paddle, magazine out and falling, belt, the new one hooked and rocked home; cocked only when empty
+      click(0.17, 1200, 0.12, 0.05); clunk(0.27, 210, 0.12); land(0.29, 0.13); cloth(0.44); click(0.47, 1300, 0.05, 0.03);
+      click(0.66, 1500, 0.1, 0.03); clunk(0.76, 310, 0.24); click(0.765, 1800, 0.12);
+      if (empty) { click(0.877, 1300, 0.06, 0.02); click(0.9, 1100, 0.15, 0.06); clunk(0.915, 200, 0.14); clunk(0.952, 220, 0.26); click(0.952, 1500, 0.14, 0.05); }
     } else if (kind === 'revolver') { // cylinder out, rod, cases fall, rounds in one by one, cylinder shut and spun
       click(0.12, 1400, 0.11, 0.05); clunk(0.2, 240, 0.12); click(0.34, 1800, 0.1, 0.03);
       for (let i = 0; i < 5; i++) this.tink(t + 0.34 * d + 0.18 + i * 0.07 + r() * 0.04, 4200 + r() * 1400, 0.01 * (1 - i * 0.12), 0.03);

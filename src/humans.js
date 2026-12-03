@@ -254,13 +254,22 @@ function compose(p, w, phase, time, s) {
     to(p, B.LeftUpperArm, lerp(-1.55, -1.1, long) + pitch, lerp(-0.38, -0.76, long), 0, k);
     to(p, B.LeftForearm, lerp(0, -0.35, long), 0, 0, k);
     p[B.Head][0] += (s.pitch || 0) * 0.6 * k;
+    // a rifle with a stock: the cheek goes down onto it, the head bowed and leant over to the right to bring the eye behind the sights
+    const cheek = k * w.stock * long;
+    if (cheek > 0.001) { p[B.Neck][0] += 0.24 * cheek; p[B.Head][0] += 0.16 * cheek; p[B.Head][2] += 0.14 * cheek; }
   }
   if (w.reload > 0.001) { // the gun comes in to the chest, muzzle up, while the left hand (placed by weaponrig.js) does the work
-    const k = w.reload;
-    to(p, B.RightUpperArm, -0.62 + (s.pitch || 0) * 0.3, 0.2, -0.04, k); to(p, B.RightForearm, -1.2, 0, 0, k); to(p, B.RightHand, -0.35, 0, 0, k);
+    const k = w.reload, ks = k * w.stock * w.long, kc = k - ks;
+    if (kc > 0.001) { to(p, B.RightUpperArm, -0.62 + (s.pitch || 0) * 0.3, 0.2, -0.04, kc); to(p, B.RightForearm, -1.2, 0, 0, kc); to(p, B.RightHand, -0.35, 0, 0, kc); }
+    // a rifle with a stock stays in the shoulder (weaponrig.js), the muzzle low and to the front: the hand only sets which way it points
+    if (ks > 0.001) { to(p, B.RightUpperArm, -0.36 + (s.pitch || 0) * 0.3, 0.06, -0.08, ks); to(p, B.RightForearm, -0.86, 0, 0, ks); to(p, B.RightHand, 0.04, 0, 0, ks); }
     to(p, B.LeftUpperArm, -0.65, -0.75, 0, k); to(p, B.LeftForearm, -1.2, 0, 0, k);
     p[B.Head][0] += 0.28 * k; p[B.Spine][0] += 0.05 * k;
   }
+  // a rifle with a true-length stock (the AK) is held bladed: the chest turns to the right so that the left shoulder comes forward and the left
+  // hand reaches the handguard; the neck turns the head back to the front (weaponrig.js puts the butt into the shoulder and keeps the gun's aim)
+  const blade = STOCK_TWIST * w.stock * w.long * w.hold;
+  if (blade < -0.001) { p[B.Spine][1] += blade * 0.45; p[B.Chest][1] += blade * 0.55; p[B.Neck][1] -= blade * 0.55; p[B.Head][1] -= blade * 0.45; }
   // fists up: the guard, and the punches and kicks of a fight (melee.js)
   if (w.fight > 0.001) hips += fightPose(p, w.fight, s.cur, s.from, s.mix ?? 1, move);
   if (s.recoil > 0) { p[B.RightUpperArm][0] -= 0.2 * s.recoil; p[B.LeftUpperArm][0] -= 0.14 * s.recoil; p[B.Chest][0] -= 0.06 * s.recoil; }
@@ -280,7 +289,9 @@ function skeleton() {
   RIG.forEach(([, parent], i) => { if (parent >= 0) bones[parent].add(bones[i]); });
   return bones;
 }
-const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0 });
+const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0 });
+/** How far (radians, to the right) the chest turns to hold a rifle that has a true-length stock (s.stock). */
+export const STOCK_TWIST = -0.6;
 
 /** A person to place in the scene: move `group`, then call update() with what they are doing. */
 export function createHuman(look = 'calvin', level = 1) {
@@ -301,7 +312,8 @@ export function createHuman(look = 'calvin', level = 1) {
     setLevel(n) { if (n !== this.level) { this.level = n; mesh.geometry = body(look, n); } },
     /**
      * s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, fight (guard up), cur / from / mix
-     * (the move that is going, see melee.js), reload, recoil 0-1, down, look (a world point to turn the head to), lookW, ik (false: no foot IK) }
+     * (the move that is going, see melee.js), reload, recoil 0-1, down, look (a world point to turn the head to), lookW, ik (false: no foot IK),
+     * stock (the long gun has a true-length stock: hold it bladed, see STOCK_TWIST) }
      * Place `group` first: the leaning, the footing and the sway (anim.js) follow how it moves.
      */
     update(dt, s = {}) {
@@ -309,7 +321,7 @@ export function createHuman(look = 'calvin', level = 1) {
       const ease = (key, target, rate) => { w[key] += (target - w[key]) * (1 - Math.exp(-rate * dt)); };
       ease('move', clamp01(v / 1.1), 10); ease('run', clamp01((v - 2.9) / 2.2), 8);
       ease('crouch', s.crouch || 0, 16); ease('air', s.air ? 1 : 0, 16);
-      ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18);
+      ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18); ease('stock', s.stock && s.hold === 'long' ? 1 : 0, 12);
       ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7); ease('fight', s.fight ? 1 : 0, s.fight ? 14 : 6);
       // longer strides when running, so the feet keep pace with the ground
       this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);

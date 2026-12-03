@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, consolidate, cartridge, casing, gunEnvironment } from './gunmodels.js';
 import { gunMaterials } from './guntex.js';
-import { reachHand } from './humans.js';
+import { reachHand, STOCK_TWIST } from './humans.js';
 import { ASSETS } from './people.js';
 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -18,34 +18,68 @@ const pulse = (x, a, b, c) => ss(a, b, x) - ss(b, c, x);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const POLE = V(1, -0.7, -0.35);          // the left elbow points out, down and back
 const WRIST = 0.062;                     // how far the wrist stays short of the palm's target
+const POCKET = [0.04, -0.04, 0.09];      // the pocket of the right shoulder from the shoulder joint, along the chest (x left, y up, z forward; m)
+const POCKET_AIM = [0.035, 0.05, 0.07];  // aimed, the butt goes up to the top of the shoulder so that the sights come up to the eye
+const R_POLE = V(-1, -0.9, -0.15);       // the right elbow, a gun in the shoulder: out and down
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();
 const FLOOR = 0.03;
 
 // Where the gun sits in the hand. People modelled in Blender have their fingers closed round the grip (handgrip.js), so the grip goes through the
 // fist: the front strap of each grip (x in the gun's frame, cm) is where the fingers wrap, which fixes how far down the hand the gun goes.
 // The built people (anatomy.js) keep the old open-hand placement.
-const FRONT = { pistol: 5.05, revolver: 2.05, smg: 19.37, shotgun: 0.0, rifle: 21.02, sniper: -1.05 };
+const FRONT = { pistol: 5.05, revolver: 2.05, smg: 19.37, shotgun: 0.0, rifle: 21.02, sniper: -1.05 }; // (a model can give its own: userData.front)
 /** The palm group's position in the hand bone: where the gun's grip point is held. `closed`: a hand with the fingers closed (a Blender person). */
-const palmAt = (id, grip, closed) => (closed ? [0.018, -0.09 + 0.01 * (FRONT[id] - grip[0]), -0.014] : [0, -0.06, 0.03]);
+const palmAt = (id, grip, closed, front = FRONT[id]) => (closed ? [0.018, -0.09 + 0.01 * (front - grip[0]), -0.014] : [0, -0.06, 0.03]);
 /** Is this person one of the Blender models (the ones whose hands close)? */
 export const closedHands = (human) => !!ASSETS[human.look];
 
 // What each gun does. kick: muzzle rise (radians) and push back (metres); eject: seconds after the shot that the case leaves (null: it stays in the gun).
+// spring: the kick is a spring and damper instead of a fixed curve (shots in a burst stack into a climb that the spring holds, the gun shivers
+// and settles): w is its stiffness (rad/s), z the damping ratio; jitter throws the muzzle a little sideways at random.
 const SPEC = {
   pistol:   { long: false, kick: [0.14, 0.032], eject: 0.02, brass: 'pistol', flash: 9, pouch: [-6, -40, -26] },
   revolver: { long: false, kick: [0.22, 0.04], eject: null, brass: 'revolver', flash: 13, pouch: [-6, -40, -26] },
   smg:      { long: true, kick: [0.05, 0.018], eject: 0.02, brass: 'pistol', flash: 12, pouch: [-8, -42, -26] },
   shotgun:  { long: true, kick: [0.26, 0.07], eject: 0.36, brass: 'shotgun', flash: 20, pouch: [-8, -42, -26] },
-  rifle:    { long: true, kick: [0.075, 0.03], eject: 0.02, brass: 'rifle', flash: 15, pouch: [-8, -42, -26] },
+  rifle:    { long: true, kick: [0.07, 0.028], eject: 0.018, brass: 'rifle', flash: 15, pouch: [-8, -42, -26], spring: { w: 30, z: 0.68, wb: 42, zb: 0.8, jitter: 0.3 } },
   sniper:   { long: true, kick: [0.2, 0.055], eject: 0.55, brass: 'sniper', flash: 18, pouch: [-8, -42, -26] },
 };
+
+// ------------------------------------------------------------------------------------------------------------- smooth motion
+/** Hermite blend of a, b (numbers) with slopes ma, mb over a span: no corners where legs meet. */
+const herm = (a, b, ma, mb, s, span) => { const s2 = s * s, s3 = s2 * s; return (2 * s3 - 3 * s2 + 1) * a + (s3 - 2 * s2 + s) * span * ma + (-2 * s3 + 3 * s2) * b + (s3 - s2) * span * mb; };
+const easeIn = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * x; };
+const easeOut = (x) => { x = Math.min(1, Math.max(0, x)); return 1 - (1 - x) ** 3; };
+const easeInOut = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * x * (x * (x * 6 - 15) + 10); }; // smootherstep: also no jerk at the ends
+/** A quick knock that dies away smoothly: 0 before `at`, up to 1 over `rise`, back to 0 over `fall`. */
+const knock = (u, at, rise, fall) => (u < at ? 0 : u < at + rise ? easeOut((u - at) / rise) : 1 - easeInOut((u - at - rise) / fall));
+/** The blow (rad/s) that makes a spring of stiffness w (rad/s) and damping ratio z (< 1) swing out to exactly 1 at its peak. */
+function peakImpulse(w, z) { const wd = w * Math.sqrt(1 - z * z), tp = Math.atan2(wd, z * w) / wd; return wd / (Math.exp(-z * w * tp) * Math.sin(wd * tp)); }
+/**
+ * Numbers keyed over u, [[u, v0, v1, ...], ...], passed through smoothly (Catmull-Rom slopes, flat at the first and last key and where a value holds).
+ * Writes the values into `out` (an array) and returns it.
+ */
+function keyed(keys, u, out) {
+  const n = keys.length, w = keys[0].length - 1;
+  if (u <= keys[0][0]) { for (let k = 0; k < w; k++) out[k] = keys[0][k + 1]; return out; }
+  if (u >= keys[n - 1][0]) { for (let k = 0; k < w; k++) out[k] = keys[n - 1][k + 1]; return out; }
+  let i = 0; while (u > keys[i + 1][0]) i++;
+  const a = keys[i], b = keys[i + 1], p = keys[i - 1], q = keys[i + 2], span = b[0] - a[0], s = (u - a[0]) / span;
+  for (let k = 1; k <= w; k++) {
+    const slope = (x, y, z) => (!x || !z || x[k] === y[k] || y[k] === z[k] || (y[k] - x[k]) * (z[k] - y[k]) < 0 ? 0 : (z[k] - x[k]) / (z[0] - x[0]));
+    out[k - 1] = herm(a[k], b[k], slope(p, a, b), slope(a, b, q), s, span);
+  }
+  return out;
+}
 
 // ------------------------------------------------------------------------------------------------------------- things that fall
 /** Spent cases, dropped magazines and shells: thrown, tumbling, bouncing and then lying on the ground until they are cleared. */
 class Props {
   constructor(scene) { this.scene = scene; this.list = []; }
-  add(obj, v, w, { life = 6, bounce = 0.32, lie = 0, rad = 0.01 } = {}) {
+  /** lie: the turn (about its length) it comes to rest at; flat: it comes to rest on its broad side instead (a magazine), rad then being half its thickness. */
+  add(obj, v, w, { life = 6, bounce = 0.32, lie = 0, rad = 0.01, flat = false } = {}) {
     this.scene.add(obj);
-    this.list.push({ obj, v, w, life, bounce, lie, rad, rest: false });
+    this.list.push({ obj, v, w, life, bounce, lie, rad, flat, rest: false });
     if (this.list.length > 48) this.remove(this.list[0]);
   }
   remove(p) { this.scene.remove(p.obj); this.list.splice(this.list.indexOf(p), 1); }
@@ -61,7 +95,9 @@ class Props {
       if (p.obj.position.y < FLOOR + p.rad) {
         p.obj.position.y = FLOOR + p.rad;
         if (Math.abs(p.v.y) < 0.9) { // it stops: lie flat
-          p.rest = true; p.obj.rotation.set(0, p.obj.rotation.y, p.lie); p.obj.position.y = FLOOR + (p.lie ? p.rad : 0.004);
+          p.rest = true;
+          if (p.flat) { p.obj.rotation.set((Math.random() < 0.5 ? 1 : -1) * Math.PI / 2, p.obj.rotation.y, 0, 'YXZ'); p.obj.position.y = FLOOR + p.rad; }
+          else { p.obj.rotation.set(0, p.obj.rotation.y, p.lie); p.obj.position.y = FLOOR + (p.lie ? p.rad : 0.004); }
         } else { p.v.y *= -p.bounce; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.6); p.hit = true; }
       }
     }
@@ -104,17 +140,18 @@ class GunRig {
     this.parts = model.userData.parts; this.anchors = model.userData.anchors;
     const [gx, gy] = model.userData.grip;
     // hand -> palm (gun frame: barrel +z, up +y, left +x) -> kick (turns about the grip) -> holder (model cm to metres, muzzle +x to +z) -> model
-    this.palm = new THREE.Group(); this.palm.rotation.x = Math.PI / 2; this.palm.position.set(...palmAt(id, model.userData.grip, closed)); this.palm.visible = false; hand.add(this.palm);
+    this.palm = new THREE.Group(); this.palm.rotation.x = Math.PI / 2; this.palm.position.set(...palmAt(id, model.userData.grip, closed, model.userData.front)); this.palm.visible = false; hand.add(this.palm);
     this.kick = new THREE.Group(); this.palm.add(this.kick);
     this.holder = new THREE.Group(); this.holder.rotation.y = -Math.PI / 2; this.holder.scale.setScalar(0.01); this.holder.position.set(0, -gy * 0.01, -gx * 0.01);
     this.kick.add(this.holder); this.holder.add(model);
     model.updateMatrixWorld(true); this.syncInverse();
     this.rest = {}; for (const k in this.anchors) this.rest[k] = this.local(this.anchors[k], V());
     this.axis = V(...(model.userData.magAxis || [0, 1, 0])).normalize();
-    this.pouch = V(...this.spec.pouch);
+    this.pouch = V(...(model.userData.pouch || this.spec.pouch)); // the magazine pouch on the belt (gun cm; a model can give its own)
     this.flash = makeFlash(fx.flashT, this.spec.flash); this.anchors.muzzle.add(this.flash);
     this.sinceShot = 9; this.drawT = 9; this.flashT = 0; this.ejected = true; this.reloading = false; this.ev = new Set(); this.spin = 0; this.spinTo = 0;
     this.cantPitch = this.cantRoll = this.dip = 0; this.handM = V(); this.live = {};
+    this.rk = { a: 0, va: 0, y: 0, vy: 0, r: 0, vr: 0, b: 0, vb: 0 }; // the spring kick (spec.spring): rise, yaw, roll (radians) and push back (metres)
     if (id === 'revolver') { // six rounds in the cylinder, visible from behind
       const { x, y } = model.userData.cylinder, inner = this.parts.spin.children[0]; this.rounds = [];
       for (let i = 0; i < 6; i++) {
@@ -155,6 +192,51 @@ class GunRig {
     }
     return this.at(keys[keys.length - 1][1], out);
   }
+  /**
+   * Like track(), but the hand flows through the keys instead of stopping at each: it slows to rest only where a key repeats (it holds something,
+   * following it if it moves) and at the two ends. The speed at each key is that of the parabola through it and its neighbours.
+   */
+  path(keys, u, out) {
+    const n = keys.length;
+    if (u <= keys[0][0]) return this.at(keys[0][1], out);
+    if (u >= keys[n - 1][0]) return this.at(keys[n - 1][1], out);
+    let i = 0; while (u > keys[i + 1][0]) i++;
+    const P = (j) => this.at(keys[j][1], V()), t = (j) => keys[j][0], same = (j, k) => keys[j][1] === keys[k][1];
+    const slope = (j) => {
+      if (j <= 0 || j >= n - 1 || same(j - 1, j) || same(j, j + 1)) return V();
+      const h0 = t(j) - t(j - 1), h1 = t(j + 1) - t(j); if (h0 < 1e-6 || h1 < 1e-6) return V();
+      const p = P(j - 1), c = P(j), q = P(j + 1);
+      return c.clone().sub(p).multiplyScalar(h1 / (h0 * (h0 + h1))).add(q.sub(c).multiplyScalar(h0 / (h1 * (h0 + h1))));
+    };
+    const a = P(i), b = P(i + 1), span = t(i + 1) - t(i), s = span > 1e-6 ? (u - t(i)) / span : 1, ma = slope(i), mb = slope(i + 1);
+    return out.set(herm(a.x, b.x, ma.x, mb.x, s, span), herm(a.y, b.y, ma.y, mb.y, s, span), herm(a.z, b.z, ma.z, mb.z, s, span));
+  }
+  /**
+   * A gun with a true-length stock (the AK: userData.butt) goes into the shoulder: the right arm is bent by IK so that the butt sits in the pocket
+   * of the right shoulder, and the hand keeps its turn in the world, so the gun keeps the direction the animation gave it (carried at the low
+   * ready, aimed, brought in for a reload). A reload's cant turns the hand too (about the grip), so the butt stays in the shoulder while the gun
+   * tilts; the kick and the draw ride on top. weight 0 leaves the arm as animated.
+   */
+  shoulder(human, weight, st) {
+    this.shouldered = false;
+    const butt = this.model.userData.butt; if (!butt || weight < 0.002) return;
+    this.shouldered = true;
+    this.kick.rotation.set(0, 0, 0); this.kick.position.set(0, 0, 0); this.palm.updateMatrixWorld(true);
+    const A = ANIM[this.id]; CANT[0] = CANT[1] = 0;
+    if (st.reloadU >= 0 && A.cant) A.cant(this, st.reloadU, st, CANT);
+    toShoulder(human, this.model.localToWorld(V(butt[0], butt[1], 0)), weight, this.palm.quaternion, CANT);
+  }
+  /** The spring kick: integrate it over dt (in small steps, so it is the same at any frame rate). */
+  spring(dt) {
+    const S = this.spec.spring, k = this.rk, n = Math.min(40, Math.max(1, Math.ceil(dt * 240))), h = dt / n;
+    const w2 = S.w * S.w, c = 2 * S.z * S.w, wb2 = S.wb * S.wb, cb = 2 * S.zb * S.wb;
+    for (let i = 0; i < n; i++) {
+      k.va -= (w2 * k.a + c * k.va) * h; k.a += k.va * h;
+      k.vy -= (w2 * k.y + c * k.vy) * h; k.y += k.vy * h;
+      k.vr -= (w2 * k.r + c * k.vr) * h; k.r += k.vr * h;
+      k.vb -= (wb2 * k.b + cb * k.vb) * h; k.b += k.vb * h;
+    }
+  }
   startReload() { this.ev.clear(); for (const k in this.parts) this.parts[k].visible = true; }
   endReload() {
     this.ev.clear(); for (const k in this.parts) this.parts[k].visible = true;
@@ -165,8 +247,14 @@ class GunRig {
   fired(st) {
     this.sinceShot = 0; this.flashT = 0.05; this.ejected = this.spec.eject === null; if (this.id === 'revolver') this.spinTo += Math.PI / 3;
     this.last = st.clip <= 0;
+    const S = this.spec.spring;
+    if (S) { // a blow to the spring, sized so that one shot peaks at spec.kick; each round a little different, and a little to the side
+      const k = this.rk, [ja, jb] = this.kickJ ??= [peakImpulse(S.w, S.z), peakImpulse(S.wb, S.zb)], J = this.spec.kick[0] * ja;
+      k.va += J * (0.88 + Math.random() * 0.24); k.vb += this.spec.kick[1] * jb;
+      k.vy += J * S.jitter * (Math.random() - 0.5); k.vr += J * S.jitter * 1.4 * (Math.random() - 0.5);
+    }
   }
-  draw() { this.drawT = 0; this.sinceShot = 9; this.flashT = 0; this.ejected = true; }
+  draw() { this.drawT = 0; this.sinceShot = 9; this.flashT = 0; this.ejected = true; Object.keys(this.rk).forEach((key) => { this.rk[key] = 0; }); }
 
   /** One frame: pose the parts, kick the gun, and put the left hand where it belongs. */
   step(dt, st, human) {
@@ -186,8 +274,15 @@ class GunRig {
     this.cantPitch = this.cantRoll = this.dip = 0;
     this.palm.updateMatrixWorld(true);
     if (reloading) A.reload(this, st.reloadU, st);
-    this.kick.rotation.set(spec.kick[0] * -r + 0.85 * d + this.cantPitch + this.dip, 0, this.cantRoll);
-    this.kick.position.set(0, -0.06 * d, -spec.kick[1] * r);
+    if (reloading && A.cant && !this.shouldered && A.cant(this, st.reloadU, st, CANT)) { this.cantPitch = CANT[0]; this.cantRoll = CANT[1]; } // (shouldered: in the hand)
+    if (spec.spring) {
+      this.spring(dt); const k = this.rk;
+      this.kick.rotation.set(-k.a + 0.85 * d + this.cantPitch + this.dip, k.y, this.cantRoll + k.r);
+      this.kick.position.set(0, -0.06 * d, -k.b);
+    } else {
+      this.kick.rotation.set(spec.kick[0] * -r + 0.85 * d + this.cantPitch + this.dip, 0, this.cantRoll);
+      this.kick.position.set(0, -0.06 * d, -spec.kick[1] * r);
+    }
     this.flashT -= dt;
     this.flash.visible = this.flashT > 0;
     if (this.flash.visible) { this.flash.rotation.x = Math.random() * 6.28; this.flash.scale.setScalar(0.8 + Math.random() * 0.5); }
@@ -241,6 +336,71 @@ function magReload(r, u, st, c) {
 
 const rackOf = (name, part, D, lock = 0, always = false) => ({ name, part, D, lock, always });
 
+// The AK-47's reload (u is 0..1 over the reload). Moments: the hand is on the magazine, the old one falls, the new one is taken from the belt, its
+// lug goes into the well, it clicks home; then (empty) the charging handle is pulled, held and let go.
+const AKR = { grip: 0.12, press: 0.17, drop: 0.29, pouch: 0.43, grab: 0.47, hook: 0.62, lug: 0.66, seat: 0.76, leave: 0.8, pull: [0.88, 0.915], release: 0.94 };
+const AK_ROCK = 0.36;                    // radians the magazine tips forward on its front lug to come off and to go on
+// [u, pitch (muzzle up < 0), roll]: canted to the left hand for the magazine; for the charging handle rolled over so its right side comes up
+const AK_CANT = {
+  empty: [[0, 0, 0], [0.12, -0.2, -0.3], [0.3, -0.26, -0.36], [0.47, -0.17, -0.27], [0.62, -0.24, -0.34], [0.77, -0.22, -0.33], [0.86, -0.12, -0.62], [0.94, -0.1, -0.58], [1, 0, 0]],
+  tac: [[0, 0, 0], [0.12, -0.2, -0.3], [0.3, -0.26, -0.36], [0.47, -0.17, -0.27], [0.62, -0.24, -0.34], [0.77, -0.22, -0.33], [1, 0, 0]],
+};
+// where the left hand passes on its way (gun space, cm): out from the handguard to the magazine; down to the belt; up from the belt with the new
+// magazine; over the top of the receiver to the charging handle; and back round under the handguard
+const AKP = { out: [28, -6, -8], down: [4, -27, -19], up: [2, -24, -14], over: [21, 8, 1.5], round: [29, 2, -7], back: [27, -5, -7] };
+const CANT = [0, 0];
+/**
+ * The AK-47's magazine change, done the way soldiers are taught it (and timed after the reload that came with the model): the left hand leaves the
+ * handguard for the magazine, the thumb presses the paddle behind it, the magazine is rocked forward off its front lug, drawn out and let fall; a
+ * fresh one comes from the belt already tipped forward, its lug is hooked into the front of the well and it is rocked back until the catch clicks.
+ * An empty gun is then cocked: the hand goes over the top to the charging handle, pulls it right back and lets it fly home. With rounds left that
+ * is not needed and the hand goes straight back to the handguard. The hand flows along splines and only slows where it takes hold of something.
+ */
+function akReload(r, u, st) {
+  const part = r.parts.mag, pivot = part.userData.rest, axis = r.axis, empty = st.reloadEmpty, D = r.model.userData.carrier || 6;
+  // (the gun's cant is ANIM.rifle.cant, put into the hand by GunRig.shoulder)
+  // small knocks of the gun: the paddle pressed, the magazine slapped home, the carrier slamming forward
+  r.dip = -0.015 * knock(u, AKR.press, 0.01, 0.05) + 0.045 * knock(u, AKR.seat, 0.012, 0.08) + (empty ? 0.03 * knock(u, AKR.release + 0.012, 0.008, 0.06) : 0);
+  // where the magazine's grab point is when it is tipped by `rock` about its lug and moved `off` cm along the well (gun space)
+  const grabAt = (rock, off, out) => out.copy(r.rest.magGrab).sub(pivot).applyAxisAngle(Z_AXIS, rock).add(pivot).addScaledVector(axis, off);
+  let rock = 0, off = 0, carry = null;
+  if (u < AKR.drop) { // the old magazine: tipped forward off its lug, then drawn down out of the well
+    rock = AK_ROCK * easeInOut((u - AKR.press) / 0.08); off = -5 * easeIn((u - 0.21) / 0.08);
+  }
+  r.once('drop', u >= AKR.drop, () => { r.palm.updateMatrixWorld(true); r.fx.drop(part, r); part.visible = false; });
+  if (u >= AKR.grab) {
+    part.visible = true;
+    if (u < AKR.hook) { // in the hand, tipped, from the belt up to just under the well
+      rock = AK_ROCK;
+      const hookGrab = grabAt(AK_ROCK, -2.5, V());
+      carry = r.path([[AKR.grab, 'P'], [0.55, AKP.up], [AKR.hook, hookGrab]], u, V());
+      off = null; // (placed from the hand, below)
+      part.position.copy(carry).sub(grabAt(AK_ROCK, 0, V())).add(pivot);
+    } else { // the lug goes up into the well, then the magazine is rocked back until it clicks (it speeds up into the click)
+      off = -2.5 * (1 - easeInOut((u - AKR.hook) / (AKR.lug - AKR.hook)));
+      rock = AK_ROCK * (1 - easeIn((u - AKR.lug) / (AKR.seat - AKR.lug)));
+    }
+  }
+  if (off !== null) part.position.copy(pivot).addScaledVector(axis, off);
+  part.rotation.z = rock;
+  // the charging handle (only when the gun ran dry): eased back by hand, held, then let go and driven home by the spring in a few hundredths
+  if (empty) {
+    const [p0, p1] = AKR.pull, c = u < AKR.release ? easeInOut((u - p0) / (p1 - p0)) : 1 - easeIn((u - AKR.release) / 0.012);
+    r.pos('charge', -D * c);
+  }
+  // the left hand
+  r.live.pending = () => {
+    const H = r.handM;
+    if (u < AKR.grab) return r.path([[0, 'support'], [0.025, 'support'], [0.075, AKP.out], [AKR.grip, 'magGrab'], [AKR.drop, 'magGrab'], [0.37, AKP.down], [AKR.pouch, 'P'], [AKR.grab, 'P']], u, H);
+    if (carry) return H.copy(carry);
+    if (u < AKR.leave) return r.at('magGrab', H);
+    if (!empty) return r.path([[AKR.leave, 'magGrab'], [0.87, AKP.back], [0.95, 'support'], [1, 'support']], u, H);
+    const back = r.rest.chargeGrab.clone(); back.x -= D; // where the handle is when it is right back
+    return r.path([[AKR.leave, 'magGrab'], [0.845, AKP.over], [0.875, 'chargeGrab'], [AKR.pull[1] + 0.003, 'chargeGrab'], [AKR.release, back], [0.955, back], [0.98, AKP.round], [1, 'support']], u, H);
+  };
+}
+const Z_AXIS = V(0, 0, 1);
+
 const ANIM = {
   pistol: {
     fire(r, t, lock) {
@@ -264,13 +424,19 @@ const ANIM = {
   },
   rifle: {
     fire(r, t) {
-      const k = t < 0.025 ? t / 0.025 : t < 0.1 ? 1 - ss(0.025, 0.1, t) : 0;
-      r.pos('charge', -4.5 * k); r.rot('trigger', 0, 0, -0.3 * (t < 0.1 ? 1 : 0));
+      // the bolt carrier: thrown back by the gas in 16 ms, a moment against the back of the receiver, then driven home by its spring, gathering
+      // speed as it goes (the whole cycle fits inside the 0.1 s between rounds at 600 a minute); the trigger stays back through a burst
+      const back = t < 0.016 ? easeOut(t / 0.016) : t < 0.028 ? 1 : 1 - easeIn((t - 0.028) / 0.058);
+      r.pos('charge', -(r.model.userData.carrier || 6) * back);
+      r.rot('trigger', 0, 0, -0.3 * (1 - easeInOut((t - 0.13) / 0.08)));
     },
+    // the scanned AK (with its stock) has its own magazine change; the built one, if the scan could not be loaded, the plain one
     reload(r, u, st) {
+      if (r.model.userData.butt) return akReload(r, u, st);
       const rk = rackOf('chargeGrab', 'charge', 6, 0, true); Object.assign(rk, { hand: 0.86, pull: [0.88, 0.94], release: 0.94, back: 1 });
       magReload(r, u, st, { pitch: -0.3, roll: -0.3, grip: [0.05, 0.16], out: [0.16, 0.3], rock: 0.62, pull: 2, drop: 0.3, pouchT: 0.46, grab: 0.47, carry: [0.47, 0.64], seat: [0.64, 0.78], slap: [0.78, 0.84], lift: 8, rack: rk });
     },
+    cant(r, u, st, out) { if (!r.model.userData.butt) return false; keyed(st.reloadEmpty ? AK_CANT.empty : AK_CANT.tac, u, out); return true; },
   },
   revolver: {
     fire(r, t, lock, st) {
@@ -354,15 +520,52 @@ const STATIC = {};
 export function staticGun(id, closed = false) {
   const M = gunMats();
   if (!STATIC[id]) {
-    const model = consolidate(MODELS[id](M), mergeGeometries), grip = model.userData.grip;
+    const built = MODELS[id](M), { grip, butt, front } = built.userData, s = built.userData.anchors?.support;
+    built.updateMatrixWorld(true); const support = butt && s ? s.getWorldPosition(V()).toArray() : null; // (where the left hand goes, in gun cm)
+    const model = consolidate(built, mergeGeometries);
     model.userData = {}; // (the parts and anchors are not needed, and cloning would copy them)
-    STATIC[id] = { model, grip };
+    STATIC[id] = { model, grip, butt, support, front };
   }
-  const { model, grip } = STATIC[id], palm = new THREE.Group(), holder = new THREE.Group();
-  palm.rotation.x = Math.PI / 2; palm.position.set(...palmAt(id, grip, closed));
+  const { model, grip, butt, support, front } = STATIC[id], palm = new THREE.Group(), holder = new THREE.Group();
+  palm.rotation.x = Math.PI / 2; palm.position.set(...palmAt(id, grip, closed, front));
   holder.rotation.y = -Math.PI / 2; holder.scale.setScalar(0.01); holder.position.set(0, -grip[1] * 0.01, -grip[0] * 0.01);
   holder.add(model.clone(true)); palm.add(holder);
+  if (butt) Object.assign(palm.userData, { butt, support });
   return palm;
+}
+/**
+ * A soldier's rifle (staticGun) into his shoulder, as the player's is (GunRig.shoulder), and his left hand onto the handguard: call after
+ * human.update.
+ */
+export function shoulderGun(human, palm) {
+  const { butt, support } = palm.userData, w = human.w, weight = w.long * w.hold * (1 - w.down);
+  if (!butt || !palm.visible || weight < 0.002) return;
+  human.group.updateMatrixWorld(true);
+  const model = palm.children[0].children[0];
+  toShoulder(human, model.localToWorld(V(butt[0], butt[1], 0)), weight);
+  if (!support) return;
+  const target = model.localToWorld(V(...support)), elbow = V().setFromMatrixPosition(human.bones.LeftForearm.matrixWorld);
+  reachHand(human, 1, target.addScaledVector(elbow.sub(target).normalize(), WRIST), POLE, weight);
+  human.group.updateMatrixWorld(true);
+}
+
+/**
+ * The right arm bent by IK so that the butt of a gun (world point `butt`, where it is now) goes into the pocket of the right shoulder, the hand
+ * keeping its turn in the world less the bladed chest's (humans.js), so the gun points where the arms' pose would have it with the chest square.
+ * `cant` ([pitch, roll], as the kick would turn the gun in the palm, whose turn in the hand is palmQ) is put into the hand too, about the grip.
+ */
+function toShoulder(human, butt, weight, palmQ = null, cant = null) {
+  const B = human.bones, hand = B.RightHand, w = human.w;
+  const off = butt.sub(V().setFromMatrixPosition(hand.matrixWorld)); // hand -> butt
+  const pocket = V(...POCKET).lerp(V(...POCKET_AIM), w.aim).applyQuaternion(B.Chest.getWorldQuaternion(_qa)).add(V().setFromMatrixPosition(B.RightUpperArm.matrixWorld));
+  const blade = STOCK_TWIST * w.stock * w.long * w.hold, up = V(0, 1, 0).applyQuaternion(human.group.getWorldQuaternion(_qa));
+  const now = hand.getWorldQuaternion(new THREE.Quaternion()), turn = now.clone().premultiply(_qb.setFromAxisAngle(up, -blade));
+  // hand' = hand . palm . cant . palm^-1
+  if (cant && (cant[0] || cant[1])) turn.multiply(_qb.copy(palmQ)).multiply(_qc.setFromEuler(_e.set(cant[0], 0, cant[1]))).multiply(_qb.invert());
+  off.applyQuaternion(_qc.copy(turn).multiply(now.invert())); // where the butt is from the hand once the hand has that turn
+  reachHand(human, -1, pocket.sub(off), R_POLE, weight);
+  hand.quaternion.copy(hand.parent.getWorldQuaternion(_qa).invert().multiply(turn));
+  human.group.updateMatrixWorld(true);
 }
 
 // ------------------------------------------------------------------------------------------------------------- the set of guns
@@ -416,7 +619,8 @@ export class WeaponRigs {
   drop(part, r) {
     const o = part.clone(true); part.updateWorldMatrix(true, false);
     part.matrixWorld.decompose(o.position, o.quaternion, o.scale); o.visible = true;
-    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3, lie: Math.PI / 2, rad: r.id === 'smg' ? 0.03 : 0.012 });
+    const lie = r.id === 'rifle' ? { flat: true, rad: 0.012 } : { lie: Math.PI / 2, rad: r.id === 'smg' ? 0.03 : 0.012 }; // (the AK's long curved magazine lands on its side)
+    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3, ...lie });
   }
 
   /**
@@ -428,6 +632,8 @@ export class WeaponRigs {
     for (const id in this.rigs) if (id !== st.id || !st.show) this.rigs[id].palm.visible = false;
     if (!st.show || !this.rigs[st.id]) return;
     this.human.group.updateMatrixWorld(true);
-    this.rigs[st.id].step(dt, st, this.human);
+    const rig = this.rigs[st.id], w = this.human.w;
+    rig.palm.visible = true; rig.shoulder(this.human, w.long * w.hold, st);
+    rig.step(dt, st, this.human);
   }
 }

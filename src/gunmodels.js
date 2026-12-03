@@ -1,14 +1,29 @@
-// 3D models of the seven weapons, built from shapes. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
+// 3D models of the seven weapons. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
 // (renderGunImages), and held in the hands of Calvin and the officers (weaponrig.js animates the moving parts).
 // Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z (the shooter's right).
-// Silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
+// The AK-47 is a scanned-quality model with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
+// from shapes: silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
 // Every gun comes back as a group whose userData holds:
 //   parts    the pieces that move (slide, hammer, trigger, mag, cylinder, bolt, pump ...), each a group with its pivot at the origin of the part
 //   anchors  named points on the gun (the muzzle, where the empty cases come out, where the other hand takes hold ...); they ride along with the part they are on
 //   grip     [x, y] of the middle of the shooting hand's grip, in cm
 import * as THREE from 'three';
-import { gunMaterials, stampPlate } from './guntex.js';
+import { gunMaterials, stampPlate, setGunScan } from './guntex.js';
 import { buildFist } from './fist.js';
+import { loadMesh } from './meshbin.js';
+
+// ---------------------------------------------------------------------------------------------------------------- the AK-47 model
+// assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
+// in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
+// colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
+let AK = null;
+/** Fetch the AK-47 mesh and its textures (once). If anything fails the built AK stands in, so the game still starts. */
+export function loadGunAssets() {
+  const img = (k) => new THREE.ImageLoader().loadAsync(`assets/guns/ak47_${k}.jpg`);
+  return (loadGunAssets.p ??= Promise.all([loadMesh('assets/guns/ak47.bin'), img('diff'), img('nor'), img('arm')])
+    .then(([mesh, diff, nor, arm]) => { AK = mesh.parts; setGunScan('ak47', { diff, nor, arm }); })
+    .catch((e) => console.warn('AK-47 model not loaded, the built one stands in:', e)));
+}
 
 // ---------------------------------------------------------------------------------------------------------------- shape helpers
 const V2 = (p) => new THREE.Vector2(p[0], p[1]);
@@ -220,7 +235,29 @@ function shotgun(M) { // a pump gun
   return R;
 }
 
-function rifle(M) { // an AK
+function rifle(M) { return AK && M.ak47 ? rifleModel(M) : rifleBuilt(M); }
+
+/**
+ * The AK-47 from assets/guns: the body, and three moving parts cut from it (the magazine, which rocks off its front lug; the bolt carrier with the
+ * charging handle, which runs 7.4 cm back; the trigger, on its pin). The anchors and the grip were measured on the mesh.
+ */
+function rifleModel(M) {
+  const R = root(), piece = (i) => mesh(AK[i].clone(), M.ak47); // (a copy: consolidate() and the picture renderer dispose what they are given)
+  const MG = part(R, R, 'mag', [21.2, -1.3, 0]), CH = part(R, R, 'charge'), TR = part(R, R, 'trigger', [8.8, -2.75, 0]);
+  R.add(piece(0)); MG.add(piece(1)); CH.add(piece(2)); TR.add(piece(3));
+  anchor(R, R, 'muzzle', 64.2, 0); anchor(R, R, 'eject', 17.5, 1.1, 1.9);                        // the slant brake; the ejection port
+  anchor(R, R, 'support', 34.5, -0.5, -1.75);                                                     // the left hand under the lower handguard
+  anchor(R, CH, 'chargeGrab', 22.0, 1.3, 4.1);                                                    // the charging handle's knob (it rides with the carrier)
+  anchor(R, R, 'magwell', 17.8, -2.3, 0); anchor(R, MG, 'magGrab', 19.0, -7.5, -1.35);            // the well; the left side of the magazine
+  R.userData.grip = [3.1, -7.3]; R.userData.magAxis = [-0.08, 1, 0];                              // the middle of the pistol grip; the magazine's way in
+  R.userData.front = 5.18;                                                                        // the front strap of the grip, where the fingers wrap (weaponrig.js)
+  R.userData.carrier = 7.4;                                                                       // how far the bolt carrier runs back
+  R.userData.butt = [-22.4, -2.6];                                                                // the part of the butt plate that goes into the shoulder
+  R.userData.pouch = [-23, -43, -26];                                                             // the magazine pouch on the belt, held at the low ready
+  return R;
+}
+
+function rifleBuilt(M) { // the AK built from shapes (only if the model above could not be loaded)
   const R = root(), add = (...m) => R.add(...m);
   const MG = part(R, R, 'mag', [27.4, -1.8, 0]), CH = part(R, R, 'charge'), TR = part(R, R, 'trigger', [21.2, -1.8, 0]), SE = part(R, R, 'selector', [14, 0.5, 0]);
   add(box(0, -1.8, 27.5, 4.2, 3.4, M.parkerized, { r: 0.5 }));                                                                                 // receiver
@@ -388,12 +425,18 @@ export const GUN_VIEWS = {
   side: { az: 0.1, el: 0.07 },   // nearly flat on: for the small slots
 };
 
-/** Draw every gun and return { id: { hero: dataURL, side: dataURL } }. Returns {} when there is no WebGL. */
-export function renderGunImages(W = 720, H = 288) {
+/**
+ * Draw every gun and return { id: { hero: dataURL, side: dataURL } } (W × H PNGs). Returns {} when there is no WebGL. Each picture is drawn at
+ * SS times the size (with multisampling on top) and filtered down, so the edges and the small parts come out clean, also on high-DPI screens.
+ */
+export function renderGunImages(W = 720, H = 288, SS = 2) {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { return {}; }
+  const small = document.createElement('canvas'); small.width = W; small.height = H;
+  const g = small.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  const picture = () => { g.clearRect(0, 0, W, H); g.drawImage(renderer.domElement, 0, 0, W, H); return small.toDataURL('image/png'); };
   try {
-    renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(1); renderer.setSize(W * SS, H * SS, false); renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.outputColorSpace = THREE.SRGBColorSpace;
     const scene = new THREE.Scene(), env = studio(renderer), M = gunMaterials();
     scene.environment = env;
@@ -406,13 +449,13 @@ export function renderGunImages(W = 720, H = 288) {
       const model = build(M); scene.add(model); out[id] = {};
       for (const [view, { az, el }] of Object.entries(GUN_VIEWS)) {
         const cam = frame(model, W, H, az, el, 0.06);
-        renderer.render(scene, cam); out[id][view] = renderer.domElement.toDataURL('image/png');
+        renderer.render(scene, cam); out[id][view] = picture();
       }
       scene.remove(model);
       model.traverse((o) => { o.geometry?.dispose(); if (o.material && !Object.values(M).includes(o.material)) { o.material.map?.dispose(); o.material.dispose(); } }); // the lettering plates own theirs
     }
     const seen = new Set();
-    for (const m of Object.values(M)) { if (seen.has(m)) continue; seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap']) m[k]?.dispose(); m.dispose(); }
+    for (const m of Object.values(M)) { if (seen.has(m)) continue; seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) m[k]?.dispose(); m.dispose(); }
     env.dispose();
     return out;
   } catch (e) { console.warn('gun pictures failed:', e); return {}; }
