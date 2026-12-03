@@ -220,8 +220,8 @@ function garment(thick) {
   };
   return g;
 }
-// surf.w: 0 plain, 1 skin, 2 shirt (placket, buttons, collar drawn by the shader), 3 trousers (fly, pockets)
-const surfOf = (T, rough = 0.82, bump = 0.5, flag = 0) => [T.rough ?? rough, T.bump ?? bump, 0, T.detail === false ? 0 : flag];
+// surf.w: 0 plain, 1 skin, 2 shirt (placket, buttons, collar drawn by the shader), 3 trousers (fly, pockets), 4 skirt (sways: anim.js)
+const surfOf = (T, rough = 0.82, bump = 0.5, flag = 0) => [T.rough ?? rough, T.bump ?? bump, 0, T.detail === false && flag !== 4 ? 0 : flag];
 const patOf = (T, scale) => (T.pattern ? [PAT[T.pattern] ?? 0, ...(T.pat || [scale, 0.5, 1])] : [PAT.cotton, 0, 0, 0]);
 
 function topParts(P, L, T) {
@@ -260,7 +260,7 @@ function skirtPart(P, L, T) {
     [0.9, 0, 0, 0.198 * hp, 0.135 * hp], [0.96, 0, -0.004, 0.17 * hp, 0.116], [1.02, 0, 0, 0.143 * P.waist, 0.1],
   ], 0.04));
   g.above(T.rise ?? 1.0).below(hem);
-  return [g.part('skirt', 2, [-0.5, hem - 0.12, -0.32, 0.5, 1.08, 0.32], plainShade(T.color, T.color2, surfOf(T, 0.85), patOf(T, 0.03)), { legPull: T.legPull ?? 0.55, arms: false })];
+  return [g.part('skirt', 2, [-0.5, hem - 0.12, -0.32, 0.5, 1.08, 0.32], plainShade(T.color, T.color2, surfOf(T, 0.85, 0.5, 4), patOf(T, 0.03)), { legPull: T.legPull ?? 0.55, arms: false })];
 }
 
 function jacketPart(P, L, T) {
