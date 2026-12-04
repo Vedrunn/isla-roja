@@ -24,6 +24,7 @@ const deg = (v) => `${Math.round(v)}°`;
 export const TABS = [
   { id: 'display', label: 'DISPLAY' },
   { id: 'graphics', label: 'GRAPHICS' },
+  { id: 'performance', label: 'PERFORMANCE' },
   { id: 'audio', label: 'AUDIO' },
   { id: 'controls', label: 'CONTROLS' },
   { id: 'bindings', label: 'KEY BINDINGS' },
@@ -68,7 +69,15 @@ export const SETTINGS = [
     tip: 'LOW: integrated graphics and older laptops · MEDIUM: entry gaming GPUs · HIGH: mid-range GPUs · ULTRA: high-end GPUs.' },
   { id: 'shadowQ', tab: 'graphics', group: 'QUALITY', label: 'Shadows', type: 'choice', gfx: { low: 'off', medium: 'medium', high: 'high', ultra: 'ultra' },
     options: [['off', 'OFF'], ['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH'], ['ultra', 'ULTRA']],
-    desc: 'Sun and moon shadows. Low is one shadow map round the player; Medium and up are cascades (3–4 maps, sharp near you and reaching far down the street).', tip: 'Ultra: 4 × 3072 px cascades to 320 m. One of the most demanding options.' },
+    desc: 'Sun and moon shadows. Low is one shadow map round the player; Medium and up are cascades (3–4 maps, sharp near you and reaching far down the street).', tip: 'Ultra: 4 × 3072 px cascades to 320 m. One of the most demanding options.', cost: 3 },
+  { id: 'shadowDist', tab: 'graphics', group: 'QUALITY', label: 'Shadow distance', type: 'choice', gfx: { low: 'full', medium: 'full', high: 'full', ultra: 'full' }, needs: 'csm',
+    options: [['full', 'FULL'], ['mid', '75%'], ['near', '50%']],
+    desc: 'How far from the camera the cascaded shadows reach, as a share of the shadow level\'s own range. Shorter is sharper near you and cheaper (fewer pixels of shadow map to draw into); the shadows beyond it simply fade out into the haze. Only the cascades (Shadows Medium and up) have a range to shorten.',
+    tip: 'Medium: 170 m · High: 260 m · Ultra: 320 m at FULL. 75% and 50% scale those.', cost: 2 },
+  { id: 'shadowRate', tab: 'graphics', group: 'QUALITY', label: 'Distant shadow updates', type: 'choice', gfx: { low: 'normal', medium: 'normal', high: 'normal', ultra: 'normal' }, needs: 'csm',
+    options: [['normal', 'NORMAL'], ['reduced', 'REDUCED'], ['minimal', 'MINIMAL']],
+    desc: 'How often the two far shadow cascades are drawn again. The near ones, where cars and people move, are always drawn every frame; a far map that is not due keeps its last picture (and is redrawn at once if the camera turns away from what it covers).',
+    tip: 'Normal: every 2nd and 3rd frame · Reduced: every 3rd and 4th · Minimal: every 4th and 6th.', cost: 2 },
   { id: 'aoQ', tab: 'graphics', group: 'QUALITY', label: 'Ambient occlusion', type: 'choice', gfx: { low: 'off', medium: 'half', high: 'half', ultra: 'full' }, needs: 'post',
     options: [['off', 'OFF'], ['half', 'HALF RES'], ['full', 'FULL RES']],
     desc: 'Soft contact shadows in corners, under cars and between buildings (GTAO).' },
@@ -99,6 +108,13 @@ export const SETTINGS = [
   { id: 'crowdQ', tab: 'graphics', group: 'WORLD', label: 'Crowd density', type: 'choice', def: 'medium', apply: 'restart',
     options: [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']],
     desc: 'How many people walk the pavements of Havana.', tip: '40 / 70 / 100 pedestrians. The crowd is built when the game loads, so this needs a restart.' },
+  { id: 'treeLodQ', tab: 'graphics', group: 'WORLD', label: 'Tree detail distance', type: 'choice', gfx: { low: 'normal', medium: 'normal', high: 'normal', ultra: 'normal' },
+    options: [['close', 'CLOSE'], ['normal', 'NORMAL'], ['far', 'FAR']],
+    desc: 'How far from you a tree keeps its full trunk and limbs. Beyond it the same tree is drawn with a lighter trunk (fewer sides and rings: the same shape, from the same seed), in the picture and in the shadows. Leaves and crowns are the same at any distance.',
+    tip: 'Close 45 m · Normal 75 m · Far 110 m. A small saving (only trunks and limbs change); measured at about 1% of the triangles in a wooded street.', cost: 1 },
+  { id: 'particleQ', tab: 'graphics', group: 'EFFECTS', label: 'Particle density', type: 'choice', gfx: { low: 'full', medium: 'full', high: 'full', ultra: 'full' },
+    options: [['full', 'FULL'], ['medium', 'MEDIUM'], ['low', 'LOW']],
+    desc: 'How much smoke, sparks, blood spray and falling leaves the game makes. The stains and skid marks they leave behind are the same.', tip: 'Medium makes about two thirds of them, Low about a third.', cost: 1 },
 
   { id: 'motionBlur', tab: 'graphics', group: 'EFFECTS', label: 'Motion blur', type: 'slider', def: 0, min: 0, max: 100, step: 5, fmt: off0(), needs: 'post', also: ['camera', 'access'],
     desc: 'Blurs the picture along the camera\'s movement when you turn fast or drive at speed. Things right in front of the camera (your car, Calvin) stay sharp.' },
@@ -116,6 +132,19 @@ export const SETTINGS = [
     desc: 'Contrast-adaptive sharpening on the finished picture. Brings back crispness lost to anti-aliasing or a render resolution under 100%.' },
   { id: 'grade', tab: 'graphics', group: 'EFFECTS', label: 'Colour grade', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), needs: 'post',
     desc: 'The warm "Havana 1970" look: amber highlights, teal shadows, olive greens and the lifted blacks of a faded print. 0% shows the neutral picture.' },
+  // ---------------------------------------------------------------- PERFORMANCE (the tab also shows the options above and in DISPLAY that decide speed: PERF_GROUPS)
+  { id: 'perfMode', tab: 'performance', group: 'PRESET', label: 'Performance preset', type: 'choice', derived: true, special: 'perfmode',
+    options: [['ultra', 'ULTRA PERFORMANCE'], ['balanced', 'BALANCED PERFORMANCE'], ['quality', 'QUALITY PERFORMANCE'], ['custom', 'CUSTOM']],
+    desc: 'Sets the graphics level and every performance option below at once. The preset shown is worked out from the options, so changing any one of them makes it CUSTOM and keeps your choices.',
+    tip: 'UNDO CHANGES at the bottom brings back everything as it was when you opened this screen.' },
+  { id: 'adaptive', tab: 'performance', group: 'AUTOMATIC OPTIMISATION', label: 'Adaptive quality', type: 'toggle', def: false,
+    desc: 'Keeps the frame rate at the target by lowering the options that cost most and show least (one at a time, after dynamic resolution has already done what it can), and gives them back when there is time to spare. It waits between changes and never goes below your own choices; switching it off puts your settings straight back.',
+    tip: 'First: ambient occlusion to half resolution, bloom to low, particles, distant shadow updates, reflections… Last: shadows, view distance, traffic.' },
+  { id: 'perfAnalyse', tab: 'performance', group: 'AUTOMATIC OPTIMISATION', label: 'Analyse this PC', type: 'action', button: 'ANALYSE & APPLY',
+    desc: 'Reads what the browser reveals about your graphics card, memory and processor (and how the game has run so far), picks the preset that suits, and applies it. Your settings can be brought back with UNDO CHANGES.',
+    tip: 'The browser hides or rounds some of this (memory is reported as at most 8 GB), so the result is an estimate: the monitor above shows how it really runs.' },
+  { id: 'bgThrottle', tab: 'performance', group: 'CPU & MEMORY', label: 'Save power in the background', type: 'toggle', def: false,
+    desc: 'While the game window is open but not the one you are using (another window in front, or on a second monitor), it is drawn at 20 frames a second instead of flat out: less processor and graphics work, less heat, and whatever you are doing in front stays smooth.', cost: 0 },
   { id: 'gfxNote', tab: 'graphics', group: 'NOT AVAILABLE IN THE BROWSER', type: 'note',
     label: 'Ray tracing, screen-space global illumination, DLSS / FSR 2 / XeSS upscaling, HDR output, exclusive fullscreen, V-Sync off and refresh-rate choice need native graphics APIs a browser does not give a page (WebGL 2), so they are not offered. Render resolution with Sharpening is the upscaling the game has.' },
 
@@ -215,6 +244,34 @@ export const SETTINGS = [
 /* eslint-enable max-len */
 export const DEF = Object.fromEntries(SETTINGS.map((s) => [s.id, s]));
 
+// How much an option can cost at its most demanding value, 1 (little) to 3 (a lot): a design estimate that the performance tab shows as dots, not a measurement.
+// (The options defined above with a `cost` of their own say so there.)
+for (const [id, c] of Object.entries({ renderScale: 3, aoQ: 2, ssrQ: 2, aaQ: 2, anisoQ: 1, viewDist: 3, grassQ: 2, surfaceQ: 2, bloomQ: 1, trafficQ: 2, crowdQ: 1, motionBlur: 2, dof: 1, sharpen: 1 })) DEF[id].cost = c;
+
+/** What the PERFORMANCE tab lists, in order: options of the other tabs that decide how fast the game runs, and the ones that only live there. */
+export const PERF_GROUPS = [
+  ['PRESET', ['perfMode']],
+  ['AUTOMATIC OPTIMISATION', ['adaptive', 'perfAnalyse']],
+  ['RESOLUTION & FRAME RATE', ['renderScale', 'dynRes', 'dynTarget', 'fpsLimit', 'sharpen', 'aaQ']],
+  ['SHADOWS & LIGHTING', ['shadowQ', 'shadowDist', 'shadowRate', 'aoQ', 'ssrQ']],
+  ['TEXTURES & MATERIALS', ['anisoQ', 'surfaceQ']],
+  ['EFFECTS', ['bloomQ', 'motionBlur', 'dof', 'particleQ']],
+  ['WORLD & DISTANCE', ['viewDist', 'grassQ', 'treeLodQ', 'trafficQ', 'crowdQ']],
+  ['CPU & MEMORY', ['bgThrottle', 'perf']],
+];
+const PERF_IDS = new Set(PERF_GROUPS.flatMap(([, ids]) => ids));
+/** The options of a tab as [group, [setting...]] lists, in the order the settings screen shows them. */
+export function tabGroups(tab) {
+  if (tab === 'performance') return PERF_GROUPS.map(([g, ids]) => [g, ids.map((id) => DEF[id])]);
+  const out = [];
+  for (const d of SETTINGS) {
+    if (d.tab !== tab && !(d.also || []).includes(tab)) continue;
+    if (!out.length || out.at(-1)[0] !== d.group) out.push([d.group, []]);
+    out.at(-1)[1].push(d);
+  }
+  return out;
+}
+
 /** Built-in key layouts (the player's own changes are kept as CUSTOM). */
 export const LAYOUTS = {
   wasd: { label: 'WASD (DEFAULT)', map: {} },
@@ -235,7 +292,7 @@ export function layoutBindings(name) {
 
 // ---------------------------------------------------------------- validation
 function validValue(d, v) {
-  if (d.type === 'note') return undefined;
+  if (d.type === 'note' || d.type === 'action' || d.derived) return undefined; // (nothing to keep: a note, a button, a value worked out from others)
   if (d.gfx && v === null) return null;              // follows the preset
   if (v === undefined) return d.gfx ? null : d.def;
   switch (d.type) {
@@ -355,7 +412,8 @@ class Store {
   /** Restore defaults: one tab, or everything. */
   reset(tab = null) {
     for (const d of SETTINGS) {
-      if (d.type === 'note' || (tab && d.tab !== tab)) continue;
+      if (d.type === 'note' || d.type === 'action' || d.derived) continue;
+      if (tab === 'performance' ? !(PERF_IDS.has(d.id) || d.id === 'gfxPreset') : tab && d.tab !== tab) continue; // (the performance tab restores the options it lists, and the graphics level)
       if (d.id === 'gfxPreset') this.set(d.id, d.def);
       else this.set(d.id, d.gfx ? null : d.def);
     }

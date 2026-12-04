@@ -11,11 +11,13 @@
 //   navigation  mouse, keyboard (arrows, ENTER, ESC, PG UP / PG DN for the tabs, DEL to restore one setting) or controller
 //               (stick / D-pad, A, B, LB / RB for the tabs, Y to restore one setting).
 // Everything is saved as it changes (prefs.js); there is nothing to "apply".
-import { store, TABS, SETTINGS, DEF, LAYOUTS, layoutBindings } from './prefs.js';
+import { store, TABS, SETTINGS, DEF, LAYOUTS, layoutBindings, tabGroups } from './prefs.js';
+import { PRESETS, TIERS } from './perfmode.js';
+import { PERF_CSS, perfHeader, perfUpdate, perfCards, pips } from './perfui.js';
 import { Input, ACTIONS, ACTION, keyName, conflicts } from './input.js';
 import { RAW } from './settings.js';
 
-const ICON = { display: '▣', graphics: '◈', audio: '♫', controls: '✥', bindings: '⌨', gameplay: '★', camera: '◉', interface: '▤', access: '◎' };
+const ICON = { display: '▣', graphics: '◈', performance: '▲', audio: '♫', controls: '✥', bindings: '⌨', gameplay: '★', camera: '◉', interface: '▤', access: '◎' };
 const CTX = [['general', 'EVERYWHERE'], ['foot', 'ON FOOT'], ['both', 'ON FOOT AND IN A VEHICLE'], ['vehicle', 'IN A VEHICLE']];
 const WHEN = { live: 'Takes effect at once.', confirm: 'Takes effect at once; you then have 15 seconds to keep it, or it goes back.', restart: 'Takes effect the next time the game starts.' };
 const CONFIRM_S = 15;
@@ -158,7 +160,7 @@ export class SettingsMenu {
     this.g = G; this.tab = 'display'; this.rows = []; this.at = 0; this.isOpen = false; this.snap = null;
     this.devices = []; this.boot = {}; this.modal = null; this.drop = null; this.waiting = null;
     for (const d of SETTINGS) if (d.apply === 'restart') this.boot[d.id] = store.get(d.id);
-    const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
+    const style = document.createElement('style'); style.textContent = CSS + PERF_CSS; document.head.append(style);
     const host = document.getElementById('settings');
     host.innerHTML = `<div class="sm">
       <div class="sm-top"><h3>SETTINGS</h3><div class="sm-tabs">${TABS.map((t) => `<button class="sm-tab" data-tab="${t.id}"><i>${ICON[t.id] || ''}</i><span>${t.label}</span></button>`).join('')}</div>
@@ -185,6 +187,8 @@ export class SettingsMenu {
   // ---------------------------------------------------------------- opening and closing
   open() {
     this.isOpen = true; this.snap = store.snapshot(); this.msg('');
+    this.g.gfx?.pm.want('menu', true); // (the performance tab's monitor: the GPU timer runs while this screen is open)
+    clearInterval(this.perfT); this.perfT = setInterval(() => { if (this.isOpen && this.tab === 'performance' && this.perfEl) perfUpdate(this.perfEl, this.g); }, 400);
     this.render();
     this.detectDevices();
     // monitors: listed at once if the browser already allows it (otherwise when the row is used: the browser asks)
@@ -194,6 +198,7 @@ export class SettingsMenu {
     Input.cancelCapture(); this.waiting = null; this.closeDrop();
     if (this.modal?.kind === 'confirm') this.endConfirm(false);
     this.hideModal(); this.isOpen = false;
+    clearInterval(this.perfT); this.g.gfx?.pm.want('menu', false);
   }
   async detectDevices() {
     if (!this.needs('sink') && this.g.settings?.detectDevices) {
@@ -216,6 +221,7 @@ export class SettingsMenu {
       case 'fullscreen': return document.fullscreenEnabled === false ? 'This browser does not let the page go fullscreen here (an embedded frame, or a browser setting). F11 still works.' : '';
       case 'monitors': return 'getScreenDetails' in window ? '' : 'Choosing the monitor needs the Window Management API (Chrome or Edge 100 and later). Fullscreen opens on the monitor the window is on.';
       case 'sink': return typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype ? '' : 'Choosing the output device needs Chrome or Edge 110 and later. The sound goes to the system\'s default device.';
+      case 'csm': return this.g.gfx?.shadows ? '' : 'Needs the cascaded shadow maps, which could not start here (or were switched off with ?nocsm).';
       case 'raw': return RAW ? '' : 'Only Chromium-based browsers (Chrome, Edge, Opera) can switch off the system\'s mouse acceleration for a page. Turn off "Enhance pointer precision" (Windows) or set the acceleration in your mouse software instead.';
       default: return '';
     }
@@ -243,8 +249,9 @@ export class SettingsMenu {
     }
   }
   /** The value in use (a graphics option that follows the preset: the preset's). */
-  value(d) { return d.gfx ? store.eff(d.id, this.g.gfx?.name || 'medium') : store.get(d.id); }
+  value(d) { return d.special === 'perfmode' ? this.g.gfx.pm.current() : d.gfx ? store.eff(d.id, this.g.gfx?.name || 'medium') : store.get(d.id); }
   label(d, v) {
+    if (d.special === 'perfmode') return v === 'default' ? 'GAME DEFAULT' : PRESETS[v]?.name || 'CUSTOM';
     if (d.type === 'toggle') return v ? 'ON' : 'OFF';
     if (d.type === 'slider') return d.fmt ? d.fmt(v) : String(v);
     if (d.id === 'gfxPreset') {
@@ -255,6 +262,8 @@ export class SettingsMenu {
     return o ? o[1] : String(v ?? '—').toUpperCase();
   }
   modified(d) {
+    if (d.derived) return this.g.gfx.pm.current() !== 'default';
+    if (d.type === 'action') return false;
     if (d.gfx) return store.get(d.id) !== null;
     if (d.id === 'gfxPreset') return store.get(d.id) !== d.def || store.custom;
     return store.get(d.id) !== d.def;
@@ -268,16 +277,19 @@ export class SettingsMenu {
     this.rows = []; let html = '';
     if (this.tab === 'bindings') html = this.bindingsHTML();
     else {
-      let group = '';
-      for (const d of SETTINGS) {
-        if (d.tab !== this.tab && !(d.also || []).includes(this.tab)) continue;
-        if (d.group !== group) { group = d.group; html += `<h4>${esc(group)}</h4>`; }
-        if (d.type === 'note') { html += `<div class="sm-note">${esc(d.label)}</div>`; continue; }
-        html += this.rowHTML(d, this.rows.length);
-        this.rows.push({ kind: 'set', id: d.id });
+      for (const [group, defs] of tabGroups(this.tab)) {
+        html += `<h4>${esc(group)}</h4>`;
+        for (const d of defs) {
+          if (d.type === 'note') { html += `<div class="sm-note">${esc(d.label)}</div>`; continue; }
+          html += this.rowHTML(d, this.rows.length);
+          this.rows.push({ kind: 'set', id: d.id });
+        }
       }
+      if (this.tab === 'performance') html = perfHeader(this) + html + '<div class="pf-legend">● ● ● beside an option: how much it can cost at its most demanding value (a design estimate, not a measurement; the monitor above shows what really happens). Options marked RESTART or CONFIRM behave as on their own tabs.</div>';
     }
     host.innerHTML = html;
+    this.perfEl = this.tab === 'performance' ? host.querySelector('.pf') : null;
+    if (this.perfEl) perfUpdate(this.perfEl, this.g);
     for (const r of this.rows) r.el = host.querySelector(`.sm-row[data-i="${this.rows.indexOf(r)}"]`);
     this.rows.push({ kind: 'foot', col: 0 }); // the buttons along the bottom, for the keyboard and the controller
     this.renderedTab = this.tab;
@@ -287,11 +299,13 @@ export class SettingsMenu {
   rowHTML(d, i) {
     const badge = d.apply === 'restart' ? '<span class="sm-badge rs">RESTART</span>' : d.apply === 'confirm' ? '<span class="sm-badge">CONFIRM</span>' : '';
     const adv = d.adv ? '<span class="sm-badge">ADVANCED</span>' : '';
+    const cost = d.cost && this.tab === 'performance' ? `<span class="pf-cost c${d.cost}" title="Typical performance cost at its most demanding value: ${['', 'low', 'medium', 'high'][d.cost]} (an estimate)">${pips(d.cost)}</span>` : '';
     let ctl = '';
-    if (d.type === 'toggle') ctl = '<button class="sm-sw" data-a="toggle"><i></i><span></span></button>';
+    if (d.type === 'action') ctl = `<button class="sm-fb" data-a="act" tabindex="-1">${esc(d.button || 'RUN')}</button>`;
+    else if (d.type === 'toggle') ctl = '<button class="sm-sw" data-a="toggle"><i></i><span></span></button>';
     else if (d.type === 'slider') ctl = `<div class="sm-sl"><input type="range" min="${d.min}" max="${d.max}" step="${d.step}" data-a="range" tabindex="-1"><output></output></div>`;
     else ctl = '<div class="sm-ch"><button class="sm-arr" data-a="prev" tabindex="-1">◄</button><button class="sm-val" data-a="list" tabindex="-1"></button><button class="sm-arr" data-a="next" tabindex="-1">►</button></div>';
-    return `<div class="sm-row" data-i="${i}" data-id="${d.id}"><div class="sm-lab"><span class="dot"></span>${esc(d.label)}${badge}${adv}</div><div class="sm-ctl">${ctl}</div></div>`;
+    return `<div class="sm-row" data-i="${i}" data-id="${d.id}"><div class="sm-lab"><span class="dot"></span>${esc(d.label)}${badge}${adv}${cost}</div><div class="sm-ctl">${ctl}</div></div>`;
   }
   bindingsHTML() {
     const lay = LAYOUTS[store.layout] ? store.layout : 'custom';
@@ -320,7 +334,8 @@ export class SettingsMenu {
       if (r.kind === 'set') {
         const d = DEF[r.id], v = this.value(d), why = this.needs(d.needs);
         el.classList.toggle('off', !!why); el.classList.toggle('mod', this.modified(d));
-        if (d.type === 'toggle') { const b = el.querySelector('.sm-sw'); b.classList.toggle('on', !!v); b.lastChild.textContent = v ? 'ON' : 'OFF'; b.disabled = !!why; }
+        if (d.type === 'action') el.querySelector('button').disabled = !!why;
+        else if (d.type === 'toggle') { const b = el.querySelector('.sm-sw'); b.classList.toggle('on', !!v); b.lastChild.textContent = v ? 'ON' : 'OFF'; b.disabled = !!why; }
         else if (d.type === 'slider') {
           const inp = el.querySelector('input'); if (document.activeElement !== inp || !this.dragging) inp.value = v;
           inp.style.setProperty('--p', `${((v - d.min) / (d.max - d.min)) * 100}%`); inp.disabled = !!why;
@@ -354,6 +369,7 @@ export class SettingsMenu {
     this.rows.forEach((r, i) => r.el?.classList.toggle('cur', i === this.at));
     const foot = this.rows[this.at]?.kind === 'foot', fb = this.footButtons();
     fb.forEach((b, k) => b.classList.toggle('cur', foot && this.rows[this.at].col === k));
+    if (this.perfEl) perfCards(this.perfEl, this.g, this.analysis);
     const dirty = JSON.stringify(store.snapshot()) !== JSON.stringify(this.snap);
     this.root.querySelector('[data-f="undo"]').disabled = !dirty;
     const restart = SETTINGS.filter((d) => d.apply === 'restart' && store.get(d.id) !== this.boot[d.id]);
@@ -372,9 +388,12 @@ export class SettingsMenu {
       const d = DEF[r.id], why = this.needs(d.needs);
       let tip = d.tip || '';
       if (d.id === 'gfxPreset') { const gpu = this.gpu(); if (gpu) tip += `${tip ? ' ' : ''}Your graphics: ${gpu}.`; }
-      const def = d.gfx ? 'follows the preset' : d.id === 'gfxPreset' ? 'AUTO' : this.label(d, d.def);
-      h = `<h5>${esc(d.label)}</h5><p>${esc(d.desc || '')}</p>${tip ? `<p class="tip">${esc(tip)}</p>` : ''}${why ? `<p class="why">${esc(why)}</p>` : ''}
-        <dl><dt>APPLIES</dt><dd>${WHEN[d.apply || 'live']}</dd><dt>DEFAULT</dt><dd>${esc(def)}</dd>${d.gfx ? `<dt>NOW</dt><dd>${store.get(d.id) === null ? 'FROM THE PRESET' : 'YOUR OWN CHOICE'}</dd>` : ''}</dl>`;
+      const plain = d.derived || d.type === 'action';
+      const def = plain ? '—' : d.gfx ? 'follows the preset' : d.id === 'gfxPreset' ? 'AUTO' : this.label(d, d.def);
+      const presets = d.special === 'perfmode' ? Object.values(PRESETS).map((P) => `<p><b>${P.name}</b><br>${esc(P.tag)}</p>`).join('') : '';
+      const gov = d.id === 'adaptive' && this.g.gfx.pm.lowered().length ? `<p class="tip">Holding down now: ${esc(this.g.gfx.pm.lowered().join(' · '))}.</p>` : '';
+      h = `<h5>${esc(d.label)}</h5><p>${esc(d.desc || '')}</p>${presets}${gov}${tip ? `<p class="tip">${esc(tip)}</p>` : ''}${why ? `<p class="why">${esc(why)}</p>` : ''}
+        <dl>${plain ? '' : `<dt>APPLIES</dt><dd>${WHEN[d.apply || 'live']}</dd><dt>DEFAULT</dt><dd>${esc(def)}</dd>`}${d.gfx ? `<dt>NOW</dt><dd>${store.get(d.id) === null ? 'FROM THE PRESET' : 'YOUR OWN CHOICE'}</dd>` : ''}${d.cost ? `<dt>COST</dt><dd>${['', 'LOW', 'MEDIUM', 'HIGH'][d.cost]} (ESTIMATE)</dd>` : ''}</dl>`;
     } else if (r?.kind === 'bind') {
       const a = ACTION[r.id];
       h = `<h5>${esc(a.label)}</h5><p>Click a box (or press ENTER / A on it) and then the key, mouse button or controller button to use. A key that another action uses at the same time is swapped with it.</p>
@@ -401,7 +420,26 @@ export class SettingsMenu {
   }
 
   // ---------------------------------------------------------------- changing things
+  /** A performance preset (the card, or the list): its settings go in through the store like any other change. CUSTOM changes nothing: it is what any manual change makes. */
+  pickPreset(key) {
+    const pm = this.g.gfx.pm;
+    if (!PRESETS[key]) { this.msg('CUSTOM is what any option you change below becomes: your own choices are kept as they are.'); return; }
+    if (pm.current() === key) { this.msg(`${PRESETS[key].name} is already set.`); return; }
+    const n = pm.applyPreset(key); this.analysis = '';
+    this.msg(`${PRESETS[key].name}: ${n.length} option${n.length === 1 ? '' : 's'} changed. UNDO CHANGES puts everything back as it was when you opened this screen.`);
+    this.g.hud?.toast?.('PERFORMANCE', PRESETS[key].name);
+  }
+  /** The buttons among the options. */
+  runAction(id) {
+    if (id !== 'perfAnalyse') return;
+    const r = this.g.gfx.pm.analyse(), P = PRESETS[r.preset];
+    this.analysis = `Last analysis: ${TIERS[r.tier]} PC → ${P.name} applied (${r.changed.length} option${r.changed.length === 1 ? '' : 's'} changed).`;
+    this.msg(`${TIERS[r.tier]} PC estimated: ${P.name} applied. UNDO CHANGES puts everything back.`);
+    this.g.hud?.toast?.('PERFORMANCE', `${P.name} for this PC`);
+    this.refresh();
+  }
   set(d, v) {
+    if (d.special === 'perfmode') { this.pickPreset(v); return; }
     if (this.needs(d.needs)) return;
     if (d.dynamic === 'monitors' && !this.g.settings.screens) this.detectScreens();
     if (d.apply === 'confirm') {
@@ -417,6 +455,7 @@ export class SettingsMenu {
     if (r.kind === 'bind') { r.col = Math.max(0, Math.min(2, r.col + dir)); this.refresh(); return; }
     if (r.kind === 'foot') { const n = this.footButtons().length; r.col = (r.col + dir + n) % n; this.refresh(); return; }
     const d = DEF[r.id];
+    if (d.type === 'action') return;
     if (d.type === 'toggle') this.set(d, dir > 0);
     else if (d.type === 'slider') this.set(d, +(this.value(d) + dir * d.step).toFixed(4));
     else {
@@ -429,10 +468,12 @@ export class SettingsMenu {
     if (r.kind === 'bind') { this.capture(r.id, r.col === 2 ? 'pad' : r.col); return; }
     if (r.kind === 'layout') { this.openDrop(r); return; }
     const d = DEF[r.id];
+    if (d.type === 'action') { if (!this.needs(d.needs)) this.runAction(d.id); return; }
     if (d.type === 'toggle') this.set(d, !this.value(d));
     else if (d.type === 'choice') this.openDrop(r);
   }
   resetRow(r) {
+    if (r.kind === 'set' && (DEF[r.id].derived || DEF[r.id].type === 'action')) { if (DEF[r.id].derived) { store.reset('performance'); this.analysis = ''; this.msg('Performance options: back to the defaults.'); } return; }
     if (r.kind === 'set') { const d = DEF[r.id]; if (d.id === 'gfxPreset') store.set(d.id, d.def); else this.set(d, d.gfx ? null : d.def); this.msg(`${d.label}: back to the default.`); }
     else if (r.kind === 'bind') {
       if (r.col === 0) { const a = ACTION[r.id], b = JSON.parse(JSON.stringify(store.binds)); b[r.id] = { keys: [a.keys[0] || null, a.keys[1] || null], pad: a.pad || null }; if (!conflicts(b).length) store.setBindings(b); else this.msg('The default keys are in use by another action: change that one first.', true); }
@@ -521,6 +562,7 @@ export class SettingsMenu {
       const t = e.target.closest('button'); if (!t) return;
       t.blur();
       if (t.dataset.tab) { this.tab = t.dataset.tab; this.render(); return; }
+      if (t.dataset.p) { this.pickPreset(t.dataset.p); this.refresh(); return; }
       if (t.dataset.m && this.modal) { const f = this.modal.onPick; f(t.dataset.m); return; }
       if (t.dataset.f) {
         if (t.dataset.f === 'tab') { if (this.tab === 'bindings') this.setLayout('wasd'); else store.reset(this.tab); this.msg(`${TABS.find((x) => x.id === this.tab).label}: back to the defaults.`); }
@@ -534,7 +576,7 @@ export class SettingsMenu {
       const i = +rowEl.dataset.i, r = this.rows[i]; this.at = i;
       if (t.dataset.slot !== undefined) { r.col = t.dataset.slot === 'pad' ? 2 : +t.dataset.slot; this.capture(r.id, t.dataset.slot === 'pad' ? 'pad' : +t.dataset.slot); return; }
       const a = t.dataset.a;
-      if (a === 'toggle') this.activate(r);
+      if (a === 'toggle' || a === 'act') this.activate(r);
       else if (a === 'prev') this.step(r, -1);
       else if (a === 'next') this.step(r, 1);
       else if (a === 'list') { if (this.drop?.r === r) this.closeDrop(); else this.openDrop(r); }

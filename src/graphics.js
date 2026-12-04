@@ -7,6 +7,8 @@ import { Shadows } from './shadows.js';
 import { installHaze, Weather } from './atmosphere.js';
 import { setStoneQuality } from './stone.js';
 import { warmWrecks } from './wreck.js';
+import { setTreeLod, setLeafDensity } from './foliage.js';
+import { PerfMode, LADDER } from './perfmode.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
 
@@ -28,6 +30,9 @@ const FAR = { near: 300, medium: 380, far: 430, vfar: 520, extreme: 650 };
 const GRASS = { low: 12, medium: 20, high: 26, ultra: 32, max: 40 };
 const TRAFFIC = { low: 14, medium: 24, high: 32, ultra: 40, max: 50 };
 const SHADOW_MAP = { off: 0, low: 1024, medium: 1024, high: 2048, ultra: 4096 };
+const LADDER_LEN = LADDER.length;
+const PARTICLES = { full: 1, medium: 0.65, low: 0.35 };   // the share of smoke, sparks, blood spray and leaves made (fx.js, foliage.js)
+const TREE_LOD = { close: 45, normal: 75, far: 110 };  // metres a tree keeps its full wood (foliage.js)
 const SLOW_MS = 27;        // average frame time that counts as too slow for the automatic level (about 37 fps)
 const WINDOW_MS = 2500;    // how long each measurement lasts
 // Dynamic resolution: the level's effects, textures and distances stay as they are; when frames take longer than the target allows, the
@@ -62,6 +67,7 @@ export class Graphics {
     if (new URLSearchParams(location.search).has('nopost')) this.fx = null; // testing: straight to the screen
     this.shadows = new URLSearchParams(location.search).has('nocsm') ? null : attempt(() => new Shadows(renderer, scene, camera, sun)); // ?nocsm: the old single map
     this.weather = attempt(() => new Weather(G, scene, camera, sun)); // showers, wet streets, the wind in the trees (atmosphere.js)
+    this.pm = new PerfMode(this); // the performance presets, the adaptive governor and the frame monitor (perfmode.js); compose() below asks it for every option
     const forced = new URLSearchParams(location.search).get('gfx');
     this.forced = forced && PRESETS[forced] ? forced : null; // a ?gfx=... link pins the quality (used for testing)
     this.choice = this.forced || store.get('gfxPreset');
@@ -90,10 +96,12 @@ export class Graphics {
   }
 
   /** The performance overlay: 'off', 'fps' or 'detailed' (the settings screen, or F3). */
-  setPerf(mode) { this.perf = mode; this.fpsEl.classList.toggle('hidden', mode === 'off'); this.fpsT = 1e9; }
+  setPerf(mode) { this.perf = mode; this.pm.want('overlay', mode === 'detailed'); this.fpsEl.classList.toggle('hidden', mode === 'off'); this.fpsT = 1e9; }
   get showFps() { return this.perf !== 'off'; }
 
   get preset() { return this.p || PRESETS[this.name]; }
+  /** The frame rate the game is held to: the dynamic resolution target, or the frame-rate limit when that is lower. */
+  targetFps() { const cap = store.get('fpsLimit'), t = store.get('dynTarget'); return cap && cap < t ? cap : t; }
   /** How many cars of traffic to keep around the player. */
   get traffic() { return this.preset.traffic; }
   /** The brightness setting, in stops; the clock applies it with its own exposure (daynight.js). */
@@ -101,7 +109,7 @@ export class Graphics {
 
   /** The level's preset with the player's own choices on top (prefs.js keeps them; null means "as the level has it"). */
   compose(name) {
-    const p = { ...PRESETS[name] }, e = (id) => store.eff(id, name);
+    const p = { ...PRESETS[name] }, e = (id) => this.pm.eff(id, name); // (the adaptive governor may hold an option below the player's choice: perfmode.js)
     const sh = e('shadowQ');
     p.shadowLevel = sh; p.shadow = SHADOW_MAP[sh] ?? 0; if (sh === 'low') p.range = 55;
     const ao = e('aoQ'); p.ao = ao !== 'off'; p.aoScale = ao === 'full' ? 1 : 0.5;
@@ -113,18 +121,22 @@ export class Graphics {
     const bl = e('bloomQ'); p.bloom = bl === 'off' ? 0 : (PRESETS[name].bloom || 0.4); p.bloomScale = bl === 'low' ? 0.5 : 1;
     p.traffic = TRAFFIC[e('trafficQ')] ?? p.traffic;
     p.aniso = e('anisoQ');
+    p.shadowDist = e('shadowDist'); p.shadowRate = e('shadowRate');
+    p.particles = PARTICLES[e('particleQ')] ?? 1; p.treeLod = TREE_LOD[e('treeLodQ')] ?? 75;
     return p;
   }
 
-  apply(name) {
+  /** Builds a level (with the options in use) and puts it into every system it decides. `keepRes`: the adaptive governor changing a rung, which is not a restart of the dynamic resolution. */
+  apply(name, keepRes = false) {
     const { r, sun, scene } = this, p = this.compose(name);
     this.name = name; this.p = p;
     this.g?.city?.grass?.setRange(p.grass); // how far the grass blades reach (grass.js)
-    this.res = 0; this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; // a new level starts at its full resolution
+    if (!keepRes) { this.res = 0; this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; } // a new level starts at its full resolution
     r.setPixelRatio(this.pixelRatio(p));
     r.setSize(innerWidth, innerHeight);
-    this.shadows?.apply(p.shadow && p.shadowLevel !== 'low' ? p.shadowLevel : null); // cascades from Medium up (they hide the sun light and stand in for it)
+    this.shadows?.apply(p.shadow && p.shadowLevel !== 'low' ? p.shadowLevel : null, p.shadowDist, p.shadowRate); // cascades from Medium up (they hide the sun light and stand in for it)
     setStoneQuality(p.surface); // the stone's relief from Medium up, and how far its carved stonework is drawn (stone.js)
+    this.g?.fx?.setDensity(p.particles); setLeafDensity(p.particles); setTreeLod(p.treeLod); // smoke, sparks, blood and leaves (fx.js, foliage.js); how far trees keep their full wood
     sun.castShadow = p.shadow > 0 && !this.shadows?.on;
     if (sun.castShadow && (sun.shadow.mapSize.x !== p.shadow || this.range !== p.range)) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;
@@ -260,19 +272,22 @@ export class Graphics {
     const now = performance.now(), frame = now - this.last; this.last = now;
     this.measure(frame);
     this.resolution(frame);
+    this.pm.frame(frame); // the frame monitor, and the adaptive governor (perfmode.js)
     this.r.info.reset();
     this.weather?.update(dt);
     this.shadows?.update(this.g.clock?.sunVec);
     if (this.warm && this.g.clock) { this.warm = false; this.warmShaders(); } // (once the scene has all its lights: they are part of every program)
+    this.pm.gpuBegin();
     if (this.usePost) { this.fx.setDof(store.get('dof') ? this.cinematic() : null); this.fx.render(dt); }
     else this.r.render(this.scene, this.camera);
+    this.pm.gpuEnd();
     this.hintEl.classList.toggle('hidden', !(this.g.state === 'play' && !document.pointerLockElement && store.get('lookHint') && !Input.padActive));
     if (this.perf !== 'off') {
       this.fps += (1000 / Math.max(1, frame) - this.fps) * 0.1; this.fpsT += frame;
       if (this.fpsT > 400) {
         this.fpsT = 0; const i = this.r.info.render, p = this.preset;
         this.fpsEl.textContent = this.perf === 'fps' ? `${Math.round(this.fps)} FPS`
-          : `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${store.custom ? 'CUSTOM' : p.name}${this.auto ? ' (auto)' : ''}`
+          : `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · cpu ${this.pm.cpuMs.toFixed(1)} ms${this.pm.gpuMs === null ? '' : ` · gpu ${this.pm.gpuMs.toFixed(1)} ms`} · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${store.custom ? 'CUSTOM' : p.name}${this.auto ? ' (auto)' : ''}${this.pm.level ? ` · adaptive ${this.pm.level}/${LADDER_LEN}` : ''}`
           + ` · ${this.r.domElement.width}×${this.r.domElement.height}${store.get('dynRes') && this.res ? ` (dyn ${Math.round(this.resScale * 100)}%)` : ''}`
           + `${this.shadows?.on ? ` · shadows ${this.shadows.level.cascades}×${this.shadows.level.size}` : p.shadow ? ` · shadow ${p.shadow}` : ''}`
           + `${this.usePost ? ` + post${p.ao ? ' + AO' : ''}${p.ssr ? ' + SSR' : ''}${p.msaa ? ` + MSAA ${p.msaa}x` : ''}${p.smaa ? ' + SMAA' : ''}${store.get('motionBlur') ? ' + blur' : ''}` : ''}`

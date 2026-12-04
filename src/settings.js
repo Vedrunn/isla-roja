@@ -73,6 +73,7 @@ export class Settings {
       case 'renderScale': case 'dynRes': if (!init) G.gfx?.setResolution(); break;
       case 'displayMode': case 'monitor': this.applyDisplay(); break;
       case 'perf': G.gfx?.setPerf(v); break;
+      case 'adaptive': G.gfx?.pm.setAdaptive(v); break; // the governor of perfmode.js (background saving is read where the frame loop uses it)
       case 'sprintMode': case 'aimMode': Input.setModes({ sprintMode: store.get('sprintMode'), aimMode: store.get('aimMode') }); break;
       case 'hudScale': G.gfx?.resize(); break;
       case 'hudOpacity': this.root.style.setProperty('--hud-a', String(v / 100)); this.root.classList.toggle('hud-dim', v < 100); break;

@@ -38,6 +38,7 @@ import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { Places, START_CASH } from './places.js';
 import { Graphics } from './graphics.js';
+import { BG_FPS } from './perfmode.js';
 import { buildHavana } from './havana.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
 import { DayNight, START_HOUR } from './daynight.js';
@@ -742,9 +743,12 @@ function startGame(fresh) {
 }
 
 let last = performance.now(), lastRun = last, owed = 0, titleT = 0;
+let focused = document.hasFocus();
+addEventListener('focus', () => { focused = true; }); addEventListener('blur', () => { focused = false; });
 function frame(now) {
   requestAnimationFrame(frame);
-  const cap = store.get('fpsLimit');
+  let cap = store.get('fpsLimit');
+  if (!focused && store.get('bgThrottle')) cap = cap > 0 ? Math.min(cap, BG_FPS) : BG_FPS; // "save power in the background": a window that is open but not in use is drawn slowly
   if (cap > 0) { // the frame-rate limit: a frame is drawn once enough display frames have gone by (on average exactly the cap, whatever the display's rate)
     owed += now - last; last = now;
     const step = 1000 / cap;
@@ -753,7 +757,9 @@ function frame(now) {
   } else { last = now; owed = 0; }
   if (now - lastRun > 250) Input.dropLook(); // the game stood still (a hitch, a hidden tab): the mouse moves made meanwhile are not a turn of the camera
   const dt = Math.min(0.05, (now - lastRun) / 1000); lastRun = now;
+  const t0 = performance.now();
   advance(dt);
+  G.gfx.pm.cpu(performance.now() - t0); // (the JavaScript time of the frame, for the performance monitor)
 }
 /** The main menu and the pause menu from the arrow keys and the gamepad: up and down highlight a button, ENTER / A presses it. True if it pressed one. */
 let navAt = -1, navIn = '';
