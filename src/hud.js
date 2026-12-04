@@ -5,6 +5,7 @@ import { MAP_TINT } from './city.js';
 import { ROMAN } from './util.js';
 import { OX, OZ, GW, GH, SCALE, K, MARKS } from './islandData.js';
 import { Navigator } from './route.js';
+import { store } from './prefs.js';
 
 const $ = (id) => document.getElementById(id);
 const MS = 1.5;   // minimap bitmap: px per metre
@@ -270,7 +271,9 @@ export class HUD {
     else { const s = Math.max(0, Math.ceil(timer)); this.el.timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; this.el.timer.classList.toggle('warn', s < 20); }
   }
 
-  toast(es, en = '', red = false) {
+  /** A short message on the side. With notifications turned off only the red warnings (and `force`: answers to a key the player pressed) are shown. */
+  toast(es, en = '', red = false, force = false) {
+    if (!red && !force && !store.get('hudToasts')) return;
     const d = document.createElement('div'); d.className = 'toast' + (red ? ' red' : '');
     d.innerHTML = `${es}${en ? `<small>${en}</small>` : ''}`;
     this.el.toasts.appendChild(d);
@@ -280,9 +283,10 @@ export class HUD {
 
   drawMini(g, P, dt = 0.016) {
     // the faster the car, the further the minimap looks ahead (about 120 m across on foot, about 210 m at 30 m/s)
-    const car = g.player.inCar, want = 0.9 - Math.min(1, (car ? Math.abs(car.vF) : 0) / 30) * 0.4;
+    const car = g.player.inCar, want = (0.9 - Math.min(1, (car ? Math.abs(car.vF) : 0) / 30) * 0.4) * store.get('miniZoom') / 100; // (and the minimap zoom setting)
     this.zoom = (this.zoom ?? want) + (want - (this.zoom ?? want)) * Math.min(1, dt * 1.6);
-    const ctx = this.mini, R = 110, m = this.zoom, phi = g.rig.yaw - Math.PI;
+    const north = store.get('miniRotate') === 'north'; // the orientation setting: turning with the camera, or north always up
+    const ctx = this.mini, R = 110, m = this.zoom, phi = north ? 0 : g.rig.yaw - Math.PI, gps = store.get('gps');
     ctx.save(); ctx.clearRect(0, 0, 220, 220);
     ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
@@ -293,7 +297,7 @@ export class HUD {
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
     this.drawPois(ctx, to, 0.8, R);
-    this.drawGoalRoute(ctx, to, P, 5); // the way to the next mark, or to the mission objective
+    if (gps) this.drawGoalRoute(ctx, to, P, 5); // the way to the next mark, or to the mission objective (unless the GPS route is turned off)
     for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
       let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
       if (dd > R - 12) { if (g.susp.value < 50) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
@@ -330,10 +334,10 @@ export class HUD {
     ctx.fillStyle = vg; ctx.fillRect(0, 0, 220, 220); ctx.fillStyle = 'rgba(217,164,65,.05)'; ctx.fillRect(0, 0, 220, 220);
     ctx.restore();
     // the N on the rim stays on the side where north is
-    const north = (this.northEl ??= document.querySelector('#minimap-wrap .north'));
-    if (north) north.style.transform = `translate(${(92 + 91.5 * Math.sin(phi)).toFixed(1)}px, ${(92 - 91.5 * Math.cos(phi)).toFixed(1)}px)`;
+    const nEl = (this.northEl ??= document.querySelector('#minimap-wrap .north'));
+    if (nEl) nEl.style.transform = `translate(${(92 + 91.5 * Math.sin(phi)).toFixed(1)}px, ${(92 - 91.5 * Math.cos(phi)).toFixed(1)}px)`;
     // player arrow, with a soft cone ahead of it: where the player is facing
-    const a = P.heading - g.rig.yaw;
+    const a = north ? P.heading - Math.PI : P.heading - g.rig.yaw;
     ctx.save(); ctx.translate(R, R); ctx.rotate(-a);
     const cone = ctx.createRadialGradient(0, 0, 8, 0, 0, 64); cone.addColorStop(0, 'rgba(255,255,255,.42)'); cone.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 64, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45); ctx.closePath(); ctx.fill();
@@ -353,9 +357,10 @@ export class HUD {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 3;
     // speed scale (outer)
-    const ang = (v) => ((135 + (v / 180) * 270) * Math.PI) / 180;
+    const mph = store.get('units') === 'imperial', top = mph ? 120 : 180; // the units setting: a 0-120 mph dial, or 0-180 km/h
+    const ang = (v) => ((135 + (v / top) * 270) * Math.PI) / 180;
     ctx.font = '600 11px Oswald, sans-serif';
-    for (let v = 0; v <= 180; v += 10) {
+    for (let v = 0; v <= top; v += 10) {
       const a = ang(v), major = v % 20 === 0;
       ctx.strokeStyle = major ? 'rgba(240,220,174,.9)' : 'rgba(217,164,65,.55)'; ctx.fillStyle = 'rgba(240,220,174,.85)';
       ctx.lineWidth = major ? 1.8 : 1;
@@ -378,16 +383,16 @@ export class HUD {
     ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.font = '600 8.5px Oswald, sans-serif';
     ctx.fillText(car.auto ? 'AUTO' : 'MANUAL', c, c + 20);
     ctx.fillText('RPM ×1000', c, c - 33);
-    const kmh = Math.abs(car.vF) * 3.6;
+    const kmh = Math.abs(car.vF) * (mph ? 2.23694 : 3.6); // (in the chosen units)
     ctx.fillStyle = '#f6e3b4'; ctx.font = '700 20px Oswald, sans-serif'; ctx.fillText(Math.round(kmh), c, c + 50);
-    ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.font = '600 8.5px Oswald, sans-serif'; ctx.fillText('KM/H', c, c + 65);
+    ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.font = '600 8.5px Oswald, sans-serif'; ctx.fillText(mph ? 'MPH' : 'KM/H', c, c + 65);
     ctx.shadowBlur = 0;
     // damage
     const hp = Math.max(0, car.health / 100);
     ctx.fillStyle = 'rgba(240,220,174,.16)'; ctx.fillRect(c - 26, c + 76, 52, 2.5);
     ctx.fillStyle = hp < 0.35 ? '#ee4a5f' : '#a9d47c'; ctx.fillRect(c - 26, c + 76, 52 * Math.min(1, hp), 2.5);
     // speed needle
-    const a = ang(Math.min(185, kmh));
+    const a = ang(Math.min(top * 1.03, kmh));
     ctx.lineCap = 'round'; ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 3;
     ctx.strokeStyle = '#ee4a5f'; ctx.lineWidth = 2.4; ctx.beginPath();
     ctx.moveTo(c + Math.cos(a) * 60, c + Math.sin(a) * 60); ctx.lineTo(c + Math.cos(a) * 93, c + Math.sin(a) * 93); ctx.stroke();

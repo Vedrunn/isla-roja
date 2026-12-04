@@ -9,6 +9,10 @@ import { now } from './deaths.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 import { WeaponRigs } from './weaponrig.js';
 import { MOVES } from './melee.js';
+import { store } from './prefs.js';
+import { Input, keyName } from './input.js';
+
+const DAMAGE = { easy: 0.6, normal: 1, hard: 1.4 }; // damage taken at each difficulty
 
 const COMBO = ['jab', 'cross', 'hook'], FINISH = ['uppercut', 'kick', 'roundhouse'];
 
@@ -160,13 +164,14 @@ export class Combat {
   /** Weapon wheel, selection, aiming and reload. Returns the game's time scale (the wheel slows time). */
   controls(dt, I) {
     const p = this.g.player, car = p.inCar;
-    if (!this.wheelOpen && I.pressed('Tab')) this.openWheel();
+    let opened = false;
+    if (!this.wheelOpen && I.hit('wheel')) { this.openWheel(); opened = true; if (store.get('wheelMode') === 'toggle') this.sticky = true; } // (toggle: it stays open until picked)
     if (this.wheelOpen) {
       this.openT += dt;
       const m = I.mouse();
-      if (document.pointerLockElement && (m.x || m.y)) this.point(this.px + m.x, this.py + m.y);
-      if (this.sticky && (I.pressed('Tab') || I.pressed('Mouse0'))) this.closeWheel(true);
-      else if (!this.sticky && !I.down('Tab')) {
+      if ((document.pointerLockElement || Input.padActive) && (m.x || m.y)) this.point(this.px + m.x, this.py + m.y);
+      if (this.sticky && !opened && (I.hit('wheel') || I.pressed('Mouse0') || I.hit(car ? 'vehFire' : 'fire') || I.pressed('Pad0'))) this.closeWheel(true);
+      else if (!this.sticky && !I.raw('wheel')) {
         if (this.openT < 0.25 && !this.moved) this.sticky = true; // a quick tap leaves the wheel open
         else this.closeWheel(true);
       }
@@ -174,7 +179,7 @@ export class Combat {
     for (let i = 0; i < WEAPONS.length; i++) {
       if (I.pressed(`Digit${i + 1}`)) { this.select(i); if (this.wheelOpen) this.hover = i; this.drawWheel(); }
     }
-    if (!car && I.pressed('KeyR')) this.reload();
+    if (!car && I.hit('reload')) this.reload();
     if (this.reloadT > 0) {
       this.reloadT -= dt;
       if (this.reloadT <= 0) {
@@ -182,7 +187,7 @@ export class Combat {
         a.clip += n; a.spare -= n;
       }
     }
-    const aim = I.down('Mouse2'), fire = I.down('Mouse0') || I.pressed('Mouse0');
+    const aim = I.held(car ? 'vehAim' : 'aim'), fire = I.raw(car ? 'vehFire' : 'fire') || I.hit(car ? 'vehFire' : 'fire');
     if (car && !this.wheelOpen && (aim || fire) && !CAR_GUNS.has(this.weapon.id)) this.drawCarGun();
     const ready = this.armed && !this.wheelOpen && this.usable();
     this.zoom = ready && aim;
@@ -191,7 +196,7 @@ export class Combat {
     p.aiming = !car && this.armed && this.aimT > 0;
     this.driveBy = !!car && ready && aim; // out of a car or off a bike you can only shoot aiming down the sights (driveby.js shows him leaning out)
     this.scopeFov = !car && this.zoom && this.weapon.id === 'sniper' && this.reloadT <= 0 ? SCOPE[this.scopeStep] : 0;
-    return this.wheelOpen ? 0.2 : 1;
+    return this.wheelOpen && store.get('wheelSlow') ? 0.2 : 1;
   }
 
   /** Shooting from a car with the wrong thing in hand: pull out a gun that works there. */
@@ -259,11 +264,13 @@ export class Combat {
     const w = this.weapon, car = this.g.player.inCar, db = this.g.driveby;
     // from a vehicle he fires only once he has turned and leaned out aiming down the sights (driveby.js)
     if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
-      if (w.auto ? I.down('Mouse0') : I.pressed('Mouse0')) { if (w.clip) this.fire(); else this.swing(); }
+      const f = car ? 'vehFire' : 'fire';
+      if (w.auto ? I.raw(f) : I.hit(f)) { if (w.clip) this.fire(); else this.swing(); }
     }
     this.hintT = Math.max(0, (this.hintT || 0) - dt);
-    if (car && !this.driveBy && !this.wheelOpen && I.pressed('Mouse0') && this.hintT <= 0) { // (a click without aiming does nothing: say why, now and then)
-      this.hintT = 8; this.g.hud.toast('AIM TO SHOOT', 'Hold the right mouse button to lean out and aim', true);
+    if (car && !this.driveBy && !this.wheelOpen && I.hit('vehFire') && this.hintT <= 0) { // (a click without aiming does nothing: say why, now and then)
+      const b = Input.binding('vehAim'), key = keyName(Input.padActive && b?.pad ? b.pad : b?.keys[0]);
+      this.hintT = 8; this.g.hud.toast('AIM TO SHOOT', `Hold ${key} to lean out and aim`, true);
     }
     this.pose(dt);
     this.drawHUD(dt);
@@ -296,7 +303,7 @@ export class Combat {
       apply(g, this, hit, w.damage);
     }
     g.rig.pitch = clamp(g.rig.pitch - w.kick * (car ? 0.5 : 1), -0.5, 1);
-    this.g.sound.gunshot(w.id, 1);
+    this.g.sound.gunshot(w.id, 1); Input.rumble(0.15 + w.kick * 2, 0.35, 70);
     this.alarm();
     if (a.clip === 0) this.reload();
   }
@@ -411,6 +418,8 @@ export class Combat {
 
   /** The player takes damage. `from` ({ x, z }, optional) is where it came from, so he falls the right way if it kills him. */
   hurt(amount, from = null) {
+    amount *= DAMAGE[store.get('difficulty')] ?? 1; // the difficulty setting
+    Input.rumble(Math.min(1, 0.35 + amount / 30), 0.6, 180);
     this.health = Math.max(0, this.health - amount); this.hurtT = 0; this.flash = 1;
     this.g.rig.shake = Math.max(this.g.rig.shake, 0.25);
     this.g.screenfx?.hit(amount);
@@ -449,8 +458,11 @@ export class Combat {
   }
 
   /** A shot somebody else fired (police, soldiers, helicopters, tank shells, explosions). `volume` already includes the distance. */
-  bang(tone, volume, kind) {
-    this.g.sound.gunshot(kind || (tone < 400 ? 'boom' : tone >= 1650 ? 'rifle' : tone >= 1450 ? 'smg' : 'pistol'), volume);
+  bang(tone, volume, kind, x, z) {
+    kind ||= tone < 400 ? 'boom' : tone >= 1650 ? 'rifle' : tone >= 1450 ? 'smg' : 'pistol';
+    this.g.sound.gunshot(kind, volume);
+    if (x !== undefined) this.g.cues?.add(x, z, kind === 'boom' ? 'boom' : 'gun'); // the visual sound cues (accessibility)
+    if (kind === 'boom' && volume > 0.3) Input.rumble(volume, volume * 0.5, 400);
   }
 
   // ---------------------------------------------------------------- the player's guns and animation
@@ -528,7 +540,8 @@ export class Combat {
   drawHUD(dt) {
     const el = this.el, w = this.weapon, a = this.ammo[this.index], car = this.g.player.inCar;
     this.flash = Math.max(0, this.flash - dt * 2.5); this.hitT = Math.max(0, this.hitT - dt);
-    el.hurt.style.opacity = Math.min(0.9, this.flash * 0.6); // (low health is shown by screenfx.js)
+    const hurtK = store.get('reduceFlash') ? 0 : store.get('screenFx') / 100; // (the damage screen effects and reduce flashing settings)
+    el.hurt.style.opacity = Math.min(0.9, this.flash * 0.6 * hurtK); // (low health is shown by screenfx.js)
     const hp = Math.round(this.health);
     el.bar.style.width = `${this.health}%`; el.hp.classList.toggle('low', this.health < 30);
     this.g.hud?.setHealth?.(this.health / 100); // the health arc round the minimap (hud.js)

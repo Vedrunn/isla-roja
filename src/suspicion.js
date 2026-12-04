@@ -1,5 +1,9 @@
 // Suspicion replaces a wanted level: it rises when you are SEEN doing things, and fades when nobody is looking.
 import { clamp } from './util.js';
+import { store } from './prefs.js';
+
+/** The difficulty setting: how fast suspicion grows. */
+const K = () => ({ easy: 0.75, normal: 1, hard: 1.25 }[store.get('difficulty')] ?? 1);
 
 export const TIERS = [
   { min: 0, es: 'CALM', en: 'nobody is looking' },
@@ -18,7 +22,7 @@ export class Suspicion {
   static witness(pedsNear, copsSeeing) { return clamp(0.15 + Math.min(4, pedsNear) * 0.2 + copsSeeing, 0.15, 1.6); }
 
   bump(amount, wf) {
-    const add = amount * wf; this.value = clamp(this.value + add, this.floor, 100);
+    const add = amount * wf * K(); this.value = clamp(this.value + add, this.floor, 100);
     this.quietT = 0; this.rising = 1; return add;
   }
 
@@ -32,7 +36,7 @@ export class Suspicion {
     if (this.hot) gain *= 1.6;
 
     this.sinceSeen = c.copsSeeing ? 0 : this.sinceSeen + dt;
-    if (gain > 0) { this.value += gain * dt; this.quietT = 0; this.rising = 1; }
+    if (gain > 0) { this.value += gain * K() * dt; this.quietT = 0; this.rising = 1; }
     else {
       this.quietT += dt;
       const wait = this.value >= 75 ? 8 : 3;

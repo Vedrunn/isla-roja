@@ -171,7 +171,7 @@ export class MissionRunner {
       const n = this.next; this.startMarker.visible = !!n;
       if (!n) return;
       this.startMarker.position.set(n.start[0], 0, n.start[1]);
-      if (dist(P.x, P.z, ...n.start) < 5) { g.hud.prompt('ENTER', `START · ${n.title}`); if (g.input.pressed('Enter')) g.openBrief(n); }
+      if (dist(P.x, P.z, ...n.start) < 5) { g.hud.prompt('ENTER', `START · ${n.title}`); if (g.input.pressed('Enter') || g.input.pressed('Pad0')) g.openBrief(n); }
       return;
     }
     this.startMarker.visible = false;

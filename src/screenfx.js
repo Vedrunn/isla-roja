@@ -1,6 +1,7 @@
 // What happens on the player's own screen when he is hurt: blood spatters on the lens and run down it, and when health is low the
 // edges go red and pulse with a heartbeat that gets faster the closer he is to dying.
 import { clamp } from './util.js';
+import { store } from './prefs.js';
 
 const CSS = `
 #lowhp { position: absolute; inset: 0; pointer-events: none; opacity: 0;
@@ -23,6 +24,8 @@ export class ScreenFx {
 
   /** Blood hits the lens: `amount` is how much damage was taken. */
   hit(amount) {
+    const fx = store.get('screenFx') / 100; if (fx <= 0) return; // the damage screen effects setting
+    amount *= fx;
     const n = clamp(Math.round(1 + amount / 7), 1, 6), W = this.canvas.width, H = this.canvas.height;
     for (let i = 0; i < n; i++) {
       const edge = Math.random() < 0.55;
@@ -64,13 +67,18 @@ export class ScreenFx {
       this.drawn = this.splats.length > 0;
     }
     // low health: red edges that throb with the pulse (lub-dub), faster as it gets worse
-    const k = dead ? 1 : clamp((38 - hp) / 38, 0, 1);
-    if (k > 0) {
+    const fxK = store.get('screenFx') / 100, calm = store.get('reduceFlash'); // the damage screen effects and reduce flashing settings
+    const k = (dead ? 1 : clamp((38 - hp) / 38, 0, 1)) * (fxK > 0 ? 1 : 0);
+    if (k > 0 && calm) { // reduced flashing: a steady red edge that deepens as health falls, no throb (the heartbeat is still heard)
+      const rate = 1.0 + 1.5 * k, prev = this.phase; this.phase = (this.phase + dt * rate) % 1;
+      if (this.phase < prev && hp > 0) this.g.sound?.heartbeat?.(k);
+      const want = clamp(0.2 + k * 0.45, 0, 1) * Math.min(1, k * 6) * fxK; this.shown += (want - this.shown) * Math.min(1, dt * 2);
+    } else if (k > 0) {
       const rate = 1.0 + 1.5 * k, prev = this.phase;
       this.phase = (this.phase + dt * rate) % 1;
       if (this.phase < prev && hp > 0) this.g.sound?.heartbeat?.(k);
       const lub = Math.exp(-(((this.phase - 0.04) * 9) ** 2)), dub = 0.65 * Math.exp(-(((this.phase - 0.3) * 9) ** 2)), pulse = Math.max(lub, dub);
-      this.shown = clamp(0.22 + k * (0.15 + 0.85 * pulse) + (dead ? 0.2 : 0), 0, 1) * Math.min(1, k * 6); // red edges flash with each beat; the whole screen flushes at the peak
+      this.shown = clamp(0.22 + k * (0.15 + 0.85 * pulse) + (dead ? 0.2 : 0), 0, 1) * Math.min(1, k * 6) * fxK; // red edges flash with each beat; the whole screen flushes at the peak
     } else this.shown += (0 - this.shown) * Math.min(1, dt * 3);
     if (Math.abs(this.shown - this.lastShown) > 0.004 || this.lastShown === undefined) { this.low.style.opacity = this.shown.toFixed(3); this.lastShown = this.shown; }
   }

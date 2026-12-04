@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import { raycast, circleContacts } from './world.js';
 import { ground } from './ground.js';
 import { angleWrap, damp, clamp } from './util.js';
+import { store } from './prefs.js';
+
+/** The vehicle camera's auto-centre: how long after the last mouse or stick move it swings back behind the car, and how fast. */
+const CENTRE = { off: null, slow: { wait: 3, rate: 2.5 }, normal: { wait: 1.5, rate: 4.5 }, fast: { wait: 0.6, rate: 7 } };
 
 const tmp = [], qs = [];
 /**
@@ -51,7 +55,7 @@ export class CameraRig {
     }
     // in a vehicle the camera slides over his shoulder as he leans out (t.shoulder is the eased 0..1 of that move), so the gun stays in view
     const armed = !!t.aim, side = t.inCar ? 0.95 * (t.shoulder || 0) : !armed ? 0.5 : t.zoom ? 0.62 : 0.78, py = (t.inCar ? 2.6 : 1.86 + lift) + (t.ground || 0);
-    const back = t.inCar ? (t.zoom ? 5.4 : 7.4) : !armed ? (this.far ? 5.4 : 3.6) : t.zoom ? 2.1 : 3.1; // unarmed on foot uses the same camera as armed, a little further back
+    const back = (t.inCar ? (t.zoom ? 5.4 : 7.4) * store.get('camDistCar') : (!armed ? (this.far ? 5.4 : 3.6) : t.zoom ? 2.1 : 3.1) * store.get('camDistFoot')) / 100; // unarmed on foot uses the same camera as armed, a little further back
     const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side);
     const k = open >= 1 ? 1 : Math.max(0, open - 0.25);
     const px = t.x - fz * side * k, pz = t.z + fx * side * k;
@@ -65,11 +69,12 @@ export class CameraRig {
     for (const c of circleContacts(grid, cx, cz, 0.3, tmp)) { cx += c.nx * c.pen; cz += c.nz * c.pen; }
     this.cur = d;
     this.shake = Math.max(0, this.shake - dt * 2.5);
-    const s = this.shake * this.shake * 0.25;
+    const s = this.shake * this.shake * 0.25 * store.get('camShake') / 100;
     this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
     this.look.set(cx + dir.x * 10, cy + dir.y * 10, cz + dir.z * 10);
     this.cam.lookAt(this.look);
-    const fov = t.inCar ? (t.zoom ? 46 : 62) : t.zoom ? 40 : 60;
+    const ff = store.get('fovFoot'), fc = store.get('fovCar'); // the field-of-view settings (aiming zooms in by the same proportion)
+    const fov = t.inCar ? (t.zoom ? 46 : 62) * fc / 60 : t.zoom ? 40 * ff / 60 : ff;
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 10, dt); this.cam.updateProjectionMatrix(); }
   }
   /** Mouse look: turn the camera around the player by a mouse movement in pixels. */
@@ -106,12 +111,13 @@ export class CameraRig {
   solve(dt, t, grid) {
     const inCar = t.inCar, sp = Math.abs(t.vF || 0);
     const big = Math.max(0, (t.len || 5) - 5);
-    const want = inCar ? (this.far ? 11 : 7.2) + sp * 0.05 + big * 0.9 : this.far ? 6.5 : 4.6;
+    const want = (inCar ? ((this.far ? 11 : 7.2) + sp * 0.05) * store.get('camDistCar') / 100 + big * 0.9 : (this.far ? 6.5 : 4.6) * store.get('camDistFoot') / 100);
     const height = inCar ? (this.far ? 4 : 2.8) + sp * 0.015 + big * 0.3 : 2.2;
     this.idle += dt;
     // On foot only the mouse turns the camera. A car pulls it back, unless the captured mouse moved recently or the car is stopped.
-    if (inCar && (!this.free || (this.idle > 1.5 && sp > 1))) {
-      this.yaw += angleWrap(t.heading - this.yaw) * (1 - Math.exp(-(inCar ? 4.5 : 6) * dt * this.ramp));
+    const ac = CENTRE[store.get('autoCenter')]; // the auto-centre setting (off: only while nothing can turn the camera)
+    if (inCar && (!this.free || (ac && this.idle > ac.wait && sp > 1))) {
+      this.yaw += angleWrap(t.heading - this.yaw) * (1 - Math.exp(-(ac?.rate ?? 4.5) * dt * this.ramp));
       this.pitch = damp(this.pitch, 0, 3, dt);
     }
     const lift = (t.lift || 0) * 0.7 - (t.crouch || 0) * 0.45;
@@ -129,7 +135,7 @@ export class CameraRig {
     let cx = px + dx * k, cy = Math.max(ground.y(px + dx * k, pz + dz * k) + 0.7, py + dy * k), cz = pz + dz * k;
     for (const c of circleContacts(grid, cx, cz, 0.35, tmp)) { cx += c.nx * c.pen; cz += c.nz * c.pen; }
     this.shake = Math.max(0, this.shake - dt * 2.5);
-    const s = this.shake * this.shake * 0.4;
+    const s = this.shake * this.shake * 0.4 * store.get('camShake') / 100;
     this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + lift + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
     if (this.pitch < -0.02) { // looking up: aim the view along the pitched direction so the sky (and a helicopter) comes into frame
       const up = Math.min(1.3, -this.pitch * 1.25), cu = Math.cos(up);
@@ -138,7 +144,7 @@ export class CameraRig {
       this.look.set(px + fx * (inCar ? 4 : 1.5), (inCar ? 1.2 : 1.4) + lift + (t.ground || 0), pz + fz * (inCar ? 4 : 1.5));
       this.cam.lookAt(this.look);
     }
-    const fov = inCar ? 60 + Math.min(sp, 40) * 0.35 : 58;
+    const fov = inCar ? store.get('fovCar') + Math.min(sp, 40) * 0.35 * store.get('speedFov') / 100 : store.get('fovFoot') - 2;
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 3, dt); this.cam.updateProjectionMatrix(); }
   }
 }

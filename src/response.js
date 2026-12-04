@@ -92,7 +92,7 @@ export class Response {
     const g = this.g, P = g.playerPos();
     this.flash(x, y + 1, z, radius * 0.55);
     for (let i = 0; i < 6; i++) this.puff(x + (Math.random() - 0.5) * radius * 0.5, y + 0.5 + Math.random() * 2, z + (Math.random() - 0.5) * radius * 0.5, '#2a2623', radius * 0.3 + Math.random(), 3.2, 3);
-    g.combat.bang(240, clamp(1 - dist(x, z, P.x, P.z) / 260, 0, 1));
+    g.combat.bang(240, clamp(1 - dist(x, z, P.x, P.z) / 260, 0, 1), undefined, x, z);
     g.rig.shake = Math.max(g.rig.shake, clamp(1 - dist(x, z, P.x, P.z) / 60, 0, 1));
     blastTrees(x, z, radius * 2.2, 14); // the trees round the blast are thrown back and shed their leaves
     const d = dist(x, z, P.x, P.z);
@@ -197,7 +197,7 @@ export class Response {
     const from = new THREE.Vector3(h.x + fx * 3 + (h.army ? Math.cos(h.heading) * 1.3 * (h.burst % 2 ? 1 : -1) : 0), h.y - 0.9, h.z + fz * 3);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * spread * 2, 1.0 + Math.random() * 0.5, P.z + (Math.random() - 0.5) * spread * 2);
     g.combat.tracer(from, to);
-    g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140), 'smg');
+    g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140), 'smg', h.x, h.z);
     let chance = (h.army ? 0.13 : 0.08) * (g.wanted.level >= 5 ? 0.8 : 1);   // all-out war is fierce, but it is not meant to be hopeless
     if (car && car.speed > 12) chance *= 0.7;
     if (g.player.crouching) chance *= 0.6;
@@ -230,7 +230,7 @@ export class Response {
     const from = new THREE.Vector3(car.x + Math.sin(t.aim) * 3.5, 2.1, car.z + Math.cos(t.aim) * 3.5), err = 2 + d * 0.05;
     const hx = P.x + P.vF * Math.sin(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2, hz = P.z + P.vF * Math.cos(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2;
     g.combat.tracer(from, new THREE.Vector3(hx, 1, hz));
-    g.combat.bang(220, 1);
+    g.combat.bang(220, 1, undefined, from.x, from.z);
     this.puff(from.x, from.y, from.z, '#bdb6a8', 1.6, 1.2, 0.8);
     this.shells.push({ t: 0.35 + d / 260, x: hx, z: hz });
   }
@@ -242,7 +242,7 @@ export class Response {
       const C = S.ctx, src = C.createBufferSource(), lp = C.createBiquadFilter(), am = C.createGain(), lfo = C.createOscillator(), lg = C.createGain(), out = C.createGain();
       src.buffer = S.noise; src.loop = true; lp.type = 'lowpass'; lp.frequency.value = 260;
       am.gain.value = 0.55; lfo.frequency.value = 15; lg.gain.value = 0.5; out.gain.value = 0;
-      lfo.connect(lg).connect(am.gain); src.connect(lp).connect(am).connect(out).connect(S.out); src.start(); lfo.start();
+      lfo.connect(lg).connect(am.gain); src.connect(lp).connect(am).connect(out).connect(S.bus?.vehicle || S.out); src.start(); lfo.start();
       this.rotor = out;
     }
     this.rotor.gain.setTargetAtTime(volume, S.ctx.currentTime, 0.2);

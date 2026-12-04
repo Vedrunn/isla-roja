@@ -168,16 +168,48 @@ class DofPass extends BokehPass {
   }
 }
 
-// ---------------------------------------------------------------- the last pass: vignette, grain, dithering
+// ---------------------------------------------------------------- the last pass: the player's picture settings, vignette, grain, dithering
+// On the finished, display-ready picture (after the grade and SMAA), each step skipped when its setting is neutral:
+//   chromatic aberration (red and blue pulled apart towards the edges), contrast-adaptive sharpening (AMD's CAS, simplified: four
+//   neighbours, sharpened less where the local contrast is already high), gamma, contrast round mid grey, saturation, and colour-blind
+//   daltonisation (the colours a protan / deutan / tritan eye cannot tell apart are worked out in LMS cone space and that difference is
+//   moved into channels the eye does see: Fidaner, Lin & Ozguven's method).
 const FilmShader = {
   name: 'FilmShader',
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.022 }, aspect: { value: 1.78 } },
+  uniforms: {
+    tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.022 }, aspect: { value: 1.78 }, texel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
+    gamma: { value: 1 }, contrast: { value: 1 }, saturation: { value: 1 }, chroma: { value: 0 }, sharpen: { value: 0 }, cb: { value: 0 }, cbK: { value: 1 },
+  },
   vertexShader: CopyShader.vertexShader,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float time, vignette, grain, aspect; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float time, vignette, grain, aspect, gamma, contrast, saturation, chroma, sharpen, cb, cbK; uniform vec2 texel; varying vec2 vUv;
     float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + time); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    vec3 daltonize(vec3 c) {
+      vec3 lms = mat3(17.8824, 3.45565, 0.0299566, 43.5161, 27.1554, 0.184309, 4.11935, 3.86714, 1.46709) * c;
+      vec3 s = lms;
+      if (cb < 1.5) s.x = 2.02344 * lms.y - 2.52581 * lms.z;            // protanopia: no long-wave cones
+      else if (cb < 2.5) s.y = 0.494207 * lms.x + 1.24827 * lms.z;      // deuteranopia: no medium-wave cones
+      else s.z = -0.395913 * lms.x + 0.801109 * lms.y;                  // tritanopia: no short-wave cones
+      vec3 seen = mat3(0.0809444479, -0.0102485335, -0.000365296938, -0.130504409, 0.0540193266, -0.00412161469, 0.116721066, -0.113614708, 0.693511405) * s;
+      vec3 e = c - seen;
+      return c + vec3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b) * cbK;
+    }
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 c;
+      if (chroma > 0.0) { vec2 o = (vUv - 0.5) * chroma * 0.012; c = vec3(texture2D(tDiffuse, vUv - o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + o).b); }
+      else c = texture2D(tDiffuse, vUv).rgb;
+      if (sharpen > 0.0) {
+        vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+        vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
+        vec3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
+        vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+        vec3 wt = amp * (-1.0 / mix(8.0, 4.5, sharpen));
+        c = clamp((c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt), 0.0, 1.0);
+      }
+      if (gamma != 1.0) c = pow(max(c, vec3(0.0)), vec3(1.0 / gamma));
+      if (contrast != 1.0) c = (c - 0.45) * contrast + 0.45;
+      if (saturation != 1.0) { float g = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(g), c, saturation); }
+      if (cb > 0.5) c = daltonize(clamp(c, 0.0, 1.0));
       // a faded print darkens towards the corners, a little warmer than black
       vec2 d = (vUv - 0.5) * vec2(aspect, 1.0) / sqrt(aspect * aspect + 1.0) * 2.0;
       float v = smoothstep(0.42, 1.08, length(d));
@@ -339,6 +371,50 @@ class ReflectPass extends Pass {
   dispose() { this.quad.dispose(); }
 }
 
+// ---------------------------------------------------------------- camera motion blur, from the depth the scene already wrote
+// Each pixel's place in the world is rebuilt from its depth and put back through last frame's camera: the difference on screen is how
+// far that pixel moved while the "shutter" was open, and the picture is averaged along it. The shutter is a fixed time (amount × 1/60 s),
+// so the blur looks the same at any frame rate. What is close to the lens (the player's car, Calvin, who move with the camera) is left
+// sharp, and a cut of the camera (a teleport, the menu) blurs nothing.
+const BlurShader = {
+  uniforms: { tColor: { value: null }, tDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uScale: { value: 0 } },
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tColor; uniform highp sampler2D tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCam; uniform float uScale; varying vec2 vUv;
+    void main() {
+      vec4 base = texture2D(tColor, vUv);
+      float d = texture2D(tDepth, vUv).x;
+      vec4 w = uInvVP * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); w /= w.w;
+      vec4 p = uPrevVP * vec4(w.xyz, 1.0);
+      if (p.w <= 0.0) { gl_FragColor = base; return; }
+      vec2 vel = (vUv - (p.xy / p.w * 0.5 + 0.5)) * uScale * smoothstep(5.0, 16.0, distance(w.xyz, uCam));
+      float len = length(vel);
+      if (len < 0.0006) { gl_FragColor = base; return; }
+      vel *= min(1.0, 0.035 / len);
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 10; i++) acc += texture2D(tColor, vUv + vel * (float(i) / 9.0 - 0.5)).rgb;
+      gl_FragColor = vec4(acc / 10.0, base.a);
+    }`,
+};
+class MotionBlurPass extends Pass {
+  constructor(camera, depth) {
+    super();
+    this.camera = camera; this.amount = 0; this.prev = new THREE.Matrix4(); this.prevPos = new THREE.Vector3(); this.prevQ = new THREE.Quaternion(); this.fresh = true;
+    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({ ...BlurShader, uniforms: THREE.UniformsUtils.clone(BlurShader.uniforms), depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+    this.quad.material.uniforms.tDepth.value = depth;
+  }
+  render(renderer, writeBuffer, readBuffer, dt) {
+    const u = this.quad.material.uniforms, c = this.camera;
+    const vp = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    const cut = this.fresh || c.position.distanceTo(this.prevPos) > 6 || c.quaternion.angleTo(this.prevQ) > 0.6;
+    u.tColor.value = readBuffer.texture; u.uInvVP.value.copy(vp).invert(); u.uPrevVP.value.copy(cut ? vp : this.prev); u.uCam.value.copy(c.position);
+    u.uScale.value = this.amount * (1 / 60) / Math.max(1 / 240, dt || 1 / 60);
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+    this.prev.copy(vp); this.prevPos.copy(c.position); this.prevQ.copy(c.quaternion); this.fresh = false;
+  }
+  dispose() { this.quad.dispose(); }
+}
+
 export class PostFX {
   /** Returns null if this graphics card cannot draw into half-float targets (the game then draws straight to the screen). */
   static create(renderer, scene, camera) {
@@ -357,24 +433,33 @@ export class PostFX {
     this.ssr = new ReflectPass(camera, this.scenePass.depth);
     this.bloom = new BloomPass();
     this.dof = new DofPass(scene, camera, this.scenePass.depth);
+    this.blur = new MotionBlurPass(camera, this.scenePass.depth);
     this.output = new GradePass(makeLUT()); // tone mapping, sRGB and the colour grade in one pass
     this.smaa = new SMAAPass(2, 2);
     this.film = new ShaderPass(FilmShader);
-    for (const p of [this.scenePass, this.ao, this.ssr, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
-    this.ao.enabled = false; this.dof.enabled = false;
+    for (const p of [this.scenePass, this.ao, this.ssr, this.blur, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
+    this.ao.enabled = false; this.dof.enabled = false; this.blur.enabled = false;
     this.time = 0;
     this.resize();
   }
 
-  /** p: the quality preset ({ ao, aoScale, bloom, bloomScale, msaa, smaa, grain, vignette }). */
+  /** p: the quality options in use ({ ao, aoScale, ssr, bloom, bloomScale, msaa, smaa }: graphics.js compose()). */
   apply(p) {
     this.ao.enabled = this.scenePass.handOff = !!p.ao; this.ao.setScale(p.aoScale ?? 0.5);
-    this.ssr.enabled = !!p.ao; // reflections from Medium up (the same cards that can afford the AO)
-    this.bloom.enabled = (p.bloom ?? 0) > 0; this.bloom.strength = p.bloom ?? 0; this.bloom.setScale(p.bloomScale ?? 1);
+    this.ssr.enabled = p.ssr ?? !!p.ao; // reflections (from Medium up in the presets)
+    this.bloomOn = (p.bloom ?? 0) > 0; this.bloom.enabled = this.bloomOn && this.bloom.strength > 0; this.bloom.setScale(p.bloomScale ?? 1);
     this.scenePass.setSamples(p.msaa ?? 0);
     this.smaa.enabled = p.smaa !== false;
-    this.film.uniforms.grain.value = p.grain ?? 0.022; this.film.uniforms.vignette.value = p.vignette ?? 0.32;
     this.resize();
+  }
+
+  /** The picture settings (graphics.js look()): uniforms only, nothing is rebuilt. */
+  setLook(o) {
+    const u = this.film.uniforms;
+    for (const k of ['gamma', 'contrast', 'saturation', 'chroma', 'sharpen', 'cb', 'cbK', 'grain', 'vignette']) if (o[k] !== undefined) u[k].value = o[k];
+    if (o.grade !== undefined) this.output.material.uniforms.lutIntensity.value = o.grade;
+    if (o.bloom !== undefined) { this.bloom.strength = o.bloom; this.bloom.enabled = !!this.bloomOn && o.bloom > 0; }
+    if (o.blur !== undefined) { if (!this.blur.enabled && o.blur > 0) this.blur.fresh = true; this.blur.amount = o.blur; this.blur.enabled = o.blur > 0; }
   }
 
   /** Depth of field for cinematic cameras: focus distance in metres, or null to turn it off. */
@@ -387,6 +472,7 @@ export class PostFX {
     const r = this.r, size = r.getSize(new THREE.Vector2());
     this.composer.setPixelRatio(r.getPixelRatio()); this.composer.setSize(size.x, size.y);
     this.film.uniforms.aspect.value = size.x / Math.max(1, size.y);
+    const pr = r.getPixelRatio(); this.film.uniforms.texel.value.set(1 / Math.max(1, size.x * pr), 1 / Math.max(1, size.y * pr));
   }
 
   render(dt = 0.016) {
