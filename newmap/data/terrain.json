@@ -1,0 +1,16 @@
+{
+ "cols": 1672,
+ "rows": 941,
+ "metresPerSample": 2.1646341463414633,
+ "metresPerPixel": 2.1646341463414633,
+ "imageSize": [
+  1672,
+  941
+ ],
+ "widthM": 3617.103658536585,
+ "depthM": 2034.7560975609756,
+ "maxHeight": 195.54292003219487,
+ "minHeight": -32.0,
+ "airportHeight": 67.0,
+ "encoding": "uint16: metres = value / 100 - 50"
+}

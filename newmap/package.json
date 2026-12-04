@@ -1,0 +1,14 @@
+{
+  "name": "havana-1972-map-preview",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone 3D preview of the La Habana 1972 island map: flat colours, no textures.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "bake": "python tools/bake.py"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  }
+}

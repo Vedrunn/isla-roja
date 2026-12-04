@@ -2241,3 +2241,9 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const lamps = streetLamps.bulbs; // [x, z, y]: the bulb in its lantern on top of the post
   return { blocks, buildings, sidewalks, labels, trees, update, roads, districts: layout.districts, sky, sunDisc, sunDir, lamps, lampMat: null, lampGlow, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea };
 }
+
+/** The facade kit (textures, palettes, the prism builder) for the reserve map in newmap/: read-only access, changes nothing here. */
+export function facadeKit() {
+  if (!TEX.deco) buildTextures();
+  return { TEX, PAL, FLOOR_H, UPPER, GROUND, BAY, tinted, prism, offsetPoly, colorize, shade, shopKind, STONE, dressedMaterial };
+}
