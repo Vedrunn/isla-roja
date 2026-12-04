@@ -257,6 +257,9 @@ export const Input = {
     for (const a of ACTIONS) if (a.mode && modes[a.mode] === 'toggle' && this.hit(a.id)) { if (latched.has(a.id)) latched.delete(a.id); else latched.add(a.id); }
   },
   endFrame: () => { pressed.clear(); mouseX = mouseY = 0; },
+  /** Forget the mouse movement gathered since the last frame (and the smoothing's memory of it): after the game has stood still for a moment, the
+   *  moves made meanwhile all arrive at once and would swing the camera a long way to one side. */
+  dropLook: () => { mouseX = mouseY = 0; smoothed.x = smoothed.y = 0; },
 };
 
 /** Stands in for Input while nobody may act (he is dying, or walking himself to a car door). */

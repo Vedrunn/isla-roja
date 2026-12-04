@@ -144,6 +144,15 @@ export class Shadows {
     m.needsUpdate = true;
   }
 
+  /** Patch every lit material under `root` now, instead of when it is first drawn (so its program can be built ahead: graphics.js warm()). */
+  patchAll(root) {
+    if (!this.csm) return;
+    root.traverse((o) => {
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && this.patched.get(m) !== this.key && LIT(m)) this.patch(m);
+    });
+  }
+
   /** Big casters join layer BIG, city-wide instanced meshes get tiled shadow copies (looked at a few times a second, each object once). */
   tagBig() {
     const spread = [];

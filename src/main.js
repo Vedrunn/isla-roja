@@ -751,6 +751,7 @@ function frame(now) {
     if (owed < step - 0.5) return;
     owed = Math.min(owed - step, step);
   } else { last = now; owed = 0; }
+  if (now - lastRun > 250) Input.dropLook(); // the game stood still (a hitch, a hidden tab): the mouse moves made meanwhile are not a turn of the camera
   const dt = Math.min(0.05, (now - lastRun) / 1000); lastRun = now;
   advance(dt);
 }

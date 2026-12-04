@@ -6,6 +6,7 @@ import { PostFX } from './postfx.js';
 import { Shadows } from './shadows.js';
 import { installHaze, Weather } from './atmosphere.js';
 import { setStoneQuality } from './stone.js';
+import { warmWrecks } from './wreck.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
 
@@ -138,6 +139,7 @@ export class Graphics {
     this.anisotropy(p.aniso);
     this.look();
     this.hold = 2500; this.acc = 0; this.n = 0; this.slow = 0; // ignore the hitch of switching
+    this.warm = true; // the burnt-wreck shaders are built again for this level, in the background (render())
     this.g?.menu?.refresh();
   }
 
@@ -234,6 +236,25 @@ export class Graphics {
     if ((this.resGood += RES_WINDOW) >= this.resWait) { this.resGood = 0; this.resTry = true; this.setRes(this.res - 1); }
   }
 
+  /**
+   * Build the shader programs of everything in the scene ahead of time, in the background, and the burnt-wreck ones (wreck.js) too. Without this
+   * three.js builds a program the first time something is drawn, and on Windows each one costs from half a second to well over a second: the
+   * game stood still for seconds when a new kind of thing first came into view, a car blew up, or you walked up to a wreck. Done once the game
+   * has loaded and again after every change of graphics level (the shadow cascades are part of every program).
+   */
+  warmShaders() {
+    const { r, scene, camera } = this;
+    try {
+      this.shadows?.patchAll(scene); // (normally done the first time a material is drawn: shadows.js)
+      // the scene is drawn into the post-processing chain's buffers, not the screen, and three.js builds a slightly different program for each
+      // (tone mapping and colour space are done at the end of the chain): build them for the same kind of target
+      const prev = r.getRenderTarget();
+      if (this.usePost) r.setRenderTarget(this.warmTarget ??= new THREE.WebGLRenderTarget(1, 1));
+      try { r.compileAsync(scene, camera).catch(() => {}); } finally { r.setRenderTarget(prev); }
+      warmWrecks(r, scene, camera, this.shadows, this.usePost);
+    } catch (e) { console.warn('shaders not built ahead', e); }
+  }
+
   /** Called once per frame, instead of renderer.render(). */
   render(dt) {
     const now = performance.now(), frame = now - this.last; this.last = now;
@@ -242,6 +263,7 @@ export class Graphics {
     this.r.info.reset();
     this.weather?.update(dt);
     this.shadows?.update(this.g.clock?.sunVec);
+    if (this.warm && this.g.clock) { this.warm = false; this.warmShaders(); } // (once the scene has all its lights: they are part of every program)
     if (this.usePost) { this.fx.setDof(store.get('dof') ? this.cinematic() : null); this.fx.render(dt); }
     else this.r.render(this.scene, this.camera);
     this.hintEl.classList.toggle('hidden', !(this.g.state === 'play' && !document.pointerLockElement && store.get('lookHint') && !Input.padActive));
