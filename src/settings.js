@@ -1,5 +1,5 @@
 // The settings screen (index.html #settings): master volume, voices, subtitles, mouse speed, HUD size and the frame counter.
-// The graphics level is drawn by graphics.js into the same screen. Sliders are rows of cartridges: click or drag along them.
+// The graphics level is drawn by graphics.js into the same screen. Sliders are rows of thin bars: click or drag along them.
 // What is chosen here is kept in localStorage and applied at start-up.
 import { STEPS } from './radio.js';
 
@@ -8,8 +8,8 @@ const HUD_SIZES = [0.8, 0.9, 1, 1.15, 1.3];
 const DEFAULTS = { sens: 5, hud: 3, vol: 10, fps: false };
 
 function slider(el, count, min, getValue, setValue, text) {
-  el.innerHTML = '<i class="cart"></i>'.repeat(count) + '<b></b>';
-  const carts = [...el.querySelectorAll('.cart')], out = el.querySelector('b');
+  el.innerHTML = '<i class="tick"></i>'.repeat(count) + '<b></b>';
+  const carts = [...el.querySelectorAll('.tick')], out = el.querySelector('b');
   const paint = () => { const v = getValue(); carts.forEach((c, i) => c.classList.toggle('on', i < v)); out.textContent = text(v); };
   const pick = (e) => {
     const a = carts[0].getBoundingClientRect(), z = carts[count - 1].getBoundingClientRect();

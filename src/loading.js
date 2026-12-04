@@ -1,7 +1,6 @@
-// The loading screen (index.html #loading): a belt of 36 cartridges that light up one by one as the world is built.
+// The loading screen (index.html #loading): the brass logo and a thin line that fills as the world is built.
 // It is on screen from the first paint, before any script runs; main.js calls progress() between the heavy steps (each call lets the page
-// repaint, which is the only moment the belt can move, because building the city blocks the thread) and finish() at the end.
-const CARTRIDGES = 36;
+// repaint, which is the only moment the line can move, because building the city blocks the thread) and finish() at the end.
 const TIPS = [
   'Stay out of sight of the police. Nobody is looking for a dead man.',
   'A different car throws the police off your trail.',
@@ -19,17 +18,16 @@ const tick = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r
 let shown = 0;
 $('load-tip').textContent = TIPS[(Math.random() * TIPS.length) | 0];
 
-/** Light the belt up to `p` (0..1), say what is happening, and let the page repaint. */
+/** Fill the line up to `p` (0..1; it never goes back), say what is happening, and let the page repaint. */
 export async function progress(p, text) {
-  const n = Math.max(shown, Math.min(CARTRIDGES, Math.round(p * CARTRIDGES)));
-  shown = n;
-  $('load-lit').style.width = `${(n / CARTRIDGES) * 100}%`;
-  $('load-pct').textContent = `${Math.round(p * 100)}%`;
+  shown = Math.max(shown, Math.min(1, p));
+  $('load-lit').style.width = `${(shown * 100).toFixed(1)}%`;
+  $('load-pct').textContent = `${Math.round(shown * 100)}%`;
   if (text) $('load-text').textContent = text.toUpperCase();
   await tick();
 }
 
-/** Everything is built: fill the belt, then fade the screen away. */
+/** Everything is built: fill the line, then fade the screen away. */
 export async function finish() {
   await progress(1, 'READY');
   await new Promise((r) => setTimeout(r, 350));

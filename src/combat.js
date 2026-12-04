@@ -531,6 +531,7 @@ export class Combat {
     el.hurt.style.opacity = Math.min(0.9, this.flash * 0.6); // (low health is shown by screenfx.js)
     const hp = Math.round(this.health);
     el.bar.style.width = `${this.health}%`; el.hp.classList.toggle('low', this.health < 30);
+    this.g.hud?.setHealth?.(this.health / 100); // the health arc round the minimap (hud.js)
     if (el.hpNum.textContent !== String(hp)) el.hpNum.textContent = hp;
     // the weapon: picture, name, rounds in the magazine / in the pocket, and the magazine bar (it fills up again while reloading)
     if (this.shownWeapon !== this.index) { this.shownWeapon = this.index; el.icon.innerHTML = gunIcon(w.id); el.name.textContent = w.name; }
@@ -540,7 +541,7 @@ export class Combat {
     const fill = !w.clip ? 0 : reloading ? 1 - this.reloadT / (this.reloadLen || w.reload) : a.clip / w.clip;
     el.magFill.style.width = `${Math.round(fill * 100)}%`;
     el.mag.classList.toggle('reload', reloading); el.mag.classList.toggle('empty', empty);
-    // a row of cartridges (one per round, up to 30; the bullet-belt HUD shows it, see hudstyle.js)
+    // a row of cartridges (one per round, up to 30; see hudstyle.js)
     const shown = w.clip ? Math.min(30, w.clip) : 0, lit = w.clip ? Math.ceil((fill * shown) - 1e-6) : 0;
     if (el.bullets.childElementCount !== shown) el.bullets.innerHTML = '<u></u>'.repeat(shown);
     if (this.litShown !== lit || this.litFor !== this.index) {

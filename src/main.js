@@ -135,7 +135,7 @@ G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
 G.settings = new Settings(G); // the settings screen: volume, voices, mouse, HUD size
-installHudStyle(); // the leather-and-brass "bullet belt" HUD
+installHudStyle(); // the quiet HUD look (hudstyle.js)
 await progress(0.94, 'Parking the cars');
 G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: 'taxi' });
 G.manual = true;

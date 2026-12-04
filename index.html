@@ -47,6 +47,7 @@
     <div id="minimap-wrap">
       <canvas id="minimap" width="220" height="220"></canvas>
       <canvas id="minimap-bezel" width="464" height="464"></canvas>
+      <svg id="hp-ring" viewBox="0 0 232 232"></svg>
       <div class="north">N</div>
       <div id="district">HABANA VIEJA</div>
     </div>
@@ -57,18 +58,18 @@
   </div>
 
   <!-- Screens -->
-  <div id="title" class="screen frame">
+  <div id="title" class="screen">
     <div class="poster">
       <div class="star">★</div>
       <h1 class="logo-h1">ISLA ROJA</h1>
       <h2 class="logo-h2">HAVANA · 1970</h2>
-      <div class="belt"></div>
+      <div class="rule"></div>
       <p class="tag">Calvin Hale is officially dead. He has one week to stay unnoticed,
         earn his passage out, and decide who he is willing to betray to get it.</p>
       <div class="menu">
-        <button class="mbtn" id="btn-play" data-go="play"><i class="cart"></i><span>PLAY</span><kbd>ENTER</kbd></button>
-        <button class="mbtn" id="btn-new" data-go="new"><i class="cart"></i><span>NEW GAME</span><kbd>N</kbd></button>
-        <button class="mbtn" data-go="settings"><i class="cart"></i><span>SETTINGS</span><kbd>S</kbd></button>
+        <button class="mbtn" id="btn-play" data-go="play"><i class="mk"></i><span>PLAY</span><kbd>ENTER</kbd></button>
+        <button class="mbtn" id="btn-new" data-go="new"><i class="mk"></i><span>NEW GAME</span><kbd>N</kbd></button>
+        <button class="mbtn" data-go="settings"><i class="mk"></i><span>SETTINGS</span><kbd>S</kbd></button>
       </div>
       <div id="save-info"></div>
       <div class="controls">
@@ -105,9 +106,9 @@
     <div class="result-card">
       <h3>PAUSED</h3>
       <div class="menu">
-        <button class="mbtn" data-go="resume"><i class="cart"></i><span>RESUME</span><kbd>ESC</kbd></button>
-        <button class="mbtn" data-go="settings"><i class="cart"></i><span>SETTINGS</span><kbd>S</kbd></button>
-        <button class="mbtn danger" data-go="delete"><i class="cart"></i><span>DELETE SAVE</span><kbd>N</kbd></button>
+        <button class="mbtn" data-go="resume"><i class="mk"></i><span>RESUME</span><kbd>ESC</kbd></button>
+        <button class="mbtn" data-go="settings"><i class="mk"></i><span>SETTINGS</span><kbd>S</kbd></button>
+        <button class="mbtn danger" data-go="delete"><i class="mk"></i><span>DELETE SAVE</span><kbd>N</kbd></button>
       </div>
     </div>
   </div>
@@ -135,7 +136,7 @@
         </div>
       </div>
       <div class="set-foot">
-        <button class="mbtn" data-go="back"><i class="cart"></i><span>BACK</span><kbd>ESC</kbd></button>
+        <button class="mbtn" data-go="back"><i class="mk"></i><span>BACK</span><kbd>ESC</kbd></button>
         <div class="keys" style="margin-top:0"><b>1</b>–<b>5</b> pick the graphics level</div>
       </div>
     </div>
@@ -163,12 +164,12 @@
   </div>
 
   <!-- Loading: on screen from the first paint, until the world is built (loading.js) -->
-  <div id="loading" class="screen frame">
+  <div id="loading" class="screen">
     <div class="load-box">
       <div class="star">★</div>
       <h1 class="logo-h1">ISLA ROJA</h1>
       <h2 class="logo-h2">HAVANA · 1970</h2>
-      <div class="belt dim" id="load-belt"><div class="lit" id="load-lit"></div></div>
+      <div class="loadbar" id="load-bar"><div class="lit" id="load-lit"></div></div>
       <div id="load-pct">0%</div>
       <div id="load-text">LOADING…</div>
       <div id="load-tip"></div>

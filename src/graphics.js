@@ -35,7 +35,7 @@ const CSS = `
 #pause .result-card { max-width: min(660px, 94vw); }
 #fps { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 5; white-space: nowrap; font: 12px monospace; color: #9f9; background: rgba(0,0,0,.65); padding: 3px 7px; pointer-events: none; }
 #lookhint { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; font: 600 13px var(--display); letter-spacing: 2px; white-space: nowrap;
-  color: var(--parch); background: rgba(27,19,12,.82); border: 1px solid var(--brass); border-radius: 2px; padding: 4px 12px; pointer-events: none; }
+  color: var(--parch); background: linear-gradient(90deg, rgba(10,7,4,0), rgba(10,7,4,.55) 20%, rgba(10,7,4,.55) 80%, rgba(10,7,4,0)); padding: 4px 36px; text-shadow: 0 1px 2px #000; pointer-events: none; }
 `;
 
 const HELP = [
