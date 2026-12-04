@@ -32,6 +32,11 @@ export const SHADOW_LEVELS = {
   ultra: { cascades: 4, size: 3072, splits: [12, 36, 110, 320], near: 3 },
 };
 
+// Shadow distance (the cascades' reach, as a share of the level's) and how often the two far cascades are redrawn: every Nth frame, for the
+// second-to-last and the last (the performance settings; 'normal' is what the game always did).
+export const SHADOW_DIST = { full: 1, mid: 0.75, near: 0.5 };
+export const RATES = { normal: [2, 3], reduced: [3, 4], minimal: [4, 6] };
+
 // The street lamps' point lights (daynight.js: five, reaching 30 m) were lit into every pixel of every lit material, by day too (at zero
 // strength) and far beyond their reach. A light that does not reach a pixel has a colour of exactly zero there, and RE_Direct adds
 // nothing for it; it is skipped instead. Same picture, a sliver of the work. Applied to whichever lights chunk is in use (the stock one,
@@ -78,9 +83,20 @@ export class Shadows {
 
   get on() { return !!this.csm; }
 
-  /** Turns the cascades on for a graphics level ('medium', 'high', 'ultra') or off (anything else: no sun shadows). */
-  apply(name) {
-    const L = SHADOW_LEVELS[name] || null;
+  /** The level's cascades with their reach scaled by the shadow distance setting (made once per level and distance, so the same one is found again). */
+  levelFor(name, dist) {
+    const base = SHADOW_LEVELS[name]; if (!base) return null;
+    const k = SHADOW_DIST[dist] ?? 1; if (k === 1) return base;
+    const cache = (this.scaled ??= new Map()), key = `${name}|${dist}`;
+    if (!cache.has(key)) cache.set(key, { ...base, splits: base.splits.map((s) => Math.max(8, Math.round(s * k))) });
+    return cache.get(key);
+  }
+
+  /** Turns the cascades on for a graphics level ('medium', 'high', 'ultra') or off (anything else: no sun shadows). `dist` shortens how far they
+   *  reach ('full', 'mid', 'near'), `rate` how often the far ones are redrawn ('normal', 'reduced', 'minimal'; takes effect at once). */
+  apply(name, dist = 'full', rate = 'normal') {
+    this.rate = RATES[rate] ? rate : 'normal';
+    const L = this.levelFor(name, dist);
     if (this.csm && L && this.level === L) return;
     this.off();
     this.level = L;
@@ -144,6 +160,15 @@ export class Shadows {
     m.needsUpdate = true;
   }
 
+  /** Patch every lit material under `root` now, instead of when it is first drawn (so its program can be built ahead: graphics.js warm()). */
+  patchAll(root) {
+    if (!this.csm) return;
+    root.traverse((o) => {
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && this.patched.get(m) !== this.key && LIT(m)) this.patch(m);
+    });
+  }
+
   /** Big casters join layer BIG, city-wide instanced meshes get tiled shadow copies (looked at a few times a second, each object once). */
   tagBig() {
     const spread = [];
@@ -205,10 +230,10 @@ export class Shadows {
     // keeps its last map AND the matrix it was drawn with (three.js only updates a shadow's matrix when it draws it), so map and lookup
     // always agree: the ground does not see a shadow slide, only something moving 36+ m away has its shadow a frame behind. And a stale
     // map is only kept while it still covers all of its slice of the view (checked below): a fast turn redraws it at once.
-    const f = this.frame, n = csm.lights.length;
+    const f = this.frame, n = csm.lights.length, period = RATES[this.rate] || RATES.normal;
     csm.lights.forEach((l, i) => {
       l.color.copy(sun.color); l.intensity = sun.intensity;
-      const turn = i < n - 2 ? 0 : i === n - 2 ? f % 2 : f % 3; // 0: due this frame
+      const turn = i < n - 2 ? 0 : i === n - 2 ? f % period[0] : f % period[1]; // 0: due this frame
       l.shadow.autoUpdate = lit && (all || turn === 0 || !this.covers(i));
       if (l.shadow.autoUpdate) this.drawn[i] = true; // its matrix is set when it is drawn, this frame
     });

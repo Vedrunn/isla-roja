@@ -15,8 +15,8 @@ import { SPEAKERS, SCANNER, MISSIONS as MISSION_LINES, GENERIC, BARKS } from './
 import { PASSAGE } from './missions.js';
 import { ground } from './ground.js';
 import { clamp, dist } from './util.js';
+import { store } from './prefs.js';
 
-const SUBS_KEY = 'islaRoja.subs';
 const MAX_QUEUE = 5, MAX_BARKS = 3;
 
 const CSS = `
@@ -44,7 +44,7 @@ const title = (s) => String(s || '').toLowerCase().replace(/(^|[\s'-])([a-zñá�
 export class Comms {
   constructor(G, camera) {
     this.g = G; this.camera = camera; this.voice = new Voice(G.sound);
-    try { this.subs = localStorage.getItem(SUBS_KEY) !== '0'; } catch { this.subs = true; }
+    this.subs = store.get('subtitles');
     this.queue = []; this.cur = null; this.gap = 0; this.token = 0;
     this.cool = new Map(); this.lastPick = new WeakMap(); this.barks = []; this.barkCool = {};
     this.prev = { level: 0, searching: false, mission: null, step: -1, susp: 0, warned: {} };
@@ -171,16 +171,20 @@ export class Comms {
     this.el.classList.toggle('off', !(this.subs && this.cur && this.cur.phase !== 'wait' && this.cur.phase !== 'fade'));
   }
 
-  /** Subtitles on or off (J, or the settings screen); the choice is kept. */
+  /** Subtitles on or off (prefs 'subtitles': the settings screen, or J). */
   setSubs(on) {
-    this.subs = !!on; try { localStorage.setItem(SUBS_KEY, this.subs ? '1' : '0'); } catch { /* fine */ }
+    this.subs = !!on;
     if (!this.subs) { for (const b of this.barks) b.el.remove(); this.barks.length = 0; }
   }
 
+  /** J and V (or whatever they are bound to): through the settings, so that the choice is kept and the settings screen shows it. */
   keys(I) {
     const g = this.g;
-    if (I.pressed('KeyJ')) { this.setSubs(!this.subs); g.hud.toast(this.subs ? 'SUBTITLES ON' : 'SUBTITLES OFF'); }
-    if (I.pressed('KeyV')) { const s = this.voice.cycle(); g.hud.toast(`VOICE · ${STEPS[s]}`, s ? 'J subtitles · K mute all sound' : 'subtitles only'); }
+    if (I.hit('subtitles')) { store.set('subtitles', !this.subs); g.hud.toast(this.subs ? 'SUBTITLES ON' : 'SUBTITLES OFF', '', false, true); }
+    if (I.hit('voice')) {
+      const s = (this.voice.step + 1) % STEPS.length; store.set('volDialogue', [0, 40, 75, 100][s]);
+      g.hud.toast(`VOICE · ${STEPS[s]}`, s ? 'subtitles and mute in the settings' : 'subtitles only', false, true);
+    }
   }
 
   syncPrev() { const g = this.g, p = this.prev; p.level = g.wanted?.level || 0; p.searching = false; p.mission = g.missions?.active || null; p.step = g.missions?.i ?? -1; p.susp = g.susp?.value || 0; }

@@ -86,6 +86,8 @@ void main() {
 class Cloud {
   constructor(scene, max, map, order = 6) {
     this.max = max; this.next = 0; this.live = 0;
+    this.density = 1; // the particle density setting: the share of emitted particles that are made
+    this.idle = true; // nothing alive and nothing left to tidy: update() has nothing to do until the next emit()
     const geo = (this.geo = new THREE.InstancedBufferGeometry()), quad = new THREE.PlaneGeometry(1, 1);
     geo.index = quad.index; geo.setAttribute('position', quad.attributes.position); geo.setAttribute('uv', quad.attributes.uv);
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 4); this.ss = new Float32Array(max * 2);
@@ -100,6 +102,8 @@ class Cloud {
     this.spinV = new Float32Array(max); this.grav = new Float32Array(max); this.drag = new Float32Array(max); this.rise = new Float32Array(max); this.kind = new Uint8Array(max);
   }
   emit(o) {
+    if (this.density < 1 && Math.random() > this.density) return;
+    this.idle = false;
     const i = this.next; this.next = (this.next + 1) % this.max;
     this.pos[i * 3] = o.x; this.pos[i * 3 + 1] = o.y; this.pos[i * 3 + 2] = o.z;
     this.v[i * 3] = o.vx || 0; this.v[i * 3 + 1] = o.vy || 0; this.v[i * 3 + 2] = o.vz || 0;
@@ -110,6 +114,7 @@ class Cloud {
   }
   update(dt, light, onLand) {
     this.uLight.value.copy(light);
+    if (this.idle) return; // (most of the time: no smoke, no blood in the air)
     let live = 0;
     for (let i = 0; i < this.max; i++) {
       if (this.age[i] >= this.life[i]) { if (this.ss[i * 2]) { this.ss[i * 2] = 0; this.dirty = true; } continue; }
@@ -127,7 +132,10 @@ class Cloud {
     }
     this.live = live;
     if (live || this.dirty) { for (const n of ['aPos', 'aColor', 'aSS']) this.geo.attributes[n].needsUpdate = true; this.dirty = false; }
+    this.idle = live === 0; // (the upload above has hidden the dead ones)
   }
+  /** Every particle gone; update() tidies the sizes on its next pass. */
+  clear() { this.age.fill(1e9); this.idle = false; }
 }
 
 // ---------------------------------------------------------------- flat things on the ground
@@ -210,7 +218,9 @@ export class Fx {
     this.skids = new Skids(scene);
     this.growing = []; this.light = new THREE.Vector3(1, 1, 1);
   }
-  clear() { this.stains.clear(); this.pools.clear(); this.skids.clear(); this.growing.length = 0; for (const c of [this.smoke, this.drops]) c.age.fill(1e9); }
+  clear() { this.stains.clear(); this.pools.clear(); this.skids.clear(); this.growing.length = 0; for (const c of [this.smoke, this.drops]) c.clear(); }
+  /** Particle density (0..1): smoke, sparks and blood spray are made at this share; the stains they leave are unchanged. */
+  setDensity(k) { this.smoke.density = this.drops.density = k; }
 
   update(dt) {
     const night = this.g.clock?.night || 0, k = 1 - night * 0.78;

@@ -7,30 +7,38 @@
 //   - the body itself dented, sagging at the roof and buckled where the blast hit (a small vertex displacement).
 // The windows are blown out (the glass is gone and the burnt seats show), the tyres are burst, the driver's door hangs open, the lamps are smashed,
 // the whole thing settles lopsided, and the road under it is scorched.
+//
+// Cost. Building a shader program is slow on Windows (the browser translates it for Direct3D): this one took ~1.6 s, and a wreck used to need about
+// ten of them (one per kind of part, per crush, per feature of the material it replaced), built the moment the wreck was first seen, so the game
+// stood still for many seconds when a car blew up or when you walked up to a wreck. Now:
+//   - the noise is read from a small tiling 3D texture instead of being worked out with hashes (a few texture reads, quick to build and to draw),
+//   - every burnt part is the same plain material: the kind of part and the crush are uniforms, not defines, so ALL wrecks share one program
+//     (two more for two-sided parts and for the burst tyres),
+//   - and those few programs are built in the background while the game loads (warmWrecks, called by graphics.js), before any car can blow up.
 import * as THREE from 'three';
 import { surface } from './fx.js';
-import { inheritFlat } from './tyreflat.js';
+import { inheritFlat, makeFlattenable } from './tyreflat.js';
 
+const NOISE_N = 32; // the noise texture is NOISE_N³ random values that tile
 const NOISE = /* glsl */ `
-float wHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float wNoise(vec3 x) {
+uniform highp sampler3D uWNoise;
+float wNoise(vec3 x) { // value noise: the texture's own trilinear filter, with the smooth (smoothstep) weights put into the coordinate
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(wHash(i), wHash(i + vec3(1, 0, 0)), f.x), mix(wHash(i + vec3(0, 1, 0)), wHash(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(wHash(i + vec3(0, 0, 1)), wHash(i + vec3(1, 0, 1)), f.x), mix(wHash(i + vec3(0, 1, 1)), wHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  return texture(uWNoise, (i + f + 0.5) * ${(1 / NOISE_N).toFixed(6)}).r;
 }
-float wFbm(vec3 p) { float a = 0.55, s = 0.0; for (int i = 0; i < 3; i++) { s += a * wNoise(p); p = p * 2.03 + 11.7; a *= 0.45; } return s * 1.05; }
+float wFbm(vec3 p) { return (0.55 * wNoise(p) + 0.2475 * wNoise(p * 2.03 + 11.7) + 0.111375 * wNoise(p * 4.1209 + 35.451)) * 1.05; }
 `;
 
 const VERT_BEGIN = /* glsl */ `
 vec3 transformed = vec3( position );
 vWreckPos = position;
-#if WRECK_CRUSH > 0
+if (uWCrush > 0.5) {
   float wDent = wNoise(position * 2.1 + 3.0) - 0.5, wDent2 = wNoise(position * 5.3) - 0.5;
   float wTop = smoothstep(0.75, 1.5, position.y);
   transformed += normal * (wDent * 0.13 + wDent2 * 0.05);                                  // dents and buckles
   transformed.y -= wTop * (0.04 + 0.11 * wNoise(position * 1.3 + 9.0));                     // the roof and the glasshouse sag
   transformed.y -= smoothstep(0.5, 1.2, position.z) * (1.0 - smoothstep(0.4, 1.0, position.y)) * 0.045 * wNoise(position * 3.0 + 1.0); // the bonnet buckles
-#endif
+}
 `;
 
 const FRAG_COLOR = /* glsl */ `
@@ -44,20 +52,21 @@ vec3 wChar = mix(vec3(0.03, 0.027, 0.025), vec3(0.085, 0.077, 0.07), wN3);
 vec3 wAsh = vec3(0.30, 0.285, 0.262) * (0.7 + 0.5 * wN3);
 vec3 wCol = mix(wAsh, wChar, wSoot);
 wCol = mix(wCol, vec3(0.2, 0.085, 0.035) * (0.55 + 0.7 * wN3), wRust * 0.5);            // rust where the metal is bare
-#if WRECK_KIND == 0
+int wK = int(uWKind + 0.5);
+if (wK == 0) {
   float wPaint = smoothstep(0.46, 0.86, wN1 * 0.8 + wN2 * 0.3) * (1.0 - wSoot * 0.5);
   wCol = mix(wCol, wOrig * 0.3 * (0.7 + 0.6 * wN3), wPaint * 0.7);                        // blisters of paint that survived, cooked dark
-#elif WRECK_KIND == 1
+} else if (wK == 1) {
   wCol = mix(vec3(0.07, 0.065, 0.06), wCol, 0.6);                                         // blackened chrome
-#elif WRECK_KIND == 2
+} else if (wK == 2) {
   wCol = mix(wOrig * 0.15, wCol, 0.72);                                                   // trim and upholstery
-#elif WRECK_KIND == 3
+} else if (wK == 3) {
   wCol = mix(vec3(0.028), vec3(0.15, 0.14, 0.13), wN3 * 0.7 * (1.0 - wSoot * 0.5));      // burnt rubber
-#elif WRECK_KIND == 4
+} else if (wK == 4) {
   wCol = vec3(0.02) + vec3(0.05) * wN3;                                                   // smashed lamps
-#elif WRECK_KIND == 5
+} else {
   wCol = mix(vec3(0.02, 0.018, 0.016), vec3(0.11, 0.1, 0.09), wN3 * 0.8);                 // the burnt interior
-#endif
+}
 float wH = wN2 * 0.65 + wN3 * 0.35 + wRust * 0.25;
 diffuseColor.rgb = wCol;
 `;
@@ -78,32 +87,81 @@ const FRAG_NORMAL = /* glsl */ `
 `;
 
 const FRAG_EMBER = /* glsl */ `
-#if WRECK_KIND != 4
+if (wK != 4) {
   float wEmb = smoothstep(0.6, 0.78, wN3 * 0.55 + wN2 * 0.45 + 0.04) * uEmber;
-  totalEmissiveRadiance += vec3(1.0, 0.33, 0.06) * wEmb * (WRECK_KIND == 5 ? 2.0 : 1.3);
-#endif
+  totalEmissiveRadiance += vec3(1.0, 0.33, 0.06) * wEmb * (wK == 5 ? 2.0 : 1.3);
+}
 `;
 
-/** A burnt copy of `src`. kind: 0 paint, 1 chrome, 2 trim, 3 rubber, 4 lamp, 5 interior; crush: dent the mesh. */
+// the noise: NOISE_N³ random bytes, tiling, filtered by the GPU (made once, shared by every wreck)
+const NOISE_U = { value: null };
+function noiseTexture() {
+  if (NOISE_U.value) return NOISE_U;
+  const d = new Uint8Array(NOISE_N ** 3);
+  let s = 0x9e3779b9;
+  for (let i = 0; i < d.length; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; d[i] = s & 255; }
+  const t = new THREE.Data3DTexture(d, NOISE_N, NOISE_N, NOISE_N);
+  t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.unpackAlignment = 1;
+  t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  NOISE_U.value = t;
+  return NOISE_U;
+}
+
+// Every burnt material compiles the same shader text; the program also depends on the side (two-sided parts) and on the burst-tyre hook
+// (tyreflat.js), so a wreck needs at most four programs, shared by all wrecks. The key must not change with the part: see the header.
+function hook(shader) {
+  shader.uniforms.uEmber = this.userData.ember; shader.uniforms.uWKind = this.userData.kind; shader.uniforms.uWCrush = this.userData.crush;
+  shader.uniforms.uWNoise = noiseTexture();
+  shader.vertexShader = `varying vec3 vWreckPos;\nuniform float uWCrush;\n${NOISE}\n${shader.vertexShader.replace('#include <begin_vertex>', VERT_BEGIN)}`;
+  shader.fragmentShader = `varying vec3 vWreckPos;\nuniform float uEmber;\nuniform float uWKind;\n${NOISE}\n${shader.fragmentShader
+    .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_COLOR}`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_ROUGH}`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_NORMAL}`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_EMBER}`)}`;
+}
+const KEY = () => 'wreck';
+
+/** A burnt stand-in for `src`: a plain material of its colour (no maps or vertex colours: they would each need a program of their own).
+ *  kind: 0 paint, 1 chrome, 2 trim, 3 rubber, 4 lamp, 5 interior; crush: dent the mesh. */
 function burnt(src, kind, crush, ember) {
-  const m = src.clone();
-  m.transparent = false; m.opacity = 1; m.depthWrite = true;
-  m.emissive = new THREE.Color(0, 0, 0); m.emissiveIntensity = 1;
-  m.metalness = kind === 1 ? 0.5 : 0.08; m.roughness = 0.85; m.envMapIntensity = (m.envMapIntensity ?? 1) * 0.18;
-  m.defines = { ...(m.defines || {}), WRECK_KIND: kind, WRECK_CRUSH: crush ? 1 : 0 };
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uEmber = ember;
-    shader.vertexShader = `varying vec3 vWreckPos;\n${NOISE}\n${shader.vertexShader.replace('#include <begin_vertex>', VERT_BEGIN)}`;
-    shader.fragmentShader = `varying vec3 vWreckPos;\nuniform float uEmber;\n${NOISE}\n${shader.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_COLOR}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_ROUGH}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_NORMAL}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_EMBER}`)}`;
-  };
-  m.customProgramCacheKey = () => `wreck${kind}${crush ? 'c' : ''}`;
-  inheritFlat(src, m); // (a burst tyre goes on being pressed flat at the bottom: tyreflat.js)
-  m.needsUpdate = true;
+  const m = new THREE.MeshStandardMaterial({ color: src?.color ?? 0xffffff, side: src?.side === THREE.FrontSide || !src ? THREE.FrontSide : THREE.DoubleSide });
+  m.metalness = kind === 1 ? 0.5 : 0.08; m.roughness = 0.85; m.envMapIntensity = 0.18;
+  m.userData.ember = ember; m.userData.kind = { value: kind }; m.userData.crush = { value: crush ? 1 : 0 };
+  m.onBeforeCompile = hook;
+  m.customProgramCacheKey = KEY;
+  if (src) inheritFlat(src, m); // (a burst tyre goes on being pressed flat at the bottom: tyreflat.js)
   return m;
+}
+
+/**
+ * Build the wreck programs ahead of time, in the background (the browser compiles them on its own threads where it can), so the first car that blows
+ * up does not stop the game. `shadows` (shadows.js) sets the materials up for the sun's cascades the way they will be drawn. Called again after a
+ * change of graphics level, which changes the programs. Safe to call often: it only builds what is missing.
+ */
+let warmTarget = null, warmed = []; // (the materials are kept: disposing them would release the programs they built)
+export function warmWrecks(renderer, scene, camera, shadows, post) {
+  const ember = { value: 0 }, mats = [];
+  for (const side of [THREE.FrontSide, THREE.DoubleSide]) for (const tyre of [false, true]) {
+    const m = burnt({ color: new THREE.Color(0x777777), side }, 0, false, ember);
+    if (tyre) makeFlattenable(m, 1, 0.3);
+    if (shadows?.on) shadows.patch(m);
+    mats.push(m);
+  }
+  const group = new THREE.Group(), geo = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+  for (const m of mats) { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; group.add(o); }
+  const [sg, sm] = scorch(); group.add(new THREE.Mesh(sg, sm)); // the scorch on the road (shared by every wreck, never disposed)
+  // the scene is drawn into the post-processing chain's buffers, not the screen, and three.js builds a slightly different program for each
+  // (tone mapping and colour space are done at the end of the chain): build them for the same kind of target
+  const prev = renderer.getRenderTarget();
+  if (post) renderer.setRenderTarget(warmTarget ??= new THREE.WebGLRenderTarget(1, 1));
+  let done;
+  try { done = renderer.compileAsync(group, camera, scene); }
+  finally { renderer.setRenderTarget(prev); }
+  const old = warmed; warmed = mats;
+  for (const m of old) m.dispose(); // (the programs of an older graphics level; the new ones are held by `mats` now)
+  return Promise.resolve(done).catch(() => {});
 }
 
 // the scorch on the road: soft, dark in the middle, ragged at the edge; one texture and one quad geometry for every wreck
@@ -157,7 +215,7 @@ export function burnOut(car, scene) {
     let m = made.get(src); if (m?.[key]) return m[key];
     let kind = 0;
     if (src.transparent && src.opacity < 0.9) kind = 6;                                             // glass
-    else if (src.emissive && src.emissiveIntensity > 0.1) kind = 4;                                 // lamps
+    else if (src.emissive && src.emissive.getHex() !== 0) kind = 4;                                 // lamps (a glow colour; every lit material has an emissiveIntensity)
     else if (src.metalness > 0.7) kind = 1;                                                         // chrome
     else if (src.vertexColors || src.map) kind = wheel ? 3 : 2;                                     // trim, rubber, upholstery
     else if (wheel) kind = 3;
@@ -176,7 +234,7 @@ export function burnOut(car, scene) {
     o.material = Array.isArray(o.material) ? out : out[0];
   });
   if (detailed) {
-    const mat = burnt(new THREE.MeshStandardMaterial({ color: '#2a2724', side: THREE.DoubleSide }), 5, false, ember); fresh.push(mat);
+    const mat = burnt({ color: new THREE.Color('#2a2724'), side: THREE.DoubleSide }, 5, false, ember); fresh.push(mat);
     roomRef = interior(car, mat); car.body.add(roomRef);
   }
   // tyres burst, the door hangs open, the lamps are out, the whole car settles lopsided

@@ -245,8 +245,14 @@ export class Pedestrians {
     return [b.cx + lx * b.c + lz * b.s, b.cz - lx * b.s + lz * b.c];
   }
   respawn(p, px, pz, min, max) {
+    // the blocks in a 100 m grid: pick among those round the player (the city is far too big to hit them at random)
+    if (!this.cells) { this.cells = new Map(); for (const b of this.blocks) { const k = Math.floor(b.cx / 100) * 65536 + Math.floor(b.cz / 100); (this.cells.get(k) || this.cells.set(k, []).get(k)).push(b); } }
+    const near = this.nearBlocks || (this.nearBlocks = []); near.length = 0;
+    const r = Math.ceil(max / 100), gx = Math.floor(px / 100), gz = Math.floor(pz / 100);
+    for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) { const l = this.cells.get(i * 65536 + j); if (l) for (const b of l) near.push(b); }
+    if (!near.length) return;
     for (let k = 0; k < 20; k++) {
-      const b = this.blocks[Math.floor(Math.random() * this.blocks.length)];
+      const b = near[Math.floor(Math.random() * near.length)];
       const d = dist(b.cx, b.cz, px, pz);
       if (d < min || d > max) continue;
       Object.assign(p, { b, s: Math.random() * 400, dir: Math.random() < 0.5 ? 1 : -1, speed: 1 + Math.random() * 0.7, ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0 });

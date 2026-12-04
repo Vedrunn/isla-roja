@@ -68,7 +68,13 @@ export class Sound {
     if (location.search.includes('mute')) return; // silent test runs
     if (this.ctx) { this.ctx.resume(); return; }
     const C = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
-    this.out = C.createGain(); this.out.gain.value = this.muted ? 0 : 0.5 * this.volume; this.out.connect(C.destination);
+    // the mix: four category buses (the settings' volume sliders) ─► the master gain (volume, K's mute, the background mute)
+    //          ─► a compressor (the dynamic range setting) ─► the last gain (its make-up gain and the mono fold-down) ─► the speakers
+    this.out = C.createGain(); this.comp = C.createDynamicsCompressor(); this.fin = C.createGain();
+    this.out.connect(this.comp).connect(this.fin).connect(C.destination);
+    this.bus = {};
+    for (const k of BUSES) { const b = (this.bus[k] = C.createGain()); b.gain.value = this.levels[k] ?? 1; b.connect(this.out); }
+    this.applyGain(); this.setRange(this.range); this.setMono(this.mono); if (this.sink !== 'default') this.setSink(this.sink);
     const nb = C.createBuffer(1, C.sampleRate * 2, C.sampleRate), d = nb.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.noise = nb;
@@ -79,22 +85,22 @@ export class Sound {
     this.ef = C.createBiquadFilter(); this.ef.type = 'lowpass'; this.ef.frequency.value = 500;
     this.eg = C.createGain(); this.eg.gain.value = 0;
     const g2 = C.createGain(); g2.gain.value = 0.35;
-    this.o1.connect(this.ef); this.o2.connect(g2).connect(this.ef); this.ef.connect(this.eg).connect(this.out);
+    this.o1.connect(this.ef); this.o2.connect(g2).connect(this.ef); this.ef.connect(this.eg).connect(this.bus.vehicle);
     this.o1.start(); this.o2.start();
     // screech
     const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 5;
-    this.sg = C.createGain(); this.sg.gain.value = 0; noiseSrc().connect(bp).connect(this.sg).connect(this.out);
+    this.sg = C.createGain(); this.sg.gain.value = 0; noiseSrc().connect(bp).connect(this.sg).connect(this.bus.vehicle);
     // a flat tyre: the rim grinding on the road, a flap-flap once a turn of the wheel
     const rb = C.createBiquadFilter(); rb.type = 'bandpass'; rb.frequency.value = 950; rb.Q.value = 1.3;
     const am = C.createGain(); am.gain.value = 0.45; this.rimLfo = C.createOscillator(); this.rimLfo.type = 'sawtooth'; this.rimLfo.frequency.value = 4;
     const lg = C.createGain(); lg.gain.value = 0.55; this.rimLfo.connect(lg).connect(am.gain); this.rimLfo.start();
-    this.rim = C.createGain(); this.rim.gain.value = 0; noiseSrc().connect(rb).connect(am).connect(this.rim).connect(this.out);
+    this.rim = C.createGain(); this.rim.gain.value = 0; noiseSrc().connect(rb).connect(am).connect(this.rim).connect(this.bus.vehicle);
     // siren
     this.so = C.createOscillator(); this.so.type = 'triangle'; this.sir = C.createGain(); this.sir.gain.value = 0;
-    this.so.connect(this.sir).connect(this.out); this.so.start();
+    this.so.connect(this.sir).connect(this.bus.ambient); this.so.start();
     // city murmur
     const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320;
-    this.murmur = C.createGain(); this.murmur.gain.value = 0.06; noiseSrc().connect(lp).connect(this.murmur).connect(this.out);
+    this.murmur = C.createGain(); this.murmur.gain.value = 0.06; noiseSrc().connect(lp).connect(this.murmur).connect(this.bus.ambient);
     this.buildRoom(C);
     setTimeout(() => this.warm(), 1500);
   }
@@ -135,13 +141,36 @@ export class Sound {
     const verb = C.createConvolver(); verb.normalize = false; verb.buffer = ir;
     const low = C.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 160; // a facade does not return the boom, only the crack
     const verbOut = C.createGain(); verbOut.gain.value = 0.0055; // the impulse response is not normalised, so this is its true level (about 6 dB under the old echo)
-    room.connect(verb); verb.connect(low).connect(verbOut).connect(this.out);
+    room.connect(verb); verb.connect(low).connect(verbOut).connect(this.bus.weapon);
   }
 
-  /** Master volume 0..1 (the settings screen) and the K key's mute; they only meet in the output gain. */
-  volume = 1; muted = false;
+  /** Master volume 0..1 (the settings screen), the K key's mute and the background mute; they only meet in the output gain. */
+  volume = 1; muted = false; away = false; bgMute = true;
+  levels = {}; range = 'wide'; mono = false; sink = 'default';
+  /** Where a one-shot sound goes: the bus of the sound being made (see ROUTES below), else the master. */
+  get dst() { return this.to || this.out; }
   setVolume(v) { this.volume = Math.max(0, Math.min(1, v)); this.applyGain(); }
-  applyGain() { if (this.out) this.out.gain.value = this.muted ? 0 : 0.5 * this.volume; }
+  applyGain() { if (this.out) this.out.gain.setTargetAtTime(this.muted || (this.away && this.bgMute) ? 0 : 0.5 * this.volume, this.ctx.currentTime, 0.015); }
+  /** A category's volume, 0..1: 'vehicle', 'weapon', 'ambient' or 'ui'. */
+  setBus(k, v) { this.levels[k] = Math.max(0, Math.min(1, v)); this.bus?.[k]?.gain.setTargetAtTime(this.levels[k], this.ctx.currentTime, 0.015); }
+  /** The dynamic range: 'wide' leaves the mix alone, 'standard' evens it out, 'night' squeezes it hard (with make-up gain so it is not quieter). */
+  setRange(r) {
+    this.range = r; const c = this.comp; if (!c) return;
+    const [thr, knee, ratio, att, rel, make] = r === 'night' ? [-42, 6, 12, 0.003, 0.25, 2.1] : r === 'standard' ? [-26, 12, 3.5, 0.006, 0.3, 1.35] : [0, 0, 1, 0.003, 0.25, 1];
+    c.threshold.value = thr; c.knee.value = knee; c.ratio.value = ratio; c.attack.value = att; c.release.value = rel; this.fin.gain.value = make;
+  }
+  /** Mono: both channels folded into one (the last gain node downmixes its input). */
+  setMono(on) {
+    this.mono = !!on; const f = this.fin; if (!f) return;
+    f.channelCount = on ? 1 : 2; f.channelCountMode = on ? 'explicit' : 'max'; f.channelInterpretation = 'speakers';
+  }
+  /** The output device (AudioContext.setSinkId, where the browser has it). */
+  setSink(id) {
+    this.sink = id || 'default';
+    try { this.ctx?.setSinkId?.(this.sink === 'default' ? '' : this.sink)?.catch?.(() => {}); } catch { /* not supported */ }
+  }
+  /** The tab went to the background (or came back). */
+  setAway(away) { this.away = away; if (this.ctx) this.applyGain(); }
   toggleMute() { this.muted = !this.muted; this.applyGain(); return this.muted || this.volume === 0; }
   update(car, sirenLevel) {
     if (!this.ctx) return;
@@ -178,7 +207,7 @@ export class Sound {
     s.buffer = this.noise; f.type = type; f.Q.value = q;
     f.frequency.setValueAtTime(freq, t); if (to !== freq) f.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + length);
     g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.0008, t + length);
-    s.connect(f).connect(g).connect(dest || this.out);
+    s.connect(f).connect(g).connect(dest || this.dst);
     if (send) { const r = C.createGain(); r.gain.value = send; g.connect(r).connect(this.room); }
     s.start(t, offset * 0.8); s.stop(t + length + 0.03);
   }
@@ -187,7 +216,7 @@ export class Sound {
     const C = this.ctx, o = C.createOscillator(), g = C.createGain();
     o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + length);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(level, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0008, t + length);
-    o.connect(g).connect(dest || this.out);
+    o.connect(g).connect(dest || this.dst);
     if (send) { const r = C.createGain(); r.gain.value = send; g.connect(r).connect(this.room); }
     o.start(t); o.stop(t + length + 0.03);
   }
@@ -204,7 +233,7 @@ export class Sound {
     const src = C.createBufferSource(), g = C.createGain(), dull = C.createBiquadFilter();
     src.buffer = takes[Math.floor(Math.random() * takes.length)]; src.playbackRate.value = 0.97 + Math.random() * 0.06;
     g.gain.value = v; dull.type = 'lowpass'; dull.frequency.value = 17000 - far * 12500; // distance takes the highs away first
-    src.connect(g).connect(dull).connect(this.out);
+    src.connect(g).connect(dull).connect(this.dst);
     const send = C.createGain(); send.gain.value = G.echo * (0.45 + far * 1.0) * 0.55; g.connect(send).connect(this.room); // far shots are mostly echo
     src.start(t);
     if (near > 0.45) this.gunExtras(G, t, near); // the brass on the road, the pump, the bolt: only for shots you are close to
@@ -259,14 +288,14 @@ export class Sound {
       click(0.16, 1500, 0.1); land(0.16); cloth(0.3); click(0.34, 1300, 0.05, 0.03);
       clunk(0.6, 330, 0.2); click(0.61, 2100, 0.12); click(0.7, 1700, 0.08, 0.03);
       if (empty) { click(0.85, 1500, 0.15, 0.06); clunk(0.86, 240, 0.12); clunk(0.9, 230, 0.22); click(0.9, 1900, 0.14, 0.04); }
-    } else if (kind === 'smg') {
-      click(0.16, 1100, 0.11, 0.05); clunk(0.25, 200, 0.16); land(0.26, 0.12); cloth(0.42); click(0.45, 1200, 0.05, 0.03);
-      clunk(0.7, 280, 0.24); click(0.71, 1600, 0.12); click(0.79, 1300, 0.08, 0.03);
-      click(0.89, 1200, 0.15, 0.06); clunk(0.9, 220, 0.14); clunk(0.92, 230, 0.24); click(0.92, 1700, 0.13, 0.04);
-    } else if (kind === 'rifle') {
-      click(0.17, 1200, 0.12, 0.05); clunk(0.3, 210, 0.15); land(0.3, 0.13); cloth(0.44); click(0.47, 1300, 0.05, 0.03);
-      click(0.66, 1500, 0.1, 0.03); clunk(0.76, 310, 0.24); click(0.77, 1800, 0.12); click(0.82, 1400, 0.07, 0.03);
-      click(0.9, 1100, 0.15, 0.06); clunk(0.92, 200, 0.14); clunk(0.94, 220, 0.26); click(0.94, 1500, 0.14, 0.05);
+    } else if (kind === 'smg') { // (timed with tommyReload in weaponrig.js) catch, drum slides out and falls, the belt, a new one brought up, slid in and slapped; cocked only when empty
+      click(0.16, 1100, 0.11, 0.05); clunk(0.27, 200, 0.14); land(0.29, 0.12); cloth(0.42); click(0.46, 1200, 0.05, 0.03);
+      click(0.62, 1500, 0.07, 0.03); clunk(0.755, 280, 0.24); click(0.76, 1600, 0.12); click(0.8, 1300, 0.08, 0.03);
+      if (empty) { click(0.885, 1200, 0.06, 0.02); click(0.905, 1200, 0.15, 0.06); clunk(0.92, 220, 0.14); clunk(0.945, 230, 0.26); click(0.945, 1700, 0.14, 0.05); }
+    } else if (kind === 'rifle') { // (timed with akReload in weaponrig.js) paddle, magazine out and falling, belt, the new one hooked and rocked home; cocked only when empty
+      click(0.17, 1200, 0.12, 0.05); clunk(0.27, 210, 0.12); land(0.29, 0.13); cloth(0.44); click(0.47, 1300, 0.05, 0.03);
+      click(0.66, 1500, 0.1, 0.03); clunk(0.76, 310, 0.24); click(0.765, 1800, 0.12);
+      if (empty) { click(0.877, 1300, 0.06, 0.02); click(0.9, 1100, 0.15, 0.06); clunk(0.915, 200, 0.14); clunk(0.952, 220, 0.26); click(0.952, 1500, 0.14, 0.05); }
     } else if (kind === 'revolver') { // cylinder out, rod, cases fall, rounds in one by one, cylinder shut and spun
       click(0.12, 1400, 0.11, 0.05); clunk(0.2, 240, 0.12); click(0.34, 1800, 0.1, 0.03);
       for (let i = 0; i < 5; i++) this.tink(t + 0.34 * d + 0.18 + i * 0.07 + r() * 0.04, 4200 + r() * 1400, 0.01 * (1 - i * 0.12), 0.03);
@@ -304,7 +333,7 @@ export class Sound {
     for (const [freq, delay] of [[880, 0], [1320, 0.09]]) {
       const o = C.createOscillator(), g = C.createGain(); o.type = 'triangle'; o.frequency.value = freq;
       g.gain.setValueAtTime(0.0001, t + delay); g.gain.exponentialRampToValueAtTime(0.16, t + delay + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.35);
-      o.connect(g).connect(this.out); o.start(t + delay); o.stop(t + delay + 0.4);
+      o.connect(g).connect(this.dst); o.start(t + delay); o.stop(t + delay + 0.4);
     }
   }
   /** A short tick when a shot lands; sharper for a headshot. */
@@ -313,7 +342,7 @@ export class Sound {
     const C = this.ctx, t = C.currentTime, o = C.createOscillator(), g = C.createGain();
     o.type = 'square'; o.frequency.setValueAtTime(head ? 2600 : 1500, t); o.frequency.exponentialRampToValueAtTime(head ? 1400 : 900, t + 0.05);
     g.gain.setValueAtTime(head ? 0.12 : 0.07, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.08);
+    o.connect(g).connect(this.dst); o.start(t); o.stop(t + 0.08);
   }
   /** The dry click of an empty gun. */
   click() {
@@ -337,7 +366,7 @@ export class Sound {
     s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = 700;
     g.gain.setValueAtTime(Math.min(0.6, strength * 0.03), C.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, C.currentTime + 0.4);
-    s.connect(f).connect(g).connect(this.out); s.start(); s.stop(C.currentTime + 0.5);
+    s.connect(f).connect(g).connect(this.dst); s.start(); s.stop(C.currentTime + 0.5);
   }
   /** A body hitting the ground: a dull thump and a rustle of cloth (`s` is how hard, 0..1.5). */
   thud(s = 1) {
@@ -381,7 +410,7 @@ export class Sound {
       const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 360; bp.Q.value = 0.9;
       const o2 = C.createOscillator(); o2.type = 'sine'; o2.frequency.value = 240; const g2 = C.createGain(); g2.gain.value = 0.35;
       const fz = C.createBufferSource(); fz.buffer = this.noise; fz.loop = true; const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4500; const g3 = C.createGain(); g3.gain.value = 0.12;
-      o.connect(bp).connect(g); o2.connect(g2).connect(g); fz.connect(hp).connect(g3).connect(g); g.connect(this.out);
+      o.connect(bp).connect(g); o2.connect(g2).connect(g); fz.connect(hp).connect(g3).connect(g); g.connect(this.dst);
       o.start(); o2.start(); fz.start();
     }
     this.hum.gain.setTargetAtTime(Math.min(1, level) * 0.03, this.ctx.currentTime, 0.05);
@@ -405,4 +434,22 @@ export class Sound {
   }
 
   setNight(k) { if (this.murmur) this.murmur.gain.setTargetAtTime(0.06 - 0.03 * k, this.ctx.currentTime, 1); }
+}
+
+// Which volume slider each sound answers to: while one of these is being made, its one-shot nodes go to that bus (Sound.dst).
+const BUSES = ['vehicle', 'weapon', 'ambient', 'ui'];
+const ROUTES = {
+  vehicle: ['tyrePop', 'crash', 'door'],
+  weapon: ['gunshot', 'reload', 'draw', 'punch', 'click', 'thud'],
+  ambient: ['lampHum', 'lampTick', 'lampCrash'],
+  ui: ['ding', 'tick', 'coin', 'heartbeat'],
+};
+for (const [bus, names] of Object.entries(ROUTES)) {
+  for (const name of names) {
+    const fn = Sound.prototype[name];
+    Sound.prototype[name] = function routed(...args) {
+      const prev = this.to; this.to = this.bus?.[bus] || null;
+      try { return fn.apply(this, args); } finally { this.to = prev; }
+    };
+  }
 }

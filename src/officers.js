@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { createHuman, LOOKS } from './humans.js';
-import { staticGun, closedHands } from './weaponrig.js';
+import { staticGun, closedHands, shoulderGun } from './weaponrig.js';
 import { popTyre } from './ballistics.js';
 
 const BEAT = 2;        // officers patrolling around the player
@@ -252,7 +252,7 @@ export class Officers {
     const from = new THREE.Vector3(o.x + fx * 0.72 - fz * 0.1, 1.36, o.z + fz * 0.72 + fx * 0.1);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * miss * 2, aimY + (Math.random() - 0.5) * miss, P.z + (Math.random() - 0.5) * miss * 2);
     this.combat.tracer(from, to);
-    this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol');
+    this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol', o.x, o.z);
     if (!hit) return;
     if (car) {
       car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o);
@@ -271,6 +271,7 @@ export class Officers {
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
     const hold = o.soldier ? 'long' : chasing ? 'pistol' : null;
-    human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down' });
+    human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down', stock: !!gun.userData.butt, twist: gun.userData.twist ?? 1 });
+    if (o.soldier) shoulderGun(human, gun); // the AK's butt into his shoulder, his left hand on the handguard
   }
 }

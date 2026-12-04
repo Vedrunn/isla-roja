@@ -587,6 +587,10 @@ export function blastTrees(x, z, r, speed) {
   }
 }
 
+let leafK = 1;
+/** The particle density setting: how often a leaf lets go (1: as always). */
+export function setLeafDensity(k) { leafK = k; }
+
 /** Falling leaves: a pool of small alpha-tested quads that fall rocking and drifting in the wind, land, and fade away. */
 class Leaves {
   constructor(scene) {
@@ -618,7 +622,7 @@ class Leaves {
   update(dt, cam) {
     const w = WIND.value, drift = 0.4 + 1.6 * w.x;
     // a leaf now and then from the broadleaf trees round the camera, more in a strong wind
-    this.spawnT -= dt * (0.8 + 3.5 * Math.max(0, w.x - 0.2));
+    this.spawnT -= dt * (0.8 + 3.5 * Math.max(0, w.x - 0.2)) * leafK;
     while (this.spawnT < 0) {
       this.spawnT += 1;
       const cx = Math.floor((cam.position.x + (Math.random() - 0.5) * 70) / RC), cz = Math.floor((cam.position.z + (Math.random() - 0.5) * 70) / RC);
@@ -675,7 +679,8 @@ export function updateTrees(dt, cam) {
 // Past LOD_NEAR metres a trunk is a few pixels wide: its wood is drawn with fewer sides and rings (the same trunk and limbs, from the same
 // seed; leaves, cores and everything else unchanged), well under half the triangles, in the picture and in the shadows. Each tile keeps
 // both meshes and splits its trees between them, re-sorted a few times a second; a tree near the line keeps its side for a few metres.
-const LOD_NEAR = 75, LOD_STICK = 4, LOD_TILES = [];
+let LOD_NEAR = 75; // metres (the tree detail setting changes it: setTreeLod)
+const LOD_STICK = 4, LOD_TILES = [];
 let lodWait = 0;
 function treeLOD(dt, cam) {
   if ((lodWait -= dt) > 0) return;
@@ -701,3 +706,6 @@ function treeLOD(dt, cam) {
     T.allFar = n === 0;
   }
 }
+
+/** The tree detail distance setting: how far from the camera trees keep their full wood (75 m as the game was made; closer is fewer triangles). */
+export function setTreeLod(metres) { LOD_NEAR = metres; lodWait = 0; }

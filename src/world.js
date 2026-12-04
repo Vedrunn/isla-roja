@@ -449,6 +449,21 @@ export const lineOfSight = (grid, ax, az, bx, bz) => raycast(grid, ax, 1.6, az, 
 
 // ---------------------------------------------------------------- road graph
 export class RoadGraph {
+  /** The street edges whose middle lies between min and max metres from (x, z) (a 100 m grid, rebuilt when edges are added). */
+  edgesNear(x, z, min, max, out = []) {
+    const C = 100;
+    if (!this.ecell || this.ecellN !== this.edges.length) {
+      this.ecell = new Map(); this.ecellN = this.edges.length;
+      for (const e of this.edges) { const A = this.nodes[e[0]], B = this.nodes[e[1]], k = Math.floor((A.x + B.x) / 2 / C) * 65536 + Math.floor((A.z + B.z) / 2 / C); (this.ecell.get(k) || this.ecell.set(k, []).get(k)).push(e); }
+    }
+    out.length = 0; const r = Math.ceil(max / C);
+    for (let gx = Math.floor(x / C) - r; gx <= Math.floor(x / C) + r; gx++) for (let gz = Math.floor(z / C) - r; gz <= Math.floor(z / C) + r; gz++)
+      for (const e of this.ecell.get(gx * 65536 + gz) || []) {
+        const A = this.nodes[e[0]], B = this.nodes[e[1]], d = Math.hypot((A.x + B.x) / 2 - x, (A.z + B.z) / 2 - z);
+        if (d >= min && d <= max) out.push(e);
+      }
+    return out;
+  }
   constructor(segments) {
     this.segments = segments; this.nodes = []; this.edges = []; this.cache = new Map(); this.info = new Map();
     // every place two streets cross becomes a node
@@ -521,4 +536,22 @@ export class RoadGraph {
     }
     this.cache.set(goal, d); return d;
   }
+}
+
+// ---------------------------------------------------------------- names other modules share with the old street plan
+// The new island map has no separate Almendares channel or sea-wall line of its own here (its rivers are carved into the island's
+// ground, the old city keeps its walls): river.js, outskirts.js and city.js find empty lists and build nothing for them.
+export const RIVER_W = 26;
+export const RIVER = [];
+export const BRIDGES = [];
+export const onBridge = () => false;
+export const riverDist = () => Infinity;
+export const SEAWALL_PTS = [];
+export const SEAWALL_Z = 320;
+/** The polyline moved `d` metres to its right (x east, z south: right of the way along it). */
+export function offsetLine(pts, d) {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    return [p[0] - (dz / l) * d, p[1] + (dx / l) * d];
+  });
 }

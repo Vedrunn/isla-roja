@@ -8,13 +8,12 @@
 //             radio filter (band-pass and soft-clip distortion). Without the file, the text-to-speech is used.
 //
 // The sound effects here end in the game's master output (Sound.out), so the K key (mute) silences them. The speech itself is played
-// by the browser, so it follows K by being skipped (and cut off) whenever the game is muted. `Voice.step` is the separate voice volume
-// (OFF · LOW · MEDIUM · HIGH), saved in the browser.
+// by the browser, so it follows K by being skipped (and cut off) whenever the game is muted. `Voice.level` is the separate voice volume
+// (0..1, the Dialogue slider of the settings; V steps it through OFF · LOW · MEDIUM · HIGH), kept by prefs.js.
 import { clamp } from './util.js';
 
 export const STEPS = ['OFF', 'LOW', 'MEDIUM', 'HIGH'];
 const LEVELS = [0, 0.4, 0.75, 1];
-const KEY = 'islaRoja.voice';
 const MORSE = { a: '.-', b: '-...', c: '-.-.', d: '-..', e: '.', f: '..-.', g: '--.', h: '....', i: '..', j: '.---', k: '-.-', l: '.-..', m: '--', n: '-.', o: '---', p: '.--.', q: '--.-', r: '.-.', s: '...', t: '-', u: '..-', v: '...-', w: '.--', x: '-..-', y: '-.--', z: '--..', 0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.' };
 
 const hasSpeech = () => typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -35,23 +34,27 @@ export function timeline(text, cps) {
 export class Voice {
   /** `sound` is the game's Sound object: it supplies the AudioContext (`ctx`), the master gain (`out`) and a white-noise buffer (`noise`). */
   constructor(sound) {
-    this.s = sound; this.chain = null; this.lastClick = -1; this.clips = new Map(); this.step = 2; this.list = []; this.speaking = 0;
-    try { const raw = localStorage.getItem(KEY), v = Number(raw); if (raw !== null && Number.isInteger(v) && v >= 0 && v < LEVELS.length) this.step = v; } catch { /* no storage: the default */ }
+    this.s = sound; this.chain = null; this.lastClick = -1; this.clips = new Map(); this.level = 0.75; this.list = []; this.speaking = 0;
     if (hasSpeech()) {
       const load = () => { this.list = speechSynthesis.getVoices(); };
       load(); speechSynthesis.addEventListener?.('voiceschanged', load);
     }
   }
   get ctx() { return this.s.ctx; }
-  get on() { return this.step > 0; }
+  get on() { return this.level > 0; }
+  /** The nearest of the four steps (OFF · LOW · MEDIUM · HIGH) to the level. */
+  get step() { let b = 0; LEVELS.forEach((l, i) => { if (Math.abs(l - this.level) < Math.abs(LEVELS[b] - this.level)) b = i; }); return b; }
   /** Can anything be heard? Not when the voice is off, the game is muted (K) or has no sound at all (?mute). */
   get audible() { return this.on && !!this.s.ctx && !!this.s.out && this.s.out.gain.value > 0; }
   setStep(n) {
-    this.step = ((n % LEVELS.length) + LEVELS.length) % LEVELS.length;
-    try { localStorage.setItem(KEY, String(this.step)); } catch { /* fine */ }
-    if (this.chain) this.chain.master.gain.setTargetAtTime(LEVELS[this.step], this.ctx.currentTime, 0.03);
-    if (!this.on) this.cancel();
+    this.setLevel(LEVELS[((n % LEVELS.length) + LEVELS.length) % LEVELS.length]);
     return this.step;
+  }
+  /** The dialogue volume, 0..1. */
+  setLevel(v) {
+    this.level = clamp(v, 0, 1);
+    if (this.chain) this.chain.master.gain.setTargetAtTime(this.level, this.ctx.currentTime, 0.03);
+    if (!this.on) this.cancel();
   }
   cycle() { return this.setStep(this.step + 1); }
 
@@ -60,7 +63,7 @@ export class Voice {
     if (this.chain) return this.chain;
     const C = this.ctx; if (!C || !this.s.out) return null;
     const node = (type, freq, q = 0.7) => { const f = C.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; return f; };
-    const master = C.createGain(); master.gain.value = LEVELS[this.step]; master.connect(this.s.out);
+    const master = C.createGain(); master.gain.value = this.level; master.connect(this.s.out);
     const radio = C.createGain(), drive = C.createGain(), shaper = C.createWaveShaper(), post = C.createGain();
     drive.gain.value = 2.8; shaper.curve = softClip(12); shaper.oversample = '2x'; post.gain.value = 0.3;
     const hp = node('highpass', 420), bp = node('bandpass', 1650, 0.6), lp = node('lowpass', 3300, 0.9);
@@ -123,7 +126,7 @@ export class Voice {
     const u = new SpeechSynthesisUtterance(text.replace(/\s+/g, ' '));
     u.lang = SPANISH.test(text) ? 'es-ES' : 'en-US';
     const v = this.voiceFor(u.lang, slot); if (v) { u.voice = v; u.lang = v.lang; }
-    u.pitch = clamp(pitch, 0.1, 2); u.rate = clamp(rate, 0.5, 1.6); u.volume = clamp(LEVELS[this.step] * gain, 0, 1);
+    u.pitch = clamp(pitch, 0.1, 2); u.rate = clamp(rate, 0.5, 1.6); u.volume = clamp(this.level * gain * (this.s.volume ?? 1), 0, 1); // (the browser plays speech itself: the master volume is applied here)
     const radio = kind === 'radio', id = ++this.speaking;
     let finished = false;
     const done = () => { if (finished) return; finished = true; this.speaking = Math.max(0, this.speaking - 1); if (radio) this.squelch(false); onend?.(); };

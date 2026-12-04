@@ -1,14 +1,32 @@
-// 3D models of the seven weapons, built from shapes. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
+// 3D models of the seven weapons. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
 // (renderGunImages), and held in the hands of Calvin and the officers (weaponrig.js animates the moving parts).
 // Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z (the shooter's right).
-// Silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
+// The AK-47 and the Tommy gun are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
+// from shapes: silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
 // Every gun comes back as a group whose userData holds:
 //   parts    the pieces that move (slide, hammer, trigger, mag, cylinder, bolt, pump ...), each a group with its pivot at the origin of the part
 //   anchors  named points on the gun (the muzzle, where the empty cases come out, where the other hand takes hold ...); they ride along with the part they are on
 //   grip     [x, y] of the middle of the shooting hand's grip, in cm
 import * as THREE from 'three';
-import { gunMaterials, stampPlate } from './guntex.js';
+import { gunMaterials, stampPlate, setGunScan } from './guntex.js';
 import { buildFist } from './fist.js';
+import { loadMesh } from './meshbin.js';
+
+// ---------------------------------------------------------------------------------------------------------------- the AK-47 model
+// assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
+// in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
+// colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
+let AK = null, TOM = null;
+/** Fetch the scanned-quality guns (the AK-47 and the Tommy gun): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
+export function loadGunAssets() {
+  const set = (name) => Promise.all(['diff', 'nor', 'arm'].map((k) => new THREE.ImageLoader().loadAsync(`assets/guns/${name}_${k}.jpg`))).then(([diff, nor, arm]) => ({ diff, nor, arm }));
+  return (loadGunAssets.p ??= Promise.all([
+    Promise.all([loadMesh('assets/guns/ak47.bin'), set('ak47')]).then(([mesh, tex]) => { AK = mesh.parts; setGunScan('ak47', tex); })
+      .catch((e) => console.warn('AK-47 model not loaded, the built one stands in:', e)),
+    Promise.all([loadMesh('assets/guns/tommy.bin'), set('tommy'), set('tdrum')]).then(([mesh, body, drum]) => { TOM = mesh.parts; setGunScan('tommy', body); setGunScan('tdrum', drum); })
+      .catch((e) => console.warn('Tommy gun model not loaded, the built one stands in:', e)),
+  ]));
+}
 
 // ---------------------------------------------------------------------------------------------------------------- shape helpers
 const V2 = (p) => new THREE.Vector2(p[0], p[1]);
@@ -163,7 +181,33 @@ function revolver(M) { // a .357 with a six-inch barrel
   return R;
 }
 
-function smg(M) { // a Thompson with a drum
+function smg(M) { return TOM && M.tommy && M.tdrum ? smgModel(M) : smgBuilt(M); }
+
+/**
+ * The Thompson M1928 from assets/guns (converted from the FBX the user sent: 17 000 triangles, two 2K PBR texture sets, one for the gun and one for
+ * the drum). It is already in the gun frame (cm, bore on y = 0, the rear of the receiver at x = 0, muzzle at 63.3), in four groups: 0 the body,
+ * 1 the 50-round drum with its neck, 2 the cocking knob, 3 the trigger. The anchors and the grips were measured on the mesh.
+ */
+function smgModel(M) {
+  const R = root(), piece = (i, mat) => mesh(TOM[i].clone(), mat); // (a copy: consolidate() and the picture renderer dispose what they are given)
+  const KN = part(R, R, 'knob'), DR = part(R, R, 'mag', [26.3, -8.7, 0]), TR = part(R, R, 'trigger', [20.3, -4.2, 0]);
+  R.add(piece(0, M.tommy)); DR.add(piece(1, M.tdrum)); KN.add(piece(2, M.tommy)); TR.add(piece(3, M.tommy));
+  anchor(R, R, 'muzzle', 63.4, 0); anchor(R, R, 'eject', 26.0, -0.8, 2.25);                         // the compensator; the ejection port, on the right of the receiver
+  anchor(R, R, 'support', 40.4, -9.4, 0);                                                           // the vertical foregrip (the left hand's palm and fingers go round it)
+  anchor(R, KN, 'knobGrab', 23.4, 2.4, 0);                                                           // the cocking knob on top of the receiver (it rides with the knob)
+  anchor(R, R, 'magwell', 26.3, -7.8, 0); anchor(R, DR, 'magGrab', 33.2, -8.7, -2.2);              // the well; the front rim of the drum (the hand carries it by that)
+  R.userData.grip = [14.6, -9.0]; R.userData.magAxis = [0, 1, 0];                                    // the middle of the pistol grip; the drum goes straight up into the well
+  R.userData.front = 17.8;                                                                          // the front strap of the pistol grip, where the fingers wrap (weaponrig.js)
+  R.userData.carrier = 11;                                                                          // how far the cocking knob can be drawn back
+  R.userData.butt = [-18.0, -4.5];                                                                  // the part of the butt that goes into the right shoulder (the last 3 cm of the stock stand out behind it)
+  R.userData.twist = 1.4;                                                                           // the longer gun is held more bladed, so that the left hand can reach the foregrip (humans.js)
+  R.userData.pouch = [10, -40, -26];                                                                // where the spare drum is on the belt
+  R.userData.handAt = [1, 1, 0.25];                                                                  // the pistol grip a little nearer the palm and up: where the fingers just close on it (cm, hand frame; fitted, see weaponrig.js placePalm)
+  R.userData.hold = { support: { f: [1, 0, 0], n: [0, 0, 1], d: [-1, 0, 0], spin: -0.3, tilt: 0.2 }, mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0, -0.5, -0.5], spin: 0.3 }, knob: { at: 'knobGrab', f: [1, 0, 0], n: [0, -1, 0], d: [0, -2.25, -0.25], spin: -0.15, tilt: 0.05 } };                       // the left hand grips the front grip from its left: the fingers go forward and round it (weaponrig.js leftHand)
+  return R;
+}
+
+function smgBuilt(M) { // a Thompson with a drum, built from shapes (only if the model above could not be loaded)
   const R = root(), add = (...m) => R.add(...m);
   const KN = part(R, R, 'knob'), DR = part(R, R, 'mag', [31, -10.6, 0]), TR = part(R, R, 'trigger', [24.2, -1.8, 0]), SW = part(R, R, 'safety', [18, 3, 0]);
   add(box(10, -1.7, 38.5, 3.3, 4.0, M.blue, { r: 0.5 }));                                                                                     // receiver
@@ -220,7 +264,32 @@ function shotgun(M) { // a pump gun
   return R;
 }
 
-function rifle(M) { // an AK
+function rifle(M) { return AK && M.ak47 ? rifleModel(M) : rifleBuilt(M); }
+
+/**
+ * The AK-47 from assets/guns: the body, and three moving parts cut from it (the magazine, which rocks off its front lug; the bolt carrier with the
+ * charging handle, which runs 7.4 cm back; the trigger, on its pin). The anchors and the grip were measured on the mesh.
+ */
+function rifleModel(M) {
+  const R = root(), piece = (i) => mesh(AK[i].clone(), M.ak47); // (a copy: consolidate() and the picture renderer dispose what they are given)
+  const MG = part(R, R, 'mag', [21.2, -1.3, 0]), CH = part(R, R, 'charge'), TR = part(R, R, 'trigger', [8.8, -2.75, 0]);
+  R.add(piece(0)); MG.add(piece(1)); CH.add(piece(2)); TR.add(piece(3));
+  anchor(R, R, 'muzzle', 64.2, 0); anchor(R, R, 'eject', 17.5, 1.1, 1.9);                        // the slant brake; the ejection port
+  anchor(R, R, 'support', 34.5, -0.5, -1.75);                                                     // the left hand under the lower handguard
+  anchor(R, CH, 'chargeGrab', 22.0, 1.3, 4.1);                                                    // the charging handle's knob (it rides with the carrier)
+  anchor(R, R, 'magwell', 17.8, -2.3, 0); anchor(R, MG, 'magGrab', 19.0, -7.5, -1.35);            // the well; the left side of the magazine
+  R.userData.grip = [3.1, -7.3]; R.userData.magAxis = [-0.08, 1, 0];                              // the middle of the pistol grip; the magazine's way in
+  R.userData.front = 5.18;                                                                        // the front strap of the grip, where the fingers wrap (weaponrig.js)
+  R.userData.carrier = 7.4;                                                                       // how far the bolt carrier runs back
+  R.userData.handAt = [1, 0, 1.25];                                                                 // (fitted: the fingers close on the pistol grip without sinking in)
+  R.userData.hold = { support: { f: [0, -0.53, 0.848], n: [0, 0.848, 0.53], d: [2.75, 3, 0], spin: -0.15, tilt: -0.1 }, mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0.5, 0.5, 1.5], spin: -0.15, tilt: -0.5 }, charge: { at: 'chargeGrab', f: [0, 0, 1], n: [0, -1, 0], d: [-5, -1, 1] } };                     // the left hand cups the handguard from below and to its left (the palm turned up and a third of the way round), the fingers go under it and up its right side, below the top (weaponrig.js leftHand)
+  R.userData.twist = 1.4;                                                                         // bladed like the Tommy, so that the left hand reaches the middle of the handguard (humans.js)
+  R.userData.butt = [-22.4, -2.6];                                                                // the part of the butt plate that goes into the shoulder
+  R.userData.pouch = [-23, -43, -26];                                                             // the magazine pouch on the belt, held at the low ready
+  return R;
+}
+
+function rifleBuilt(M) { // the AK built from shapes (only if the model above could not be loaded)
   const R = root(), add = (...m) => R.add(...m);
   const MG = part(R, R, 'mag', [27.4, -1.8, 0]), CH = part(R, R, 'charge'), TR = part(R, R, 'trigger', [21.2, -1.8, 0]), SE = part(R, R, 'selector', [14, 0.5, 0]);
   add(box(0, -1.8, 27.5, 4.2, 3.4, M.parkerized, { r: 0.5 }));                                                                                 // receiver
@@ -388,12 +457,18 @@ export const GUN_VIEWS = {
   side: { az: 0.1, el: 0.07 },   // nearly flat on: for the small slots
 };
 
-/** Draw every gun and return { id: { hero: dataURL, side: dataURL } }. Returns {} when there is no WebGL. */
-export function renderGunImages(W = 720, H = 288) {
+/**
+ * Draw every gun and return { id: { hero: dataURL, side: dataURL } } (W × H PNGs). Returns {} when there is no WebGL. Each picture is drawn at
+ * SS times the size (with multisampling on top) and filtered down, so the edges and the small parts come out clean, also on high-DPI screens.
+ */
+export function renderGunImages(W = 720, H = 288, SS = 2) {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { return {}; }
+  const small = document.createElement('canvas'); small.width = W; small.height = H;
+  const g = small.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  const picture = () => { g.clearRect(0, 0, W, H); g.drawImage(renderer.domElement, 0, 0, W, H); return small.toDataURL('image/png'); };
   try {
-    renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(1); renderer.setSize(W * SS, H * SS, false); renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.outputColorSpace = THREE.SRGBColorSpace;
     const scene = new THREE.Scene(), env = studio(renderer), M = gunMaterials();
     scene.environment = env;
@@ -406,13 +481,13 @@ export function renderGunImages(W = 720, H = 288) {
       const model = build(M); scene.add(model); out[id] = {};
       for (const [view, { az, el }] of Object.entries(GUN_VIEWS)) {
         const cam = frame(model, W, H, az, el, 0.06);
-        renderer.render(scene, cam); out[id][view] = renderer.domElement.toDataURL('image/png');
+        renderer.render(scene, cam); out[id][view] = picture();
       }
       scene.remove(model);
       model.traverse((o) => { o.geometry?.dispose(); if (o.material && !Object.values(M).includes(o.material)) { o.material.map?.dispose(); o.material.dispose(); } }); // the lettering plates own theirs
     }
     const seen = new Set();
-    for (const m of Object.values(M)) { if (seen.has(m)) continue; seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap']) m[k]?.dispose(); m.dispose(); }
+    for (const m of Object.values(M)) { if (seen.has(m)) continue; seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) m[k]?.dispose(); m.dispose(); }
     env.dispose();
     return out;
   } catch (e) { console.warn('gun pictures failed:', e); return {}; }

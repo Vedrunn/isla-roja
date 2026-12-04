@@ -8,6 +8,7 @@ import { NIGHT } from './city.js';
 import { setCarGlow } from './car.js';
 import { setKitGlow, useSceneEnv } from './carkit.js';
 import { Sky } from './sky.js';
+import { fillLamps } from './lampfield.js';
 
 export const SUNRISE = 6, SUNSET = 20; // Havana in July: a long day
 export const START_HOUR = 9;
@@ -35,6 +36,8 @@ for (const s of STOPS) for (const k of COLORS) s[k] = new THREE.Color(s[k]);
 const ENV = { env: 1, hemi: 0.2, hemiNight: 0.8, sun: 1.25 };
 
 const WHITE = new THREE.Color('#fff3d0');
+const LAMP_I = 65;                    // a street lamp's light (candela): a warm pool on the setts and the walls round it
+const BOUNCE = new THREE.Color('#c98f5c'); // sunlight after a bounce off sandstone, tar and ochre paint
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
 
 const CSS = `
@@ -68,7 +71,10 @@ export class DayNight {
 
     // the moon's light (the sun's own light casts the shadows), the lamp pools and the headlights
     this.moon = new THREE.DirectionalLight('#9db4ff', 0); scene.add(this.moon);
-    this.lampLights = Array.from({ length: 5 }, () => { const l = new THREE.PointLight('#ffcf85', 0, 30, 2); l.position.set(0, -50, 0); l.userData.lamp = -1; scene.add(l); return l; });
+    // the sun's light thrown back off the sunlit streets and walls (what a renderer with global illumination works out): a warm light with
+    // no shadows from low on the far side, into the shaded walls and up under balconies, cornices, eaves and porticos
+    this.bounce = new THREE.DirectionalLight('#d9a66e', 0); scene.add(this.bounce);
+    this.lampLights = Array.from({ length: 5 }, () => { const l = new THREE.PointLight('#ffcf85', 0, 26, 2); l.position.set(0, -50, 0); l.userData.lamp = -1; scene.add(l); return l; });
     this.head = new THREE.SpotLight('#fff1c4', 0, 62, 0.5, 0.6, 1.6); this.head.position.set(0, -50, 0); scene.add(this.head, this.head.target);
 
     // stars, a moon and a glow round the sun
@@ -152,6 +158,8 @@ export class DayNight {
     const sky = this.sky;
     sun.color.copy(c.sun); sun.intensity = c.sunI * (sky ? ENV.sun : 1);
     this.moon.color.set('#9db4ff'); this.moon.intensity = c.moon; this.moon.position.copy(this.moonVec).multiplyScalar(100); this.moon.target.position.set(0, 0, 0);
+    this.bounce.color.copy(c.sun).lerp(BOUNCE, 0.6); this.bounce.intensity = c.sunI * 0.26 * clamp(e / 8, 0, 1);
+    this.bounce.position.set(-v.x, -0.55, -v.z).normalize().multiplyScalar(100); this.bounce.target.position.set(0, 0, 0);
     // (at night the dark sky gives the walls almost nothing, so the moonlit fill comes back as the sun goes down)
     this.hemi.color.copy(c.hs); this.hemi.groundColor.copy(c.hg); this.hemi.intensity = c.hi * (sky ? ENV.hemi + (ENV.hemiNight - ENV.hemi) * clamp(1 - (e + 12) / 20, 0, 1) : 1);
     scene.fog.color.copy(c.fog); if (!sky) scene.background.copy(c.fog);
@@ -234,7 +242,14 @@ export class DayNight {
       for (const l of this.lampLights) if (l.userData.lamp < 0 && want.size) { const i = want.values().next().value; want.delete(i); l.userData.lamp = i; l.position.set(L[i][0], L[i][2] ?? 4.5, L[i][1]); }
     }
     const level = this.city.lampLevel || (() => 1); // a lamp that flickers or is knocked down (lamps.js)
-    for (const l of this.lampLights) l.intensity = on && l.userData.lamp >= 0 ? 26 * this.lamps * level(l.userData.lamp) : 0;
+    for (const l of this.lampLights) l.intensity = on && l.userData.lamp >= 0 ? LAMP_I * this.lamps * level(l.userData.lamp) : 0;
+    // the next lamps out, in the world's own shaders (lampfield.js)
+    this.fieldT = (this.fieldT ?? 0) - 1 / 60;
+    if (this.fieldT <= 0 || (!on && this.fieldOn)) {
+      this.fieldT = 0.2; this.fieldOn = on;
+      const cam = this.camera?.position ?? P, skip = new Set(this.lampLights.map((l) => l.userData.lamp));
+      fillLamps(this.city.lamps, skip, cam.x, cam.z, level, on ? this.lamps : 0, LAMP_I);
+    }
     // the player's car lights the road ahead
     const h = this.head;
     if (on && car) {

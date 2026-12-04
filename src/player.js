@@ -4,6 +4,7 @@ import { circleContacts } from './world.js';
 import { ground } from './ground.js';
 import { angleWrap, damp, clamp } from './util.js';
 import { createHuman } from './humans.js';
+import { store } from './prefs.js';
 
 const tmp = [], PUSH = [0, 0];
 /**
@@ -40,11 +41,12 @@ export class Player {
   }
   update(dt, input, grid, cars, rig) {
     const aw = this.walk; // walking by himself to a spot beside a car to get in (main.js): the way (corners to go round), and what happens when he is there
-    const side = (input.any('KeyA', 'ArrowLeft') ? 1 : 0) - (input.any('KeyD', 'ArrowRight') ? 1 : 0);
-    const fwd = (input.any('KeyW', 'ArrowUp') ? 1 : 0) - (input.any('KeyS', 'ArrowDown') ? 1 : 0);
-    let moving = side !== 0 || fwd !== 0;
+    const side = input.axis('right', 'left'), fwd = input.axis('back', 'forward'); // the bound keys, or the left stick (analog: a small push walks)
+    const push = Math.min(1, Math.hypot(side, fwd));
+    let moving = push > 0.12;
     let dir = rig.yaw + Math.atan2(side, fwd); // keys move relative to the camera; only the mouse turns it
-    let run = input.down('ShiftLeft') || input.down('ShiftRight'), easeIn = 1;
+    let run = input.held('sprint'), easeIn = push > 0.12 ? Math.min(1, 0.35 + push * 0.75) : 1;
+    if (!moving && input.latched('sprint')) input.unlatch('sprint'); // (a toggled sprint stops when he does)
     if (aw) {
       aw.t += dt;
       let [tx, tz] = aw.path[aw.i], d = Math.hypot(tx - this.x, tz - this.z), wait = false;
@@ -63,9 +65,10 @@ export class Player {
       easeIn = Math.max(0.3, Math.cos(angleWrap(dir - this.heading))) * Math.min(1, 0.2 + rest * 0.5);
       this.aiming = false; this.crouching = false;
     }
-    if (input.pressed('ControlLeft') || input.pressed('ControlRight')) this.crouching = !this.crouching;
+    if (store.get('crouchMode') === 'hold') { if (!aw) this.crouching = input.raw('crouch'); } // the crouch setting: hold the key, or press it to crouch and again to stand
+    else if (input.hit('crouch')) this.crouching = !this.crouching;
     if (run && moving) this.crouching = false;
-    if (input.pressed('Space') && this.y === 0) { this.vy = 4.8; this.crouching = false; }
+    if (input.hit('jump') && this.y === 0) { this.vy = 4.8; this.crouching = false; }
     if (this.y > 0 || this.vy > 0) { this.vy -= 13 * dt; this.y = Math.max(0, this.y + this.vy * dt); if (this.y === 0) this.vy = 0; }
     const face = this.aiming ? rig.yaw : dir; // an armed player faces where the camera looks
     const lock = this.faceLock > 0;                  // in the middle of a blow he keeps his eyes on the man and hardly moves (combat.js)

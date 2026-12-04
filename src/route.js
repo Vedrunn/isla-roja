@@ -4,6 +4,7 @@
 // the nearest crossing), so a mark halfway along a block gets the true shortest way, whichever end of the block is closer.
 import * as THREE from 'three';
 import { dist } from './util.js';
+import { store } from './prefs.js';
 
 export const MAX_MARKS = 8;
 const REACHED = 14;     // metres: close enough to a mark to count it as reached
@@ -143,7 +144,10 @@ export class Navigator {
   }
 
   /** "640 m" or "1.4 km". */
-  static fmt(m) { return m < 950 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`; }
+  static fmt(m) {
+    if (store.get('units') === 'imperial') { const ft = m * 3.28084; return ft < 1000 ? `${Math.round(ft / 50) * 50} ft` : `${(m / 1609.34).toFixed(1)} mi`; } // the units setting
+    return m < 950 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+  }
   /** About how long the drive takes, as "2 min". */
   static eta(m) { const s = m / DRIVE_SPEED; return s < 50 ? '< 1 min' : `${Math.round(s / 60)} min`; }
 }
