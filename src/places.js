@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { dist, clamp } from './util.js';
 import { toWorld } from './world.js';
+import { ground } from './ground.js';
 import { lawnMaterial } from './grass.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 
@@ -121,13 +122,13 @@ export class Places {
     const g = this.g;
     const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
     const edge = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.1, 36).rotateX(-Math.PI / 2), edge); ring.position.set(x, 0.3, z);
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 3, 36, 1, true), glow); pillar.position.set(x, 1.5, z);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.1, 36).rotateX(-Math.PI / 2), edge); const gy = ground.y(x, z); ring.position.set(x, gy + 0.3, z);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 3, 36, 1, true), glow); pillar.position.set(x, gy + 1.5, z);
     const tex = canvasTexture(256, 72, (c, w, h) => {
       c.fillStyle = 'rgba(28,26,22,.9)'; c.fillRect(0, 0, w, h); c.strokeStyle = '#efe3c6'; c.lineWidth = 5; c.strokeRect(4, 4, w - 8, h - 8);
       c.fillStyle = '#efe3c6'; c.font = '700 34px Oswald, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, h / 2 + 2);
     });
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex })); label.scale.set(5.6, 1.6, 1); label.position.set(x, 4.4, z);
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex })); label.scale.set(5.6, 1.6, 1); label.position.set(x, gy + 4.4, z);
     g.scene.add(ring, pillar, label);
     return { glow, ring, pillar };
   }
@@ -138,9 +139,9 @@ export class Places {
     return m;
   }
   /** Buildings are made in the block's own frame (origin at its centre, turned like its streets). */
-  begin(b) { this.F = b; this.root = new THREE.Group(); this.root.position.set(b.cx, 0, b.cz); this.root.rotation.y = b.a; this.g.scene.add(this.root); }
+  begin(b) { this.F = b; this.root = new THREE.Group(); this.root.position.set(b.cx, b.y || 0, b.cz); this.root.rotation.y = b.a; this.g.scene.add(this.root); }
   world(x, z) { return toWorld(this.F, x, z); }
-  col(x0, z0, x1, z1, h) { const [cx, cz] = this.world((x0 + x1) / 2, (z0 + z1) / 2); this.g.grid.add({ cx, cz, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, a: this.F.a, h }); }
+  col(x0, z0, x1, z1, h) { const [cx, cz] = this.world((x0 + x1) / 2, (z0 + z1) / 2); this.g.grid.add({ cx, cz, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, a: this.F.a, h: h + (this.F.y || 0) }); }
   solid(x0, z0, x1, z1, y0, y1, side, top) { this.box(x0, z0, x1, z1, y0, y1, side, top); this.col(x0, z0, x1, z1, y1); }
   wall(x0, z0, x1, z1, y0, y1, wallColor, winColor = '#27414a', frame = '#efe9d8') {
     const w = x1 - x0, d = z1 - z0, h = y1 - y0;
@@ -170,7 +171,7 @@ export class Places {
     const gw = R.x1 - R.x0 - 26, gd = R.z1 - R.z0 - 29, gz = (R.z0 + 14 + R.z1 - 2) / 2;
     const grass = new THREE.Mesh(new THREE.PlaneGeometry(gw, gd).rotateX(-Math.PI / 2), lawnMaterial()); // the lawn of the grass scan (grass.js)
     grass.position.set(cx, 0.17, gz); grass.receiveShadow = true; this.root.add(grass);
-    { const [wx, wz] = this.world(cx, gz); this.g.city.grass?.addLawn({ cx: wx, cz: wz, hx: gw / 2, hz: gd / 2, a: this.F.a, y: 0.17 }); } // and its blades
+    { const [wx, wz] = this.world(cx, gz); this.g.city.grass?.addLawn({ cx: wx, cz: wz, hx: gw / 2, hz: gd / 2, a: this.F.a, y: (this.F.y || 0) + 0.17 }); } // and its blades
     this.solid(cx - 4.2, R.z0 + 14, cx + 4.2, R.z0 + 19.5, 0, 4.2, M('#d8d3c4'));
     for (const x of [cx - 3.6, cx + 3.6]) this.solid(x - 0.3, R.z0 + 19, x + 0.3, R.z0 + 19.6, 0, 4.2, M('#f2eee4'));
     this.plane(7, 7, crossTexture(), cx, 15.5, R.z0 + 14.06);

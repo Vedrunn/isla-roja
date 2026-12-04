@@ -2,7 +2,7 @@
 // the towns from the city's blocks, streets and houses, the highways, bridges and railways from the island's roads, the airfields and the marks
 // from their data. Move a road, a block or a bridge and both maps follow, because there is nothing else for them to draw from.
 // Two palettes over the same geometry: ATLAS (the pause-screen map, bright) and RADAR (the minimap, darker so the streets and the route read at speed).
-import { OX, OZ, GW, GH, SCALE, SEA, HM, EMAX, K, AIRPORTS, MARKS, REGIONS, WATERS, CITIES } from './islandData.js';
+import { OX, OZ, GW, GH, SCALE, SEA, HM, EMAX, K, AIRPORTS, MARKS, REGIONS, WATERS, CITIES } from './nmdata.js';
 
 const BX0 = OX, BZ0 = OZ, BW = GW * SCALE, BH = GH * SCALE;
 const mix = (a, b, t) => a + (b - a) * t, clamp01 = (t) => Math.max(0, Math.min(1, t));
@@ -38,12 +38,14 @@ export function terrain(isl, pal = ATLAS, step = 4) {
   // sea is near: the distance to water in pixels, two sweeps of a chamfer transform
   const sm = blur(blur(h, W, H, 2), W, H, 2), dw = new Float32Array(W * H);
   // water the ground texture shows on levelled ground (the Almendares in Havana's plane): read from the colour map, so the map shows what the eye sees
+  if (isl.colorImg) {
   const ci = document.createElement('canvas'); ci.width = GW; ci.height = GH; const cg = ci.getContext('2d', { willReadFrequently: true }); cg.drawImage(isl.colorImg, 0, 0);
   const CP = cg.getImageData(0, 0, GW, GH).data;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const o = j * W + i; if (h[o] < SEA) continue;
     const p = (Math.min(GH - 1, Math.floor(((j + 0.5) * step) / SCALE)) * GW + Math.min(GW - 1, Math.floor(((i + 0.5) * step) / SCALE))) * 4;
     if (CP[p + 2] > CP[p] + 45 && CP[p + 2] > CP[p + 1] + 5) h[o] = SEA - 1.6;
+  }
   }
   for (let o = 0; o < W * H; o++) dw[o] = h[o] < SEA ? 0 : 1e9;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const o = j * W + i; if (i) dw[o] = Math.min(dw[o], dw[o - 1] + 1); if (j) dw[o] = Math.min(dw[o], dw[o - W] + 1, i ? dw[o - W - 1] + 1.41 : 1e9, i < W - 1 ? dw[o - W + 1] + 1.41 : 1e9); }
@@ -109,7 +111,7 @@ export function drawWorld(g, G, k, r, pal = ATLAS, opt = {}) {
   }
   // streets: casings first, then the surfaces, so crossings read as one network
   const streets = city.roads.filter((s) => vis(Math.min(s.ax, s.bx) - 30, Math.min(s.az, s.bz) - 30, Math.max(s.ax, s.bx) + 30, Math.max(s.az, s.bz) + 30));
-  const big = (s) => s.style === 'avenue' || s.w >= 14, sw = (s) => Math.max(s.w * (opt.streetK || 1), px(big(s) ? opt.minAvenue ?? 1.8 : opt.minStreet ?? 1.1));
+  const big = (s) => s.style === 'avenue' || s.w >= 18, sw = (s) => Math.max(s.w * (opt.streetK || 1), px(big(s) ? opt.minAvenue ?? 1.8 : opt.minStreet ?? 1.1));
   for (const pass of [0, 1]) for (const s of streets) {
     g.strokeStyle = pass ? (big(s) ? pal.avenue : pal.street) : big(s) ? pal.avenueCase : pal.streetCase;
     g.lineWidth = sw(s) + (pass ? 0 : px(1.3)); g.beginPath(); g.moveTo(s.ax, s.az); g.lineTo(s.bx, s.bz); g.stroke();

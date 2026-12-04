@@ -12,18 +12,18 @@ export const MISSIONS = [
     title: 'THE DEAD MAN WALKS', sub: 'El muerto camina', reward: 400, start: A.safe,
     brief: ["Havana, July 1970. According to the papers, Calvin Hale drowned off the Malecón three days ago.",
       "A dead man can't draw attention. A dead man can't eat, either.",
-      "Your contact has left a package on the Prado, by the Capitolio. Pick it up and bring it to the Plaza de la Catedral without anyone noticing you."],
+      "Your contact has left a package at the monument in the Plaza Central. Pick it up and bring it to the Plaza de la Catedral without anyone noticing you."],
     setup: (g) => g.putOnFoot(S.x, S.z, Math.PI),
     steps: [
       { type: 'enterCar', text: 'Get in your car', hint: 'Walk to the car and press F' },
-      { type: 'goto', at: A.capitolio, r: 7, car: true, text: 'Pick up the package by the Capitolio', hint: 'Drive calmly — suspicion rises when people see you' },
+      { type: 'goto', at: A.capitolio, r: 7, car: true, text: 'Pick up the package at the monument', hint: 'Drive calmly — suspicion rises when people see you' },
       { type: 'wait', at: A.capitolio, r: 8, time: 3, text: 'Collecting the package…', hint: 'Stay still' },
       { type: 'goto', at: A.catedral, r: 7, car: true, text: 'Leave it at the dead drop by the cathedral', hint: 'Follow the red star' },
     ],
   },
   {
     title: 'HARBOUR RUM', sub: 'Ron del puerto', reward: 700, start: A.plazaVieja,
-    brief: ["Crates of unsealed rum are waiting in a warehouse on the Avenida del Puerto.", "The bottles are fragile. The police have a good nose. The buyer in Chinatown won't wait."],
+    brief: ["Crates of unsealed rum are waiting in a warehouse in the port's industrial quarter.", "The bottles are fragile. The police have a good nose. The buyer in Chinatown won't wait."],
     setup: (g) => g.putInCar(...A.plazaVieja),
     steps: [
       { type: 'goto', at: A.almacen, r: 7, car: true, text: 'Drive to the harbour warehouse', hint: '' },

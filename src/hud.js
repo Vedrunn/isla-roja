@@ -3,7 +3,7 @@
 import { BOUNDS } from './world.js';
 import { MAP_TINT } from './city.js';
 import { ROMAN } from './util.js';
-import { OX, OZ, GW, GH, SCALE, K, MARKS } from './islandData.js';
+import { OX, OZ, GW, GH, SCALE, K, MARKS } from './nmdata.js';
 import { Navigator } from './route.js';
 import { store } from './prefs.js';
 import { ATLAS, RADAR, drawWorld, drawAtlasLabels, blip, terrain } from './atlas.js';

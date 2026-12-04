@@ -1,6 +1,7 @@
 // Safe places. Stay inside a green REFUGIO and the police lose track of you and calm down.
 import * as THREE from 'three';
 import { dist } from './util.js';
+import { ground } from './ground.js';
 
 const RADIUS = 9;
 const COOL = 22;       // suspicion lost per second while hidden
@@ -32,9 +33,10 @@ export class Hideouts {
     const wood = new THREE.MeshStandardMaterial({ color: '#7a4a28', roughness: 0.9 }), tin = new THREE.MeshStandardMaterial({ color: '#8f3b2e', roughness: 0.7 });
     const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.scene.add(m); return m; };
     for (const h of HIDEOUTS) {
-      add(new THREE.RingGeometry(RADIUS - 0.7, RADIUS, 48).rotateX(-Math.PI / 2), edge, h.x, 0.32, h.z);
-      add(new THREE.CylinderGeometry(RADIUS, RADIUS, 2.4, 48, 1, true), glow, h.x, 1.2, h.z);
-      const s = new THREE.Sprite(label); s.scale.set(6.4, 2, 1); s.position.set(h.x, h.barn ? 10.5 : 7.5, h.z); g.scene.add(s);
+      const y = ground.y(h.x, h.z); // (on the island's hills)
+      add(new THREE.RingGeometry(RADIUS - 0.7, RADIUS, 48).rotateX(-Math.PI / 2), edge, h.x, y + 0.32, h.z);
+      add(new THREE.CylinderGeometry(RADIUS, RADIUS, 2.4, 48, 1, true), glow, h.x, y + 1.2, h.z);
+      const s = new THREE.Sprite(label); s.scale.set(6.4, 2, 1); s.position.set(h.x, y + (h.barn ? 10.5 : 7.5), h.z); g.scene.add(s);
       if (h.barn) {
         for (const [dx, dz] of [[-6, -5], [6, -5], [-6, 5], [6, 5]]) {
           add(new THREE.BoxGeometry(0.5, 5, 0.5), wood, h.x + dx, 2.5, h.z + dz).castShadow = true;

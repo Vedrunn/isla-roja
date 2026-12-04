@@ -79,7 +79,7 @@ export const MISSIONS = {
   'THE DEAD MAN WALKS': {
     start: [{ who: 'HANDLER', mode: 'morse', text: 'Calvin Hale is dead. Keep it that way.' }, { who: 'HANDLER', text: 'Take the car. Nobody looks twice at a taxi.' }],
     steps: {
-      1: [{ who: 'HANDLER', text: 'Capitolio. The package is under the bench by the steps. Slow and easy.' }],
+      1: [{ who: 'HANDLER', text: 'The monument in the Plaza Central. The package is under the bench by its steps. Slow and easy.' }],
       3: [{ who: 'HANDLER', text: 'You have it. Now the cathedral. Do not look nervous.' }],
     },
     warn: [{ who: 'HANDLER', text: 'People are watching you, Calvin. Ease off the gas.' }],
@@ -87,7 +87,7 @@ export const MISSIONS = {
     fail: { arrest: [{ who: 'HANDLER', text: 'They have him. Burn the file.' }] },
   },
   'HARBOUR RUM': {
-    start: [{ who: 'CONTACT', text: 'Warehouse on the Avenida del Puerto. Bottles are fragile, so are my friends.' }],
+    start: [{ who: 'CONTACT', text: 'Warehouse in the port quarter. Bottles are fragile, so are my friends.' }],
     steps: { 1: [{ who: 'CONTACT', text: 'Load up and take the long way round. The buyer is in Chinatown.' }] },
     warn: [{ who: 'CONTACT', text: 'You are shaking the crates, amigo. Drive like a priest.' }],
     win: [{ who: 'CONTACT', text: 'Not a bottle broken. You are good at this.' }],
@@ -145,7 +145,7 @@ export const GENERIC = {
   cargo: [{ who: 'CONTACT', text: 'The cargo is in bad shape. Gently!' }],
   betray: [ // Calvin hurts bystanders or police in the middle of an operation: the people who trust him react
     { who: 'CONTACT', text: 'You shot people? We had a deal. I never met you.' },
-    { who: 'HANDLER', text: 'Blood on the Prado. That was not the job, Calvin.' },
+    { who: 'HANDLER', text: 'Blood on the Plaza Central. That was not the job, Calvin.' },
     { who: 'CONTACT', text: 'You bring the police down on us? We are finished.' },
   ],
   halfway: [{ who: 'HANDLER', text: 'Half your passage money is in. Do not get greedy now.' }],

@@ -2,19 +2,15 @@
 import * as THREE from 'three';
 import { Input, IDLE, keyName } from './input.js';
 import { store } from './prefs.js';
-import { Grid, RoadGraph, districtAt, buildLayout, snapAnchors, ANCHORS, circleContacts } from './world.js';
-import { buildCity } from './city.js';
-import { refineLayout, carriageway } from './refine.js';
+import { Grid, ANCHORS, circleContacts } from './world.js';
 import { lightWorld } from './lampfield.js';
-import { loadIsland } from './island.js';
+import { loadWorld, buildWorld } from './nmworld.js';
 import { loadRoadTextures } from './roads.js';
 import { loadSidewalkTextures } from './sidewalks.js';
 import { loadStoneTextures } from './stone.js';
 import { loadLampAssets } from './lamps.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
 import { loadGunAssets } from './gunmodels.js';
-import { registerTowns } from './islandTowns.js';
-import { buildLandmarks } from './landmarks.js';
 import { ground } from './ground.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
 import { AIDriver, Pedestrians, Police } from './ai.js';
@@ -39,7 +35,6 @@ import { Response } from './response.js';
 import { Places, START_CASH } from './places.js';
 import { Graphics } from './graphics.js';
 import { BG_FPS } from './perfmode.js';
-import { buildHavana } from './havana.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
 import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
@@ -82,26 +77,16 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [island] = await Promise.all([loadIsland(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets()]); // the whole of Cuba around Havana: terrain, sea, highways (its ground decides where the towns may build); the asphalt and sett scans (roads.js, sidewalks.js); the lamp and grass packs (lamps.js, grass.js); the AK-47 model (gunmodels.js)
+const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
 await progress(0.3, 'Drawing the streets of Havana');
-registerTowns(); // Trinidad, Santiago and the Havana suburbs join the street plan
-const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
-const refined = refineLayout(layout); // stubs cut back, dead ends joined, lone streets tied on, bare ground given a use (refine.js)
-console.info('refine: street plan', refined);
-const graph = new RoadGraph(layout.segments);
-await progress(0.4, 'Raising the old town');
-const city = buildCity(scene, grid, graph, layout, { island: true, keepOff: carriageway(layout.segments) });
+const havana = buildWorld(scene, grid, mapData); // ground, sea, roads, houses, landmarks, the street graph and the places the missions go (nmworld.js)
+const { city, island, graph } = havana;
 bakeLawn(renderer); // the lawn's ground, rendered from the grass scan's clumps (grass.js)
-await progress(0.62, 'Hanging the balconies');
-buildHavana(scene, grid, graph, city, { island: true }); // the far shore of the harbour, La Punta, the names on the map
-snapAnchors(graph); // mission places and the safehouse go onto the nearest street
-island.build(scene, grid, graph, city); // after the anchors: the highways must not capture them
-await progress(0.74, 'Laying the highways');
-buildLandmarks(scene, grid, layout); // the stadium, the airport, Torre Iznaga, the basilica...
 await progress(0.8, 'Raising the landmarks');
-{ // the safehouse: the taxi waits in the lane, you start beside it
-  const [ax, az, h] = ANCHORS.safe;
-  Object.assign(SAFEHOUSE, { carX: ax, carZ: az, carH: h, x: ax - Math.cos(h) * 2.8, z: az + Math.sin(h) * 2.8 });
+{ // the safehouse: the taxi waits in the street, you start on the pavement at its green door
+  const [ax, az, h] = ANCHORS.safe, s = havana.sites.safe;
+  const door = s ? [s.cx + (s.hd + 1.6) * s.s, s.cz + (s.hd + 1.6) * s.c] : [ax - Math.cos(h) * 2.8, az + Math.sin(h) * 2.8];
+  Object.assign(SAFEHOUSE, { carX: ax, carZ: az, carH: h, x: door[0], z: door[1] });
 }
 const G = {
   scene, grid, city, graph, island, input: Input,
@@ -114,7 +99,7 @@ await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
-G.peds = new Pedestrians(scene, city.blocks.filter((b) => b.district && !['trinidad', 'santiago'].includes(b.district) && b.style !== 'puerto'), grid, CROWD[store.get('crowdQ')] ?? 70); // people on the sidewalks of every Havana district (as many as the crowd density setting asks: it takes a restart)
+G.peds = new Pedestrians(scene, city.walks, grid, CROWD[store.get('crowdQ')] ?? 70); // people on the sidewalks of every Havana district (as many as the crowd density setting asks: it takes a restart)
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
 G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
@@ -131,12 +116,10 @@ G.ejected = new Ejected(G); // drivers thrown out of the cars you take
 G.riders = new Riders(G);   // riders who come off their motorbikes (riders.js)
 G.doors = new Doors(G);     // the driver's door swings open and shut (cardoors.js)
 G.driveby = new DriveBy(G); // Calvin leaning out of a car window / turned round on a bike to shoot (driveby.js)
-// refuges: the safehouse and the parks of the old town and Centro Habana
+// refuges: the safehouse, the Plaza Central (beside its monument) and the parks of Vedado and La Víbora
 HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
-for (const [name, a] of [['PARQUE CENTRAL', ANCHORS.parqueCentral], ['PARQUE DE LA FRATERNIDAD', ANCHORS.fraternidad], ['PLAZA DE ARMAS', ANCHORS.plazaArmas]]) {
-  const park = city.blocks.filter((b) => b.kind === 'park').sort((p, q) => Math.hypot(p.cx - a[0], p.cz - a[1]) - Math.hypot(q.cx - a[0], q.cz - a[1]))[0];
-  if (park) HIDEOUTS.push({ x: Math.round(park.cx), z: Math.round(park.cz), name });
-}G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
+for (const b of city.blocks) if (b.kind === 'park' || b.kind === 'plaza') HIDEOUTS.push({ x: Math.round(b.cx), z: Math.round(b.cz + (b.kind === 'plaza' ? 15 : 0)), name: b.name });
+G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);
 G.response = new Response(G);
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
@@ -719,7 +702,7 @@ function updatePlay(dt) {
   G.missions.update(dt);
   G.places.update(dt);
 
-  G.hud.districtName = districtAt(P.x, P.z) || island.placeName(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region
+  G.hud.districtName = havana.districtAt(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region
   G.rig.update(dt, {
     x: P.x, z: P.z, ground: ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
