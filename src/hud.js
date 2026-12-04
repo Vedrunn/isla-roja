@@ -6,6 +6,7 @@ import { ROMAN } from './util.js';
 import { OX, OZ, GW, GH, SCALE, K, MARKS } from './islandData.js';
 import { Navigator } from './route.js';
 import { store } from './prefs.js';
+import { ATLAS, RADAR, drawWorld, drawAtlasLabels, blip, terrain } from './atlas.js';
 
 const $ = (id) => document.getElementById(id);
 const MS = 1.5;   // minimap bitmap: px per metre
@@ -20,6 +21,7 @@ const HP_SEGS = 10; // pieces in the health arc round the minimap
 export class HUD {
   constructor(city, island) {
     this.island = island || null;
+    if (this.island) { terrain(this.island, ATLAS); terrain(this.island, RADAR); } // the map's and the radar's land, made once while loading
     this.city = city;
     this.el = {
       hud: $('hud'), tier: $('susp-tier'), tierEn: $('susp-en'), fill: $('susp-fill'), susp: $('suspicion'),
@@ -199,23 +201,18 @@ export class HUD {
     }
   }
 
-  /** The island under the minimap: the baked terrain with the highways drawn over it (Havana's own plan is laid on top). */
-  drawIslandMini(ctx, P, phi, m, R) {
-    if (!this.islandBase) { // the terrain colours under a thin cream veil, like a printed map
-      const c = document.createElement('canvas'); c.width = GW; c.height = GH; const g = c.getContext('2d');
-      g.drawImage(this.island.colorImg, 0, 0); g.fillStyle = 'rgba(246,238,216,.2)'; g.fillRect(0, 0, GW, GH); this.islandBase = c;
-    }
+  /** The island under the minimap: the radar drawn from the live world (atlas.js), darker so the streets, highways and the route read at speed. */
+  drawIslandMini(ctx, P, phi, m, R, g = this.lastG) {
+    const r = R / m + 30;
     ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m, m); ctx.translate(-P.x, -P.z);
-    ctx.drawImage(this.islandBase, OX, OZ, GW * SCALE, GH * SCALE);
-    const r = R / m + 20;
-    this.drawPlan(ctx, MS, P.x - r, P.z - r, P.x + r, P.z + r); // the streets, blocks and houses of whatever town is here
-    this.drawHighways(ctx, P.x - r, P.z - r, P.x + r, P.z + r, m);
+    drawWorld(ctx, g, m, { x0: P.x - r, z0: P.z - r, x1: P.x + r, z1: P.z + r }, RADAR, { minStreet: 2.2, minAvenue: 3.2, streetK: 0.5, buildings: false });
     ctx.restore();
-    const cos = Math.cos(phi), sin = Math.sin(phi), CAT = { red: '#c8102e', gold: '#d99a14', teal: '#0d8f93' };
-    for (const [, kp, , cat] of MARKS) {
+    const cos = Math.cos(phi), sin = Math.sin(phi);
+    for (const [, kp, icon, cat, show = true] of MARKS) { // the landmarks as symbols (the minor ones only on the big map)
+      if (!show) continue;
       const [wx, wz] = K(...kp), dx = (wx - P.x) * m, dz = (wz - P.z) * m, x = R + dx * cos - dz * sin, y = R + dx * sin + dz * cos;
-      if (Math.hypot(x - R, y - R) > R - 8) continue;
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); ctx.fillStyle = CAT[cat]; ctx.beginPath(); ctx.arc(x, y, 4.3, 0, 7); ctx.fill();
+      if (Math.hypot(x - R, y - R) > R - 10) continue;
+      blip(ctx, x, y, icon, cat, 6.5);
     }
   }
 
@@ -331,12 +328,12 @@ export class HUD {
     const ctx = this.mini, R = 110, m = this.zoom, phi = north ? 0 : g.rig.yaw - Math.PI, gps = store.get('gps');
     ctx.save(); ctx.clearRect(0, 0, 220, 220);
     ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
-    if (this.island) this.drawIslandMini(ctx, P, phi, m, R);
+    ctx.fillStyle = this.island ? `rgb(${RADAR.deep})` : '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
+    if (this.island) this.drawIslandMini(ctx, P, phi, m, R, g);
     else { ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m, m); ctx.translate(-P.x, -P.z); const r = R / m + 20; this.drawPlan(ctx, MS, P.x - r, P.z - r, P.x + r, P.z + r); ctx.restore(); }
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
-    this.drawLabels(ctx, to, 0.8, R);
+    if (!this.island) this.drawLabels(ctx, to, 0.8, R); // (the radar carries symbols, not words)
     this.drawPois(ctx, to, 0.8, R);
     if (gps) this.drawGoalRoute(ctx, to, P, 5); // the way to the next mark, or to the mission objective (unless the GPS route is turned off)
     for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
@@ -532,17 +529,20 @@ export class HUD {
     const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d'), v = this.view, k = v.k;
     const to = (x, z) => [W / 2 + (x - v.cx) * k, H / 2 + (z - v.cz) * k];
     ctx.imageSmoothingQuality = 'high';
-    const cityA = this.island ? Math.min(1, Math.max(0, (k - 0.16) / 0.3)) : 1; // the Havana plan appears as the island map zooms in on the city
-    if (this.island) {
-      ctx.fillStyle = '#0d4f94'; ctx.fillRect(0, 0, W, H);
-      const [ix, iz] = to(OX, OZ); ctx.drawImage(this.island.mapImg, ix, iz, GW * SCALE * k, GH * SCALE * k);
-    } else { ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H); }
+    const atlas = !!this.island; // the island map is drawn from the live world (atlas.js): terrain, blocks, streets, highways, bridges, rails, marks
+    const cityA = atlas ? 0 : 1;
     const vx0 = v.cx - W / 2 / k, vz0 = v.cz - H / 2 / k, vx1 = v.cx + W / 2 / k, vz1 = v.cz + H / 2 / k;
+    if (atlas) {
+      ctx.fillStyle = `rgb(${ATLAS.deep})`; ctx.fillRect(0, 0, W, H);
+      ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-v.cx, -v.cz);
+      drawWorld(ctx, g, k, { x0: vx0, z0: vz0, x1: vx1, z1: vz1 }, ATLAS, { minStreet: 0.9, minAvenue: 1.5 }); ctx.restore();
+      drawAtlasLabels(ctx, g, to, k, W, H);
+    } else { ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H); }
     if (cityA > 0) { // the printed plan of every quarter and town, as sharp as the zoom needs
       ctx.save(); ctx.globalAlpha = cityA; ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-v.cx, -v.cz);
       this.drawPlan(ctx, k <= 0.55 ? 0.6 : k <= 1.6 ? MS : MSB, vx0, vz0, vx1, vz1); ctx.restore();
     }
-    if (this.island && k > 0.2) { // the highways and bridges drawn crisp over the printed island
+    if (!atlas && this.island && k > 0.2) { // the highways and bridges drawn crisp over the printed island
       ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-v.cx, -v.cz); this.drawHighways(ctx, vx0, vz0, vx1, vz1, k); ctx.restore();
     }
     const zoom = Math.min(1.7, Math.max(0.95, 0.95 + 0.4 * Math.log2(k / this.fitK()))), P = g.playerPos();
@@ -553,7 +553,7 @@ export class HUD {
     const metres = [50, 100, 200, 500, 1000, 2000, 5000].find((m) => m * k > 90) || 5000, bar = metres * k;
     // the map is aged towards its edges
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.72); vg.addColorStop(0, 'rgba(27,19,12,0)'); vg.addColorStop(1, 'rgba(27,19,12,.42)');
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    if (!atlas) { ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); }
     ctx.fillStyle = 'rgba(27,19,12,.9)'; ctx.fillRect(14, H - 50, bar + 20, 38); ctx.strokeStyle = '#8a6a2e'; ctx.lineWidth = 2; ctx.strokeRect(14, H - 50, bar + 20, 38);
     ctx.fillStyle = '#f2c14e'; ctx.fillRect(24, H - 26, bar, 5); ctx.fillRect(24, H - 32, 2, 17); ctx.fillRect(24 + bar - 2, H - 32, 2, 17);
     ctx.fillStyle = '#f0dcae'; ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 24, H - 36);

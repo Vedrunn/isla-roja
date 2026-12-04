@@ -189,7 +189,14 @@ export function drawAtlas(G, { k = 0.25, box = null, legend = true, detail = nul
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   g.fillStyle = `rgb(${ATLAS.deep})`; g.fillRect(0, 0, W, H);
   g.save(); g.scale(k, k); g.translate(-r.x0, -r.z0); drawWorld(g, G, k, r, ATLAS, { minStreet: 0.9, minAvenue: 1.5 }); g.restore();
-  const S = (x, z) => [(x - r.x0) * k, (z - r.z0) * k], placed = [], zoom = detail ?? k >= 0.5;
+  drawAtlasLabels(g, G, (x, z) => [(x - r.x0) * k, (z - r.z0) * k], k, W, H, detail ?? k >= 0.5);
+  if (legend) drawKey(g, W, H, k);
+  return cv;
+}
+
+/** The map's words and symbols over a drawn view: `S` turns world metres into canvas pixels, the canvas is W x H. */
+export function drawAtlasLabels(g, G, S, k, W, H, zoom = k >= 0.5) {
+  const placed = [];
   // labels, the most important first (a label that would cover one already placed is left out)
   for (const [t, kp, s] of CITIES) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: Math.round(26 * s * Math.max(1, k / 0.25) ** 0.3), weight: 700, track: 1, color: '#151515' }); }
   for (const [t, kp, s] of WATERS) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: Math.round(16 * s + 3), weight: 500, italic: true, color: '#e9f3f7', halo: 'rgba(20,50,80,.55)', track: 2 }); }
@@ -212,8 +219,6 @@ export function drawAtlas(G, { k = 0.25, box = null, legend = true, detail = nul
   for (const [t, kp] of REGIONS) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: 11, weight: 500, track: 3, color: '#4b4a3c', halo: 'rgba(240,236,220,.75)' }); }
   for (const mk of marks) blip(g, mk.x, mk.y, mk.icon, mk.cat, zoom ? 9 : 7.5);
   if (zoom) for (const mk of marks) label(g, placed, mk.name, mk.x, mk.y + 21, { size: 10.5, weight: 500, color: '#222' });
-  if (legend) drawKey(g, W, H, k);
-  return cv;
 }
 
 /** North arrow, scale bar and the key. */
