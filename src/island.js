@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ground } from './ground.js';
 import { SCALE, OX, OZ, GW, GH, SEA, HM, EMAX, K, FLAT, ROADS, RAILS, LAKES, REGIONS, spline, cropAt, ellipseQ } from './islandData.js';
 import { Sea } from './water.js';
+import { LAND } from './world.js';
 import { asphaltMaterial, highwayGeometry, buildPaintStrips } from './roads.js';
 import { sceneryParts, depthMaterial } from './foliage.js';
 
@@ -18,7 +19,17 @@ function pixels(img) {
 }
 const CH = 256;                         // terrain chunk size (m)
 const CORE = { x0: -450, x1: 500, z0: -400, z1: 340 }; // the old Havana map: its own ground, harbour piers and walls rule here
-const inCore = (x, z) => x > CORE.x0 && x < CORE.x1 && z > CORE.z0 && z < CORE.z1;
+// Inside the rectangle only the old city's land counts (with 45 m round it for the Malecón's sea wall and the harbour piers): the
+// far shore of the harbour and the open sea are the island's own ground, with its real heights. A 4 m raster of that test.
+const CC = 4, CW = Math.ceil((CORE.x1 - CORE.x0) / CC), CHn = Math.ceil((CORE.z1 - CORE.z0) / CC), coreMask = (() => {
+  const m = new Uint8Array(CW * CHn), n = LAND.length, BUF = 45;
+  const inside = (x, z) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const [xi, zi] = LAND[i], [xj, zj] = LAND[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+  const near = (x, z) => { for (let i = 0; i < n; i++) { const [ax, az] = LAND[i], [bx, bz] = LAND[(i + 1) % n], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez, t = l2 ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)) : 0; if (Math.hypot(ax + ex * t - x, az + ez * t - z) < BUF) return true; } return false; };
+  for (let j = 0; j < CHn; j++) for (let i = 0; i < CW; i++) { const x = CORE.x0 + (i + 0.5) * CC, z = CORE.z0 + (j + 0.5) * CC; m[j * CW + i] = inside(x, z) ? 2 : near(x, z) ? 1 : 0; }
+  return m;
+})();
+const inCore = (x, z) => x > CORE.x0 && x < CORE.x1 && z > CORE.z0 && z < CORE.z1 && coreMask[Math.floor((z - CORE.z0) / CC) * CW + Math.floor((x - CORE.x0) / CC)] >= 1;
+const inOldLand = (x, z) => x > CORE.x0 && x < CORE.x1 && z > CORE.z0 && z < CORE.z1 && coreMask[Math.floor((z - CORE.z0) / CC) * CW + Math.floor((x - CORE.x0) / CC)] === 2;
 
 export async function loadIsland(base = 'assets/island/') {
   const [colorImg, heightImg, bio1Img, bio2Img, mapImg] = await Promise.all(['color', 'height', 'bio1', 'bio2', 'map'].map((n) => loadImg(`${base}${n}.png`)));
@@ -60,12 +71,13 @@ export async function loadIsland(base = 'assets/island/') {
   // pins: Map(point index -> height) that the profile must pass through (level crossings and junctions)
   const lay = (r, { grade, smooth }, pins = new Map()) => {
     const pts = r.ptsXZ || spline(r.m ? r.pts : r.pts.map(([kx, kz]) => K(kx, kz)), 3);
-    const raw = pts.map(([x, z]) => Math.max(-0.04, hAt(x, z))), bridge = new Uint8Array(pts.length);
+    const raw = pts.map(([x, z]) => (inCore(x, z) ? 0 : Math.max(-0.04, hAt(x, z)))), bridge = new Uint8Array(pts.length);
     for (const [a, b] of r.bridges || []) {
       const ia = nearestIdx(pts, K(...a)), ib = nearestIdx(pts, K(...b)), lo = Math.min(ia, ib), hi = Math.max(ia, ib);
       for (let k = lo; k <= hi; k++) { const t = (k - lo) / Math.max(1, hi - lo); bridge[k] = 1; raw[k] = raw[lo] + (raw[hi] - raw[lo]) * t + (r.rise || 0) * Math.sin(Math.PI * t); }
     }
-    let hs = raw.map((_, i) => { let s = 0, c = 0; for (let k = -smooth; k <= smooth; k++) { const j = i + k; if (j >= 0 && j < raw.length) { s += raw[j]; c++; } } return s / c; });
+    let hs = raw.map((_, i) => { let s = 0, c = 0; for (let k = -smooth; k <= smooth; k++) { const j = i + k; if (j >= 0 && j < raw.length && bridge[j] === bridge[i]) { s += raw[j]; c++; } } return s / c; }); // the road and a deck are smoothed apart
+    for (let k = 0; k < hs.length; k++) if (bridge[k]) hs[k] = raw[k]; // a deck keeps its own shape: smoothing would lift its ends off the road
     for (const [k, h] of pins) hs[k] = h;
     const G = grade * 3; // over a 3 m step
     for (let i = 1; i < hs.length; i++) if (!pins.has(i)) hs[i] = clamp(hs[i], hs[i - 1] - G, hs[i - 1] + G);
@@ -203,6 +215,8 @@ export async function loadIsland(base = 'assets/island/') {
     gx: (x, z) => (inCore(x, z) ? 0 : (gy(x + 2, z) - gy(x - 2, z)) / 4),
     gz: (x, z) => (inCore(x, z) ? 0 : (gy(x, z + 2) - gy(x, z - 2)) / 4),
     blocked: (x, z) => !inCore(x, z) && deckAt(x, z) === null && (hAt(x, z) < SEA - 0.45 || !!inLake(x, z)),
+    /** Solid ground to build on: the old city's own land, or a point more than one grid cell (about 5 m) in from the shore. */
+    land: (x, z) => { if (inOldLand(x, z)) return true; const ix = Math.floor((x - OX) / SCALE), iz = Math.floor((z - OZ) / SCALE); return ix >= 0 && iz >= 0 && ix < GW && iz < GH && SD[iz * GW + ix] > 1 && !inLake(x, z); },
   });
 
   const island = {
@@ -504,6 +518,11 @@ function buildIsland(isl, scene, grid, graph, city) {
   // and a deep dark floor under everything
   const sea = new Sea({ color: '#3fb0b4', opacity: 0.6 });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), sea.material);
+  { // the sea is not drawn over solid land (more than four grid cells, about 21 m, in from the shore)
+    const lm = new Uint8Array(GW * GH); for (let i = 0; i < lm.length; i++) lm[i] = isl.SD[i] > 4 ? 255 : 0;
+    const lt = new THREE.DataTexture(lm, GW, GH, THREE.RedFormat, THREE.UnsignedByteType); lt.magFilter = lt.minFilter = THREE.LinearFilter; lt.needsUpdate = true;
+    sea.setLand(lt, OX, OZ, GW * SCALE, GH * SCALE);
+  }
   water.position.y = SEA - 0.4; water.renderOrder = 2; scene.add(water); // a little under the shoreline: a wet-sand strip, and no z-fighting far off
   const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a3a78' }));
   deep.position.y = -72; scene.add(deep);

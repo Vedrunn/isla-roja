@@ -39,14 +39,18 @@ function waveNormals() {
 export class Sea {
   /** color: the water's own colour over the sea floor; opacity: how much of the floor it hides when looked straight down into. */
   constructor({ color = '#3fb0b4', opacity = 0.6 } = {}) {
-    this.u = { uWave: { value: new THREE.Vector4() } };
+    // uLand: where the ground is solid land (well back from the shore) the sea is not drawn at all: low ground such as Havana's
+    // levelled suburbs lies only a metre over the water plane, and from high up the two would fight for the same pixels
+    this.u = { uWave: { value: new THREE.Vector4() }, uLand: { value: null }, uLandRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uLandOn: { value: 0 } };
     const u = this.u;
     const m = (this.material = new THREE.MeshStandardMaterial({ color, roughness: 0.05, metalness: 0, normalMap: waveNormals(), normalScale: new THREE.Vector2(0.5, 0.5),
       transparent: true, opacity, depthWrite: false }));
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.uWave = u.uWave;
+      sh.uniforms.uWave = u.uWave; sh.uniforms.uLand = u.uLand; sh.uniforms.uLandRect = u.uLandRect; sh.uniforms.uLandOn = u.uLandOn;
       sh.vertexShader = 'varying vec3 vSeaW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vSeaW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
-      sh.fragmentShader = 'uniform vec4 uWave;\nvarying vec3 vSeaW;\n' + sh.fragmentShader
+      sh.fragmentShader = 'uniform vec4 uWave;\nuniform sampler2D uLand;\nuniform vec4 uLandRect;\nuniform float uLandOn;\nvarying vec3 vSeaW;\n' + sh.fragmentShader
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          if ( uLandOn > 0.5 ) { vec2 lu = ( vSeaW.xz - uLandRect.xy ) / uLandRect.zw; if ( lu.x > 0.0 && lu.y > 0.0 && lu.x < 1.0 && lu.y < 1.0 && texture2D( uLand, lu ).r > 0.5 ) discard; }`)
         // far out the waves are smaller than a pixel: a rougher, calmer surface instead of glittering noise
         .replace('#include <roughnessmap_fragment>', `float seaDist = length( vViewPosition );
           float roughnessFactor = mix( roughness, 0.28, smoothstep( 60.0, 900.0, seaDist ) );`)
@@ -68,8 +72,11 @@ export class Sea {
           diffuseColor.a = mix( diffuseColor.a, 1.0, seaF );
           #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => 'sea-v2';
+    m.customProgramCacheKey = () => 'sea-v3';
   }
+
+  /** The land mask (a red-channel texture: 1 = solid land) and the world rectangle it covers [x0, z0, width, depth]. */
+  setLand(tex, x0, z0, w, d) { this.u.uLand.value = tex; this.u.uLandRect.value.set(x0, z0, w, d); this.u.uLandOn.value = 1; }
 
   /** Once a frame: the waves drift (the small ones faster, the swell slowly and at an angle). */
   update(dt) {

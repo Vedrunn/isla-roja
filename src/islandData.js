@@ -198,6 +198,9 @@ export const FLAT = [
   { name: 'nuevo-vedado', c: [-0.69, 1.1], r: [0.34, 0.38], blend: 0.28 },
   { name: 'diez-octubre', c: [-0.05, 1.12], r: [0.5, 0.3], blend: 0.28 },
   { name: 'atares', c: [0.31, 0.62], r: [0.26, 0.36], blend: 0.25 },
+  { name: 'casablanca', c: [0.33, -0.095], r: [0.23, 0.08], a: 0.03, blend: 0.08 },
+  { name: 'guanabacoa', c: [1.235, 0.445], r: [0.25, 0.21], blend: 0.2 },
+  { name: 'luyano', c: [0.81, 0.89], r: [0.29, 0.19], blend: 0.2 },
   { name: 'trinidad', c: [3.68, 1.86], r: [0.36, 0.28], blend: 0.22 },
   { name: 'santiago', c: [6.79, 2.5], r: [0.26, 0.28], blend: 0.14 },
   { name: 'santiago-altos', c: [6.99, 2.27], r: [0.15, 0.12], blend: 0.1 },
@@ -210,10 +213,10 @@ export const FLAT = [
 export const ROADS = [
   { id: 'central-w', name: 'CARRETERA CENTRAL', cls: 'national', w: 11, pts: [[-1.247, 1.121], [-1.33, 1.25], [-1.42, 1.35], [-1.5, 1.42], [-1.68, 1.38], [-1.85, 1.37], [-2.15, 1.45], [-2.5, 1.52], [-2.82, 1.55], [-3.2, 1.54], [-3.55, 1.47], [-3.85, 1.4], [-4.12, 1.33]] },
   { id: 'central-e', name: 'CARRETERA CENTRAL', cls: 'national', w: 11, pts: [[0.33, 1.063], [0.45, 1.075], [0.6, 1.1], [1.0, 1.12], [1.5, 1.06], [2.0, 0.94], [2.5, 0.86], [3.0, 0.8], [3.5, 0.8], [4.0, 0.86], [4.5, 1.02], [5.0, 1.14], [5.5, 1.28], [5.85, 1.55], [6.12, 1.88], [6.35, 2.08], [6.55, 2.2], [6.7, 2.28]] },
-  { id: 'viablanca', name: 'VÍA BLANCA', cls: 'coastal', w: 14, pts: [[0.0, -0.156], [0.14, -0.17], [0.32, -0.18], [0.55, -0.17], [0.85, -0.13], [1.15, -0.1], [1.42, -0.12], [1.62, -0.13], [1.82, -0.1], [1.98, -0.04], [2.03, 0.12], [2.1, 0.34], [2.22, 0.44], [2.4, 0.43], [2.56, 0.3], [2.62, 0.08], [2.75, -0.1], [2.95, -0.22], [3.15, -0.33], [3.42, -0.52], [3.7, -0.71]], bridges: [[[1.53, -0.128], [1.71, -0.122]]] },
+  { id: 'viablanca', name: 'VÍA BLANCA', cls: 'coastal', w: 14, pts: [[0.022, -0.16], [0.14, -0.17], [0.32, -0.18], [0.55, -0.17], [0.85, -0.13], [1.15, -0.1], [1.42, -0.12], [1.62, -0.13], [1.82, -0.1], [1.98, -0.04], [2.03, 0.12], [2.1, 0.34], [2.22, 0.44], [2.4, 0.43], [2.56, 0.3], [2.62, 0.08], [2.75, -0.1], [2.95, -0.22], [3.15, -0.33], [3.42, -0.52], [3.7, -0.71]], bridges: [[[1.53, -0.128], [1.71, -0.122]]] },
   // the harbour bridge from La Punta over the channel to La Cabaña, where the Vía Blanca begins: a concrete deck on piers that
   // rises over the water so the boats pass under it (points in game metres, the span's ends in km like every bridge)
-  { id: 'tunel', name: 'PUENTE DE LA BAHÍA', cls: 'coastal', w: 14, m: true, rise: 7, bridges: [[[-0.104, -0.128], [0, -0.156]]], pts: [[-104, -128], [-56, -148], [0, -156]] },
+  { id: 'tunel', name: 'PUENTE DE LA BAHÍA', cls: 'coastal', w: 14, m: true, rise: 7, bridges: [[[-0.068, -0.106], [0.022, -0.16]]], pts: [[-70, -104], [-24, -133], [22, -160]] },
   // west of Havana the Circuito Norte runs on from Quinta Avenida along the shore, round the Bahía del Rosal and into the hills
   { id: 'norte-w', name: 'CIRCUITO NORTE', cls: 'regional', w: 9, pts: [[-1.843, 0.123], [-1.89, 0.1545], [-1.935, 0.1724], [-1.98, 0.1933], [-2.025, 0.2154], [-2.07, 0.232], [-2.115, 0.2423], [-2.16, 0.2468], [-2.205, 0.2444], [-2.25, 0.2361], [-2.295, 0.223], [-2.34, 0.2034], [-2.385, 0.1759], [-2.43, 0.15], [-2.455, 0.185], [-2.462, 0.25], [-2.462, 0.31], [-2.47, 0.39], [-2.58, 0.47], [-2.72, 0.48], [-2.86, 0.32], [-2.97, 0.08], [-3.2, -0.14], [-3.5, -0.3], [-3.8, -0.4], [-3.98, -0.3], [-4.1, 0.05], [-4.18, 0.45], [-4.24, 0.9], [-4.12, 1.33]] },
   { id: 'mogotes', name: 'CARRETERA DE LOS MOGOTES', cls: 'mountain', w: 8, pts: [[-2.82, 1.55], [-2.85, 1.3], [-2.8, 1.08], [-2.86, 0.9], [-2.78, 0.76], [-2.84, 0.64], [-2.76, 0.55], [-2.79, 0.47], [-2.8032, 0.4016]] },
@@ -223,7 +226,7 @@ export const ROADS = [
   { id: 'columbia', name: 'ACCESO A CIUDAD MILITAR', cls: 'rural', w: 7, pts: [[-2.1925, 1.831], [-2.12, 1.85], [-2.05, 1.88]] },
   { id: 'bejucal', name: 'CALZADA DE BEJUCAL', cls: 'regional', w: 8, pts: [[-0.3379, 1.6012], [-0.1, 1.63], [0.12, 1.6], [0.3592, 1.4995]] },
   { id: 'guines', name: 'CALZADA DE GÜINES', cls: 'regional', w: 8, pts: [[0.6, 1.1], [0.62, 1.25], [0.66, 1.38], [0.75, 1.55], [0.95, 1.7], [1.12, 1.645], [1.2168, 1.5878]] },
-  { id: 'rosario', name: 'CARRETERA DE SANTA MARÍA DEL ROSARIO', cls: 'regional', w: 8, pts: [[1.122, 0.472], [1.18, 0.5], [1.25, 0.58], [1.33, 0.75], [1.42, 0.95], [1.52, 1.1], [1.7, 1.25], [1.95, 1.4], [2.06, 1.47], [2.15, 1.55], [2.241, 1.6318]] },
+  { id: 'rosario', name: 'CARRETERA DE SANTA MARÍA DEL ROSARIO', cls: 'regional', w: 8, pts: [[1.24, 0.612], [1.28, 0.67], [1.33, 0.75], [1.42, 0.95], [1.52, 1.1], [1.7, 1.25], [1.95, 1.4], [2.06, 1.47], [2.15, 1.55], [2.241, 1.6318]] },
   { id: 'arroceras', name: 'CAMINO DE LAS ARROCERAS', cls: 'rural', w: 6, surface: 'dirt', pts: [[-3.55, 1.47], [-3.55, 1.9], [-3.45, 2.3], [-3.43, 2.45]] }, // down to the beach
   { id: 'cabo', name: 'CAMINO DEL CABO', cls: 'rural', w: 6, surface: 'dirt', pts: [[-4.12, 1.33], [-4.3, 1.55], [-4.5, 1.72], [-4.7, 1.83]] },
   { id: 'cueva', name: 'CAMINO DE LA CAVERNA', cls: 'rural', w: 6, surface: 'dirt', pts: [[-2.85, 1.3], [-3.02, 1.12], [-3.12, 0.99]] },
@@ -282,7 +285,9 @@ export const AIRPORTS = [
   { id: 'amistad', name: 'PISTA DEL CENTRAL AMISTAD', c: [2.1, 1.24], len: 0.3, w: 18, a: 0.3, kind: 'strip' },
   { id: 'llanos', name: 'PISTA DE LOS LLANOS', c: [5.3, 0.8], len: 0.35, w: 18, a: -0.2, kind: 'strip' },
 ];
-for (const a of AIRPORTS) FLAT.push({ name: `air-${a.id}`, c: a.c, a: a.a, r: [a.len / 2 + 0.07, Math.max(0.06, a.w / 1000 + 0.05) + (a.kind === 'intl' || a.kind === 'regional' ? 0.06 : 0)], blend: 0.12, local: a.kind !== 'intl' });
+for (const a of AIRPORTS) FLAT.push({ name: `air-${a.id}`, c: a.c, a: a.a, r: [a.len / 2 + 0.07, a.w / 2000 + ({ intl: 0.22, regional: 0.2, military: 0.18, small: 0.1 }[a.kind] || 0.05)], blend: 0.12, local: a.kind !== 'intl' }); // room each side for the apron, hangars and terminal
+// the bases stand on their own levelled ground
+FLAT.push({ name: 'base-columbia', c: [-1.97, 1.74], a: -0.418, r: [0.13, 0.1], blend: 0.1, local: true }, { name: 'base-campo', c: [0.75, 1.5], r: [0.1, 0.1], blend: 0.08, local: true });
 
 // Ports and harbours: commercial, ferry, fishing, industrial.
 export const PORTS = [

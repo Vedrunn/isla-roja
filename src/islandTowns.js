@@ -60,8 +60,18 @@ export function reglaEdge(x, z) {
   const zc = 700 - (0.39 * (x - 540)), calz = 130 * Math.exp(-(((z - zc) / 75) ** 2));
   const east = 990 + 85 * hn(z / 190, 21) + 30 * hn(z / 60, 22) + calz - x;
   const south = 705 - 0.2 * (x - 565) + 60 * hn(x / 200, 23) + 22 * hn(x / 65, 24) - z;
-  const north = z - (120 + 55 * hn(x / 170, 25) + 20 * hn(x / 55, 26) - 95 * Math.exp(-(((x - 728) / 55) ** 2)));
+  const north = z - (-45 + 45 * hn(x / 170, 25) + 15 * hn(x / 55, 26));
   return Math.min(east, south, north);
+}
+/** Guanabacoa's edge: a rounded town in the fields, longer along the calzada coming in from Regla. */
+export function guanabacoaEdge(x, z) {
+  const dx = (x - 1235) / 215, dz = (z - 445) / 175, r = Math.hypot(dx, dz);
+  return (1 - r) * 190 + 30 * hn(Math.atan2(dz, dx) * 2.2, 31) + 70 * Math.exp(-(((z - (700 - 0.39 * (x - 540))) / 70) ** 2));
+}
+/** Casablanca's edge: the water on one side (the land test does that), the slope of La Cabaña behind it. */
+export function casablancaEdge(x, z) {
+  const via = -0.17 * 1000 + (x < 320 ? -0.06 * (x - 140) : -10.8 + 0.055 * (x - 320)) - 0; // the Vía Blanca along its top: the town stops at its kerb
+  return Math.min(z - via - 12, x - 105, 555 - x);
 }
 export function havanaEdge(x, z) {
   const calz = 120 * ribbon(x, -1320 + (140 * (z - 800)) / 620, 85) + 110 * ribbon(x, -300 - (45 * (z - 800)) / 920, 75) + 90 * ribbon(x, -160 + (240 * (z - 905)) / 455, 80);
@@ -170,10 +180,30 @@ export function registerTowns() {
   // Regla and the road to Guanabacoa: across the bay a working town grown along its shore and up the Calzada de Guanabacoa, docks
   // and warehouses by the water, ordinary streets of one- and two-floor houses behind them, crooked grids meeting at the calzada,
   // and the last houses scattering into the fields.
+  // Its streets run with the shore: two or three big grids turned only a little from each other, not a patchwork.
   organic({
-    id: 'regla', name: 'REGLA', style: (k) => (k % 3 === 0 ? 'puerto' : 'centro'), poly: rect(565, 40, 1150, 720), trim: reglaEdge, angle: 0.25, spread: 0.5, step: 64, ws: [7, 8, 10], alley: 0.14, avW: [9, 11], patch: 230, jit: 0.3,
-    cuts: [[[540, 700], [1200, 442], 12, 'CALZADA DE GUANABACOA']],
-    special: [[[640, 260], 'plaza'], [[860, 470], 'park']],
+    id: 'regla', name: 'REGLA', style: (k) => (k === 0 ? 'puerto' : 'centro'), poly: rect(548, -70, 1010, 712), trim: reglaEdge, angle: 0.06, spread: 0.12, step: 60, ws: [7, 8, 9], alley: 0.08, avW: [10, 11], patch: 330, jit: 0.18,
+    cuts: [[[540, 700], [1200, 442], 12, 'CALZADA DE GUANABACOA'], [[548, 380], [1010, 395], 11, 'CALLE MARTÍ'], [[548, 110], [1010, 125], 10, 'CALLE SANTUARIO']],
+    special: [[[640, 260], 'plaza'], [[860, 470], 'park'], [[700, 560], 'park']],
+  });
+  // Guanabacoa: the old town inland where the calzada ends, its own square and church, streets on a steadier grid.
+  organic({
+    id: 'guanabacoa', name: 'GUANABACOA', style: (k) => (k % 2 ? 'centro' : 'habana'), poly: rect(1010, 250, 1460, 640), trim: guanabacoaEdge, angle: 0.18, spread: 0.15, step: 58, ws: [6, 7, 8], alley: 0.12, avW: [9, 11], patch: 260, jit: 0.2,
+    cuts: [[[1100, 455], [1320, 705], 10, 'CALZADA DE ROSARIO']],
+    special: [[[1230, 440], 'plaza'], [[1200, 410], 'cathedral'], [[1340, 540], 'park']],
+  });
+  // Casablanca: the fishermen's town on the far side of the bay, a strip of streets along the water below La Cabaña.
+  organic({
+    id: 'casablanca', name: 'CASABLANCA', style: 'centro', low: true, poly: rect(110, -250, 550, -20), trim: casablancaEdge, angle: 0.42, spread: 0.12, step: 46, ws: [6, 6, 7], alley: 0.15, avW: [8, 9], patch: 210, jit: 0.25,
+    special: [[[300, -70], 'plaza'], [[420, -120], 'park']],
+  });
+  // Luyanó and the refinery: south of the bay, between Atarés and the Carretera Central, warehouses, rail sidings and workshops.
+  organic({
+    id: 'luyano', name: 'LUYANÓ', style: 'puerto', poly: rect(545, 712, 1080, 1060), trim: havanaEdge, angle: 0.1, spread: 0.1, step: 78, ws: [9, 10, 12], alley: 0, avW: [11, 12], patch: 340, jit: 0.15,
+    special: [[[700, 900], 'park']],
+  });
+  organic({
+    id: 'luyano-w', name: 'LUYANÓ', style: (k) => (k % 2 ? 'puerto' : 'centro'), poly: rect(335, 912, 545, 1062), trim: havanaEdge, angle: 0.15, spread: 0.1, step: 62, ws: [7, 8, 9], alley: 0.1, avW: [10], patch: 400, jit: 0.2,
   });
 
   SEED = 1689915881; // Trinidad and Santiago keep the streets they always had, whatever Havana's quarters above take from the dice

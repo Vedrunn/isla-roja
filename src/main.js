@@ -81,11 +81,11 @@ await progress(0.4, 'Raising the old town');
 const city = buildCity(scene, grid, graph, layout, { island: true });
 bakeLawn(renderer); // the lawn's ground, rendered from the grass scan's clumps (grass.js)
 await progress(0.62, 'Hanging the balconies');
-buildHavana(scene, grid, graph, city); // the far shore of the harbour, La Punta, the names on the map
+buildHavana(scene, grid, graph, city, { island: true }); // the far shore of the harbour, La Punta, the names on the map
 snapAnchors(graph); // mission places and the safehouse go onto the nearest street
 island.build(scene, grid, graph, city); // after the anchors: the highways must not capture them
 await progress(0.74, 'Laying the highways');
-buildLandmarks(scene, grid); // the stadium, the airport, Torre Iznaga, the basilica...
+buildLandmarks(scene, grid, layout); // the stadium, the airport, Torre Iznaga, the basilica...
 await progress(0.8, 'Raising the landmarks');
 { // the safehouse: the taxi waits in the lane, you start beside it
   const [ax, az, h] = ANCHORS.safe;

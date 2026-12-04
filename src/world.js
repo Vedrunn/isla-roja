@@ -10,6 +10,9 @@
 
 import { ground } from './ground.js';
 import { ROADS, RAILS, spline } from './islandData.js';
+
+/** Ground a street or a block may stand on: the island's land test when there is one (a few metres back from the water), else the height. */
+const dry = (x, z) => (ground.land ? ground.land(x, z) : ground.y(x, z) > -0.35);
 export const SIDEWALK = 2.6;
 export const P = (x, y) => [x - 424, y - 330];
 const PP = (pts) => pts.map(([x, y]) => P(x, y));
@@ -165,7 +168,7 @@ function fringe(d, W, margins, found, segments) {
         const a0 = t, a1 = Math.min(len - 6, t + wAlong); if (a1 - a0 < 12) break;
         const P = [[a0, m], [a1, m], [a1, m + deep], [a0, m + deep]].map(([s, o]) => [p[0] + ux * s + nx * o, p[1] + uz * s + nz * o]);
         if (!P.every(([x, z]) => polyInside(d.poly, x, z, margins))) continue;
-        if (!P.every(([x, z]) => ground.y(x, z) > -0.35)) continue;
+        if (!P.every(([x, z]) => dry(x, z))) continue;
         if (d.trim && !townEdgeKeeps(d.trim, P, P.reduce((s, v) => s + v[0], 0) / 4, P.reduce((s, v) => s + v[1], 0) / 4)) continue;
         if ([...own, ...made].some((B) => polysOverlap(P, B, 5.5))) continue;
         const cx = P.reduce((s, v) => s + v[0], 0) / 4, cz = P.reduce((s, v) => s + v[1], 0) / 4, a = Math.atan2(-uz, ux), F = frameOf(cx, cz, a), hw = (a1 - a0) / 2, hd = deep / 2;
@@ -196,7 +199,7 @@ export function buildLayout() {
   const landPieces = (p, q, trim) => { // the stretches of a street that are on dry land (and inside its town's edge)
     const out = [], len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(len / 6)); let a0 = null;
     for (let k = 0; k <= n; k++) {
-      const t = k / n, x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t, ok = ground.y(x, z) > -0.35 && (!trim || trim(x, z) > -6);
+      const t = k / n, x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t, ok = dry(x, z) && (!trim || trim(x, z) > -6);
       if (ok && a0 === null) a0 = [x, z]; if ((!ok || k === n) && a0 !== null) { const e = ok ? [x, z] : [p[0] + (q[0] - p[0]) * ((k - 1) / n), p[1] + (q[1] - p[1]) * ((k - 1) / n)]; if (Math.hypot(e[0] - a0[0], e[1] - a0[1]) > 24) out.push([a0, e]); a0 = null; }
     }
     return out;
@@ -207,7 +210,7 @@ export function buildLayout() {
   }
   for (const d of districts) {
     const W = rotor(d.origin, d.angle), xr = [d.xs[0].p - 40, d.xs.at(-1).p + 40], zr = [d.zs[0].p - 40, d.zs.at(-1).p + 40];
-    const onLand = (x, z) => ground.y(x, z) > -0.35 && (!d.trim || d.trim(x, z) > -6);
+    const onLand = (x, z) => dry(x, z) && (!d.trim || d.trim(x, z) > -6);
     const pieces = (p, q) => { // the stretches of a street that are on dry land
       if (!d.island) return [[p, q]];
       const out = [], len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(len / 6)); let a0 = null;
@@ -252,7 +255,7 @@ export function buildLayout() {
       const [cx, cz] = W((x0 + x1) / 2, (z0 + z1) / 2), F = frameOf(cx, cz, d.angle), hw = (x1 - x0) / 2, hd = (z1 - z0) / 2;
       const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => toWorld(F, x, z));
       if (!corners.every(([x, z]) => polyInside(d.poly, x, z, margins))) return null;
-      if (d.island && !(corners.every(([x, z]) => ground.y(x, z) > -0.35) && ground.y(cx, cz) > -0.35)) return null; // not into the sea
+      if (d.island && !(corners.every(([x, z]) => dry(x, z)) && dry(cx, cz))) return null; // not into the sea
       if (d.trim && !townEdgeKeeps(d.trim, corners, cx, cz)) return null; // nor out past the town's ragged edge
       // a street of another district, or a diagonal avenue, may not cut through it
       for (const s of blockers) if (s.owner !== d.id && segmentNearRect(toLocal(F, ...s.a), toLocal(F, ...s.b), hw, hd, s.w / 2 - 0.5)) return { cut: true };

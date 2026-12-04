@@ -13,6 +13,7 @@ const MSB = 3;    // city plan bitmap: px per metre (drawn the first time the pl
 const CITY_PLAN = { x0: -440, x1: 480, z0: -380, z1: 320 };
 const ISLAND_PLAN = { x0: OX, x1: OX + GW * SCALE, z0: OZ, z1: OZ + GH * SCALE };
 const ZOOM_MAX = 7; // px per metre on screen at the closest zoom
+const TILE = 400;   // metres of the printed plan in one tile (tiles are drawn the first time they are seen, at the zoom's sharpness)
 
 export class HUD {
   constructor(city, island) {
@@ -27,8 +28,8 @@ export class HUD {
     this.mini = $('minimap').getContext('2d');
     this.gauge = $('gauge').getContext('2d');
     this.drawBezel();
-    this.map = this.renderMap(city, MS);
-    this.bigMap = null;
+    this.labels = city.labels; this.pois = city.pois || [];
+    this.tiles = new Map(); this.planIndex();
     this.promptSet = false;
     this.nav = null;      // set by main.js once the game object exists
     this.view = null;     // the city plan's centre (world metres) and zoom (screen px per metre)
@@ -64,31 +65,55 @@ export class HUD {
     g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(c, c, 88.5, 0, TAU); g.fill();
   }
 
-  /** The printed map, as a bitmap with `ms` pixels to the metre. */
-  renderMap(city, ms) {
-    const W = Math.round((BOUNDS.maxX - BOUNDS.minX + 60) * ms), H = Math.round((BOUNDS.maxZ - BOUNDS.minZ + 60) * ms), k = ms / MS;
-    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-    const X = (x) => (x - BOUNDS.minX + 30) * ms, Z = (z) => (z - BOUNDS.minZ + 30) * ms;
+  /** Where everything on the printed plan lies, so a tile draws only what falls on it; and which tiles have anything at all. */
+  planIndex() {
+    const city = this.city, bbP = (P) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, z] of P) { if (x < a) a = x; if (z < b) b = z; if (x > c) c = x; if (z > d) d = z; } return [a, b, c, d]; };
+    const roads = (city.roads || []).map((rd) => ({ rd, bb: [Math.min(rd.ax, rd.bx) - rd.w, Math.min(rd.az, rd.bz) - rd.w, Math.max(rd.ax, rd.bx) + rd.w, Math.max(rd.az, rd.bz) + rd.w] }));
+    const blocks = city.blocks.map((b) => ({ b, bb: bbP(b.poly) }));
+    const buildings = city.buildings.map((b) => ({ b, bb: b.poly ? bbP(b.poly) : [b.x0, b.z0, b.x1, b.z1] }));
+    const used = new Set();
+    for (const { bb } of [...roads, ...blocks]) for (let tx = Math.floor(bb[0] / TILE); tx <= Math.floor(bb[2] / TILE); tx++) for (let tz = Math.floor(bb[1] / TILE); tz <= Math.floor(bb[3] / TILE); tz++) used.add(tx + ':' + tz);
+    if (!this.island) for (let tx = Math.floor((BOUNDS.minX - 30) / TILE); tx <= Math.floor((BOUNDS.maxX + 30) / TILE); tx++) for (let tz = Math.floor((BOUNDS.minZ - 30) / TILE); tz <= Math.floor((BOUNDS.maxZ + 30) / TILE); tz++) used.add(tx + ':' + tz);
+    this.idx = { roads, blocks, buildings, used };
+  }
+  /** The printed plan in world metres (ctx already turned to world coordinates): the tiles that cover x0..x1, z0..z1, at `ms` px per metre. */
+  drawPlan(ctx, ms, x0, z0, x1, z1) {
+    for (let tx = Math.floor(x0 / TILE); tx <= Math.floor(x1 / TILE); tx++) for (let tz = Math.floor(z0 / TILE); tz <= Math.floor(z1 / TILE); tz++) {
+      if (!this.idx.used.has(tx + ':' + tz)) continue;
+      ctx.drawImage(this.renderTile(ms, tx, tz), tx * TILE, tz * TILE, TILE + 0.4 / ms, TILE + 0.4 / ms);
+    }
+  }
+  /** One tile of the printed plan, TILE metres square at `ms` px per metre (kept in a small cache, least recently seen dropped first). */
+  renderTile(ms, tx, tz) {
+    const key = ms + ':' + tx + ':' + tz; let c = this.tiles.get(key);
+    if (c) { this.tiles.delete(key); this.tiles.set(key, c); return c; }
+    const W = Math.round(TILE * ms), H = W, k = ms / MS, x0 = tx * TILE, z0 = tz * TILE, M = 30;
+    c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    const X = (x) => (x - x0) * ms, Z = (z) => (z - z0) * ms, hit = (bb) => bb[0] < x0 + TILE + M && bb[2] > x0 - M && bb[1] < z0 + TILE + M && bb[3] > z0 - M;
+    const city = this.city;
     // sea with engraved hatching
     if (!this.island) { // the island's own sea shows through instead
       g.fillStyle = '#7fb0ac'; g.fillRect(0, 0, W, H);
       g.strokeStyle = 'rgba(40,80,90,.18)'; g.lineWidth = 2 * k;
       for (let y = 0; y < H; y += 10 * k) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
     }
-    city.extras?.paint(g, X, Z, ms); // far shore, river, La Punta
-    // land, then every street as a cream ribbon with a thin outline, then the blocks
-    g.lineCap = 'butt';
+    if (!this.island) city.extras?.paint(g, X, Z, ms); // far shore, river, La Punta (on the island its own land shows through)
+    // every street as a cream ribbon with a thin outline, then the blocks
+    g.lineCap = 'round';
+    const roads = this.idx.roads.filter((r) => hit(r.bb)).map((r) => r.rd);
     for (const [pass, color, extra] of [[0, 'rgba(60,45,30,.55)', 1.6], [1, '#f6eed8', 0]]) {
       g.strokeStyle = color;
-      for (const rd of city.roads || []) { g.lineWidth = (rd.w + extra) * ms; g.beginPath(); g.moveTo(X(rd.ax), Z(rd.az)); g.lineTo(X(rd.bx), Z(rd.bz)); g.stroke(); }
+      for (const rd of roads) { g.lineWidth = (rd.w + extra) * ms; g.beginPath(); g.moveTo(X(rd.ax), Z(rd.az)); g.lineTo(X(rd.bx), Z(rd.bz)); g.stroke(); }
     }
-    for (const b of city.blocks) {
+    for (const { b, bb } of this.idx.blocks) {
+      if (!hit(bb)) continue;
       const open = b.kind === 'plaza' || b.kind === 'monument';
       g.fillStyle = open ? '#c9d3a3' : '#e4d6b4';
       g.beginPath(); b.poly.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); g.fill();
       g.strokeStyle = 'rgba(60,45,30,.35)'; g.lineWidth = 1.5 * k; g.stroke();
     }
-    for (const b of city.buildings) {
+    for (const { b, bb } of this.idx.buildings) {
+      if (!hit(bb)) continue;
       g.fillStyle = MAP_TINT[b.style] || '#cbb994';
       g.strokeStyle = 'rgba(50,35,25,.45)'; g.lineWidth = k;
       g.beginPath();
@@ -97,9 +122,36 @@ export class HUD {
       g.fill(); g.stroke();
     }
     g.fillStyle = 'rgba(70,110,60,.55)';
-    for (const [x, z] of city.trees) { g.beginPath(); g.arc(X(x), Z(z), 2.4 * k, 0, 7); g.fill(); }
-    this.labels = city.labels; this.pois = city.pois || [];
+    for (const [x, z] of city.trees) { if (x < x0 - 5 || x > x0 + TILE + 5 || z < z0 - 5 || z > z0 + TILE + 5) continue; g.beginPath(); g.arc(X(x), Z(z), 2.4 * k, 0, 7); g.fill(); }
+    this.tiles.set(key, c); if (this.tiles.size > 80) this.tiles.delete(this.tiles.keys().next().value);
     return c;
+  }
+  /** The island's highways and tracks over the land (ctx in world metres, `k` screen px per metre), and every bridge with its parapets. */
+  drawHighways(ctx, x0, z0, x1, z1, k) {
+    const isl = this.island; if (!isl) return;
+    const inBox = (p) => p[0] > x0 && p[0] < x1 && p[1] > z0 && p[1] < z1, step = k < 0.25 ? 6 : k < 0.6 ? 3 : 1, px = 1 / k;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const pass of [0, 1]) for (const r of isl.roads) {
+      const dirt = r.surface === 'dirt', w = Math.max(r.w * (dirt ? 0.8 : 1), (dirt ? 2 : 3) * px);
+      ctx.strokeStyle = pass ? (dirt ? '#e6d5a8' : '#f6eed8') : 'rgba(60,45,30,.7)'; ctx.lineWidth = w + (pass ? 0 : Math.max(2.4, 2.2 * px));
+      ctx.beginPath(); let on = false;
+      for (let i = 0; i < r.pts.length; i += step) {
+        const p = r.pts[Math.min(i, r.pts.length - 1)]; if (!inBox(p)) { on = false; continue; }
+        if (on) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); on = true; }
+      }
+      const e = r.pts.at(-1); if (on && inBox(e)) ctx.lineTo(e[0], e[1]);
+      ctx.stroke();
+    }
+    // bridges: the deck in its own grey, a dark parapet either side and its shadow on the water
+    for (const d of isl.decks || []) {
+      if (d.x1 < x0 || d.x0 > x1 || d.z1 < z0 || d.z0 > z1) continue;
+      const P = d.pts, side = (o) => P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - ((b[1] - a[1]) / l) * o, p[1] + ((b[0] - a[0]) / l) * o]; });
+      const line = (Q, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); Q.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.stroke(); };
+      const hw = Math.max(d.hw, 2 * px);
+      line(side(-hw * 0.6).map(([x, z]) => [x + 2.5 * px, z + 2.5 * px]), hw * 2 + 3 * px, 'rgba(20,40,50,.35)');
+      line(P, hw * 2 + 2.4 * px, '#3a2e22'); line(P, hw * 2, d.rail ? '#8a8478' : '#ddd3bd');
+      for (const o of [-hw, hw]) line(side(o), Math.max(0.7, 1.1 * px), '#2a2018');
+    }
   }
   /** Pixel position of a world point on a bitmap drawn at `ms` px per metre. */
   at(ms, x, z) { return [(x - BOUNDS.minX + 30) * ms, (z - BOUNDS.minZ + 30) * ms]; }
@@ -145,21 +197,11 @@ export class HUD {
       const c = document.createElement('canvas'); c.width = GW; c.height = GH; const g = c.getContext('2d');
       g.drawImage(this.island.colorImg, 0, 0); g.fillStyle = 'rgba(246,238,216,.2)'; g.fillRect(0, 0, GW, GH); this.islandBase = c;
     }
-    ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m, m);
-    ctx.drawImage(this.islandBase, OX - P.x, OZ - P.z, GW * SCALE, GH * SCALE);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    for (const pass of [0, 1]) {
-      ctx.strokeStyle = pass ? '#f6eed8' : 'rgba(60,45,30,.65)';
-      for (const r of this.island.roads) {
-        ctx.lineWidth = r.w + (pass ? 0 : 3); ctx.beginPath(); let on = false;
-        for (let i = 0; i < r.pts.length; i += 2) {
-          const p = r.pts[i], dx = p[0] - P.x, dz = p[1] - P.z;
-          if (Math.abs(dx) > 200 || Math.abs(dz) > 200) { on = false; continue; }
-          if (on) ctx.lineTo(dx, dz); else { ctx.moveTo(dx, dz); on = true; }
-        }
-        ctx.stroke();
-      }
-    }
+    ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m, m); ctx.translate(-P.x, -P.z);
+    ctx.drawImage(this.islandBase, OX, OZ, GW * SCALE, GH * SCALE);
+    const r = R / m + 20;
+    this.drawPlan(ctx, MS, P.x - r, P.z - r, P.x + r, P.z + r); // the streets, blocks and houses of whatever town is here
+    this.drawHighways(ctx, P.x - r, P.z - r, P.x + r, P.z + r, m);
     ctx.restore();
     const cos = Math.cos(phi), sin = Math.sin(phi), CAT = { red: '#c8102e', gold: '#d99a14', teal: '#0d8f93' };
     for (const [, kp, , cat] of MARKS) {
@@ -279,8 +321,7 @@ export class HUD {
     ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, 220, 220);
     if (this.island) this.drawIslandMini(ctx, P, phi, m, R);
-    ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m / MS, m / MS);
-    const [ox, oz] = this.at(MS, P.x, P.z); ctx.drawImage(this.map, -ox, -oz); ctx.restore();
+    else { ctx.save(); ctx.translate(R, R); ctx.rotate(phi); ctx.scale(m, m); ctx.translate(-P.x, -P.z); const r = R / m + 20; this.drawPlan(ctx, MS, P.x - r, P.z - r, P.x + r, P.z + r); ctx.restore(); }
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     this.drawLabels(ctx, to, 0.8, R);
@@ -470,7 +511,6 @@ export class HUD {
   openMap(canvas, g) {
     this.lastG = g;
     this.sizeMap(canvas);
-    this.bigMap ??= this.renderMap(this.city, MSB); // drawn once, the first time
     this.nav?.compute(g.playerPos());
     if (!this.view) this.fitAll(); else { this.view.k = Math.max(this.view.k, this.fitK() * 0.85); this.clampView(); }
     this.drawBigMap(canvas, g);
@@ -489,9 +529,13 @@ export class HUD {
       ctx.fillStyle = '#0d4f94'; ctx.fillRect(0, 0, W, H);
       const [ix, iz] = to(OX, OZ); ctx.drawImage(this.island.mapImg, ix, iz, GW * SCALE * k, GH * SCALE * k);
     } else { ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H); }
-    if (cityA > 0) {
-      ctx.save(); ctx.globalAlpha = cityA; ctx.translate(W / 2, H / 2); ctx.scale(k / MSB, k / MSB);
-      const [ox, oz] = this.at(MSB, v.cx, v.cz); ctx.drawImage(this.bigMap, -ox, -oz); ctx.restore();
+    const vx0 = v.cx - W / 2 / k, vz0 = v.cz - H / 2 / k, vx1 = v.cx + W / 2 / k, vz1 = v.cz + H / 2 / k;
+    if (cityA > 0) { // the printed plan of every quarter and town, as sharp as the zoom needs
+      ctx.save(); ctx.globalAlpha = cityA; ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-v.cx, -v.cz);
+      this.drawPlan(ctx, k <= 0.55 ? 0.6 : k <= 1.6 ? MS : MSB, vx0, vz0, vx1, vz1); ctx.restore();
+    }
+    if (this.island && k > 0.2) { // the highways and bridges drawn crisp over the printed island
+      ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-v.cx, -v.cz); this.drawHighways(ctx, vx0, vz0, vx1, vz1, k); ctx.restore();
     }
     const zoom = Math.min(1.7, Math.max(0.95, 0.95 + 0.4 * Math.log2(k / this.fitK()))), P = g.playerPos();
     if (cityA > 0.5) { this.drawLabels(ctx, to, zoom, 0); this.drawPois(ctx, to, 1.3 + (zoom - 0.95) * 0.5, 0); }

@@ -21,7 +21,7 @@ function tablet(w, h, bg, fg, text, size) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-export function buildHavana(scene, grid, graph, city) {
+export function buildHavana(scene, grid, graph, city, opts = {}) {
   const r = rng(1959);
   const add = (m) => { scene.add(m); return m; };
   const solid = (x0, z0, x1, z1, y0, y1, color, hit = true) => {
@@ -40,11 +40,13 @@ export function buildHavana(scene, grid, graph, city) {
     m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
   };
 
-  // ------------------------------------------------------------ the far side of the harbour
+  // ------------------------------------------------------------ the far side of the harbour (the old map only: on the island it is real
+  // ground, and El Morro, La Cabaña, the Cristo and the town of Casablanca stand on it: landmarks.js, islandTowns.js)
+  const hills = [[P(500, 168), 80, 62, 34, '#7f9b5a'], [P(640, 262), 70, 52, 28, '#86a05e'], [P(395, 98), 38, 34, 16, '#7f9b5a'], [P(740, 150), 110, 90, 22, '#86a05e']];
+  if (!opts.island) {
   const land = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(FAR_SHORE.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: speckle('#9a9a64', 'rgba(210,200,130,.4)', 'rgba(70,90,40,.4)'), roughness: 1 }));
   { const uv = land.geometry.attributes.uv, p = land.geometry.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 24, p.getZ(i) / 24); }
   land.position.y = 0.03; land.receiveShadow = true; add(land);
-  const hills = [[P(500, 168), 80, 62, 34, '#7f9b5a'], [P(640, 262), 70, 52, 28, '#86a05e'], [P(395, 98), 38, 34, 16, '#7f9b5a'], [P(740, 150), 110, 90, 22, '#86a05e']];
   for (const [[x, z], rx, rz, h, color] of hills) {
     const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(rx, h, rz), M(color, { flatShading: true }));
     hill.position.set(x, 0, z); hill.receiveShadow = true; add(hill);
@@ -78,6 +80,7 @@ export function buildHavana(scene, grid, graph, city) {
   const boxes = inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.9 }), houses, ([x, z, w, h, d]) => [x, h / 2 + 4, z, w, h, d, 0]);
   const tint = new THREE.Color(); houses.forEach((h, i) => boxes.setColorAt(i, tint.set(h[5])));
   inst(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4), M('#b3593b', { flatShading: true }), houses, ([x, z, w, h, d]) => [x, h + 4.9, z, w * 0.75, 1.8, d * 0.75, 0]);
+  }
 
   { // Castillo de San Salvador de la Punta
     const [cx, cz] = P(322, 198), x0 = cx - 18, x1 = cx + 16, z0 = cz - 16, z1 = cz + 4;
