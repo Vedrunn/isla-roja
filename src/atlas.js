@@ -197,6 +197,18 @@ export function drawAtlas(G, { k = 0.25, box = null, legend = true, detail = nul
   const marks = MARKS.map(([name, kp, icon, cat]) => { const [x, y] = S(...K(...kp)); return { name, x, y, icon, cat }; }).filter((m) => m.x > 0 && m.y > 0 && m.x < W && m.y < H);
   for (const mk of marks) placed.push([mk.x - 11, mk.y - 11, mk.x + 11, mk.y + 11]);
   if (zoom) for (const t of towns(G)) { const [x, y] = S(t.x, t.z); if (x > 0 && y > 0 && x < W && y < H) label(g, placed, t.name, x, y, { size: 13, weight: 600, track: 1, color: '#2a2a2a' }); }
+  if (zoom) for (const l of G.city.labels || []) { // street names, laid along their street and kept upright
+    if (l.kind !== 'street') continue;
+    let best = null, bd = 900;
+    for (const s of G.city.roads) { const ex = s.bx - s.ax, ez = s.bz - s.az, t = clamp01(((l.x - s.ax) * ex + (l.z - s.az) * ez) / (ex * ex + ez * ez || 1)), d = (s.ax + ex * t - l.x) ** 2 + (s.az + ez * t - l.z) ** 2; if (d < bd) { bd = d; best = s; } }
+    let a = best ? Math.atan2(best.bz - best.az, best.bx - best.ax) : 0; if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI;
+    const [x, y] = S(l.x, l.z); g.font = '600 10.5px Oswald, "Arial Narrow", sans-serif';
+    const w = g.measureText(l.text).width + 6, h = 13, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), hx = (w * c + h * s) / 2, hy = (w * s + h * c) / 2;
+    const box = [x - hx, y - hy, x + hx, y + hy];
+    if (box[0] < 2 || box[1] < 2 || box[2] > W - 2 || box[3] > H - 2 || placed.some((b) => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
+    placed.push(box); g.save(); g.translate(x, y); g.rotate(a); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 3; g.strokeText(l.text, 0, 0); g.fillStyle = '#4a4740'; g.fillText(l.text, 0, 0); g.restore();
+  }
   for (const [t, kp] of REGIONS) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: 11, weight: 500, track: 3, color: '#4b4a3c', halo: 'rgba(240,236,220,.75)' }); }
   for (const mk of marks) blip(g, mk.x, mk.y, mk.icon, mk.cat, zoom ? 9 : 7.5);
   if (zoom) for (const mk of marks) label(g, placed, mk.name, mk.x, mk.y + 21, { size: 10.5, weight: 500, color: '#222' });
