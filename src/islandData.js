@@ -212,7 +212,7 @@ export const FLAT = [
 // another road makes a junction with it. bridges: spans [[from], [to]] carried on a deck over the ground below.
 export const ROADS = [
   { id: 'central-w', name: 'CARRETERA CENTRAL', cls: 'national', w: 11, pts: [[-1.247, 1.121], [-1.33, 1.25], [-1.42, 1.35], [-1.5, 1.42], [-1.68, 1.38], [-1.85, 1.37], [-2.15, 1.45], [-2.5, 1.52], [-2.82, 1.55], [-3.2, 1.54], [-3.55, 1.47], [-3.85, 1.4], [-4.12, 1.33]] },
-  { id: 'central-e', name: 'CARRETERA CENTRAL', cls: 'national', w: 11, pts: [[0.33, 1.063], [0.45, 1.075], [0.6, 1.1], [1.0, 1.12], [1.5, 1.06], [2.0, 0.94], [2.5, 0.86], [3.0, 0.8], [3.5, 0.8], [4.0, 0.86], [4.5, 1.02], [5.0, 1.14], [5.5, 1.28], [5.85, 1.55], [6.12, 1.88], [6.35, 2.08], [6.55, 2.2], [6.7, 2.28]] },
+  { id: 'central-e', name: 'CARRETERA CENTRAL', cls: 'national', w: 11, pts: [[0.33, 1.063], [0.45, 1.075], [0.6, 1.1], [1.0, 1.12], [1.5, 1.06], [2.0, 0.94], [2.5, 0.86], [3.0, 0.8], [3.5, 0.8], [4.0, 0.86], [4.5, 1.02], [5.0, 1.14], [5.5, 1.28], [5.85, 1.55], [6.12, 1.88], [6.35, 2.08], [6.55, 2.2], [6.7, 2.28], [6.7417, 2.318]] }, // (on into Santiago's own street, not stopping short of it)
   { id: 'viablanca', name: 'VÍA BLANCA', cls: 'coastal', w: 14, pts: [[0.022, -0.16], [0.14, -0.17], [0.32, -0.18], [0.55, -0.17], [0.85, -0.13], [1.15, -0.1], [1.42, -0.12], [1.62, -0.13], [1.82, -0.1], [1.98, -0.04], [2.03, 0.12], [2.1, 0.34], [2.22, 0.44], [2.4, 0.43], [2.56, 0.3], [2.62, 0.08], [2.75, -0.1], [2.95, -0.22], [3.15, -0.33], [3.42, -0.52], [3.7, -0.71]], bridges: [[[1.53, -0.128], [1.71, -0.122]]] },
   // the harbour bridge from La Punta over the channel to La Cabaña, where the Vía Blanca begins: a concrete deck on piers that
   // rises over the water so the boats pass under it (points in game metres, the span's ends in km like every bridge)
@@ -246,15 +246,15 @@ export const ROADS = [
   { id: 'farola', name: 'LA FAROLA', cls: 'mountain', w: 8, pts: [[7.95, 1.9], [7.97, 1.78], [8.04, 1.62], [8.2, 1.56], [8.12, 1.46], [8.28, 1.38], [8.3, 1.22], [8.25, 1.05]] },
   { id: 'oriental', name: 'CARRETERA DE GUANTÁNAMO', cls: 'regional', w: 10, pts: [[6.99, 2.42], [7.1, 2.3], [7.3, 2.22], [7.5, 2.26], [7.7, 2.22], [7.85, 2.0], [7.95, 1.9], [8.05, 1.81], [8.15, 1.75], [8.3, 1.71], [8.45, 1.665], [8.6, 1.615], [8.68, 1.5], [8.72, 1.22]] },
   { id: 'granpiedra', name: 'CAMINO DE LA GRAN PIEDRA', cls: 'mountain', w: 7, pts: [[7.1963, 2.2492], [7.16, 2.35], [7.12, 2.43], [7.07, 2.48], [7.13, 2.52]] },
-  { id: 'costa', name: 'CARRETERA DE LA COSTA', cls: 'coastal', w: 8, pts: [[6.66, 2.29], [6.45, 2.3], [6.3, 2.32], [6.18, 2.45], [6.16, 2.65], [6.2, 2.85], [6.1, 2.97], [5.8, 3.0], [5.45, 3.0], [5.3, 2.94], [5.15, 2.885], [5.0, 2.83], [4.86, 2.8]] },
+  { id: 'costa', name: 'CARRETERA DE LA COSTA', cls: 'coastal', w: 8, pts: [[6.7166, 2.334], [6.66, 2.29], [6.45, 2.3], [6.3, 2.32], [6.18, 2.45], [6.16, 2.65], [6.2, 2.85], [6.1, 2.97], [5.8, 3.0], [5.45, 3.0], [5.3, 2.94], [5.15, 2.885], [5.0, 2.83], [4.86, 2.8]] },
   { id: 'pico', name: 'CAMINO DEL PICO REAL', cls: 'rural', w: 6, surface: 'dirt', pts: [[5.5, 1.28], [5.45, 1.6], [5.48, 1.9], [5.55, 2.12], [5.5, 2.3], [5.6, 2.4], [5.52, 2.5]] },
   { id: 'tesoro', name: 'CARRETERA DEL TESORO', cls: 'rural', w: 7, pts: [[-0.66, 3.24], [-0.95, 3.38], [-1.25, 3.5], [-1.38, 3.62]] },
   // Havana: short links that tie the suburbs' street grids to each other and to the harbour towns
   { id: 'chorrera', name: 'PUENTE DE LA CHORRERA', cls: 'link', w: 12, pts: [[-1.075, -0.014], [-1.12, 0.021]], bridges: [[[-1.075, -0.014], [-1.12, 0.021]]] }, // the shore streets of Vedado and Miramar, across the Almendares mouth
   { id: 'primera', name: 'AVENIDA PRIMERA', cls: 'coastal', w: 12, pts: [[-1.533, -0.042], [-1.575, 0.012], [-1.62, 0.0371], [-1.665, 0.062], [-1.71, 0.085], [-1.77, 0.1215]] }, // Miramar's sea front, on into Quinta Avenida
   { id: 'quinta', name: 'QUINTA AVENIDA', cls: 'link', w: 14, pts: [[-1.12, 0.116], [-1.075, 0.131]], bridges: [[[-1.12, 0.116], [-1.075, 0.131]]] },
-  { id: 'almendares', name: 'PUENTE ALMENDARES', cls: 'link', w: 12, pts: [[-1.17, 0.36], [-1.077, 0.354]], bridges: [[[-1.125, 0.358], [-1.08, 0.354]]] },
-  { id: 'calzada-marianao', name: 'CALZADA DE MARIANAO', cls: 'link', w: 12, pts: [[-1.32, 0.72], [-1.317, 0.814]] },
+  { id: 'almendares', name: 'PUENTE ALMENDARES', cls: 'link', w: 12, pts: [[-1.194, 0.3602], [-1.17, 0.36], [-1.077, 0.354]], bridges: [[[-1.125, 0.358], [-1.08, 0.354]]] },
+  { id: 'calzada-marianao', name: 'CALZADA DE MARIANAO', cls: 'link', w: 12, pts: [[-1.3198, 0.7072], [-1.32, 0.72], [-1.317, 0.814]] },
   { id: 'calzada-cerro', name: 'CALZADA DEL CERRO', cls: 'link', w: 10, pts: [[-0.5, 0.55], [-0.39, 0.55]] },
   { id: 'regla-n', name: 'CALZADA DE REGLA', cls: 'link', w: 10, pts: [[0.72, 0.06], [0.73, -0.05], [0.75, -0.145]] },
   { id: 'guanabacoa', name: 'CALZADA DE GUANABACOA', cls: 'link', w: 11, pts: [[0.54, 0.8], [0.6, 0.72], [0.649, 0.658]] },

@@ -46,12 +46,14 @@ export function buildLandmarks(scene, grid, layout = null) {
    * (`exact`: right on it). With `clip`, every part is tested on its own and the ones that would lie across a road, a street or a
    * building are dropped (an airfield's runway sets `m.free` while it is drawn: it is the reason the place is there).
    */
-  const place = (kx, kz, ry, fn, { dx = 0, dz = 0, solid = true, exact = false, clip = false, r: fr = 30 } = {}) => {
+  const place = (kx, kz, ry, fn, { dx = 0, dz = 0, solid = true, exact = false, clip = false, r: fr = 30, d: fd = fr } = {}) => {
     let [x, z] = K(kx, kz); x += dx; z += dz;
-    if (!exact) for (let r = 0, ok = false; !ok && r <= 600; r += 20) for (let a = 0; a < (r ? Math.max(8, Math.round(r / 12)) : 1) && !ok; a++) {
+    let ok = exact; // (the search box is the landmark's own footprint, fr x fd half-sizes, not a square round its longest side)
+    if (!exact) for (let r = 0; !ok && r <= 600; r += 20) for (let a = 0; a < (r ? Math.max(8, Math.round(r / 12)) : 1) && !ok; a++) {
       const t = (a / Math.max(8, Math.round(r / 12))) * Math.PI * 2, px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r;
-      if (clear(px, pz, ry, fr, fr, null, 2)) { x = px; z = pz; ok = true; }
+      if (clear(px, pz, ry, fr, fd, null, 2)) { x = px; z = pz; ok = true; }
     }
+    if (!ok) clip = true; // no clear ground near its mark: it stands on the mark, but no part of it may lie across a road or a building
     const y = ground.y(x, z), parts = [], c = Math.cos(ry), s = Math.sin(ry), id = ++LM;
     const keep = (w, d, px, pz, rot) => m0.free || !clip || clear(x + px * c + pz * s, z - px * s + pz * c, ry + rot, w / 2, d / 2, id, 3);
     const m0 = {
@@ -147,7 +149,7 @@ export function buildLandmarks(scene, grid, layout = null) {
     for (const [x, z] of [[-75, -34], [75, -34], [-75, 34], [75, 34]]) m.box(14, 10, 14, x, -1, z, '#ad9b72', Math.PI / 4, true);
     for (let i = 0; i < 3; i++) { m.box(36, 8, 12, -46 + i * 46, 0, -12, '#c9b98e', 0, true); m.box(37, 1.4, 13, -46 + i * 46, 8, -12, '#8a3d2a'); }
     m.box(60, 0.3, 26, 0, 0.05, 14, '#a59a80'); m.cyl(0.14, 0.14, 14, 0, 0, 14, 'grey', 5); m.box(4.2, 2.6, 0.12, 2.2, 11, 14, 'red');
-  }, { r: 82 });
+  }, { r: 84, d: 43 }); // (its real footprint: the search finds the ridge between the VÃ­a Blanca and the sea, off the road from the harbour bridge)
   place(0.24, -0.075, 0, (m) => { // the Cristo de La Habana on the hill above Casablanca
     m.box(7, 4, 7, 0, 0, 0, '#d9d4c4', 0, true); m.cyl(1.1, 1.8, 12, 0, 4, 0, '#f2efe6', 10); m.box(11, 0.9, 1, 0, 12.6, 0, '#f2efe6'); m.ball(1.1, 0, 15, 0, '#f2efe6');
   }, { r: 6 });

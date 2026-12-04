@@ -679,6 +679,24 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   const wires = [], extras = [];
   const buildings = [], labels = [], trees = [], signs = [];
   const sidewalks = new Grid(24);
+  // (refine.js) what is road: a building, lamp, tree or bench must keep off it; and the footprints already built, so none is built
+  // half into another (one standing wholly inside another, a tower on its podium, is meant)
+  const keepOff = opts.keepOff || null, foot = new Map(), FC = 24;
+  const footAt = (W) => { const xs = W.map((p) => p[0]), zs = W.map((p) => p[1]), k = []; for (let i = Math.floor(Math.min(...xs) / FC); i <= Math.floor(Math.max(...xs) / FC); i++) for (let j = Math.floor(Math.min(...zs) / FC); j <= Math.floor(Math.max(...zs) / FC); j++) k.push(i * 65536 + j); return k; };
+  const pen = (A, B) => { let m = Infinity; for (const P of [A, B]) for (let i = 0; i < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / l, nz = (bx - ax) / l; let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity; for (const [x, z] of A) { const v = x * nx + z * nz; a0 = Math.min(a0, v); a1 = Math.max(a1, v); } for (const [x, z] of B) { const v = x * nx + z * nz; b0 = Math.min(b0, v); b1 = Math.max(b1, v); } m = Math.min(m, Math.min(a1, b1) - Math.max(a0, b0)); } return m; };
+  const footClear = (W) => {
+    if (keepOff) { // nothing of it on a carriageway: its corners and points along its sides
+      for (let i = 0; i < W.length; i++) { const [ax, az] = W[i], [bx, bz] = W[(i + 1) % W.length], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 3)); for (let k = 0; k < n; k++) { const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n; if (keepOff.depth(x, z)[0] > 0.35) return false; } }
+    }
+    for (const k of footAt(W)) for (const B of foot.get(k) || []) {
+      if (pen(W, B) < 0.6) continue;
+      if (W.every(([x, z]) => pointInPoly(B, x, z)) || B.every(([x, z]) => pointInPoly(W, x, z))) continue;
+      return false;
+    }
+    return true;
+  };
+  const footAdd = (W) => { for (const k of footAt(W)) { let l = foot.get(k); if (!l) foot.set(k, (l = [])); l.push(W); } };
+  let skippedB = 0;
 
   let F = null; // the frame (centre and turn) of the block being built: its code works in local coordinates
   const collide = (x0, z0, x1, z1, h, small = false) => {
@@ -875,6 +893,11 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     let { x0, z0, x1, z1 } = o;
     const { h, color, style, poly } = o, fh = FLOOR_H[style], faces = o.faces ?? 15;
     if (poly && x0 === undefined) { x0 = Math.min(...poly.map((q) => q[0])); x1 = Math.max(...poly.map((q) => q[0])); z0 = Math.min(...poly.map((q) => q[1])); z1 = Math.max(...poly.map((q) => q[1])); }
+    if (F && F.kind === 'normal') { // (refine.js) not on the road, not half into a neighbour
+      const W = (poly || [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]).map(([x, z]) => toWorld(F, x, z));
+      if (!footClear(W)) { skippedB++; return { fh, skipped: true }; }
+      footAdd(W);
+    }
     const side = shade(color, 0.86), roof = o.roof || '#9b968c';
     const up0 = o.up || pick(r, UPPER[style]), gr = shopKind(o.ground || pick(r, GROUND[style]), x0, z0);
     let gz0 = z0, gz1 = z1;
@@ -1340,6 +1363,42 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     for (const [x, z] of [[R.x0 + 0.15, R.z0 + 0.15], [R.x1 - 0.15, R.z0 + 0.15], [R.x0 + 0.15, R.z1 - 0.15], [R.x1 - 0.15, R.z1 - 0.15]]) pier(x, z, 1.9);
   };
 
+  /**
+   * (refine.js) The bare ground a town's grid left between its blocks: a garden (a hedge round it, a gate and a path to a bench,
+   * beds of vegetables, fruit trees in rows) or a grove (shade trees over a lawn, a footpath through it, benches along the path).
+   */
+  const fillLot = (bl, R, look) => {
+    const W = R.x1 - R.x0, D = R.z1 - R.z0, cx = (R.x0 + R.x1) / 2, cz = (R.z0 + R.z1) / 2, long = W >= D;
+    if (W < 4 || D < 4) return;
+    grass.push(box(R.x0, R.z0, R.x1, R.z1, 0.15, 0.2, '#ffffff', { uv: 'tile', tile: 6 })); lawnAt(bl, R.x0, R.z0, R.x1, R.z1, 0.2);
+    const st = bl.streets || {}, gate = st.n ? 'n' : st.s ? 's' : st.w ? 'w' : st.e ? 'e' : long ? 'n' : 'w';
+    if (bl.kind === 'garden') {
+      const HEDGE = '#48683a', t = 0.7, hh = 1.05, g = 1.4; // a hedge round the garden, a gap in it for the gate
+      const side = (s, a0, a1, fixed, alongX) => { const segs = s === gate ? [[a0, (a0 + a1) / 2 - g], [(a0 + a1) / 2 + g, a1]] : [[a0, a1]]; for (const [p, q] of segs) if (q - p > 0.5) (alongX ? solid(p, fixed - t / 2, q, fixed + t / 2, 0.15, hh, HEDGE) : solid(fixed - t / 2, p, fixed + t / 2, q, 0.15, hh, HEDGE)); };
+      side('n', R.x0, R.x1, R.z0 + t / 2, true); side('s', R.x0, R.x1, R.z1 - t / 2, true); side('w', R.z0 + t, R.z1 - t, R.x0 + t / 2, false); side('e', R.z0 + t, R.z1 - t, R.x1 - t / 2, false);
+      // the path from the gate to the middle, a bench at its end
+      const gx = gate === 'w' ? R.x0 : gate === 'e' ? R.x1 : cx, gz = gate === 'n' ? R.z0 : gate === 's' ? R.z1 : cz;
+      walk.push(paveBox(Math.min(gx, cx) - 0.7, Math.min(gz, cz) - 0.7, Math.max(gx, cx) + 0.7, Math.max(gz, cz) + 0.7, 0.15, 0.23, look, bl.cx, bl.cz));
+      benchAt(cx + (gate === 'n' || gate === 's' ? 1.7 : 0), cz + (gate === 'w' || gate === 'e' ? 1.7 : 0), gate === 'w' ? 1 : gate === 'e' ? -1 : 0, gate === 'n' ? 1 : gate === 's' ? -1 : 0, 0.2);
+      // beds of tilled earth on one side of the path, fruit trees in rows on the other
+      const half = long ? [[R.x0 + 1.6, R.z0 + 1.6, cx - 1.6, R.z1 - 1.6], [cx + 1.6, R.z0 + 1.6, R.x1 - 1.6, R.z1 - 1.6]] : [[R.x0 + 1.6, R.z0 + 1.6, R.x1 - 1.6, cz - 1.6], [R.x0 + 1.6, cz + 1.6, R.x1 - 1.6, R.z1 - 1.6]];
+      const [bx0, bz0, bx1, bz1] = half[0];
+      if (bx1 - bx0 > 2) for (let z = bz0 + 0.8; z < bz1 - 0.6; z += 2.4) plain.push(box(bx0, z - 0.55, bx1, z + 0.55, 0.15, 0.3, r() < 0.5 ? '#6b4a33' : '#5d4330'));
+      const [tx0, tz0, tx1, tz1] = half[1];
+      for (let x = tx0 + 2; x < tx1 - 1; x += 5) for (let z = tz0 + 2; z < tz1 - 1; z += 5) (r() < 0.2 ? inst.palm : inst.tree).push([x + (r() - 0.5), z + (r() - 0.5), 0.55 + r() * 0.2]);
+    } else {
+      // the footpath along the grove's length, benches beside it, shade trees either side
+      const pw = 0.9, L = long ? W : D;
+      if (long) walk.push(paveBox(R.x0, cz - pw, R.x1, cz + pw, 0.15, 0.23, look, bl.cx, bl.cz)); else walk.push(paveBox(cx - pw, R.z0, cx + pw, R.z1, 0.15, 0.23, look, bl.cx, bl.cz));
+      for (let s = 7; s < L - 4; s += 14) { const [x, z] = long ? [R.x0 + s, cz - pw - 0.6] : [cx - pw - 0.6, R.z0 + s]; benchAt(x, z, long ? 0 : 1, long ? 1 : 0, 0.2); }
+      const n = Math.max(3, Math.round((W * D) / 55));
+      for (let k = 0, tries = 0; k < n && tries < n * 6; tries++) {
+        const x = R.x0 + 1.5 + r() * (W - 3), z = R.z0 + 1.5 + r() * (D - 3);
+        if (long ? Math.abs(z - cz) < pw + 1.6 : Math.abs(x - cx) < pw + 1.6) continue;
+        const q = r(); (q < 0.18 ? inst.flam : q < 0.32 ? inst.palm : q < 0.4 ? inst.royal : inst.tree).push([x, z, 0.8 + r() * 0.45]); k++;
+      }
+    }
+  };
   const buildBlock = (bl) => {
     const open = bl.kind === 'plaza' || bl.kind === 'monument';
     // the sidewalk (sidewalks.js): setts in tar inside a granite kerb whose corners curve round onto the next street; every block its own
@@ -1348,6 +1407,8 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     if (bl.kind === 'promenade') {
       walk.push(paveBox(bl.x0, bl.z0, bl.x1, bl.z1 - KERB_W, -0.03, WALK_Y, look, bl.cx, bl.cz));
       const s = promenadeSlab(bl.x0, bl.z0, bl.x1, bl.z1, look, bl.cx, bl.cz); kerb.push(s.kerb);
+      blockRadii = null;
+    } else if (bl.noWalk) { // (refine.js) a lot that faces no street: no kerb round it, the lawn meets the fields
       blockRadii = null;
     } else {
       // a corner is rounded where both its sides face a street (elsewhere it stays square, just eased)
@@ -1364,6 +1425,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     const R ={ x0: bl.x0 + SIDEWALK, z0: bl.z0 + SIDEWALK, x1: bl.x1 - SIDEWALK, z1: bl.z1 - SIDEWALK };
     const cx = (bl.x0 + bl.x1) / 2, cz = (bl.z0 + bl.z1) / 2;
 
+    if (bl.kind === 'garden' || bl.kind === 'grove') { fillLot(bl, bl.noWalk ? { x0: bl.x0 + 0.8, z0: bl.z0 + 0.8, x1: bl.x1 - 0.8, z1: bl.z1 - 0.8 } : R, look); return; }
     if (bl.kind === 'promenade') {
       for (let x = bl.x0 + 11; x < bl.x1; x += 22) inst.lamp.push([x, bl.z1 - 0.7, 0, WALK_Y]);
       for (let x = bl.x0 + 4; x < bl.x1 - 2; x += 22) benchAt(x, bl.z0 + 1.1, 0, -1);
@@ -1744,7 +1806,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
     for (const e of signs.slice(snap.signs)) { const [x, z] = toWorld(b, e.x, e.z); e.x = x; e.z = z; e.a = b.a; }
     for (const o of extras.slice(snap.extras)) o.applyMatrix4(MATRIX);
     for (const o of scene.children.slice(snap.scene)) o.applyMatrix4(MATRIX);
-    if (b.style !== 'puerto') sidewalks.add({ cx: b.cx, cz: b.cz, hx: b.hw, hz: b.hd, a: b.a, h: 0, rc: blockRadii }); // (rc: its rounded corners)
+    if (b.style !== 'puerto' && !b.noWalk) sidewalks.add({ cx: b.cx, cz: b.cz, hx: b.hw, hz: b.hd, a: b.a, h: 0, rc: blockRadii }); // (rc: its rounded corners)
   }
   F = null;
 
@@ -2003,6 +2065,26 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
   add(kerb.filter(Boolean), kerbMaterial(), false);    // the granite kerbs
   buildFills(scene, fills);             // asphalt in the street corners the kerbs' curves leave free
   add(grass, lawnMaterial(), false); // the lawns: ground rendered from the grass scan's own clumps (grass.js)
+  if (keepOff) { // (refine.js) every lamp, tree and bench: not on a carriageway (a median's own strip is fine), not in a house
+    const BH = new Map(), BC = 16;
+    for (const b of buildings) for (let i = Math.floor(b.x0 / BC); i <= Math.floor(b.x1 / BC); i++) for (let j = Math.floor(b.z0 / BC); j <= Math.floor(b.z1 / BC); j++) { const k = i * 65536 + j; let l = BH.get(k); if (!l) BH.set(k, (l = [])); l.push(b); }
+    const inHouse = (x, z, m) => {
+      for (const b of BH.get(Math.floor(x / BC) * 65536 + Math.floor(z / BC)) || []) {
+        if (x < b.x0 - m || x > b.x1 + m || z < b.z0 - m || z > b.z1 + m) continue;
+        const P = b.poly || [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]]; if (pointInPoly(P, x, z)) return true;
+        for (let i = 0; i < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], ex = bx - ax, ez = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))); if (Math.hypot(ax + ex * t - x, az + ez * t - z) < m) return true; }
+      }
+      return false;
+    };
+    const onRoad = (x, z, slack) => { const [d, e] = keepOff.depth(x, z); return d > slack && !(e?.tag === 'median' && e.hw - d < 2.3); };
+    const nT = () => inst.tree.length + inst.palm.length + inst.flam.length + inst.royal.length, before = { lamp: inst.lamp.length, bench: inst.bench.length, tree: nT() };
+    inst.lamp = inst.lamp.filter(([x, z]) => !onRoad(x, z, 0.15) && !inHouse(x, z, 0.35));
+    const LH = new Map(); for (const [x, z] of inst.lamp) { const k = Math.floor(x / 8) * 65536 + Math.floor(z / 8); let l = LH.get(k); if (!l) LH.set(k, (l = [])); l.push([x, z]); }
+    const byLamp = (x, z) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [lx, lz] of LH.get((Math.floor(x / 8) + i) * 65536 + Math.floor(z / 8) + j) || []) if (Math.hypot(lx - x, lz - z) < 1.8) return true; return false; };
+    for (const k of ['tree', 'palm', 'flam', 'royal']) inst[k] = inst[k].filter(([x, z]) => !onRoad(x, z, 0.3) && !inHouse(x, z, 0.6) && !byLamp(x, z));
+    inst.bench = inst.bench.filter(([x, z]) => !onRoad(x, z, 0.1) && !inHouse(x, z, 0.3));
+    console.info('refine: kept off the road', { buildings: skippedB, lamps: before.lamp - inst.lamp.length, benches: before.bench - inst.bench.length, trees: before.tree - nT() });
+  }
 
   // -------------------------------------------------- instanced details
   const instanced = (geo, material, mats, shadow = true) => {

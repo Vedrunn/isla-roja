@@ -545,6 +545,21 @@ function buildIsland(isl, scene, grid, graph, city) {
     if (g) { const m = new THREE.Mesh(g, asphaltMaterial()); m.receiveShadow = true; m.name = 'highway'; scene.add(m); }
     strips.push(...highwayPaint(P, hw, yAt, k, r.w >= 14));
   }
+  // joints: where one highway (or a bridge deck) ends at the start of another at an angle, each ribbon stops square to its own line and leaves
+  // a wedge of grass on the outside of the bend. A short mitred piece of plain asphalt over the meeting point closes it.
+  const ends = [];
+  for (const r of isl.roads) if (r.surface !== 'dirt' && r.pts.length > 1) { const P = r.pts, n = P.length; ends.push([P[0], P[1], r, -1], [P[n - 1], P[n - 2], r, 1]); }
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    const [p, pa, a] = ends[i], [q, qb, b] = ends[j];
+    if (a === b || Math.hypot(p[0] - q[0], p[1] - q[1]) > 3) continue;
+    let ux = p[0] - pa[0], uz = p[1] - pa[1], vx = qb[0] - q[0], vz = qb[1] - q[1]; // in along a, out along b
+    const lu = Math.hypot(ux, uz) || 1, lv = Math.hypot(vx, vz) || 1; ux /= lu; uz /= lu; vx /= lv; vz /= lv;
+    const cos = ux * vx + uz * vz; if (cos > 0.985 || cos < -0.2) continue; // straight on (no wedge) or doubling back (not a joint)
+    const hw = Math.max(a.w, b.w) / 2 / Math.sqrt((1 + cos) / 2), J = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], s = Math.min(a.w, b.w) / 2;
+    const yJ = (x, z) => (a.deck || b.deck ? 0 : surfY(x, z)) + 0.074;
+    const g = highwayGeometry([[J[0] - ux * s, J[1] - uz * s], J, [J[0] + vx * s, J[1] + vz * s]], hw, yJ, () => 0);
+    if (g) { const m = new THREE.Mesh(g, asphaltMaterial()); m.receiveShadow = true; m.name = 'highway-joint'; scene.add(m); }
+  }
   buildPaintStrips(scene, strips);
 
   // ---- bridges: a concrete deck with parapets on piers for a road, an iron truss for a railway
@@ -656,10 +671,27 @@ function buildIsland(isl, scene, grid, graph, city) {
     a.adj.push({ to: b.id, w, len }); b.adj.push({ to: a.id, w, len }); graph.edges.push([a.id, b.id, len]);
     graph.info.set(a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`, st);
   };
-  const cityNode = (x, z) => { // the nearest street junction of Havana, if it is close
-    let best = null, bd = 40 * 40;
+  const cityNode = (x, z, within = 40) => { // the nearest street junction of a town, if it is close
+    let best = null, bd = within * within;
     for (const n of graph.nodes) if (!n.rural) { const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < bd) { bd = d; best = n; } }
     return best;
+  };
+  // a road that ends beside a town street (not at a crossing of it) is tied to the street there: the street is split for it
+  const streetAt = (x, z, maxD) => {
+    let best = null;
+    for (let k = 0; k < graph.edges.length; k++) {
+      const [a, b] = graph.edges[k], A = graph.nodes[a], B = graph.nodes[b]; if (A.rural || B.rural) continue;
+      const ex = B.x - A.x, ez = B.z - A.z, l2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - A.x) * ex + (z - A.z) * ez) / l2)), d = Math.hypot(A.x + ex * t - x, A.z + ez * t - z);
+      if (d < maxD && (!best || d < best.d)) best = { d, k, A, B, t, x: A.x + ex * t, z: A.z + ez * t };
+    }
+    if (!best) return null;
+    const { A, B, t, k } = best, L = Math.hypot(B.x - A.x, B.z - A.z);
+    if (t * L < 6) return A; if ((1 - t) * L < 6) return B;
+    const key = (p, q) => (p < q ? p + "-" + q : q + "-" + p), st = graph.info.get(key(A.id, B.id)), w = A.adj.find((e) => e.to === B.id)?.w || 8;
+    graph.edges.splice(k, 1); A.adj = A.adj.filter((e) => e.to !== B.id); B.adj = B.adj.filter((e) => e.to !== A.id); graph.info.delete(key(A.id, B.id));
+    const n = { id: graph.nodes.length, x: best.x, z: best.z, adj: [] }; graph.nodes.push(n);
+    link(A, n, w, st); link(n, B, w, st);
+    return n;
   };
   for (const r of isl.roads) {
     const w = r.w, P = r.pts, st = { style: 'road', name: r.name, w, owner: 'island' };
@@ -675,7 +707,7 @@ function buildIsland(isl, scene, grid, graph, city) {
       let n = null;
       if (J.has(i)) n = addNode(J.get(i).x, J.get(i).z);
       else if (end >= 0 && r.endAt[end]) n = addNode(...r.endAt[end]);
-      else if (end >= 0) n = cityNode(p[0], p[1]);
+      else if (end >= 0) n = cityNode(p[0], p[1], 8) || streetAt(p[0], p[1], 14) || cityNode(p[0], p[1]);
       n ||= addNode(p[0], p[1]);
       if (prev) link(prev, n, w, st);
       prev = n;

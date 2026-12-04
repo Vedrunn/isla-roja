@@ -161,23 +161,30 @@ function fringe(d, W, margins, found, segments) {
     const [cx0, cz0] = [d.poly.reduce((s, v) => s + v[0], 0) / n, d.poly.reduce((s, v) => s + v[1], 0) / n];
     let nx = -uz, nz = ux; if ((cx0 - p[0]) * nx + (cz0 - p[1]) * nz < 0) { nx = -nx; nz = -nz; }
     const m = margins[e] + 0.6;
+    // the streets near this edge, its own grid's included: the stubs past the grid run out through this band, and a block laid
+    // across one would stand on the road. A block that would reach one is made shorter to stop at it instead.
+    const bx0 = Math.min(p[0], q[0]) - 50, bx1 = Math.max(p[0], q[0]) + 50, bz0 = Math.min(p[1], q[1]) - 50, bz1 = Math.max(p[1], q[1]) + 50;
+    const near = segments.filter((s) => Math.max(s.a[0], s.b[0]) > bx0 && Math.min(s.a[0], s.b[0]) < bx1 && Math.max(s.a[1], s.b[1]) > bz0 && Math.min(s.a[1], s.b[1]) < bz1);
     for (let t = 6; t < len - 14; ) {
       const wAlong = 15 + rnd() * 22;
       let placed = false;
       for (const deep of [30, 24, 18, 13, 10]) {
-        const a0 = t, a1 = Math.min(len - 6, t + wAlong); if (a1 - a0 < 12) break;
-        const P = [[a0, m], [a1, m], [a1, m + deep], [a0, m + deep]].map(([s, o]) => [p[0] + ux * s + nx * o, p[1] + uz * s + nz * o]);
-        if (!P.every(([x, z]) => polyInside(d.poly, x, z, margins))) continue;
-        if (!P.every(([x, z]) => dry(x, z))) continue;
-        if (d.trim && !townEdgeKeeps(d.trim, P, P.reduce((s, v) => s + v[0], 0) / 4, P.reduce((s, v) => s + v[1], 0) / 4)) continue;
-        if ([...own, ...made].some((B) => polysOverlap(P, B, 5.5))) continue;
-        const cx = P.reduce((s, v) => s + v[0], 0) / 4, cz = P.reduce((s, v) => s + v[1], 0) / 4, a = Math.atan2(-uz, ux), F = frameOf(cx, cz, a), hw = (a1 - a0) / 2, hd = deep / 2;
-        if (segments.some((s) => s.owner !== d.id && segmentNearRect(toLocal(F, ...s.a), toLocal(F, ...s.b), hw, hd, s.w / 2 - 0.5))) continue;
-        const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => toWorld(F, x, z));
-        made.push(corners);
-        found.push({ id: `${d.id}:f${e},${Math.round(t)}`, district: d.id, style: d.style, low: !!d.low, villas: !!d.villas, kind: 'normal', ...F, hw, hd, rw: { w: 6, e: 6, n: 6, s: 6 }, poly: corners,
-          x0: Math.min(...corners.map((c) => c[0])), x1: Math.max(...corners.map((c) => c[0])), z0: Math.min(...corners.map((c) => c[1])), z1: Math.max(...corners.map((c) => c[1])) });
-        t = a1 + 5.5 + rnd() * 3; placed = true; break;
+        const a0 = t;
+        for (let a1 = Math.min(len - 6, t + wAlong); a1 - a0 >= 12 && !placed; a1 -= 3) {
+          const P = [[a0, m], [a1, m], [a1, m + deep], [a0, m + deep]].map(([s, o]) => [p[0] + ux * s + nx * o, p[1] + uz * s + nz * o]);
+          if (!P.every(([x, z]) => polyInside(d.poly, x, z, margins))) continue;
+          if (!P.every(([x, z]) => dry(x, z))) continue;
+          if (d.trim && !townEdgeKeeps(d.trim, P, P.reduce((s, v) => s + v[0], 0) / 4, P.reduce((s, v) => s + v[1], 0) / 4)) continue;
+          if ([...own, ...made].some((B) => polysOverlap(P, B, 5.5))) continue;
+          const cx = P.reduce((s, v) => s + v[0], 0) / 4, cz = P.reduce((s, v) => s + v[1], 0) / 4, a = Math.atan2(-uz, ux), F = frameOf(cx, cz, a), hw = (a1 - a0) / 2, hd = deep / 2;
+          if (near.some((s) => segmentNearRect(toLocal(F, ...s.a), toLocal(F, ...s.b), hw, hd, s.w / 2 - 0.5))) continue;
+          const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => toWorld(F, x, z));
+          made.push(corners);
+          found.push({ id: `${d.id}:f${e},${Math.round(t)}`, district: d.id, style: d.style, low: !!d.low, villas: !!d.villas, kind: 'normal', ...F, hw, hd, rw: { w: 6, e: 6, n: 6, s: 6 }, poly: corners,
+            x0: Math.min(...corners.map((c) => c[0])), x1: Math.max(...corners.map((c) => c[0])), z0: Math.min(...corners.map((c) => c[1])), z1: Math.max(...corners.map((c) => c[1])) });
+          t = a1 + 5.5 + rnd() * 3; placed = true;
+        }
+        if (placed) break;
       }
       if (!placed) t += 4;
     }

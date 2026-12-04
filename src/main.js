@@ -4,6 +4,7 @@ import { Input, IDLE, keyName } from './input.js';
 import { store } from './prefs.js';
 import { Grid, RoadGraph, districtAt, buildLayout, snapAnchors, ANCHORS, circleContacts } from './world.js';
 import { buildCity } from './city.js';
+import { refineLayout, carriageway } from './refine.js';
 import { lightWorld } from './lampfield.js';
 import { loadIsland } from './island.js';
 import { loadRoadTextures } from './roads.js';
@@ -85,9 +86,11 @@ const [island] = await Promise.all([loadIsland(), loadRoadTextures(), loadSidewa
 await progress(0.3, 'Drawing the streets of Havana');
 registerTowns(); // Trinidad, Santiago and the Havana suburbs join the street plan
 const layout = buildLayout(); // the street plan: districts, avenues and their blocks (world.js)
+const refined = refineLayout(layout); // stubs cut back, dead ends joined, lone streets tied on, bare ground given a use (refine.js)
+console.info('refine: street plan', refined);
 const graph = new RoadGraph(layout.segments);
 await progress(0.4, 'Raising the old town');
-const city = buildCity(scene, grid, graph, layout, { island: true });
+const city = buildCity(scene, grid, graph, layout, { island: true, keepOff: carriageway(layout.segments) });
 bakeLawn(renderer); // the lawn's ground, rendered from the grass scan's clumps (grass.js)
 await progress(0.62, 'Hanging the balconies');
 buildHavana(scene, grid, graph, city, { island: true }); // the far shore of the harbour, La Punta, the names on the map
