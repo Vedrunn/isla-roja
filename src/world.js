@@ -9,6 +9,7 @@
 // wherever they cross, so any angle works.
 
 import { ground } from './ground.js';
+import { ROADS, RAILS, spline } from './islandData.js';
 export const SIDEWALK = 2.6;
 export const P = (x, y) => [x - 424, y - 330];
 const PP = (pts) => pts.map(([x, y]) => P(x, y));
@@ -30,6 +31,9 @@ export const ANCHORS = Object.fromEntries(Object.entries({
 
 const L = (p, w = 7, o = {}) => ({ p, w, ...o });
 const V = (p, w) => ({ p, w, virtual: true }); // a boundary avenue: spaces the blocks, draws no street of its own
+/** Streets from a to b about `step` apart, every gap its own length (±jit), widths in turn from ws, now and then an alley (5 m). */
+let US = 1519; const urnd = () => ((US = (US * 16807) % 2147483647) / 2147483647);
+const uneven = (a, b, step, ws, jit = 0.3, alley = 0.15) => { const out = []; let p = a, i = 0; while (p <= b + 0.01) { out.push(L(Math.round(p), urnd() < alley ? 5 : ws[i % ws.length])); p += step * (1 + (urnd() * 2 - 1) * jit); i++; } return out; };
 /** Grid lines every `step` metres from a to b; `ws` gives the widths in turn. */
 const lines = (a, b, step, ws) => { const out = []; let i = 0; for (let p = a; p <= b + 0.01; p += step, i++) out.push(L(p, ws[i % ws.length])); return out; };
 
@@ -40,26 +44,38 @@ export const AVENUES = [
   { id: 'prado', name: 'PASEO DEL PRADO', w: 18, median: true, pts: PP([[312, 212], [306, 232], [297, 285], [290, 345], [285, 405], [288, 460], [296, 515], [300, 560], [298, 610], [296, 630]]) },
   { id: 'sur', name: 'AV. DE BÉLGICA', w: 14, pts: PP([[-10, 600], [296, 600], [562, 600]]) },
   { id: 'oeste', name: 'CALLE SAN LÁZARO', w: 12, pts: PP([[-10, 323], [-10, 600]]) },
+  // where the old city wall ran: the seam between Habana Vieja's two grids, which meet it each at its own angle
+  { id: 'muralla', name: 'CALLE MURALLA', w: 10, pts: PP([[308, 425], [556, 440]]) },
 ];
 
 // Districts: a grid (origin + angle, lines in local coordinates) clipped to a convex polygon whose edges are avenues.
 // `edgeW[i]` is the width of the avenue along the edge from vertex i to i+1. `merge` points take out two grid lines so
 // that one big block (a hospital, say) fits there.
 export const DISTRICTS = [
+  // Habana Vieja: the narrow streets inside the old wall, on two grids that never quite line up (the north one round the Plaza de
+  // Armas and the cathedral, the south one round the Plaza Vieja), blocks of every size, the odd alley, the edges filled to the avenues.
   {
-    id: 'vieja', name: 'HABANA VIEJA', style: 'vieja', origin: P(450, 430), angle: -0.26,
-    xs: [V(-330, 18), ...lines(-300, 300, 28, [7, 7, 8]), V(330, 12)],
-    zs: [V(-330, 16), ...lines(-300, 300, 24, [7, 7, 8]), V(330, 14)],
-    poly: PP([[312, 238], [405, 264], [495, 307], [538, 347], [554, 420], [563, 500], [568, 555], [556, 596], [304, 596]]), edgeW: [14, 14, 14, 14, 14, 14, 14, 14, 18],
-    special: { at: [[P(335, 300), 'bacardi'], [P(372, 262), 'park'], [P(402, 254), 'fuerza'], [P(492, 342), 'cathedral'], [P(517, 470), 'plaza'], [P(545, 418), 'plaza'], [P(350, 255), 'park'], [P(470, 380), 'gunshop']] },
+    id: 'vieja', name: 'HABANA VIEJA', style: 'vieja', island: true, origin: P(440, 340), angle: -0.33,
+    xs: [V(-260, 18), ...uneven(-230, 230, 37, [9, 8, 10], 0.3, 0.06), V(260, 12)],
+    zs: [V(-200, 16), ...uneven(-170, 170, 33, [9, 10, 8], 0.3, 0.06), V(200, 14)],
+    poly: PP([[312, 238], [405, 264], [495, 307], [538, 347], [554, 420], [556, 440], [308, 425]]), edgeW: [14, 14, 14, 14, 14, 10, 18],
+    special: { at: [[P(335, 300), 'bacardi'], [P(372, 262), 'park'], [P(402, 254), 'fuerza'], [P(492, 342), 'cathedral'], [P(545, 418), 'plaza'], [P(350, 255), 'park'], [P(470, 380), 'gunshop'], [P(440, 300), 'plaza'], [P(520, 395), 'park']] },
   },
   {
-    id: 'centro', name: 'CENTRO HABANA', style: 'habana', origin: P(150, 440), angle: 0.09,
-    xs: [V(-200, 12), ...lines(-170, 170, 30, [8, 8, 12]), V(200, 18)],
-    zs: [V(-250, 16), ...lines(-220, 190, 26, [8, 12, 8]), V(220, 14)],
+    id: 'vieja-sur', name: 'HABANA VIEJA', style: 'vieja', island: true, origin: P(440, 515), angle: -0.19,
+    xs: [V(-230, 18), ...uneven(-200, 200, 39, [9, 10, 8], 0.3, 0.06), V(230, 12)],
+    zs: [V(-150, 16), ...uneven(-120, 120, 34, [10, 8, 9], 0.3, 0.06), V(150, 14)],
+    poly: PP([[308, 425], [556, 440], [563, 500], [568, 555], [556, 596], [304, 596]]), edgeW: [10, 14, 14, 14, 14, 18],
+    special: { at: [[P(517, 470), 'plaza'], [P(395, 525), 'park'], [P(470, 565), 'plaza']] },
+  },
+  // Centro Habana: the long dense streets west of the Prado, block after block of tenements with porches, the spacing never even.
+  {
+    id: 'centro', name: 'CENTRO HABANA', style: 'habana', island: true, origin: P(150, 440), angle: 0.09,
+    xs: [V(-200, 12), ...uneven(-175, 175, 42, [10, 11, 14], 0.28, 0.05), V(200, 18)],
+    zs: [V(-250, 16), ...uneven(-225, 195, 37, [10, 14, 10], 0.28, 0.05), V(220, 14)],
     poly: PP([[-4, 326], [292, 240], [296, 596], [-4, 596]]), edgeW: [16, 18, 14, 12],
     merge: [P(70, 395)],
-    special: { at: [[P(70, 395), 'hospital'], [P(292, 497), 'capitol'], [P(250, 442), 'teatro'], [P(277, 445), 'park'], [P(270, 573), 'park'], [P(200, 520), 'plaza']] },
+    special: { at: [[P(70, 395), 'hospital'], [P(292, 497), 'capitol'], [P(250, 442), 'teatro'], [P(250, 414), 'telegrafo'], [P(277, 445), 'park'], [P(270, 573), 'park'], [P(200, 520), 'plaza'], [P(120, 350), 'park'], [P(55, 520), 'plaza'], [P(175, 465), 'park']] },
   },
 ];
 
@@ -108,6 +124,63 @@ function segmentNearRect(p, q, hx, hz, margin) {
   return true;
 }
 
+/** Do two convex polygons overlap, with `gap` metres kept between them? (separating axes) */
+function polysOverlap(A, B, gap) {
+  for (const P of [A, B]) for (let i = 0; i < P.length; i++) {
+    const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / l, nz = (bx - ax) / l;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const [x, z] of A) { const v = x * nx + z * nz; a0 = Math.min(a0, v); a1 = Math.max(a1, v); }
+    for (const [x, z] of B) { const v = x * nx + z * nz; b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
+    if (a1 + gap <= b0 || b1 + gap <= a0) return false;
+  }
+  return true;
+}
+/**
+ * The ground a grid leaves bare along the slanting edges of its patch (where it meets a calzada at an angle): filled with blocks
+ * turned to the calzada itself, as the houses along a real calzada face it whatever the streets behind them do. Each is fitted
+ * between the calzada and the grid's own blocks, a street's width clear of them.
+ */
+/** A block near a town's ragged edge: inside it, and in the last 90 m only now and then, so the houses thin out into the fields. */
+function townEdgeKeeps(trim, corners, cx, cz) {
+  if (!corners.every(([x, z]) => trim(x, z) > 3)) return false;
+  const m = trim(cx, cz); if (m > 90) return true;
+  let h = Math.imul(Math.round(cx) * 73856093 ^ Math.round(cz) * 19349663, 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13;
+  return (h >>> 0) / 4294967296 < 0.3 + (0.7 * m) / 90;
+}
+function fringe(d, W, margins, found, segments) {
+  let r = 0; for (const ch of d.id) r = (r * 31 + ch.charCodeAt(0)) % 2147483647; r = r || 7;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const n = d.poly.length, own = found.map((b) => b.poly), made = [];
+  for (let e = 0; e < n; e++) {
+    const p = d.poly[e], q = d.poly[(e + 1) % n], len = Math.hypot(q[0] - p[0], q[1] - p[1]); if (len < 24) continue;
+    const ux = (q[0] - p[0]) / len, uz = (q[1] - p[1]) / len;
+    // the inward side of this edge
+    const [cx0, cz0] = [d.poly.reduce((s, v) => s + v[0], 0) / n, d.poly.reduce((s, v) => s + v[1], 0) / n];
+    let nx = -uz, nz = ux; if ((cx0 - p[0]) * nx + (cz0 - p[1]) * nz < 0) { nx = -nx; nz = -nz; }
+    const m = margins[e] + 0.6;
+    for (let t = 6; t < len - 14; ) {
+      const wAlong = 15 + rnd() * 22;
+      let placed = false;
+      for (const deep of [30, 24, 18, 13, 10]) {
+        const a0 = t, a1 = Math.min(len - 6, t + wAlong); if (a1 - a0 < 12) break;
+        const P = [[a0, m], [a1, m], [a1, m + deep], [a0, m + deep]].map(([s, o]) => [p[0] + ux * s + nx * o, p[1] + uz * s + nz * o]);
+        if (!P.every(([x, z]) => polyInside(d.poly, x, z, margins))) continue;
+        if (!P.every(([x, z]) => ground.y(x, z) > -0.35)) continue;
+        if (d.trim && !townEdgeKeeps(d.trim, P, P.reduce((s, v) => s + v[0], 0) / 4, P.reduce((s, v) => s + v[1], 0) / 4)) continue;
+        if ([...own, ...made].some((B) => polysOverlap(P, B, 5.5))) continue;
+        const cx = P.reduce((s, v) => s + v[0], 0) / 4, cz = P.reduce((s, v) => s + v[1], 0) / 4, a = Math.atan2(-uz, ux), F = frameOf(cx, cz, a), hw = (a1 - a0) / 2, hd = deep / 2;
+        if (segments.some((s) => s.owner !== d.id && segmentNearRect(toLocal(F, ...s.a), toLocal(F, ...s.b), hw, hd, s.w / 2 - 0.5))) continue;
+        const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => toWorld(F, x, z));
+        made.push(corners);
+        found.push({ id: `${d.id}:f${e},${Math.round(t)}`, district: d.id, style: d.style, low: !!d.low, villas: !!d.villas, kind: 'normal', ...F, hw, hd, rw: { w: 6, e: 6, n: 6, s: 6 }, poly: corners,
+          x0: Math.min(...corners.map((c) => c[0])), x1: Math.max(...corners.map((c) => c[0])), z0: Math.min(...corners.map((c) => c[1])), z1: Math.max(...corners.map((c) => c[1])) });
+        t = a1 + 5.5 + rnd() * 3; placed = true; break;
+      }
+      if (!placed) t += 4;
+    }
+  }
+}
+
 /** The whole plan: street segments and blocks. */
 export function buildLayout() {
   const segments = [], blocks = [];
@@ -120,10 +193,21 @@ export function buildLayout() {
     }
     return { ...d, xs, zs };
   });
-  for (const av of AVENUES) for (let i = 0; i < av.pts.length - 1; i++) segments.push({ a: av.pts[i], b: av.pts[i + 1], w: av.w, median: !!av.median, name: av.name, owner: 'avenue', style: 'avenue', malecon: !!av.malecon });
+  const landPieces = (p, q, trim) => { // the stretches of a street that are on dry land (and inside its town's edge)
+    const out = [], len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(len / 6)); let a0 = null;
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t, ok = ground.y(x, z) > -0.35 && (!trim || trim(x, z) > -6);
+      if (ok && a0 === null) a0 = [x, z]; if ((!ok || k === n) && a0 !== null) { const e = ok ? [x, z] : [p[0] + (q[0] - p[0]) * ((k - 1) / n), p[1] + (q[1] - p[1]) * ((k - 1) / n)]; if (Math.hypot(e[0] - a0[0], e[1] - a0[1]) > 24) out.push([a0, e]); a0 = null; }
+    }
+    return out;
+  };
+  for (const av of AVENUES) for (let i = 0; i < av.pts.length - 1; i++) {
+    const parts = av.island ? landPieces(av.pts[i], av.pts[i + 1], av.trim) : [[av.pts[i], av.pts[i + 1]]];
+    for (const [a, b] of parts) segments.push({ a, b, w: av.w, median: !!av.median, name: av.name, owner: 'avenue', style: 'avenue', malecon: !!av.malecon });
+  }
   for (const d of districts) {
     const W = rotor(d.origin, d.angle), xr = [d.xs[0].p - 40, d.xs.at(-1).p + 40], zr = [d.zs[0].p - 40, d.zs.at(-1).p + 40];
-    const onLand = (x, z) => ground.y(x, z) > -0.35;
+    const onLand = (x, z) => ground.y(x, z) > -0.35 && (!d.trim || d.trim(x, z) > -6);
     const pieces = (p, q) => { // the stretches of a street that are on dry land
       if (!d.island) return [[p, q]];
       const out = [], len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(len / 6)); let a0 = null;
@@ -152,28 +236,75 @@ export function buildLayout() {
       }
       if (best !== null && Math.abs(best) > 0.5) { s[end] = [p[0] + ux * best, p[1] + uz * best]; }
     }
-  }  for (const d of districts) {
+  }
+  // the island's highways and railways run through the towns: no block may stand on them (they are not streets of the plan)
+  const corridors = [];
+  for (const r of [...ROADS, ...RAILS]) {
+    if (r.m) continue; const P = spline(r.pts, 0.02).map(([x, z]) => [x * 1000, z * 1000]), w = (r.w || (r.gauge === 'narrow' ? 3.2 : 4.4)) + 8;
+    for (let i = 0; i < P.length - 1; i++) corridors.push({ a: P[i], b: P[i + 1], w, owner: 'corridor' });
+  }
+  for (const d of districts) {
     const W = rotor(d.origin, d.angle), margins = d.edgeW.map((w) => w / 2 - 0.3), found = [];
+    const px = d.poly.map((p) => p[0]), pz = d.poly.map((p) => p[1]), bx0 = Math.min(...px) - 60, bx1 = Math.max(...px) + 60, bz0 = Math.min(...pz) - 60, bz1 = Math.max(...pz) + 60;
+    const blockers = d.island ? [...segments, ...corridors.filter((s) => Math.max(s.a[0], s.b[0]) > bx0 && Math.min(s.a[0], s.b[0]) < bx1 && Math.max(s.a[1], s.b[1]) > bz0 && Math.min(s.a[1], s.b[1]) < bz1)] : segments;
+    const inP = (x, z) => { const [wx, wz] = W(x, z); return polyInside(d.poly, wx, wz, margins); };
+    const fits = (x0, x1, z0, z1) => {
+      const [cx, cz] = W((x0 + x1) / 2, (z0 + z1) / 2), F = frameOf(cx, cz, d.angle), hw = (x1 - x0) / 2, hd = (z1 - z0) / 2;
+      const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => toWorld(F, x, z));
+      if (!corners.every(([x, z]) => polyInside(d.poly, x, z, margins))) return null;
+      if (d.island && !(corners.every(([x, z]) => ground.y(x, z) > -0.35) && ground.y(cx, cz) > -0.35)) return null; // not into the sea
+      if (d.trim && !townEdgeKeeps(d.trim, corners, cx, cz)) return null; // nor out past the town's ragged edge
+      // a street of another district, or a diagonal avenue, may not cut through it
+      for (const s of blockers) if (s.owner !== d.id && segmentNearRect(toLocal(F, ...s.a), toLocal(F, ...s.b), hw, hd, s.w / 2 - 0.5)) return { cut: true };
+      return { cx, cz, F, hw, hd, corners };
+    };
+    // one rectangle of the plan -> the block that stands in it (or null): cut back to the patch edge, clear of highways and railways
+    const solve = (x0, x1, z0, z1) => {
+      if (d.island) { // a cell cut by the patch's edge (a calzada at an angle) keeps the part of it that fits: odd-sized blocks
+        for (let k = 0; k < 40; k++) {
+          const o = [inP(x0, z0), inP(x1, z0), inP(x1, z1), inP(x0, z1)];
+          if (o.every(Boolean) || x1 - x0 < 13 || z1 - z0 < 13) break;
+          if (!o[0] || !o[3]) x0 += 1.5; if (!o[1] || !o[2]) x1 -= 1.5; if (!o[0] || !o[1]) z0 += 1.5; if (!o[2] || !o[3]) z1 -= 1.5;
+        }
+        if (x1 - x0 < 12 || z1 - z0 < 12) return null;
+      }
+      let fit = fits(x0, x1, z0, z1), r = [x0, x1, z0, z1];
+      if (fit?.cut && d.island) { // a highway or railway clips it: keep the biggest piece that stays clear, not nothing
+        let best = null;
+        for (let side = 0; side < 4; side++) for (let k = 3; k < 60; k += 3) {
+          const q = [x0 + (side === 0 ? k : 0), x1 - (side === 1 ? k : 0), z0 + (side === 2 ? k : 0), z1 - (side === 3 ? k : 0)];
+          if (q[1] - q[0] < 13 || q[3] - q[2] < 13) break;
+          const f = fits(...q); if (!f) break; if (f.cut) continue;
+          const a = (q[1] - q[0]) * (q[3] - q[2]); if (!best || a > best.a) best = { a, q, f }; break;
+        }
+        if (best) { r = best.q; fit = best.f; }
+      }
+      return !fit || fit.cut ? null : { ...fit, area: (r[1] - r[0]) * (r[3] - r[2]) };
+    };
+    const push = (id, kind, fit, rw) => {
+      const { F, hw, hd, corners } = fit;
+      found.push({
+        id, district: d.id, style: d.style, low: !!d.low, villas: !!d.villas, kind,
+        ...F, hw, hd, rw, poly: corners,
+        x0: Math.min(...corners.map((c) => c[0])), x1: Math.max(...corners.map((c) => c[0])), z0: Math.min(...corners.map((c) => c[1])), z1: Math.max(...corners.map((c) => c[1])),
+      });
+    };
     for (let i = 0; i < d.xs.length - 1; i++) for (let j = 0; j < d.zs.length - 1; j++) {
       const A = d.xs[i], B = d.xs[i + 1], C = d.zs[j], E = d.zs[j + 1];
       const x0 = A.p + A.w / 2, x1 = B.p - B.w / 2, z0 = C.p + C.w / 2, z1 = E.p - E.w / 2;
       if (x1 - x0 < 8 || z1 - z0 < 8) continue;
-      const [cx, cz] = W((x0 + x1) / 2, (z0 + z1) / 2), F = frameOf(cx, cz, d.angle), hw = (x1 - x0) / 2, hd = (z1 - z0) / 2;
-      const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => toWorld(F, x, z));
-      if (!corners.every(([x, z]) => polyInside(d.poly, x, z, margins))) continue;
-      if (d.island && !(corners.every(([x, z]) => ground.y(x, z) > -0.35) && ground.y(cx, cz) > -0.35)) continue; // not into the sea
-      // a street of another district, or a diagonal avenue, may not cut through it
-      let cut = false;
-      for (const s of segments) {
-        if (s.owner === d.id) continue;
-        if (segmentNearRect(toLocal(F, ...s.a), toLocal(F, ...s.b), hw, hd, s.w / 2 - 0.5)) { cut = true; break; }
+      const rw = { w: A.w, e: B.w, n: C.w, s: E.w }, whole = (x1 - x0) * (z1 - z0), one = solve(x0, x1, z0, z1);
+      // a cell the patch edge clips badly is split by a passage into two blocks, each cut back on its own: the edge fills in steps
+      if (d.island && (!one || one.area < whole * 0.7) && Math.max(x1 - x0, z1 - z0) > 34) {
+        const alongX = x1 - x0 >= z1 - z0, mid = alongX ? (x0 + x1) / 2 : (z0 + z1) / 2, g = 3;
+        const halves = alongX ? [[x0, mid - g, z0, z1], [mid + g, x1, z0, z1]] : [[x0, x1, z0, mid - g], [x0, x1, mid + g, z1]];
+        const two = halves.map((h) => solve(...h)), sum = two.reduce((s, h) => s + (h ? h.area : 0), 0);
+        if (sum > (one ? one.area : 0) * 1.15) {
+          two.forEach((h, k) => { if (h) push(`${d.id}:${i},${j}${'ab'[k]}`, 'normal', h, alongX ? { ...rw, [k ? 'w' : 'e']: 6 } : { ...rw, [k ? 'n' : 's']: 6 }); });
+          continue;
+        }
       }
-      if (cut) continue;
-      found.push({
-        id: `${d.id}:${i},${j}`, district: d.id, style: d.style, low: !!d.low, kind: d.special[`${i},${j}`] || 'normal',
-        ...F, hw, hd, rw: { w: A.w, e: B.w, n: C.w, s: E.w }, poly: corners,
-        x0: Math.min(...corners.map((c) => c[0])), x1: Math.max(...corners.map((c) => c[0])), z0: Math.min(...corners.map((c) => c[1])), z1: Math.max(...corners.map((c) => c[1])),
-      });
+      if (one) push(`${d.id}:${i},${j}`, d.special[`${i},${j}`] || 'normal', one, rw);
     }
     // landmarks of rotated districts are placed by position instead of grid index
     for (const [[x, z], kind] of d.special.at || []) {
@@ -181,6 +312,7 @@ export function buildLayout() {
       for (const b of found) { const dd = Math.hypot(b.cx - x, b.cz - z); if (b.kind !== 'normal') continue; if (kind === 'hospital' ? dd < 60 && (!best || b.hw * b.hd > best.hw * best.hd) : dd < bd) { bd = dd; best = b; } }
       if (best) best.kind = kind;
     }
+    if (d.island) fringe(d, W, margins, found, blockers);
     blocks.push(...found);
   }
   return { segments, blocks, districts };

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ground } from './ground.js';
-import { SCALE, OX, OZ, GW, GH, SEA, HM, EMAX, K, FLAT, ROADS, REGIONS } from './islandData.js';
+import { SCALE, OX, OZ, GW, GH, SEA, HM, EMAX, K, FLAT, ROADS, RAILS, LAKES, REGIONS, spline, cropAt, ellipseQ } from './islandData.js';
 import { Sea } from './water.js';
 import { asphaltMaterial, highwayGeometry, buildPaintStrips } from './roads.js';
 import { sceneryParts, depthMaterial } from './foliage.js';
@@ -26,18 +26,26 @@ export async function loadIsland(base = 'assets/island/') {
 
   // ---- height grid: land from the elevation map, sea floor from the coast distance, cities levelled
   const HG = new Float32Array(N), SD = new Float32Array(N);
-  const zones = FLAT.map((z) => { const [cx, cz] = K(...z.c), k = z.c[0] > 4.3 ? 0.86 : 1; return { cx, cz, rx: z.r[0] * 1000 * k, rz: z.r[1] * 1000, b: (z.blend * 1000) / Math.min(z.r[0] * 1000 * k, z.r[1] * 1000) }; });
+  // levelled ground: the cities sit on Havana's sea-level plane; airfields (`local`) are levelled to their own mean height
+  const zones = FLAT.map((z) => { const [cx, cz] = K(...z.c), rx = z.r[0] * 1000, rz = z.r[1] * 1000; return { cx, cz, rx, rz, ca: Math.cos(z.a || 0), sa: Math.sin(z.a || 0), b: (z.blend * 1000) / Math.min(rx, rz), local: !!z.local, target: 0, sum: 0, n: 0 }; });
+  const zq = (z, x, y) => { const dx = x - z.cx, dz = y - z.cz; return Math.hypot((dx * z.ca + dz * z.sa) / z.rx, (-dx * z.sa + dz * z.ca) / z.rz); }; // a flat may lie at an angle (a runway)
   for (let i = 0, y = 0; y < GH; y++) for (let x = 0; x < GW; x++, i++) {
     const o = i * 4, e = (((hp[o] << 8) | hp[o + 1]) / 65535) * EMAX, sd = hp[o + 2] / 2 - 64; SD[i] = sd;
     let h;
     if (sd > 0) h = SEA + 1.6 * ss(0, 5, sd) + e * HM;
     else { const dm = -sd * SCALE; h = SEA - Math.min(70, dm * 0.06 + (dm / 400) ** 2 * 30); }
-    if (sd > 0) {
-      const wx = OX + (x + 0.5) * SCALE, wz = OZ + (y + 0.5) * SCALE; let w = 0;
-      for (const z of zones) { const q = Math.hypot((wx - z.cx) / z.rx, (wz - z.cz) / z.rz); w = Math.max(w, 1 - ss(1, 1 + z.b, q)); }
-      if (w > 0) h += (SEA + (-0.04 - SEA) * ss(0, 3, sd) - h) * w;
-    }
     HG[i] = h;
+  }
+  const zoneQ = (z, x, y) => zq(z, OX + (x + 0.5) * SCALE, OZ + (y + 0.5) * SCALE);
+  for (const z of zones) {
+    const R = Math.max(z.rx, z.rz) * (1 + z.b), x0 = Math.max(0, Math.floor((z.cx - R - OX) / SCALE)), x1 = Math.min(GW - 1, Math.ceil((z.cx + R - OX) / SCALE)), y0 = Math.max(0, Math.floor((z.cz - R - OZ) / SCALE)), y1 = Math.min(GH - 1, Math.ceil((z.cz + R - OZ) / SCALE));
+    Object.assign(z, { x0, x1, y0, y1 });
+    if (z.local) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (zoneQ(z, x, y) < 1 && SD[y * GW + x] > 0) { z.sum += HG[y * GW + x]; z.n++; } z.target = z.n ? z.sum / z.n : 0; }
+  }
+  for (const z of zones) for (let y = z.y0; y <= z.y1; y++) for (let x = z.x0; x <= z.x1; x++) {
+    const i = y * GW + x, sd = SD[i]; if (sd <= 0) continue;
+    const w = 1 - ss(1, 1 + z.b, zoneQ(z, x, y)); if (w <= 0) continue;
+    HG[i] += ((z.local ? Math.max(z.target, SEA + 1) : SEA + (-0.04 - SEA) * ss(0, 3, sd)) - HG[i]) * w;
   }
   const hAt = (x, z) => {
     const px = (x - OX) / SCALE - 0.5, pz = (z - OZ) / SCALE - 0.5, ix = Math.floor(px), iz = Math.floor(pz), fx = px - ix, fz = pz - iz;
@@ -46,36 +54,101 @@ export async function loadIsland(base = 'assets/island/') {
     return (HG[i] * (1 - fx) + HG[i + 1] * fx) * (1 - fz) + (HG[i + GW] * (1 - fx) + HG[i + GW + 1] * fx) * fz;
   };
 
-  // ---- roads: splines through the concept points, profile smoothed and grade-limited, carved into the land
-  const spline = (pts, step) => {
-    const out = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
-      const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
-      for (let k = 0; k < n; k++) {
-        const t = k / n, t2 = t * t, t3 = t2 * t, f = (a) => 0.5 * (2 * p1[a] + (-p0[a] + p2[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t2 + (-p0[a] + 3 * p1[a] - 3 * p2[a] + p3[a]) * t3);
-        out.push([f(0), f(1)]);
-      }
+  // ---- roads and railways: splines through the design points, profile smoothed and grade-limited, carved into the land.
+  // A bridge span keeps a straight deck between its ends and leaves the ground under it alone.
+  const nearestIdx = (pts, p) => { let b = 0, bd = Infinity; pts.forEach((q, k) => { const d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2; if (d < bd) { bd = d; b = k; } }); return b; };
+  // pins: Map(point index -> height) that the profile must pass through (level crossings and junctions)
+  const lay = (r, { grade, smooth }, pins = new Map()) => {
+    const pts = r.ptsXZ || spline(r.m ? r.pts : r.pts.map(([kx, kz]) => K(kx, kz)), 3);
+    const raw = pts.map(([x, z]) => Math.max(-0.04, hAt(x, z))), bridge = new Uint8Array(pts.length);
+    for (const [a, b] of r.bridges || []) {
+      const ia = nearestIdx(pts, K(...a)), ib = nearestIdx(pts, K(...b)), lo = Math.min(ia, ib), hi = Math.max(ia, ib);
+      for (let k = lo; k <= hi; k++) { const t = (k - lo) / Math.max(1, hi - lo); bridge[k] = 1; raw[k] = raw[lo] + (raw[hi] - raw[lo]) * t + (r.rise || 0) * Math.sin(Math.PI * t); }
     }
-    out.push(pts[pts.length - 1].slice()); return out;
-  };
-  const roads = ROADS.map((r) => {
-    const pts = spline(r.m ? r.pts : r.pts.map(([kx, kz]) => K(kx, kz)), 3);
-    const raw = pts.map(([x, z]) => Math.max(-0.04, hAt(x, z)));
-    let hs = raw.map((_, i) => { let s = 0, c = 0; for (let k = -14; k <= 14; k++) { const j = i + k; if (j >= 0 && j < raw.length) { s += raw[j]; c++; } } return s / c; });
-    const G = 0.1 * 3; // 10% grade over a 3 m step
-    for (let i = 1; i < hs.length; i++) hs[i] = clamp(hs[i], hs[i - 1] - G, hs[i - 1] + G);
-    for (let i = hs.length - 2; i >= 0; i--) hs[i] = clamp(hs[i], hs[i + 1] - G, hs[i + 1] + G);
+    let hs = raw.map((_, i) => { let s = 0, c = 0; for (let k = -smooth; k <= smooth; k++) { const j = i + k; if (j >= 0 && j < raw.length) { s += raw[j]; c++; } } return s / c; });
+    for (const [k, h] of pins) hs[k] = h;
+    const G = grade * 3; // over a 3 m step
+    for (let i = 1; i < hs.length; i++) if (!pins.has(i)) hs[i] = clamp(hs[i], hs[i - 1] - G, hs[i - 1] + G);
+    for (let i = hs.length - 2; i >= 0; i--) if (!pins.has(i)) hs[i] = clamp(hs[i], hs[i + 1] - G, hs[i + 1] + G);
     if (r.deck) hs = hs.map(() => 0.05); // the causeway across the harbour mouth stays at the Havana plane
-    return { ...r, pts, hs };
+    return { ...r, ptsXZ: pts, pts, hs, bridge };
+  };
+  // a point hash over lines' centre points, for crossings and junctions
+  const lineHash = (lines) => {
+    const cells = new Map(), C = 24, key = (cx, cz) => cx * 100003 + cz;
+    return {
+      add(li) { lines[li].pts.forEach((p, i) => { const k = key(Math.floor(p[0] / C), Math.floor(p[1] / C)); let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(li, i); }); },
+      near(x, z, R, skip = -1) {
+        let best = null, bd = R * R;
+        for (let cx = Math.floor((x - R) / C); cx <= Math.floor((x + R) / C); cx++) for (let cz = Math.floor((z - R) / C); cz <= Math.floor((z + R) / C); cz++) {
+          const l = cells.get(key(cx, cz)); if (!l) continue;
+          for (let n = 0; n < l.length; n += 2) { if (l[n] === skip) continue; const q = lines[l[n]].pts[l[n + 1]], d = (q[0] - x) ** 2 + (q[1] - z) ** 2; if (d < bd) { bd = d; best = [l[n], l[n + 1], Math.sqrt(d)]; } }
+        }
+        return best;
+      },
+    };
+  };
+  // where a line crosses those in a hash: one hit per crossing, at its closest pair of points
+  const crossingsOf = (A, H, self = -1) => {
+    const out = []; let run = null;
+    A.pts.forEach((p, i) => {
+      const h = H.near(p[0], p[1], 2.6, self);
+      if (h && (!run || run.li === h[0])) { if (!run) run = { li: h[0], best: null }; if (!run.best || h[2] < run.best.d) run.best = { i, j: h[1], d: h[2] }; return; }
+      if (run) { out.push({ li: run.li, ...run.best }); run = null; }
+      if (h) run = { li: h[0], best: { i, j: h[1], d: h[2] } };
+    });
+    if (run) out.push({ li: run.li, ...run.best });
+    return out;
+  };
+  const ROADOPT = { grade: 0.1, smooth: 14 };
+  const rails = RAILS.map((r) => ({ ...lay(r, { grade: r.gauge === 'narrow' ? 0.04 : 0.025, smooth: 24 }), w: r.gauge === 'narrow' ? 3.2 : 4.4, crossings: [] }));
+  for (const rl of rails) rl.cross = new Uint8Array(rl.pts.length);
+  const railH = lineHash(rails); rails.forEach((_, i) => railH.add(i));
+  // roads in order, each one final before the next: a road takes the height of a railway where it crosses it (a level crossing),
+  // and of an earlier road where they cross or where one ends on the other; there they share a node in the road graph too
+  const roads = ROADS.map((r) => ({ ...lay(r, ROADOPT), joins: [], endAt: [null, null] }));
+  const roadH = lineHash(roads);
+  roads.forEach((A, ai) => {
+    if (A.deck) { roadH.add(ai); return; }
+    const pins = new Map(), pin = (i, h, m) => { for (let k = Math.max(0, i - m); k <= Math.min(A.pts.length - 1, i + m); k++) pins.set(k, h); };
+    for (const c of crossingsOf(A, railH)) {
+      const B = rails[c.li]; if (A.bridge[c.i] || B.bridge[c.j]) continue; // over or under it
+      pin(c.i, B.hs[c.j], Math.ceil((B.w / 2 + 5) / 3));
+      const m = Math.ceil((A.w / 2 + 1.5) / 3); for (let k = Math.max(0, c.j - m); k <= Math.min(B.pts.length - 1, c.j + m); k++) B.cross[k] = 1;
+      B.crossings.push({ j: c.j, road: A, i: c.i });
+    }
+    for (const c of crossingsOf(A, roadH)) {
+      const B = roads[c.li]; if (B.deck || A.bridge[c.i] || B.bridge[c.j]) continue;
+      if (c.i < 5 || c.i > A.pts.length - 6) continue; // an end: handled as a junction below
+      pin(c.i, B.hs[c.j], Math.ceil((B.w / 2 + 4) / 3));
+      const x = (A.pts[c.i][0] + B.pts[c.j][0]) / 2, z = (A.pts[c.i][1] + B.pts[c.j][1]) / 2;
+      A.joins.push({ i: c.i, x, z }); B.joins.push({ i: c.j, x, z });
+    }
+    [0, A.pts.length - 1].forEach((e, side) => { // this road ends on an earlier one
+      const h = roadH.near(A.pts[e][0], A.pts[e][1], 15); if (!h) return;
+      const B = roads[h[0]]; if (B.deck || B.bridge[h[1]]) return;
+      pin(e, B.hs[h[1]], 4); A.endAt[side] = [B.pts[h[1]][0], B.pts[h[1]][1]]; B.joins.push({ i: h[1], x: B.pts[h[1]][0], z: B.pts[h[1]][1] });
+    });
+    roads.forEach((B, bi) => { // an earlier road ends on this one
+      if (bi >= ai || B.deck) return;
+      [0, B.pts.length - 1].forEach((e, side) => {
+        if (B.endAt[side]) return;
+        const j = nearestIdx(A.pts, B.pts[e]), d = Math.hypot(A.pts[j][0] - B.pts[e][0], A.pts[j][1] - B.pts[e][1]);
+        if (d > 15 || A.bridge[j] || j < 2 || j > A.pts.length - 3) return;
+        pin(j, B.hs[e], Math.ceil((B.w / 2 + 4) / 3)); B.endAt[side] = [A.pts[j][0], A.pts[j][1]]; A.joins.push({ i: j, x: A.pts[j][0], z: A.pts[j][1] });
+      });
+    });
+    if (pins.size) Object.assign(A, lay(A, ROADOPT, pins));
+    roadH.add(ai);
   });
   const roadNear = new Uint8Array(N);
   {
     const bestD = new Float32Array(N).fill(1e9), roadH = new Float32Array(N), roadW = new Float32Array(N);
-    for (const r of roads) {
+    for (const r of [...roads, ...rails]) {
       if (r.deck) continue;
       const hw = r.w / 2, R = hw + 10;
       r.pts.forEach(([x, z], k) => {
+        if (r.bridge[k]) return;
         const [px, pz] = [(x - OX) / SCALE, (z - OZ) / SCALE], rr = R / SCALE + 1;
         for (let iz = Math.max(0, Math.floor(pz - rr)); iz <= Math.min(GH - 1, Math.ceil(pz + rr)); iz++) for (let ix = Math.max(0, Math.floor(px - rr)); ix <= Math.min(GW - 1, Math.ceil(px + rr)); ix++) {
           const d = Math.hypot((ix + 0.5 - px) * SCALE, (iz + 0.5 - pz) * SCALE), i = iz * GW + ix;
@@ -86,18 +159,54 @@ export async function loadIsland(base = 'assets/island/') {
     for (let i = 0; i < N; i++) if (bestD[i] < 1e8 && SD[i] > 1) HG[i] += (roadH[i] - HG[i]) * (1 - ss(roadW[i] + 1.5, roadW[i] + 10, bestD[i]));
     for (let i = 0; i < N; i++) if (bestD[i] < roadW[i] + 9) roadNear[i] = 1;
   }
+  // bridge decks: the ground under a car on a bridge is the deck, not the gorge or the water
+  const decks = [];
+  for (const r of [...roads, ...rails]) {
+    let k = 0;
+    while (k < r.pts.length) {
+      if (!r.bridge[k]) { k++; continue; }
+      const a = Math.max(0, k - 1); while (k < r.pts.length && r.bridge[k]) k++; const b = Math.min(r.pts.length - 1, k);
+      const pts = r.pts.slice(a, b + 1), hs = r.hs.slice(a, b + 1), xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]), m = r.w / 2 + 1;
+      decks.push({ road: r, pts, hs, hw: r.w / 2, rail: !!r.gauge, x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, z0: Math.min(...zs) - m, z1: Math.max(...zs) + m });
+    }
+  }
+  const deckAt = (x, z) => {
+    for (const d of decks) {
+      if (d.rail || x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) continue;
+      for (let i = 0; i < d.pts.length - 1; i++) {
+        const [ax, az] = d.pts[i], [bx, bz] = d.pts[i + 1], ex = bx - ax, ez = bz - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+        if (Math.hypot(ax + ex * t - x, az + ez * t - z) < d.hw + 0.4) return d.hs[i] + (d.hs[i + 1] - d.hs[i]) * t + 0.07;
+      }
+    }
+    return null;
+  };
+  // the reservoir: its water stands at its own level, over the ground that is lower than it and joined to its middle (flood fill on
+  // an 8 m grid, so the valley below the dam stays dry)
+  const LC = 8;
+  const lakes = LAKES.map((l) => {
+    const y = SEA + 1.6 + l.level, e = { c: K(...l.c), r: [l.r[0] * 1000, l.r[1] * 1000], a: l.a }, R = Math.max(...e.r) * 1.5;
+    const x0 = e.c[0] - R, z0 = e.c[1] - R, n = Math.ceil((2 * R) / LC), mask = new Uint8Array(n * n);
+    const wet = (i, j) => { const x = x0 + (i + 0.5) * LC, z = z0 + (j + 0.5) * LC; return ellipseQ(e, x, z) < 1.45 && hAt(x, z) < y - 0.05; };
+    const st = [[n >> 1, n >> 1]];
+    while (st.length) {
+      const [i, j] = st.pop(); if (i < 0 || j < 0 || i >= n || j >= n || mask[j * n + i] || !wet(i, j)) continue;
+      mask[j * n + i] = 1; st.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+    }
+    return { ...l, y, e, x0, z0, n, mask, at: (x, z) => { const i = Math.floor((x - x0) / LC), j = Math.floor((z - z0) / LC); return i >= 0 && j >= 0 && i < n && j < n && mask[j * n + i] === 1; } };
+  });
+  const inLake = (x, z) => lakes.find((l) => l.at(x, z) && hAt(x, z) < l.y - 0.45);
 
   // ---- the ground hook: heights, slopes, water. The old Havana map keeps its flat, walled ground.
-  const gy = (x, z) => (inCore(x, z) ? 0 : hAt(x, z));
+  const gy = (x, z) => { const d = decks.length ? deckAt(x, z) : null; if (inCore(x, z)) return d !== null && d > -1 ? d : 0; const h = hAt(x, z); return d !== null && d > h - 1 ? d : h; };
   ground.set({
     y: gy,
-    gx: (x, z) => (inCore(x, z) ? 0 : (hAt(x + 2, z) - hAt(x - 2, z)) / 4),
-    gz: (x, z) => (inCore(x, z) ? 0 : (hAt(x, z + 2) - hAt(x, z - 2)) / 4),
-    blocked: (x, z) => !inCore(x, z) && hAt(x, z) < SEA - 0.45,
+    gx: (x, z) => (inCore(x, z) ? 0 : (gy(x + 2, z) - gy(x - 2, z)) / 4),
+    gz: (x, z) => (inCore(x, z) ? 0 : (gy(x, z + 2) - gy(x, z - 2)) / 4),
+    blocked: (x, z) => !inCore(x, z) && deckAt(x, z) === null && (hAt(x, z) < SEA - 0.45 || !!inLake(x, z)),
   });
 
   const island = {
-    hAt, HG, SD, roads, CH, roadNear, zones,
+    hAt, HG, SD, roads, rails, decks, deckAt, lakes, inLake, LC, CH, roadNear, zones,
     /** Bio-region weights (0-1) at a point: forest, farmland, swamp, sand, cattle, scrub/red earth. */
     biome(x, z) {
       const ix = clamp(Math.floor((x - OX) / SCALE), 0, GW - 1), iz = clamp(Math.floor((z - OZ) / SCALE), 0, GH - 1), o = (iz * GW + ix) * 4;
@@ -208,8 +317,57 @@ function highwayPaint(P, hw, yAt, k, divided) {
   return out;
 }
 
+// ---------------------------------------------------------------- swept shapes: dirt tracks, railways, bridges
+/**
+ * A cross-section of [lat, dy] points (left to right) swept along a line P at heights ys. uv: u across the section (0..1), v the
+ * distance along over vScale. skip(i): leave point i out (the shape breaks there).
+ */
+function sweep(P, ys, section, vScale = 1, skip = null) {
+  const pos = [], uv = [], idx = [], ns = section.length, u0 = section[0][0], u1 = section[ns - 1][0];
+  let acc = 0, prev = -1;
+  for (let i = 0; i < P.length; i++) {
+    if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    if (skip && skip(i)) { prev = -1; continue; }
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+    const base = pos.length / 3;
+    for (const [lat, dy] of section) { pos.push(P[i][0] + nx * lat, ys[i] + dy, P[i][1] + nz * lat); uv.push((lat - u0) / (u1 - u0 || 1), acc / vScale); }
+    if (prev >= 0) for (let k = 0; k < ns - 1; k++) { const p0 = prev + k, p1 = base + k; idx.push(p0, p0 + 1, p1, p1, p0 + 1, p1 + 1); }
+    prev = base;
+  }
+  if (!idx.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere(); return g;
+}
+/** A box from a to b ([x, y, z]), w wide and h high across it. */
+function beam(a, b, w, h) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz) || 0.01;
+  const g = new THREE.BoxGeometry(w, h, L), m = new THREE.Matrix4().lookAt(new THREE.Vector3(0, 0, 0), new THREE.Vector3(dx, dy, dz), Math.abs(dy) > L * 0.99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0));
+  g.applyMatrix4(m); g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); return g.index ? g.toNonIndexed() : g;
+}
+/** Canvas textures: a dirt track (wheel ruts, grass at the edges) and railway ballast with its sleepers, tiled along the line. */
+function trackTexture(kind) {
+  const W = 64, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  let sd = kind === 'dirt' ? 11 : 23; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  if (kind === 'dirt') {
+    g.fillStyle = '#9c6b45'; g.fillRect(0, 0, W, H);
+    for (const u of [0.3, 0.7]) { const gr = g.createLinearGradient((u - 0.09) * W, 0, (u + 0.09) * W, 0); gr.addColorStop(0, 'rgba(70,40,22,0)'); gr.addColorStop(0.5, 'rgba(70,40,22,0.45)'); gr.addColorStop(1, 'rgba(70,40,22,0)'); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
+    { const gr = g.createLinearGradient(0, 0, W * 0.5, 0); gr.addColorStop(0.42, 'rgba(160,120,80,0)'); gr.addColorStop(0.5, 'rgba(176,138,96,0.5)'); gr.addColorStop(0.58, 'rgba(160,120,80,0)'); g.fillStyle = gr; g.fillRect(W * 0.25, 0, W * 0.5, H); }
+    for (let k = 0; k < 900; k++) { const v = r(); g.fillStyle = v < 0.5 ? `rgba(60,36,20,${0.15 + r() * 0.2})` : `rgba(205,170,120,${0.15 + r() * 0.2})`; g.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 2); }
+    for (let k = 0; k < 260; k++) { const u = r() < 0.5 ? r() * 0.12 : 1 - r() * 0.12; g.fillStyle = `rgba(${70 + r() * 30},${100 + r() * 40},${40 + r() * 20},${0.6 + r() * 0.3})`; g.fillRect(u * W, r() * H, 2, 2 + r() * 4); }
+  } else {
+    g.fillStyle = '#7a7268'; g.fillRect(0, 0, W, H);
+    for (let k = 0; k < 2200; k++) { const v = 90 + r() * 90; g.fillStyle = `rgb(${v},${v * 0.95},${v * 0.88})`; g.fillRect(r() * W, r() * H, 1 + r() * 1.5, 1 + r() * 1.5); }
+    const s0 = kind === 'narrow' ? 0.16 : 0.13, s1 = 1 - s0; // sleepers: dark oiled wood, one per tile
+    g.fillStyle = '#3e2f24'; g.fillRect(s0 * W, H * 0.12, (s1 - s0) * W, H * 0.4);
+    for (let k = 0; k < 80; k++) { g.fillStyle = `rgba(20,14,10,${0.3 * r()})`; g.fillRect(s0 * W + r() * (s1 - s0) * W, H * 0.12 + r() * H * 0.4, 3 + r() * 6, 1); }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
 function buildIsland(isl, scene, grid, graph, city) {
   const { hAt, zones } = isl;
+  const zq = (zn, x, z) => { const dx = x - zn.cx, dz = z - zn.cz; return Math.hypot((dx * zn.ca + dz * zn.sa) / zn.rx, (-dx * zn.sa + dz * zn.ca) / zn.rz); };
   // ---- terrain material: the baked albedo, lit by the game's sun, with fine detail breaking up the 5 m pixels near the camera
   const albedo = new THREE.Texture(isl.colorImg); albedo.colorSpace = THREE.SRGBColorSpace; albedo.anisotropy = 8; albedo.flipY = false; albedo.generateMipmaps = true;
   albedo.minFilter = THREE.LinearMipmapLinearFilter; albedo.magFilter = THREE.LinearFilter; albedo.needsUpdate = true;
@@ -264,21 +422,52 @@ function buildIsland(isl, scene, grid, graph, city) {
   const merge = (...gs) => mergeGeometries(gs);
   const GEO = {
     house: merge(paint(new THREE.BoxGeometry(5.2, 2.6, 4).translate(0, 1.3, 0), '#e9d8a6'), paint(new THREE.ConeGeometry(4.6, 1.9, 4).rotateY(Math.PI / 4).translate(0, 3.5, 0), '#a88c4c')),
+    // a tobacco curing barn (casa de tabaco): tall plank walls under a steep thatched gable
+    barn: merge(paint(new THREE.BoxGeometry(11, 3.4, 6).translate(0, 1.7, 0), '#7b5b3c'), paint(new THREE.CylinderGeometry(4, 4, 11.8, 3, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 1.15, 1).translate(0, 3.4 + 2.3, 0), '#9a8657')),
+    // a cow: body, neck and head, four legs (the instance colour gives the coat)
+    cow: merge(paint(new THREE.BoxGeometry(1.7, 0.85, 0.62).translate(0, 1.05, 0), '#ffffff'), paint(new THREE.BoxGeometry(0.5, 0.42, 0.36).translate(1.05, 1.32, 0), '#ffffff'),
+      ...[[0.62, 0.22], [0.62, -0.22], [-0.62, 0.22], [-0.62, -0.22]].map(([x, z]) => paint(new THREE.BoxGeometry(0.16, 0.66, 0.16).translate(x, 0.33, z), '#e6e0d6'))),
   };
   const SM = { house: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }) };
+  const COATS = ['#2a2522', '#f1ece2', '#8a5a36', '#c9a477', '#3b2a20', '#e8e0d0'];
   const WALLS = ['#e8a598', '#f2c46d', '#7fc8c0', '#e9d8a6', '#9fc5a8', '#f0e2c8', '#86b3c9'];
   const M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), V3 = new THREE.Vector3(), S3 = new THREE.Vector3(), YA = new THREE.Vector3(0, 1, 0), C3 = new THREE.Color();
-  const inZone = (x, z) => zones.some((zn) => Math.hypot((x - zn.cx) / zn.rx, (z - zn.cz) / zn.rz) < 1.08);
+  const inZone = (x, z) => zones.some((zn) => zq(zn, x, z) < 1.08);
   function makeScenery(ix, iz, lod) {
     let seed = (ix * 73856093) ^ (iz * 19349663) ^ 0x9e3779b9;
     const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const L = { tree: [], palm: [], bush: [], house: [] }, x0 = ix * CH, z0 = iz * CH, tries = lod === 0 ? 1100 : 380, dens = lod === 0 ? 1 : 2.2;
+    const L = { tree: [], palm: [], bush: [], house: [], barn: [], cow: [] }, x0 = ix * CH, z0 = iz * CH, tries = lod === 0 ? 1100 : 380, dens = lod === 0 ? 1 : 2.2;
     for (let k = 0; k < tries; k++) {
       const x = x0 + rnd() * CH, z = z0 + rnd() * CH, px = Math.floor((x - OX) / SCALE), pz = Math.floor((z - OZ) / SCALE);
       if (px < 1 || pz < 1 || px >= GW - 1 || pz >= GH - 1) continue;
       const i = pz * GW + px, y = hAt(x, z);
-      if (y < SEA + 0.5 || isl.roadNear[i] || inZone(x, z)) continue;
+      if (y < SEA + 0.5 || isl.roadNear[i] || inZone(x, z) || isl.inLake(x, z)) continue;
       const b = isl.biome(x, z), r = rnd();
+      // what the land is farmed for (islandData AGRI): each crop has its own look
+      const crop = cropAt(x / 1000, z / 1000), ct = crop.w > 0.3 && b.swamp < 0.4 ? crop.type : null;
+      if (ct === 'cane' || ct === 'rice') { // open fields: a royal palm here and there, a farmstead
+        if (r < 0.007 * dens) L.palm.push([x, y, z, 1.0 + rnd() * 0.35, rnd() * 6]); else if (r < 0.0095 * dens && (lod === 0 || rnd() < 0.5)) L.house.push([x, y, z, 1 + rnd() * 0.4, rnd() * 3.14, rnd()]);
+        continue;
+      }
+      if (ct === 'tobacco') { // low fields under the curing barns, palms along the edges
+        if (r < 0.011 * dens) L.barn.push([x, y, z, 0.9 + rnd() * 0.25, rnd() * 3.14]); else if (r < 0.022 * dens) L.palm.push([x, y, z, 0.95 + rnd() * 0.3, rnd() * 6]); else if (r < 0.026 * dens) L.house.push([x, y, z, 1, rnd() * 3.14, rnd()]);
+        continue;
+      }
+      if (ct === 'citrus') { // orchards: small round trees in rows 7 m apart
+        if (r < 0.4 * dens) { const gx = Math.round(x / 7) * 7, gz = Math.round(z / 7) * 7; L.tree.push([gx, hAt(gx, gz), gz, 0.36 + rnd() * 0.08, rnd() * 6, 0.1]); }
+        continue;
+      }
+      if (ct === 'banana') { if (r < 0.32 * dens) L.bush.push([x, y, z, 1.35 + rnd() * 0.5, rnd() * 6]); else if (r < 0.34 * dens) L.palm.push([x, y, z, 0.9, rnd() * 6]); continue; }
+      if (ct === 'coconut') { if (r < 0.34 * dens) L.palm.push([x, y, z, 0.9 + rnd() * 0.4, rnd() * 6]); continue; }
+      if (ct === 'coffee') { // shade-grown: bushes under a thin canopy
+        if (r < 0.3 * dens) L.bush.push([x, y, z, 0.55 + rnd() * 0.2, rnd() * 6]); else if (r < 0.48 * dens) L.tree.push([x, y, z, 0.9 + rnd() * 0.6, rnd() * 6, rnd()]);
+        continue;
+      }
+      if (ct === 'cattle' || ct === 'dairy') { // pasture: cattle, a lone ceiba or palm
+        if (r < 0.02 * dens && lod === 0) L.cow.push([x, y, z, 0.95 + rnd() * 0.15, rnd() * 6.28, rnd()]); else if (r < 0.028 * dens) L.tree.push([x, y, z, 0.9 + rnd() * 0.7, rnd() * 6, rnd()]); else if (r < 0.033 * dens) L.palm.push([x, y, z, 1, rnd() * 6]);
+        continue;
+      }
+      if (ct === 'mine' || ct === 'dry') { if (r < 0.05 * dens) L.bush.push([x, y, z, 0.5 + rnd() * 0.4, rnd() * 6]); continue; }
       if (b.swamp > 0.4 && r < 0.5 * b.swamp) L.bush.push([x, y, z, 0.8 + rnd() * 0.9, rnd() * 6]);
       else if (b.forest > 0.25 && r < 0.62 * b.forest * dens) L.tree.push([x, y, z, 0.8 + rnd() * 0.8, rnd() * 6, rnd()]);
       else if (b.sand > 0.35 && r < 0.2) L.palm.push([x, y, z, 0.85 + rnd() * 0.35, rnd() * 6]);
@@ -306,6 +495,8 @@ function buildIsland(isl, scene, grid, graph, city) {
     plant('palm', L.palm, (e) => [e[0], e[1] - 0.1, e[2], e[3], e[3], e[3], e[4]]);
     plant('bush', L.bush, (e) => [e[0], e[1] - 0.05, e[2], e[3], e[3], e[3], e[4]]);
     inst(GEO.house, SM.house, L.house, (e) => [e[0], e[1], e[2], e[3], e[3], e[3], e[4]], (e) => WALLS[(e[5] * WALLS.length) | 0]);
+    inst(GEO.barn, SM.house, L.barn, (e) => [e[0], e[1] - 0.1, e[2], e[3], e[3], e[3], e[4]]);
+    inst(GEO.cow, SM.house, L.cow, (e) => [e[0], e[1], e[2], e[3], e[3], e[3], e[4]], (e) => COATS[(e[5] * COATS.length) | 0]);
     return g;
   }
 
@@ -321,14 +512,120 @@ function buildIsland(isl, scene, grid, graph, city) {
   // Where a highway runs into a town's streets or across another highway it is plain asphalt: no lane wear, no lines over the junction.
   const busy = junctionTest(isl.roads, graph);
   const strips = [];
+  const surfY = (x, z) => { const h = hAt(x, z), d = isl.deckAt(x, z); return d !== null && d > h - 1 ? d - 0.07 : h; }; // the land, or a bridge deck
+  const dirtMat = new THREE.MeshStandardMaterial({ map: trackTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   for (const r of isl.roads) {
-    const hw = r.w / 2, P = r.pts, yAt = (x, z) => (r.deck ? 0 : hAt(x, z)) + 0.07;
+    const hw = r.w / 2, P = r.pts, yAt = (x, z) => (r.deck ? 0 : surfY(x, z)) + 0.07;
+    if (r.surface === 'dirt') { // a dirt track: a ribbon of beaten earth with wheel ruts, its edges sinking into the grass, no paint
+      const g = sweep(P, P.map(([x, z]) => surfY(x, z)), [[-hw - 0.7, -0.12], [-hw, 0.05], [hw, 0.05], [hw + 0.7, -0.12]], 9);
+      if (g) { const m = new THREE.Mesh(g, dirtMat); m.receiveShadow = true; m.name = 'track'; scene.add(m); }
+      continue;
+    }
     const k = laneWear(P, (i) => busy(r, i));
     const g = highwayGeometry(P, hw, yAt, (i) => k[i]);
     if (g) { const m = new THREE.Mesh(g, asphaltMaterial()); m.receiveShadow = true; m.name = 'highway'; scene.add(m); }
     strips.push(...highwayPaint(P, hw, yAt, k, r.w >= 14));
   }
   buildPaintStrips(scene, strips);
+
+  // ---- bridges: a concrete deck with parapets on piers for a road, an iron truss for a railway
+  const concrete = new THREE.MeshStandardMaterial({ color: '#c4bcab', roughness: 0.92 });
+  const iron = new THREE.MeshStandardMaterial({ color: '#46494a', roughness: 0.6, metalness: 0.45 });
+  for (const d of isl.decks) {
+    const P = d.pts, ys = d.hs, hw = d.hw, cg = [], ig = [];
+    const s1 = sweep(P, ys, [[-hw - 0.5, 0.06], [-hw - 0.5, -1.3], [hw + 0.5, -1.3], [hw + 0.5, 0.06]]); if (s1) cg.push(s1.toNonIndexed());
+    if (!d.rail) for (const sg of [-1, 1]) { const s = sweep(P, ys, sg < 0 ? [[-hw - 0.5, 0.0], [-hw - 0.5, 1.05], [-hw - 0.15, 1.05], [-hw - 0.15, 0.0]] : [[hw + 0.15, 0.0], [hw + 0.15, 1.05], [hw + 0.5, 1.05], [hw + 0.5, 0.0]]); if (s) cg.push(s.toNonIndexed()); }
+    // piers about every 24 m, down to the floor of the gorge or the river bed
+    let acc = 0, next = 12;
+    for (let i = 1; i < P.length; i++) {
+      acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+      if (acc < next || i >= P.length - 2) continue; next += 24;
+      const [x, z] = P[i], a = P[i - 1], dx = x - a[0], dz = z - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, top = ys[i] - 1.3, bot = Math.min(hAt(x, z), top) - 3;
+      if (top - bot < 1) continue;
+      cg.push(beam([x - nx * (hw - 0.6), top, z - nz * (hw - 0.6)], [x - nx * (hw - 0.6), bot, z - nz * (hw - 0.6)], 1.4, 1.4), beam([x + nx * (hw - 0.6), top, z + nz * (hw - 0.6)], [x + nx * (hw - 0.6), bot, z + nz * (hw - 0.6)], 1.4, 1.4));
+      cg.push(beam([x - nx * (hw + 0.3), top - 0.5, z - nz * (hw + 0.3)], [x + nx * (hw + 0.3), top - 0.5, z + nz * (hw + 0.3)], 1.2, 1.0));
+    }
+    if (d.rail) { // a Warren truss either side: top and bottom chords, diagonals every 5 m
+      const side = (sg) => P.map(([x, z], i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [x - (dz / l) * sg * (hw + 0.2), z + (dx / l) * sg * (hw + 0.2)]; });
+      for (const sg of [-1, 1]) {
+        const S = side(sg); let a2 = 0, nx2 = 0, up = false, prev = null;
+        for (let i = 0; i < S.length; i++) {
+          if (i) a2 += Math.hypot(S[i][0] - S[i - 1][0], S[i][1] - S[i - 1][1]);
+          if (i && i < S.length - 1 && a2 < nx2) continue; nx2 = a2 + 5;
+          const p = [S[i][0], ys[i] + (up ? 4.6 : 0.1), S[i][1]];
+          if (prev) ig.push(beam(prev, p, 0.25, 0.25));
+          ig.push(beam([S[i][0], ys[i] + 0.1, S[i][1]], [S[i][0], ys[i] + 4.6, S[i][1]], 0.2, 0.2));
+          prev = p; up = !up;
+        }
+        for (const hy of [0.1, 4.6]) { const s = sweep(S, ys, [[-0.18, hy - 0.18], [-0.18, hy + 0.18], [0.18, hy + 0.18], [0.18, hy - 0.18]]); if (s) ig.push(s.toNonIndexed()); }
+      }
+      for (let i = 0; i < P.length; i += 4) { const [x, z] = P[i], a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l; ig.push(beam([x - nx * (hw + 0.2), ys[i] + 4.6, z - nz * (hw + 0.2)], [x + nx * (hw + 0.2), ys[i] + 4.6, z + nz * (hw + 0.2)], 0.18, 0.18)); }
+    }
+    const clean = (gs) => gs.map((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); if (!g.attributes.normal) g.computeVertexNormals(); return g; });
+    if (cg.length) { const m = new THREE.Mesh(mergeGeometries(clean(cg)), concrete); m.castShadow = m.receiveShadow = true; m.name = 'bridge'; scene.add(m); }
+    if (ig.length) { const m = new THREE.Mesh(mergeGeometries(clean(ig)), iron); m.castShadow = true; m.name = 'truss'; scene.add(m); }
+  }
+
+  // ---- railways: ballast with sleepers, two steel rails, level crossings flush with the road, crossbuck signs, and on the electric
+  // line the catenary: poles every 50 m and the contact wire
+  const steel = new THREE.MeshStandardMaterial({ color: '#7d756c', roughness: 0.38, metalness: 0.7 });
+  const ballastMat = { std: new THREE.MeshStandardMaterial({ map: trackTexture('std'), roughness: 1 }), narrow: new THREE.MeshStandardMaterial({ map: trackTexture('narrow'), roughness: 1 }) };
+  const signGeo = mergeGeometries([beam([0, 0, 0], [0, 2.9, 0], 0.1, 0.1), ...[0.62, -0.62].map((a) => { const g = new THREE.BoxGeometry(1.25, 0.2, 0.04).rotateZ(a).translate(0, 2.5, 0.07); return g.toNonIndexed(); })].map((g) => { g.deleteAttribute('uv'); return g; }));
+  const signMat = new THREE.MeshStandardMaterial({ color: '#ece6da', roughness: 0.7 }), signs = [];
+  const poles = [], wires = [];
+  for (const rl of isl.rails) {
+    const P = rl.pts, narrow = rl.gauge === 'narrow', hw = rl.w / 2, gw = narrow ? 0.46 : 0.72, top = narrow ? 0.18 : 0.22;
+    const ys = P.map(([x, z], i) => (rl.bridge[i] ? rl.hs[i] + 0.25 : Math.max(hAt(x, z), rl.hs[i] - 0.3)));
+    const crossY = P.map(([x, z]) => hAt(x, z) + 0.07); // at a level crossing the rails lie in the road
+    const bal = sweep(P, ys, [[-hw, -0.3], [-hw + 0.55, top - 0.04], [hw - 0.55, top - 0.04], [hw, -0.3]], narrow ? 0.55 : 0.65, (i) => rl.cross[i]);
+    if (bal) { const m = new THREE.Mesh(bal, ballastMat[narrow ? 'narrow' : 'std']); m.receiveShadow = true; m.name = 'railway'; scene.add(m); }
+    for (const g of [-gw, gw]) {
+      const s = sweep(P, ys, [[g - 0.035, top - 0.05], [g - 0.035, top + 0.13], [g + 0.035, top + 0.13], [g + 0.035, top - 0.05]], 4, (i) => rl.cross[i]);
+      if (s) { const m = new THREE.Mesh(s, steel); m.castShadow = true; m.name = 'rail'; scene.add(m); }
+      const c = sweep(P, crossY, [[g - 0.04, 0.012], [g + 0.04, 0.012]], 4, (i) => !rl.cross[i]);
+      if (c) scene.add(new THREE.Mesh(c, steel));
+    }
+    for (const c of rl.crossings) { // a crossbuck at each corner of the crossing, facing the road
+      const R = c.road, ri = c.i, a = R.pts[Math.max(0, ri - 1)], b = R.pts[Math.min(R.pts.length - 1, ri + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
+      for (const along of [-1, 1]) {
+        const off = (hw + 2.5) * along, lat = (R.w / 2 + 1.2) * -along, x = R.pts[ri][0] + ux * off - uz * lat, z = R.pts[ri][1] + uz * off + ux * lat;
+        signs.push([x, hAt(x, z), z, Math.atan2(ux * along, uz * along)]);
+      }
+    }
+    if (rl.electric) {
+      let acc = 0, next = 0;
+      for (let i = 0; i < P.length; i++) {
+        if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+        if (acc < next) continue; next = acc + 50;
+        const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, y = ys[i];
+        const bx = P[i][0] + nx * (hw + 1.1), bz = P[i][1] + nz * (hw + 1.1);
+        poles.push(beam([bx, hAt(bx, bz) - 0.5, bz], [bx, y + 6.6, bz], 0.26, 0.26), beam([bx, y + 6.3, bz], [P[i][0] - nx * 0.4, y + 6.3, P[i][1] - nz * 0.4], 0.12, 0.12), beam([P[i][0], y + 6.3, P[i][1]], [P[i][0], y + 5.7, P[i][1]], 0.05, 0.05));
+      }
+      const w = sweep(P, ys, [[-0.02, 5.68], [-0.02, 5.72], [0.02, 5.72], [0.02, 5.68]]); if (w) wires.push(w.toNonIndexed());
+    }
+  }
+  if (signs.length) {
+    const m = new THREE.InstancedMesh(signGeo, signMat, signs.length);
+    signs.forEach(([x, y, z, ry], n) => m.setMatrixAt(n, M4.compose(V3.set(x, y, z), Q4.setFromAxisAngle(YA, ry), S3.set(1, 1, 1)))); m.castShadow = true; scene.add(m);
+  }
+  if (poles.length) { const g = mergeGeometries([...poles, ...wires].map((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g; })); const m = new THREE.Mesh(g, iron); m.castShadow = true; m.name = 'catenary'; scene.add(m); }
+
+  // ---- the reservoir: its own water at its own level, over the flooded cells (one cell more all round, tucked under the shore)
+  const lakeSeas = [];
+  for (const l of isl.lakes) {
+    const pos = [], uv = [], idx = [], n = l.n, LC = isl.LC, on = (i, j) => i >= 0 && j >= 0 && i < n && j < n && l.mask[j * n + i];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (!(on(i, j) || on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1))) continue;
+      const x = l.x0 + i * LC, z = l.z0 + j * LC, b = pos.length / 3;
+      for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { pos.push(x + u * LC, 0, z + v * LC); uv.push((x + u * LC) / 40, (z + v * LC) / 40); }
+      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    }
+    if (!idx.length) continue;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3)); g.setIndex(idx); g.computeBoundingSphere();
+    const ls = new Sea({ color: '#3d8a7c', opacity: 0.78 }), m = new THREE.Mesh(g, ls.material);
+    m.position.y = l.y; m.renderOrder = 2; m.name = 'lake'; scene.add(m); lakeSeas.push(ls);
+  }
   const links = (a, b) => { const ax = a[0], az = a[1]; return Math.hypot(b[0] - ax, b[1] - az); };
   const addNode = (x, z) => {
     for (const n of graph.nodes) if (Math.abs(n.x - x) < 2.5 && Math.abs(n.z - z) < 2.5) return n;
@@ -348,11 +645,19 @@ function buildIsland(isl, scene, grid, graph, city) {
   for (const r of isl.roads) {
     const w = r.w, P = r.pts, st = { style: 'road', name: r.name, w, owner: 'island' };
     // graph: a node about every 70 m, the ends tied to Havana's streets where they meet them
+    // and where it crosses another road or ends on one, a node shared with it (junctions found in loadIsland)
+    const J = new Map(r.joins.map((j) => [j.i, j]));
     let prev = null, last = 0;
     P.forEach((p, i) => {
-      if (i !== 0 && i !== P.length - 1 && i - last < 23) return;
+      const end = i === 0 ? 0 : i === P.length - 1 ? 1 : -1;
+      if (end < 0 && !J.has(i) && i - last < 23) return;
+      if (end < 0 && !J.has(i) && P.length - 1 - i < 8) return; // no stub just before the end
       last = i;
-      let n = i === 0 || i === P.length - 1 ? cityNode(p[0], p[1]) : null; n ||= addNode(p[0], p[1]);
+      let n = null;
+      if (J.has(i)) n = addNode(J.get(i).x, J.get(i).z);
+      else if (end >= 0 && r.endAt[end]) n = addNode(...r.endAt[end]);
+      else if (end >= 0) n = cityNode(p[0], p[1]);
+      n ||= addNode(p[0], p[1]);
       if (prev) link(prev, n, w, st);
       prev = n;
     });
@@ -367,7 +672,7 @@ function buildIsland(isl, scene, grid, graph, city) {
 
   // ---- per frame: stream the terrain round the camera, keep the sea under it
   isl.update = (cam, dt, range = 1500, maxBuild = 5) => {
-    sea.update(dt);
+    sea.update(dt); for (const ls of lakeSeas) ls.update(dt);
     water.position.x = Math.round(cam.position.x / 100) * 100; water.position.z = Math.round(cam.position.z / 100) * 100; deep.position.x = cam.position.x; deep.position.z = cam.position.z;
     const R = Math.ceil(range / CH) + 1, ccx = Math.floor(cam.position.x / CH), ccz = Math.floor(cam.position.z / CH);
     let budget = maxBuild;

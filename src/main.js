@@ -101,7 +101,7 @@ const G = {
 await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
-G.peds = new Pedestrians(scene, city.blocks.filter((b) => !b.district || ['vieja', 'centro'].includes(b.district) && b.cx > -450 && b.cx < 500 && b.cz < 340), grid, 70);
+G.peds = new Pedestrians(scene, city.blocks.filter((b) => !b.district || ['vieja', 'vieja-sur', 'centro'].includes(b.district) && b.cx > -450 && b.cx < 500 && b.cz < 340), grid, 70);
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
 G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them

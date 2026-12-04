@@ -93,7 +93,7 @@ export function buildHavana(scene, grid, graph, city) {
   for (const av of AVENUES) { const a = av.pts[Math.floor(av.pts.length / 2)]; if (av.name && !['sur', 'oeste'].includes(av.id)) city.labels.push({ text: av.name, x: a[0], z: a[1], kind: 'street' }); }
   const lab = (text, px, py, kind = 'poi') => { const [x, z] = P(px, py); city.labels.push({ text, x, z, kind }); };
   lab('CHINATOWN', 120, 520); lab('PARQUE CENTRAL', 300, 440); lab('PARQUE DE LA FRATERNIDAD', 272, 590); lab('CASTILLO DE LA PUNTA', 326, 180);
-  lab('TÚNEL DE LA HABANA', 372, 150, 'water'); lab('BAHÍA DE LA HABANA', 500, 215, 'water'); lab('STRAITS OF FLORIDA', 120, 190, 'water'); lab('EL MORRO', 394, 76); lab('LA CABAÑA', 500, 150);
+  lab('PUENTE DE LA BAHÍA', 372, 150, 'water'); lab('BAHÍA DE LA HABANA', 500, 215, 'water'); lab('STRAITS OF FLORIDA', 120, 190, 'water'); lab('EL MORRO', 394, 76); lab('LA CABAÑA', 500, 150);
   lab('CRISTO', 644, 236); lab('CASABLANCA', 690, 300); lab('TERMINAL DE FERRIS', 600, 540); lab('GALIANO', 168, 400, 'street'); lab('NEPTUNO', 150, 430, 'street'); lab('MUELLE DE LUZ', 600, 484);
 
   // what the big map draws below the blocks: the far shore and the mainland

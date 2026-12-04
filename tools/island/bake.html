@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Isla Roja · island baker</title>
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Special+Elite&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; background: #1b130c; color: #f0dcae; font: 14px Oswald, sans-serif; }
+    header { padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    button { font: inherit; background: #c8102e; color: #fff; border: 0; padding: 6px 14px; cursor: pointer; }
+    #log { white-space: pre; font: 12px monospace; color: #c9b88a; padding: 0 16px; }
+    #out { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+    #out canvas { width: 100%; height: auto; image-rendering: auto; border: 1px solid #5b4a30; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>ISLA ROJA · ISLAND BAKER</strong>
+    <button id="bake">Bake (preview)</button>
+    <button id="save">Bake and save to assets/island + docs/maps</button>
+    <label><input type="checkbox" id="docs" checked> thematic maps for docs/maps</label>
+  </header>
+  <div id="log"></div>
+  <div id="out"></div>
+  <script type="module" src="./bake.js"></script>
+</body>
+</html>
