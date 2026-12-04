@@ -124,9 +124,10 @@ export class CameraRig {
     if (t.aim || !inCar) return this.aimView(dt, t, grid, lift); // on foot the shoulder camera serves with fists too: it tilts up cleanly
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const px = t.x, py = (inCar ? 1.5 : 1.6) + (t.ground || 0), pz = t.z;
-    const len = Math.hypot(want, height - py);
+    const rise = height + (t.ground || 0) - py; // (height is over the ground under the car: the island's streets lie well above the sea)
+    const len = Math.hypot(want, rise);
     // looking down swings the camera up and back; looking up only turns the view (the camera stays at shoulder height, so it never sinks into the ground)
-    const el = clamp(Math.atan2(height - py, want) + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
+    const el = clamp(Math.atan2(rise, want) + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
     const dx = -fx * flat, dy = Math.sin(el) * len, dz = -fz * flat;
     const hit = raycast(grid, px, py, pz, px + dx, py + dy, pz + dz);
     const allowed = Math.max(0.6, Math.min(len * hit - 0.4, smallClear(grid, px, pz, dx / flat, dz / flat, flat) * len / flat));
