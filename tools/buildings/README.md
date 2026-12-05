@@ -17,6 +17,8 @@ Nothing here is hand-modelled: change a script and run it again.
 | `export02.py`, `render02.py` | its game files (plus the generated stucco textures) and its preview renders |
 | `building04.py` | Building 04 "El Malecón": three weathered houses in one row (a cream house over a stone colonnade, a grey one with a boarded portal, a wide white one with a broken balustrade), brick showing through, weeds on the cornices, bunting and cables; its ends are flush so it can butt on to a row of La Fila |
 | `materials04.py`, `export04.py`, `render04.py` | its render materials (black run-off crust over the lime stucco), its game files (plus the generated `ruin` textures) and its preview renders |
+| `building05.py` | Building 05 "La Celeste": a 4½-storey Centro palace, 22 m wide, after the user's photo: cream walls, celeste trim and white carvings, a portal of five arches on ribbed pilasters and oxblood pedestals, three floors of louvred French doors under pointed shell pediments, segmental hoods and swag hoods, iron balconies, a modillion cornice, an attic half-storey and a balustrade with a crest, water tanks on the roof |
+| `materials05.py`, `export05.py`, `render05.py` | its render materials (cream / celeste / white / oxblood stucco), its game files (on La Fila's stucco textures) and its preview renders |
 
 ## Textures
 
@@ -46,6 +48,12 @@ On its stucco the vertex alpha is 1 for wall, 0 for trim and 0.5 for the banded 
 `export04.py` (about a minute) writes `building04.irb`, `_far`, `_box` and `ruin_diff.jpg` / `ruin_nor.jpg` (weathered render: black
 streaks, damp, peeled paint; `TEXONLY=1` writes just those). The id is `building04` because `building03` is El Balcón (`src/building03.js`).
 
+    blender -b --factory-startup --python-exit-code 1 --python export05.py               # -> ../../assets/buildings
+    blender -b --factory-startup --python-exit-code 1 --python render05.py               # preview shots -> renders/
+
+`export05.py` writes `building05.irb`, `_far`, `_box`; it uses La Fila's stucco textures. The vertex alpha is 1 for the cream wall,
+0 for the trim (celeste mouldings, white carvings, oxblood pedestals keep their colours).
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;
@@ -69,3 +77,6 @@ turning up to 14° at its corner where the street is not square to it), and more
 Building 04 (El Malecón) is butted on to the end of every row of La Fila where it fits (`INLINE`: same front line and heading, a 4 cm joint,
 its tall house against La Fila's tall end where it can be), and `EXTRA` adds more copies of all three at houses drawn at random (seeded)
 where the town is built up, after El Balcón, the villas and the Capitolio have their places.
+Building 05 (La Celeste) takes every third street front of a Building 01 in place of La Fila (`ATTACHED`), butts on to a free end of rows of
+La Fila and El Malecón (`INLINE2`, after `INLINE`), and `EXTRA` puts most of its own copies round the centre of the map (`within`:
+Plaza Central and the Capitolio) before the others are drawn, plus a few more anywhere in town.
