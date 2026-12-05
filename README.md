@@ -30,8 +30,8 @@ Hold the right mouse button with the sniper rifle for the scope; scroll to zoom.
 
 The game is played on **La Habana 1972** (`newmap/`): one island 3.6 km by 2 km with its own hills, bay and coast, traced from a drawing. Its ground, roads and houses are baked data (`newmap/data/`: `terrain.bin` heights, `roads.json` centre lines, `houses.json` footprints), dressed in the game's asphalt, sett pavements, street lamps, facades, lawn, trees and sea (`nmworld.js` and the `nm*.js` modules).
 
-- **Quarters:** Centro (the old town, three to six storeys with shops below), Vedado (deco and modern blocks, the odd tower), Miramar, Playa del Este, La Víbora, Cerro, El Morro, the Zona Industrial by the port, the airport and Monte Verde, the highest hill (196 m).
-- **Roads:** main roads 22 m wide with a double yellow line, side streets 15 m, all with kerbs and pavements. Traffic, police, the army and the GPS drive one street graph made from them. The **Puente de la Bahía** crosses the head of the bay on concrete piers.
+- **Quarters:** Centro (the old town, three to six storeys with shops below), Vedado (deco and modern blocks, the odd tower), Miramar, Playa del Este, La Víbora, Cerro, El Morro, the Zona Industrial by the port, the airport and Monte Verde, the highest hill (130 m).
+- **Roads:** main roads 19 m wide with a double yellow line, side streets 13 m, all with kerbs and pavements. Traffic, police, the army and the GPS drive one street graph made from them. The **Puente de la Bahía** crosses the head of the bay on concrete piers.
 - **Landmarks:** the airport (runway, taxiway, apron, terminal and tower, hangars, airliners) on its levelled field, the harbour's piers with cranes and freighters, the Castillo del Morro and its lighthouse, the radio mast on Monte Verde, the monument in the Plaza Central, the cathedral and the umbrellas on Playa del Este.
 - **Map:** **M** opens the map of the whole island; zoom in to the streets, click to mark places and get a route.
 
