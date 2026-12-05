@@ -1,6 +1,6 @@
 # Export Building 04 "El Malecon" for Isla Roja: three detail levels as 'IRB1' binaries (same format as Buildings 01/02,
-# see export_game.py) plus a weathered-stucco detail texture ('ruin': black run-off streaks, damp patches, peeled paint)
-# and its normal map.
+# see export_game.py); in game it uses La Fila's 'stucco' texture set. ruin_textures() made the old weathered 'ruin' set
+# (RUIN=1 to make it again): in game it read as burned, black-spotted walls.
 # usage: blender -b --factory-startup --python-exit-code 1 --python export04.py -- <out dir>
 #
 # Vertex alpha on the stucco (material 0): 1 = plain wall field (painted in the copy's wall colour), 0 = trim,
@@ -28,9 +28,18 @@ E2.SHARED.update({
 })
 
 
+# the game's paint: as fresh and light as La Fila's (materials02.HOUSES), not the ruined photo colours of materials04 (the Blender
+# renders keep those). A cream ochre, B pale grey, C warm off-white.
+GAME_HOUSES = {
+    'A': dict(wall=(0.8, 0.68, 0.48), trim=(0.88, 0.82, 0.7), base=(0.76, 0.67, 0.52)),
+    'B': dict(wall=(0.62, 0.64, 0.64), trim=(0.85, 0.85, 0.83), base=(0.64, 0.65, 0.66)),
+    'C': dict(wall=(0.8, 0.77, 0.7), trim=(0.7, 0.69, 0.66), base=(0.7, 0.69, 0.66)),
+}
+
+
 def house_table(h):
-    p = materials04.HOUSES[h]
-    return {'wall': (0, p['wall'], 1.0), 'reveal': (0, tuple(c * 0.85 for c in p['wall']), 1.0), 'side': (0, p['wall'], 1.0),
+    p = dict(materials04.HOUSES[h], **GAME_HOUSES[h])
+    return {'wall': (0, p['wall'], 1.0), 'reveal': (0, tuple(c * 0.9 for c in p['wall']), 1.0), 'side': (0, p['wall'], 1.0),
             'rust': (0, p['base'], 0.5), 'stone': (0, p['trim'], 0.0), 'orn': (0, p['trim'], 0.0),
             'wood': (1, p['wood'], 1.0), 'paint_g': (1, p['wood'], 1.0), 'door': (1, p['door'], 1.0)}
 
@@ -115,8 +124,8 @@ def ruin_textures(S=1024):
 if __name__ == '__main__':
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
-    mean = ruin_textures()
-    print('TEXMEAN', round(mean, 4))
+    if os.environ.get('RUIN'):
+        print('TEXMEAN', round(ruin_textures(), 4))
     for lvl in ((0, 1, 2) if not os.environ.get('TEXONLY') else ()):
         tag = ['near', 'far', 'box'][lvl]
         obs = E2.to_objects(make(lvl), tag)
