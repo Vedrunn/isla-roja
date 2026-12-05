@@ -19,6 +19,7 @@ import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, RE
 
 const V3 = THREE.Vector3;
 const BRIDGE = { A: PX(1085.0, 318.05), B: PX(1258.25, 330.52) };   // the bay bridge, over the head of the bay (pixels of the drawing: newmap/tools/bay.py BRIDGE)
+const VILLA_COUNT = 8, VILLA_APART = 260;            // how many villas (the Villa del Vedado and its copies), and how far apart (metres)
 const CHUNK = 64;                                     // ground samples per side of a ground mesh (about 139 m)
 
 /** Fetch the baked heights, the traced roads and the houses. */
@@ -183,7 +184,27 @@ export function buildWorld(scene, grid, data) {
     sites.push(best); heroes.push(best); return best;
   }
   const heroSites = data.heroes ? HERO_SPOTS.map((h) => findCorner(h)).filter(Boolean) : [];
-  const lot = villaLot(), villa = lot ? findSite('villa', SITES.villa, lot.hw, lot.hd, 1.2) : null; // the villa from the Blender generator (villa.js)
+  // ---- the villa from the Blender generator (villa.js): the Villa del Vedado at its spot, and copies of it about the residential
+  // quarters (not the old town or the port), at houses drawn at random (seeded: the same in every game), each beside a street on its own
+  // level lot and never close to another
+  const villas = [], lot = villaLot();
+  if (lot) {
+    const at = (px, py, reach) => {
+      const v = findSite('villa', [px, py], lot.hw, lot.hd, 1.2, reach); if (!v) return null;
+      if (villas.some((o) => Math.hypot(o.cx - v.cx, o.cz - v.cz) < VILLA_APART * 0.6)) { sites.splice(sites.indexOf(v), 1); return null; }
+      villas.push(v); return v;
+    };
+    at(...SITES.villa, 320);
+    const toPx = (x, z) => [(x - OX) / SCALE, (z - OZ) / SCALE];
+    const homes = data.houses.filter(([x, z]) => { const [px, py] = toPx(x, z); return !(px > 1330 && py > 200 && py < 480) && !(px > 640 && px < 930 && py > 260 && py < 560); });
+    let seed = 1924; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let tries = 0; homes.length && villas.length < VILLA_COUNT && tries < 400; tries++) {
+      const [x, z] = homes[Math.floor(R() * homes.length)];
+      if (villas.some((o) => Math.hypot(o.cx - x, o.cz - z) < VILLA_APART)) continue;
+      at(...toPx(x, z), 120);
+    }
+  }
+  const villa = villas[0] || null;
   console.info('nmworld: sites', sites.map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
   // ---- the houses (none where the game's places are), the roads and their lamps
@@ -256,7 +277,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
   if (safe) buildSafehouse(scene, grid, safe);
-  if (villa) { const v = buildVilla(scene, grid, villa); if (v) decks.push(...v.decks); } // on its terrace, which is ground to stand on
+  for (const s of villas) { const v = buildVilla(scene, grid, s); if (v) decks.push(...v.decks); } // each on its terrace, which is ground to stand on
 
   // ---- the street graph
   const graph = makeGraph(lines);
@@ -332,7 +353,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
-    pois: [], sites: { hospital, shop, safe, parks, plaza, villa },
+    pois: [], sites: { hospital, shop, safe, parks, plaza, villa, villas },
     update(dt, cam) {
       streetLamps.update(dt, cam);
       trees.update(dt, cam);
