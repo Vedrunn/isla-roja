@@ -21,11 +21,9 @@ from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 from land import land_mask
 from masks import road_masks
+from world import M_PER_PX, ROAD_HALF_M, SIDEWALK_M, ELEV
 
 W, H = 1672, 941
-M_PER_PX = 3550 / 1640                     # the island spans ~1640 px: 3.55 km
-ROAD_HALF_M = {'main': 11.0, 'side': 7.5}    # 22 m and 15 m: two wide lanes each
-SIDEWALK_M = 3.0                             # the pavement each side (kerb and setts), level with the road
 SEED = 1972
 
 # ---- mountain masses: (x, y, radius_x, radius_y, peak_m, reach_px, style) -------------------
@@ -65,9 +63,9 @@ DRIVABLE = lambda x, y: (y > 540 and 560 < x < 1300)   # La Vibora, the ridge, C
 FOOT = 0.3        # a road next to a mountain mass sits this far up its slope, not at its foot
 
 # steepest ground allowed (rise over run): nothing on the island is steeper than this
-MAX_GRADE = 0.25                                                   # towns, country, small hills
-MAX_GRADE_MOUNTAIN = 1.1                                           # the mountains: steep, rocky upper slopes
-MAX_GRADE_DRIVABLE = 0.16                                          # La Vibora, the ridge, Cerro
+MAX_GRADE = 0.21                                                   # towns, country, small hills
+MAX_GRADE_MOUNTAIN = 0.9                                           # the mountains: steep, rocky upper slopes
+MAX_GRADE_DRIVABLE = 0.13                                          # La Vibora, the ridge, Cerro
 
 BEACHES = [(330, 625, 240, 95), (95, 500, 80, 90)]     # Playa del Este, the west point
 
@@ -212,7 +210,7 @@ def bake():
     mountains = mountains * (1 - dv) + ndi.gaussian_filter(mountains, 7) * dv
     rolling = rolling * (1 - dv) + ndi.gaussian_filter(rolling, 10) * dv
 
-    height = coast + lift + rolling + mountains + knolls
+    height = coast * 0.8 + (lift + rolling + mountains + knolls) * ELEV   # (ELEV: the land stands lower than first drawn)
 
     # residential districts: smooth ground for the houses, long easy slopes, no lumps
     tw = ndi.gaussian_filter(town.astype(float), 10) * sstep(6, 30, d_in)

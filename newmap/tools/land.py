@@ -2,6 +2,7 @@
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
+from bay import apply_land
 
 # overlays painted on the reference picture: title, compass, legend, scale bar
 OVERLAYS = [(0, 0, 330, 150), (1590, 15, 1650, 110), (10, 725, 210, 925), (1330, 870, 1650, 925)]
@@ -19,7 +20,7 @@ def land_mask(path='source/reference.webp'):
     lab, n = ndi.label(land)
     sizes = ndi.sum(land, lab, range(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = sizes > 1500   # main island + islet, drop specks/boats
-    return keep[lab]
+    return apply_land(keep[lab])   # the water under the bay bridge (bay.py)
 
 if __name__ == '__main__':
     m = land_mask()

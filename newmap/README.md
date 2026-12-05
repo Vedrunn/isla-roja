@@ -4,7 +4,8 @@ A standalone 3D preview of the new island map, kept here as a reserve: it does n
 It reuses the game's own modules (`../src`, `../assets`, `../vendor`) for its sky, sea, grass, asphalt,
 sidewalks, street lamps, facades, trees and drivable cars. No traffic or people yet.
 
-- Island 3.55 km across; main roads 22 m and side roads 15 m wide, with 3 m sidewalks.
+- Island 3.55 km across; main roads 19 m and side roads 13 m wide, with 3 m sidewalks. These numbers and the hills' height
+  (`ELEV`) live in `tools/world.py`; `src/nmdata.js` SCALE and `src/nmroads.js` ROAD_WIDTH must match them.
 - Terrain, roads and houses are baked from `source/` by the Python tools in `tools/` into `data/`.
 
 ## Run it
@@ -17,6 +18,7 @@ Keys: 1 orbit, 2 float, 3 walk, 4 drive (WASD, Space handbrake, R reset), V next
 
 ## Rebake
 
-    python tools/roads.py
+    python tools/roads.py          # writes data/roads.traced.json
+    python tools/bay.py            # data/roads.json, without the traced road under the Puente de la Bahía
     python tools/bake_terrain.py
     python tools/houses.py

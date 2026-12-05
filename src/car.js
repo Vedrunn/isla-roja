@@ -350,20 +350,25 @@ export class Car {
       }
       vF += a * dt;
     }
-    if (brk > 0) vF = slow(vF, s.brake * brk * dt);
-    if (this.handbrake) vF = slow(vF, 4 * dt);
-    if (!this.driver) { vF = slow(vF, 8 * dt); this.steer = damp(this.steer, 0, 4, dt); } // nobody holds the wheel: it swings back to centre, so an empty car rolls straight
-    vF = slow(vF, (P.rolling + ((s.cda * 0.6) / s.mass) * vF * vF) * dt);
-    { // hills: uphill slows the car, downhill speeds it up, a side slope pulls it down the hill a little
+    { // hills: uphill slows the car, downhill speeds it up, a side slope pulls it down the hill a little. (Before the brakes, so a held
+      // brake can stop the car dead on a slope: after them, the pull would be added back every frame and a braked car would creep.)
       const sx = ground.gx(this.x, this.z), sz = ground.gz(this.x, this.z);
       if (sx || sz) { vF -= 9.81 * (sx * fx + sz * fz) * dt; vR -= 9.81 * 0.4 * (sx * rx + sz * rz) * dt; }
     }
+    if (brk > 0) vF = slow(vF, s.brake * brk * dt);
+    if (this.handbrake) {
+      vF = slow(vF, P.handbrakeDecel * dt);
+      // nearly stopped, the locked wheels hold the car where it is on any hill the road climbs (a hill start: hold Space, give it gas, let go)
+      if (Math.abs(vF) < P.handbrakeHold) { vF = slow(vF, 30 * dt); vR = slow(vR, 12 * dt); }
+    }
+    if (!this.driver) { vF = slow(vF, 8 * dt); this.steer = damp(this.steer, 0, 4, dt); } // nobody holds the wheel: it swings back to centre, so an empty car rolls straight
+    vF = slow(vF, (P.rolling + ((s.cda * 0.6) / s.mass) * vF * vF) * dt);
 
     // tyres
     const K = this.tyreK, flat = K.f + K.r; // 0..2: how flat the front and the rear pair are
     if (flat > 0) vF = slow(vF, flat * 1.7 * Math.min(1, Math.abs(vF) / 6) * dt); // the rim drags
     let grip = s.grip;
-    if (this.handbrake) grip *= P.handbrakeGrip;
+    if (this.handbrake) grip *= 1 - (1 - P.handbrakeGrip) * Math.min(1, Math.max(0, (Math.abs(vF) - 3) / 5)); // it slides only on the move: a parked car keeps its grip on a side slope
     if (flat > 0) {
       // a flat tyre will not hold the car: it sways on its rim, more at the back and the faster it goes, and it lets go of the road much sooner
       grip *= 1 - 0.46 * K.r - 0.28 * K.f;

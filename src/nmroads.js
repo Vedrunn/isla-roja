@@ -2,13 +2,13 @@
 // its paint (a double yellow line down the main roads, a dashed white one down the side roads, white edge lines on the main roads),
 // the granite kerbs and sett pavements either side, and cast-iron street lamps along the main roads. It also hands back what the rest
 // of the game needs from them: the stretches of pavement people walk along, and the pavements' outlines (city.sidewalks).
-// Main roads are 22 m wide and side roads 15 m, each with two lanes; the pavements are 3 m.
+// Main roads are 19 m wide and side roads 13 m, each with two lanes; the pavements are 3 m.
 import * as THREE from 'three';
 import { asphaltMaterial, buildPaintStrips } from './roads.js';
 import { buildLamps } from './lamps.js';
 import { sidewalkMaterial, kerbMaterial, paveLook, WALK_Y, KERB_Y, KERB_W } from './sidewalks.js';
 
-export const ROAD_WIDTH = { main: 22, side: 15 };
+export const ROAD_WIDTH = { main: 19, side: 13 };   // (newmap/tools/world.py ROAD_HALF_M: the bake levels the ground for these)
 export const SIDEWALK = 3.0;
 // the asphalt lies just over the ground (the terrain itself is drawn 10 cm lower, so it never shows through); where two roads overlap at a
 // junction the main road lies on top, and side roads differ by a hair so they never flicker
@@ -115,14 +115,15 @@ function buildSidewalks(hAt, lines, idx) {
     const B = [look.seed, look.stone, look.contrast, look.wear];
 
     for (const side of [-1, 1]) {
-      const at = (i, o) => { const x = pts[i][0] - tan[i][1] * o * side, z = pts[i][1] + tan[i][0] * o * side; return [x, z, hAt(x, z) + LIFT.main]; };
-      const ok = pts.map((_, i) => {
+      // is there room for pavement beside the point (x, z) of the line, running along (tx, tz)?
+      const okAt = (x, z, tx, tz) => {
         for (const o of [hw + 0.2, hw + KERB_W + 0.5, hw + SIDEWALK * 0.6, hw + SIDEWALK]) {
-          const [x, z, g] = at(i, o);
-          if (g < 0.9 || idx.onOther(li, x, z) < 0.3 || onHigher(li, x, z) < 0 || l.keepOff?.(x, z)) return false;
+          const px = x - tz * o * side, pz = z + tx * o * side;
+          if (hAt(px, pz) + LIFT.main < 0.9 || idx.onOther(li, px, pz) < 0.3 || onHigher(li, px, pz) < 0 || l.keepOff?.(px, pz)) return false;
         }
         return true;
-      });
+      };
+      const ok = pts.map((p, i) => okAt(p[0], p[1], tan[i][0], tan[i][1]));
       // the walking stretches: runs of good pavement, cut into pieces about WALK_PIECE long that stay close to straight
       for (let i = 0; i < n; ) {
         if (!ok[i]) { i++; continue; }
@@ -134,11 +135,27 @@ function buildSidewalks(hAt, lines, idx) {
         if (j > i) stretch(l, i, j, side);
         i = j > i ? j : i + 1;
       }
+      // The paving itself follows the line's points, plus, where it starts or stops between two of them, the exact point where it does:
+      // so it runs right up to the kerb (or the pavement) of the road it meets, with no strip of grass left at the corner.
+      const P = [], T = [], SS = [], OK = [];
+      const put = (x, z, tx, tz, sv, k) => { P.push([x, z]); T.push([tx, tz]); SS.push(sv); OK.push(k); };
+      for (let i = 0; i < n; i++) {
+        if (i > 0 && ok[i] !== ok[i - 1]) {
+          const [ax, az] = pts[i - 1], [bx, bz] = pts[i], [tax, taz] = tan[i - 1], [tbx, tbz] = tan[i];
+          const pt = (t) => { const tx = tax + (tbx - tax) * t, tz = taz + (tbz - taz) * t, L = Math.hypot(tx, tz) || 1; return [ax + (bx - ax) * t, az + (bz - az) * t, tx / L, tz / L]; };
+          let lo = 0, hi = 1; // lo keeps the state of point i - 1, hi that of point i
+          for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2, q = pt(m); if (okAt(q[0], q[1], q[2], q[3]) === ok[i - 1]) lo = m; else hi = m; }
+          const t = ok[i - 1] ? lo : hi, q = pt(t);
+          if (t > 0.02 && t < 0.98) put(q[0], q[1], q[2], q[3], s[i - 1] + (s[i] - s[i - 1]) * t, true);
+        }
+        put(pts[i][0], pts[i][1], tan[i][0], tan[i][1], s[i], ok[i]);
+      }
+      const at = (i, o) => { const x = P[i][0] - T[i][1] * o * side, z = P[i][1] + T[i][0] * o * side; return [x, z, hAt(x, z) + LIFT.main]; };
       const row = (i, c) => {
-        const no = [-tan[i][1] * side, tan[i][0] * side], A = attrA(c), r = {};
+        const no = [-T[i][1] * side, T[i][0] * side], A = attrA(c), r = {};
         const w = (o, dy) => { const [x, z, g] = at(i, o); W.P.push(x, g + dy, z); W.A.push(...A); W.B.push(...B); return W.P.length / 3 - 1; };
         r.walk = [w(hw + KERB_W - 0.02, WALK_Y), w(hw + (KERB_W + SIDEWALK) / 2, WALK_Y), w(hw + SIDEWALK, WALK_Y)];
-        const k = (o, dy, v) => { const [x, z, g] = at(i, o); K.P.push(x, g + dy, z); K.U.push(s[i] / KERB_STONE, v); K.C.push(col.r, col.g, col.b); return K.P.length / 3 - 1; };
+        const k = (o, dy, v) => { const [x, z, g] = at(i, o); K.P.push(x, g + dy, z); K.U.push(SS[i] / KERB_STONE, v); K.C.push(col.r, col.g, col.b); return K.P.length / 3 - 1; };
         r.face = [k(hw, -0.06, 0), k(hw, KERB_Y, 0.7)];
         r.top = [k(hw, KERB_Y, 0.7), k(hw + KERB_W, KERB_Y, 1)];
         r.back = [k(hw + KERB_W, KERB_Y, 1), k(hw + KERB_W, WALK_Y - 0.01, 0.95)];
@@ -150,13 +167,13 @@ function buildSidewalks(hAt, lines, idx) {
         const i = r.i, k = (o, dy) => { const [x, z, g] = at(i, o); K.P.push(x, g + dy, z); K.U.push(o / KERB_STONE, dy + SKIRT); K.C.push(col.r, col.g, col.b); return K.P.length / 3 - 1; };
         const t0 = k(hw, KERB_Y), t1 = k(hw + KERB_W, KERB_Y), t2 = k(hw + KERB_W, WALK_Y), t3 = k(hw + SIDEWALK, WALK_Y);
         const b0 = k(hw, -0.06), b1 = k(hw + KERB_W, -SKIRT), b3 = k(hw + SIDEWALK, -SKIRT);
-        const want = [tan[i][0] * dir, 0, tan[i][1] * dir];
+        const want = [T[i][0] * dir, 0, T[i][1] * dir];
         quad(K, b0, b1, t0, t1, want); quad(K, b1, b3, t2, t3, want);
       };
       let prev = null;
-      for (let i = 0; i < n; i++) {
-        if (!ok[i] || (i > 0 && !ok[i - 1])) { if (prev) cap(prev, 1); prev = null; if (!ok[i]) continue; }
-        const c = Math.floor(s[i] / CHUNK);
+      for (let i = 0; i < P.length; i++) {
+        if (!OK[i] || (i > 0 && !OK[i - 1])) { if (prev) cap(prev, 1); prev = null; if (!OK[i]) continue; }
+        const c = Math.floor(SS[i] / CHUNK);
         if (!prev) { prev = row(i, c); prev.c = c; cap(prev, -1); continue; }
         if (prev.c !== c) { prev = row(i - 1, c); prev.c = c; }
         const cur = row(i, c); cur.c = c;

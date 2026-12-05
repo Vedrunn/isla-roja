@@ -3,12 +3,12 @@
 // and the HUD read the same names islandData.js gave them for the old island, so they draw this one instead.
 // One pixel of the drawing is SCALE metres; its middle is the world's origin.
 
-export const SCALE = 2.1646341463414633;          // metres per pixel of the drawing (and per sample of the baked heights)
+export const SCALE = 3550 / 1640;                 // metres per pixel of the drawing (and per sample of the baked heights): newmap/tools/world.py M_PER_PX
 export const GW = 1672, GH = 941;                   // the drawing's size, and the height grid's
 export const OX = -(GW / 2) * SCALE;                // game metres of pixel (0, 0)
 export const OZ = -(GH / 2) * SCALE;
 export const SEA = 0;                               // sea level: the heights were baked against it
-export const HM = 140, EMAX = 1.4;                  // (the map's colour ramp: about 196 m at the top, the summit of Monte Verde)
+export const HM = 140, EMAX = 0.8;                  // (the map's colour ramp: about 110 m at the top, the summit of Monte Verde)
 export const DATA = 'newmap/data/';                 // where the baked terrain, roads and houses are
 
 /** A pixel of the drawing in game metres. */

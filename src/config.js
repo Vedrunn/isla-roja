@@ -4,6 +4,8 @@ export const DRIVE = {
   traction: 7.2,        // max drive accel before wheelspin (m/s²)
   engineBrake: 0.28,    // fraction of peak torque the engine drags with when off throttle
   handbrakeGrip: 0.18,  // lateral grip multiplier with the handbrake on
+  handbrakeDecel: 8,    // m/s² the locked rear wheels take off the speed (enough to hold the car on the steepest street)
+  handbrakeHold: 2.5,   // m/s: slower than this, the handbrake holds the car still, uphill or down
   handbrakeYaw: 1.6,
   slideGrip: 0.6,       // grip multiplier once sliding
   slideThreshold: 4,    // sideways m/s that counts as a slide

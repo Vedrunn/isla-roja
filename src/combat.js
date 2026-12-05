@@ -1,6 +1,7 @@
 // Weapons, the Tab weapon wheel, shooting (on foot and from cars), player health and the combat HUD.
 import * as THREE from 'three';
 import { raycast } from './world.js';
+import { ground } from './ground.js';
 import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
 import { trace, apply, hurtPed } from './ballistics.js';
@@ -286,7 +287,7 @@ export class Combat {
     const from = car || p;
     const origin = this.camera.position, aim = this.camera.getWorldDirection(new THREE.Vector3());
     // Start the ray level with the player so nothing behind them can be hit.
-    const skip = Math.max(0, (from.x - origin.x) * aim.x + (1.4 - origin.y) * aim.y + (from.z - origin.z) * aim.z);
+    const skip = Math.max(0, (from.x - origin.x) * aim.x + (ground.y(from.x, from.z) + 1.4 - origin.y) * aim.y + (from.z - origin.z) * aim.z);
     const muzzle = this.muzzle(aim), chestY = muzzle.y;
     let spread = w.spread * (this.zoom ? 0.55 : 1) * (car ? (car.speed > 3 ? 1.7 : 1.15) : (p.crouching ? 0.7 : 1) * (p.speed ? 1.4 : 1));
     if (this.scopeFov) spread = 0; // a scoped rifle goes exactly where the cross is
@@ -443,10 +444,10 @@ export class Combat {
     const p = this.g.player, car = p.inCar;
     if (car) { // out of the vehicle: from the gun in his hand (driveby.js), else from the roof line
       const db = this.g.driveby;
-      return db.on && db.k > 0.5 ? db.muzzle(aim) : new THREE.Vector3(car.x + aim.x * 1.3, 1.35, car.z + aim.z * 1.3);
+      return db.on && db.k > 0.5 ? db.muzzle(aim) : new THREE.Vector3(car.x + aim.x * 1.3, (car.group?.position.y || 0) + 1.35, car.z + aim.z * 1.3);
     }
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-    return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12);
+    return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, ground.y(p.x, p.z) + 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12); // (p.y is his height above the terrain)
   }
 
   tracer(from, to) {

@@ -15,7 +15,7 @@ import { buildLandmarks } from './nmlandmarks.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
-const BRIDGE = { A: [539, -330], B: [914, -303] };   // the bay bridge (game metres): the gap in the traced roads it spans
+const BRIDGE = { A: PX(1085.0, 318.05), B: PX(1258.25, 330.52) };   // the bay bridge, over the head of the bay (pixels of the drawing: newmap/tools/bay.py BRIDGE)
 const CHUNK = 64;                                     // ground samples per side of a ground mesh (about 139 m)
 
 /** Fetch the baked heights, the traced roads and the houses. */

@@ -5,6 +5,7 @@ import { clamp, dist, angleWrap } from './util.js';
 import { createHuman, LOOKS } from './humans.js';
 import { staticGun, closedHands, shoulderGun } from './weaponrig.js';
 import { popTyre } from './ballistics.js';
+import { ground } from './ground.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const CROWD = 6;       // most officers around at once
@@ -247,9 +248,9 @@ export class Officers {
     o.recoil = 1;
     const hit = Math.random() < chance;
     const miss = hit ? 0 : 1.2;
-    const aimY = car ? 1.1 : 1.25 + p.y - p.crouch * 0.4;
+    const aimY = ground.y(P.x, P.z) + (car ? 1.1 : 1.25 + p.y - p.crouch * 0.4); // (everybody stands on the terrain)
     const fx = Math.sin(o.heading), fz = Math.cos(o.heading);
-    const from = new THREE.Vector3(o.x + fx * 0.72 - fz * 0.1, 1.36, o.z + fz * 0.72 + fx * 0.1);
+    const from = new THREE.Vector3(o.x + fx * 0.72 - fz * 0.1, ground.y(o.x, o.z) + 1.36, o.z + fz * 0.72 + fx * 0.1);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * miss * 2, aimY + (Math.random() - 0.5) * miss, P.z + (Math.random() - 0.5) * miss * 2);
     this.combat.tracer(from, to);
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol', o.x, o.z);
@@ -261,7 +262,7 @@ export class Officers {
         if (car.puncture(i)) popTyre(this.g, car, i);
       }
     }
-    else { this.combat.hurt(o.soldier ? 6 : 7, o); this.g.fx?.hit(P.x, 1.3, P.z, { x: Math.sin(o.heading), y: 0.1, z: Math.cos(o.heading) }, 0.8, false); } // he is hit: blood
+    else { this.combat.hurt(o.soldier ? 6 : 7, o); this.g.fx?.hit(P.x, ground.y(P.x, P.z) + 1.3, P.z, { x: Math.sin(o.heading), y: 0.1, z: Math.cos(o.heading) }, 0.8, false); } // he is hit: blood
   }
 
   draw(o, speed) {

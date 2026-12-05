@@ -36,8 +36,10 @@ if __name__ == '__main__':
         dr.ellipse([x - 6, y - 6, x + 6, y + 6], outline=(255, 0, 255), width=3)
     img.save('tools/debug/dangling.png')
 
-def holes(roads, scale=4, m_per_px=3550 / 1640, max_hole_m2=150):
+def holes(roads, scale=4, m_per_px=None, max_hole_m2=150):
     """Little pockets of ground boxed in by road surface at a junction = visible gaps."""
+    if m_per_px is None:
+        from world import M_PER_PX as m_per_px
     from scipy import ndimage as ndi
     W, H = 1672 * scale, 941 * scale
     img = Image.new('L', (W, H), 0); dr = ImageDraw.Draw(img)

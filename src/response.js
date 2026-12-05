@@ -2,6 +2,7 @@
 // five bring tanks and a second gunship. Also: wrecks smoke, and explosions hurt whatever is near them.
 import * as THREE from 'three';
 import { raycast } from './world.js';
+import { ground } from './ground.js';
 import { hurtPed } from './ballistics.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { now } from './deaths.js';
@@ -174,7 +175,7 @@ export class Response {
 
       // the crew look for you, and fire when they have a clear shot
       const d = dist(h.x, h.z, P.x, P.z);
-      const clear = h.mode === 'hunt' && !g.hidden && d < 125 && raycast(g.grid, h.x, h.y - 1, h.z, P.x, 1.2, P.z) >= 0.97;
+      const clear = h.mode === 'hunt' && !g.hidden && d < 125 && raycast(g.grid, h.x, h.y - 1, h.z, P.x, ground.y(P.x, P.z) + 1.2, P.z) >= 0.97;
       if (clear) {
         this.seeing++; h.seesT = 0;
         h.fireT -= dt;
@@ -225,7 +226,7 @@ export class Response {
     if (turret) turret.rotation.y = t.aim - car.heading;
     t.reload -= dt;
     if (t.reload > 0 || car.health <= 0 || cop.state !== 'pursue' || d > 100 || d < 8 || g.hidden || g.combat.health <= 0) return;
-    if (raycast(g.grid, car.x, 2.2, car.z, P.x, 1.2, P.z) < 0.97) return;
+    if (raycast(g.grid, car.x, ground.y(car.x, car.z) + 2.2, car.z, P.x, ground.y(P.x, P.z) + 1.2, P.z) < 0.97) return;
     t.reload = g.wanted.level >= 5 ? 5 : 6;
     const from = new THREE.Vector3(car.x + Math.sin(t.aim) * 3.5, 2.1, car.z + Math.cos(t.aim) * 3.5), err = 2 + d * 0.05;
     const hx = P.x + P.vF * Math.sin(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2, hz = P.z + P.vF * Math.cos(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2;

@@ -1,8 +1,8 @@
 """Trace the road strokes of picture 1 into smooth centre lines.
 
 black strokes -> main roads, grey strokes -> side roads.
-Output: data/roads.json  {"roads": [{"kind": "main"|"side", "pts": [[px, py], ...]}, ...]}
-(pixel coordinates of the pictures; the viewer turns them into metres)
+Output: data/roads.traced.json  {"roads": [{"kind": "main"|"side", "pts": [[px, py], ...]}, ...]}
+(pixel coordinates of the pictures; the viewer turns them into metres). bay.py adds the bay's roads to it -> data/roads.json
 """
 import json
 import numpy as np
@@ -251,7 +251,7 @@ def build():
             if len(xy) >= 2: out.append({'kind': kind, 'pts': xy})
 
     out = connect_ends(out)
-    json.dump({'roads': out, 'imageSize': [W, H]}, open('data/roads.json', 'w'), separators=(',', ':'))
+    json.dump({'roads': out, 'imageSize': [W, H]}, open('data/roads.traced.json', 'w'), separators=(',', ':'))
     # debug picture
     img = Image.fromarray((a * 0.3).astype(np.uint8)); dr = ImageDraw.Draw(img)
     for r in out:

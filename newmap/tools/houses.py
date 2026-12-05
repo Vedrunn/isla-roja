@@ -18,11 +18,12 @@ from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 from masks import road_masks
 from land import land_mask
+from world import M_PER_PX, ROAD_HALF_M, SIDEWALK_M
 
 W, H = 1672, 941
-M = 3550 / 1640                                 # metres per pixel (island 3.55 km)
-HALF = {'main': 11.0, 'side': 7.5}
-SIDEWALK = 3.0                                  # the pavement each side of a road
+M = M_PER_PX                                    # metres per pixel (world.py)
+HALF = ROAD_HALF_M
+SIDEWALK = SIDEWALK_M                           # the pavement each side of a road
 SEED = 1970
 MAX_SLOPE = 0.32                                # rise over run under a house
 
