@@ -13,7 +13,7 @@ import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT } fro
 import { WALK_Y } from './sidewalks.js';
 import { buildHouses } from './nmhouses.js';
 import { buildLandmarks } from './nmlandmarks.js';
-import { HERO_SPOTS, loadHeroBuildings, placeHero } from './herobuildings.js';
+import { HERO_SPOTS, MIN_APART, loadHeroBuildings, placeHero } from './herobuildings.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
@@ -120,6 +120,8 @@ export function buildWorld(scene, grid, data) {
   sites.push(plaza);
 
   // ---- the hero buildings (herobuildings.js): each on a street corner near its spot, where two streets meet at about a right angle
+  // (where the second street turns left the copy is mirrored), and never close to another copy
+  const heroes = [];
   function findCorner(h, reach = 450) {
     const [sx, sz] = PX(...h.px), segs = [];
     lines.forEach((l, li) => {
@@ -149,8 +151,8 @@ export function buildWorld(scene, grid, data) {
       const jx = A[2] + rx * t, jz = A[3] + rz * t, la = lines[A[0]], lb = lines[B[0]];
       for (const [l1, d1s, l2, d2s] of [[la, away(la, A[1]), lb, away(lb, B[1])], [lb, away(lb, B[1]), la, away(la, A[1])]]) for (const u of d1s) for (const w of d2s) {
         const cross = u[0] * w[1] - u[1] * w[0];
-        if (cross > -0.96) continue;                              // the second street must turn off to the right of the first, square
-        const b = [u[1], -u[0]], g = SIDEWALK + 0.05;
+        if (Math.abs(cross) < 0.92) continue;                     // the second street must turn off about square, to the right (or left: mirrored)
+        const m = cross < 0 ? 1 : -1, b = [u[1] * m, -u[0] * m], g = SIDEWALK + 0.05;
         const cx = jx + u[0] * (l2.hw + g) + b[0] * (l1.hw + g), cz = jz + u[1] * (l2.hw + g) + b[1] * (l1.hw + g);
         const W = (x, y) => [cx + u[0] * x + b[0] * y, cz + u[1] * x + b[1] * y];
         let lo = Infinity, hi = -Infinity, ok = true;
@@ -162,18 +164,19 @@ export function buildWorld(scene, grid, data) {
           if (hi - lo > h.flat) ok = false;
         }
         if (!ok) continue;
-        const [mx, mz] = W(h.LA / 2, h.LB / 2), score = Math.hypot(mx - sx, mz - sz) + (hi - lo) * 30 + (1 + cross) * 800;
+        const [mx, mz] = W(h.LA / 2, h.LB / 2), score = Math.hypot(mx - sx, mz - sz) + (hi - lo) * 30 + (1 - Math.abs(cross)) * 800;
+        if (heroes.some((o) => Math.hypot(o.cx - mx, o.cz - mz) < MIN_APART)) continue;
         if (best && score >= best.score) continue;
         // stand it on the pavement's height along its fronts (the highest point of them)
         let y = -Infinity;
         for (const [x, yy] of [[0, h.C], [h.C, 0], [h.LA / 2, 0], [h.LA, 0], [0, h.LB / 2], [0, h.LB]]) y = Math.max(y, hAt(...W(x, yy) ) );
         const c = u[0], sn = -u[1];
-        best = { kind: 'hero', hero: h, corner: [cx, cz], u, cx: mx, cz: mz, hw: h.LA / 2 + 0.6, hd: h.LB / 2 + 0.6, a: Math.atan2(sn, c), c, s: sn,
+        best = { kind: 'hero', hero: h, corner: [cx, cz], u, m, cx: mx, cz: mz, hw: h.LA / 2 + 0.6, hd: h.LB / 2 + 0.6, a: Math.atan2(sn, c), c, s: sn,
           y: y + LIFT.main + WALK_Y, score };
       }
     }
-    if (!best) { console.warn('nmworld: no corner for', h.id); return null; }
-    sites.push(best); return best;
+    if (!best) { console.warn(`nmworld: no corner for ${h.id} #${h.n} near pixel ${h.px}`); return null; }
+    sites.push(best); heroes.push(best); return best;
   }
   const heroSites = data.heroes ? HERO_SPOTS.map((h) => findCorner(h)).filter(Boolean) : [];
   console.info('nmworld: sites', sites.map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));

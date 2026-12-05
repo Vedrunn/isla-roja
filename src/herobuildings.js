@@ -4,15 +4,37 @@
 //   far   — no carvings, flat shutters, solid balustrade panels, plain railings
 //   box   — the wall skin with its openings and the roof (beyond a few hundred metres)
 // Files: assets/buildings/<id>.irb, <id>_far.irb, <id>_box.irb ('IRB1', gzipped; written by the Blender exporter) and the stone textures
-// (the user's large_sandstone_blocks scan: a 1K detail map and its normal map). Vertex colours carry the tint and the baked ambient occlusion.
+// (the user's large_sandstone_blocks scan: a 1K detail map and its normal map). Vertex colours carry the tint and the baked ambient occlusion;
+// on the stone the vertex alpha tells the plain wall fields (1) from the trim (0), so every copy can be painted its own way.
 import * as THREE from 'three';
 import { NIGHT } from './city.js';
 
-/** The buildings and where they go: a corner near the given pixel of the drawing (nmdata.js PX), facades LA along one street and LB along
- *  the other (metres), the chamfered corner cut C, the height to the top of the crown. */
-export const HERO_SPOTS = [
-  { id: 'building01', name: 'La Esquina', px: [935, 470], LA: 17.0, LB: 13.4, C: 2.6, H: 24.5, flat: 1.6 },
+/** The models: facades LA along one street and LB along the other (metres), the chamfered corner cut C, the height to the top of the
+ *  crown, how much the ground may fall across the footprint. */
+const MODELS = {
+  building01: { name: 'La Esquina', LA: 17.0, LB: 13.4, C: 2.6, H: 24.5, flat: 4.0 },
+};
+
+/** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
+ *  and the shutters' paint. */
+export const LOOKS = {
+  cream:  { wall: [1.0, 1.0, 1.0],    trim: [1.0, 1.0, 1.0],    wood: [1.0, 1.0, 1.0] },
+  rosa:   { wall: [1.02, 0.8, 0.86],  trim: [1.04, 1.02, 1.04], wood: [0.35, 1.7, 2.1] },
+  ocre:   { wall: [1.06, 0.78, 0.48], trim: [1.02, 0.98, 0.94], wood: [0.3, 1.5, 1.3] },
+  celeste:{ wall: [0.6, 0.88, 1.4],   trim: [1.06, 1.06, 1.08], wood: [0.3, 1.6, 5.0] },
+  verde:  { wall: [0.7, 1.03, 0.8],    trim: [1.06, 1.04, 1.02], wood: [0.9, 1.0, 1.0] },
+  limon:  { wall: [1.1, 1.04, 0.52],  trim: [1.05, 1.04, 1.03], wood: [0.25, 1.8, 1.9] },
+  salmon: { wall: [1.08, 0.7, 0.56],  trim: [1.04, 1.0, 0.95],  wood: [0.35, 1.5, 1.6] },
+};
+
+/** Where copies go: near the given pixel of the drawing (nmdata.js PX), on the best square corner of two straight streets within reach,
+ *  never within MIN_APART of another copy. Spread over the city's densest quarters. */
+const SPOTS = [
+  [935, 470, 'cream'],  [804, 649, 'rosa'],   [599, 712, 'ocre'],   [456, 507, 'celeste'], [1008, 297, 'verde'], [941, 363, 'limon'],
+  [865, 229, 'salmon'], [386, 635, 'rosa'],  [253, 367, 'limon'],  [1288, 293, 'ocre'],   [800, 713, 'celeste'], [663, 644, 'verde'],
 ];
+export const MIN_APART = 220;
+export const HERO_SPOTS = SPOTS.map(([x, y, look], i) => ({ ...MODELS.building01, id: 'building01', n: i, px: [x, y], look }));
 
 const DIR = 'assets/buildings/';
 const TEXMEAN = 0.803;            // the stone detail map's mean (linear): the material's colour is its inverse, so map x vertex colour = tint
@@ -60,62 +82,81 @@ function parseIRB(buf, url) {
 }
 
 let assets = null;
-/** Loads every hero building's levels and the shared textures (once). */
+/** Loads every model's levels and the shared textures (once). */
 export function loadHeroBuildings() {
   if (loadHeroBuildings.p) return loadHeroBuildings.p;
   const L = new THREE.TextureLoader();
   const tex = (n, srgb) => L.loadAsync(DIR + n).then((t) => {
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
   });
-  const levels = HERO_SPOTS.map((h) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${h.id}${s}.irb`))));
+  const ids = [...new Set(HERO_SPOTS.map((h) => h.id))];
+  const levels = ids.map((id) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${id}${s}.irb`))));
   return (loadHeroBuildings.p = Promise.all([tex('stone_diff.jpg', true), tex('stone_nor.jpg', false), ...levels]).then(([diff, nor, ...lv]) => {
-    assets = { diff, nor, levels: Object.fromEntries(HERO_SPOTS.map((h, i) => [h.id, lv[i]])) };
+    assets = { diff, nor, levels: Object.fromEntries(ids.map((id, i) => [id, lv[i]])) };
     return assets;
   }));
 }
 
-let mats = null;
-function materials() {
-  if (mats) return mats;
-  const k = 1 / TEXMEAN;
+// after dark some rooms are lit (the exporter puts each room's brightness in the vertex alpha): a warm glow in the room and its
+// curtain, and the fanlight's coloured glass shining out
+function glow(m, expr) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = NIGHT;
+    sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>\n if ( uNight > 0.001 ) totalEmissiveRadiance += ${expr} * uNight * vColor.a;`);
+  };
+  m.customProgramCacheKey = () => `hero glow ${expr}`;
+}
+
+let shared = null;
+const looks = {};
+/** The materials for one paint scheme (the glass, iron and rooms are shared by all). */
+function materials(look) {
+  if (looks[look]) return looks[look];
+  if (!shared) {
+    shared = {
+      iron: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.55 }),
+      glass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.1, envMapIntensity: 1.4 }),
+      stained: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, envMapIntensity: 1.1 }),
+      interior: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }),
+    };
+    glow(shared.interior, 'vec3( 1.0, 0.64, 0.34 ) * 0.7');
+    glow(shared.stained, 'vColor.rgb * 3.5');
+  }
+  const L = LOOKS[look] || LOOKS.cream, k = 1 / TEXMEAN;
+  // the stone: wall fields in the wall colour, trim in the trim colour (by the vertex alpha)
   const stone = new THREE.MeshStandardMaterial({ map: assets.diff, normalMap: assets.nor, normalScale: new THREE.Vector2(0.9, 0.9), vertexColors: true,
     color: new THREE.Color(k, k, k), roughness: 0.86, metalness: 0 });
-  const wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 });
-  const iron = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.55 });
-  const glass = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.1, envMapIntensity: 1.4 });
-  const stained = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, envMapIntensity: 1.1 });
-  const interior = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  // after dark some rooms are lit (the exporter puts each room's brightness in the vertex alpha): a warm glow in the room and its
-  // curtain, and the fanlight's coloured glass shining out
-  const glow = (m, expr) => {
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uNight = NIGHT;
-      sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>\n if ( uNight > 0.001 ) totalEmissiveRadiance += ${expr} * uNight * vColor.a;`);
-    };
-    m.customProgramCacheKey = () => `hero glow ${expr}`;
+  const uWall = { value: new THREE.Vector3(...L.wall) }, uTrim = { value: new THREE.Vector3(...L.trim) };
+  stone.onBeforeCompile = (sh) => {
+    sh.uniforms.uWall = uWall; sh.uniforms.uTrim = uTrim;
+    sh.fragmentShader = 'uniform vec3 uWall;\nuniform vec3 uTrim;\n' + sh.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\n diffuseColor.rgb *= mix( uTrim, uWall, vColor.a ); diffuseColor.a = opacity;');
   };
-  glow(interior, 'vec3( 1.0, 0.64, 0.34 ) * 0.7');
-  glow(stained, 'vColor.rgb * 3.5');
+  stone.customProgramCacheKey = () => 'hero stone';
+  const wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, color: new THREE.Color(...L.wood) });
+  const M = [stone, wood, shared.iron, shared.glass, shared.stained, shared.interior];
   // double-sided: the generated wall sheets are not all wound the same way (Blender renders both sides, so it never showed)
-  for (const m of [stone, wood, iron, glass, stained, interior]) { m.name = 'hero building'; m.side = THREE.DoubleSide; }
-  return (mats = [stone, wood, iron, glass, stained, interior]);
+  for (const m of M) { m.name = 'hero building'; m.side = THREE.DoubleSide; }
+  return (looks[look] = M);
 }
 
 /**
  * Puts one up at the corner site `s` (nmworld.js findCorner: corner [x, z] where the two facades' lines meet, u = the direction of the
- * first facade, y = the pavement's height there). Adds its collision boxes and returns its outline for the maps.
+ * first facade, m = 1 when the second street turns off to the right of the first and -1 (a mirrored copy) when it turns left, y = the
+ * pavement's height there). Adds its collision boxes and returns its outline for the maps.
  */
 export function placeHero(scene, grid, s) {
-  const h = s.hero, lv = assets.levels[h.id], M = materials();
-  const lod = new THREE.LOD(); lod.name = `hero building ${h.id}`;
+  const h = s.hero, lv = assets.levels[h.id], M = materials(h.look), m = s.m || 1;
+  const lod = new THREE.LOD(); lod.name = `hero building ${h.id} ${h.n}`;
   lv.forEach((geo, i) => {
-    const m = new THREE.Mesh(geo, M); m.castShadow = true; m.receiveShadow = true; m.name = `${h.id} ${['near', 'far', 'box'][i]}`;
-    lod.addLevel(m, DIST[i]);
+    const mesh = new THREE.Mesh(geo, M); mesh.castShadow = true; mesh.receiveShadow = true; mesh.name = `${h.id} ${['near', 'far', 'box'][i]}`;
+    lod.addLevel(mesh, DIST[i]);
   });
-  const [ux, uz] = s.u, bx = uz, bz = -ux;     // b: the second facade's direction (the first turned a quarter right, seen from above)
+  const [ux, uz] = s.u, bx = uz * m, bz = -ux * m;   // b: the second facade's direction
   lod.position.set(s.corner[0], s.y, s.corner[1]);
   lod.rotation.y = Math.atan2(-uz, ux);
+  if (m < 0) lod.scale.z = -1;                         // mirrored: the building stands on the other side of the first facade
   scene.add(lod);
   // solid: the block behind the chamfer, and the strip beside it
   const W = (x, y) => [s.corner[0] + ux * x + bx * y, s.corner[1] + uz * x + bz * y];
@@ -125,6 +166,5 @@ export function placeHero(scene, grid, s) {
   box(0, h.C, h.C, h.LB);
   const poly = [W(h.LA, 0), W(h.C, 0), W(0, h.C), W(0, h.LB), W(h.LA, h.LB)];
   const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
-  console.info(`hero building ${h.id} at ${s.corner[0].toFixed(1)}, ${s.corner[1].toFixed(1)} (y ${s.y.toFixed(2)})`);
   return { poly, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), style: 'habana', h: top, hero: h.id, lod };
 }
