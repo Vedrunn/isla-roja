@@ -6,7 +6,7 @@
 //   far   — no carvings, flat shutters, solid balustrade panels, plain railings
 //   box   — the wall skin with its openings and the roof (beyond a few hundred metres)
 // Files: assets/buildings/<id>.irb, <id>_far.irb, <id>_box.irb ('IRB1', gzipped; written by the Blender exporter) and the stone textures
-// (the user's large_sandstone_blocks scan: a 1K detail map and its normal map; El Malecón's 'ruin' set: black run-off streaks, damp, peel). Vertex colours carry the tint and the baked ambient occlusion;
+// (the user's large_sandstone_blocks scan: a 1K detail map and its normal map). Vertex colours carry the tint and the baked ambient occlusion;
 // on the stone the vertex alpha tells the plain wall fields (1) from the trim (0), so every copy can be painted its own way.
 import * as THREE from 'three';
 import { NIGHT } from './city.js';
@@ -22,8 +22,9 @@ const MODELS = {
     boxes: [[0, 18.6, 0, 14], [18.6, 29.4, 4.0, 14], [18.6, 19.05, 0, 0.6], [21.75, 22.65, 0, 0.6], [25.35, 26.25, 0, 0.6], [28.95, 29.4, 0, 0.6]],
     tallEnd: 1 },   // the arcade house (the tallest) stands at the right end
   // El Malecón (the user's "Building 03" after their photo of three ruined sea-front houses; the id building03 is El Balcón):
-  // A cream, a portal on a column; B grey and half ruined, a portal of two arches; C wide, raised ground floor with steps
-  building04: { name: 'El Malecón', kind: 'row', LA: 32.4, LB: 14.0, H: 19.0, flat: 3.5, tex: 'ruin', apart: 150, near: 90,
+  // A cream ochre, a portal on a column; B pale grey, a portal of two arches; C warm white, wide, raised ground floor with steps;
+  // painted as light and clean as La Fila, on its stucco
+  building04: { name: 'El Malecón', kind: 'row', LA: 32.4, LB: 14.0, H: 19.0, flat: 3.5, tex: 'stucco', apart: 150, near: 90,
     // house A behind its portal (3.8 m deep) with its two end piers and the column, house B behind its portal (3.4 m) with its
     // three piers, house C whole
     boxes: [[0, 8.4, 3.8, 14], [0, 0.6, 0, 0.55], [7.8, 8.4, 0, 0.55], [4.0, 4.4, 0.08, 0.48],
@@ -34,7 +35,6 @@ const MODELS = {
 const TEXTURES = {
   stone: { diff: 'stone_diff.jpg', nor: 'stone_nor.jpg', mean: 0.803 },     // the user's large_sandstone_blocks scan
   stucco: { diff: 'stucco_diff.jpg', nor: 'stucco_nor.jpg', mean: 0.82 },  // painted lime render, mottled and peeling (generated)
-  ruin: { diff: 'ruin_diff.jpg', nor: 'ruin_nor.jpg', mean: 0.796 },       // the same, with black run-off streaks and damp patches
 };
 
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
