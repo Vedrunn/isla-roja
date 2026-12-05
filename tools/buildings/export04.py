@@ -74,13 +74,14 @@ def ruin_textures(S=1024):
     fine = _norm(_blur(N(), 1.2))
     speck = _norm(_blur(N(), 3.0))
     peeln = _norm(_blur(N(), 26)) + 0.35 * _norm(_blur(N(), 6))
-    peel = np.clip((peeln - 1.75) / 0.15, 0, 1)
-    deep = np.clip((peeln - 2.3) / 0.15, 0, 1)
-    # image row 0 is the bottom (Blender pixels): streaks stretched along v, gathered in a few broad bands
-    streak = np.clip(_norm(_blur(N(), 3.0, 120)) - 0.3, 0, None)
-    band = np.clip(_norm(_blur(N(), 90, 220)) + 0.2, 0, None)
-    crust = np.clip(streak * band * 0.55, 0, 0.75)
-    damp = np.clip((_norm(_blur(N(), 55)) + 0.3 * _norm(_blur(N(), 12)) - 1.0) / 0.9, 0, 1) * 0.45
+    peel = np.clip((peeln - 2.05) / 0.25, 0, 1)            # few, soft-edged patches: sharp ones read as dark squiggles in the game
+    deep = np.clip((peeln - 2.6) / 0.25, 0, 1)
+    # image row 0 is the bottom (Blender pixels): soft streaks stretched along v, gathered in a few broad bands; kept faint, since the
+    # map repeats every 6 m and bold streaks read as a pattern on the long plain walls
+    streak = np.clip(_norm(_blur(N(), 14.0, 160)) - 0.6, 0, None)
+    band = np.clip(_norm(_blur(N(), 140, 260)) + 0.1, 0, None)
+    crust = np.clip(streak * band * 0.14, 0, 0.18)
+    damp = np.clip((_norm(_blur(N(), 55)) + 0.3 * _norm(_blur(N(), 12)) - 1.0) / 0.9, 0, 1) * 0.3
     det = 1.0 + 0.1 * mott + 0.04 * fine + 0.035 * speck
     rgb = np.stack([det, det, det], -1)
     old = np.array([0.88, 0.84, 0.76])
@@ -88,7 +89,7 @@ def ruin_textures(S=1024):
     rgb = rgb * (1 - deep[..., None] * 0.15)
     rim = np.clip(peel * (1 - peel) * 4, 0, 1)
     rgb *= (1 - 0.09 * rim[..., None])
-    dark = np.clip(crust + damp, 0, 0.8)
+    dark = np.clip(crust + damp, 0, 0.5)
     rgb = rgb * (1 - dark[..., None]) + (rgb * np.array([0.17, 0.17, 0.15])) * dark[..., None]
     rgb = rgb * (1 - 0.25 * damp[..., None] * np.array([0.1, 0.0, 0.2]))      # a green cast in the damp
     rgb = np.clip(rgb / float(np.percentile(rgb, 99.8)), 0, 1)
@@ -98,7 +99,7 @@ def ruin_textures(S=1024):
     img.pixels.foreach_set(np.concatenate([rgb, np.ones((S, S, 1))], -1).astype(np.float32).ravel())
     img.file_format = 'JPEG'
     img.save(filepath=os.path.join(OUT, 'ruin_diff.jpg'), quality=86)
-    hgt = 0.35 * fine + 0.25 * speck - 1.5 * peel - 0.7 * deep + 0.3 * crust
+    hgt = 0.35 * fine + 0.25 * speck - 0.45 * peel - 0.2 * deep + 0.15 * crust
     gx = (np.roll(hgt, -1, 1) - np.roll(hgt, 1, 1)) * 0.5
     gy = (np.roll(hgt, -1, 0) - np.roll(hgt, 1, 0)) * 0.5
     nrm = np.stack([-gx * 0.6, -gy * 0.6, np.ones_like(hgt)], -1)
