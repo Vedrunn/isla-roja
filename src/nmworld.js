@@ -15,6 +15,7 @@ import { buildHouses } from './nmhouses.js';
 import { buildLandmarks } from './nmlandmarks.js';
 import { HERO_SPOTS, MIN_APART, loadHeroBuildings, placeHero } from './herobuildings.js';
 import { buildVilla, villaLot } from './villa.js';
+import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
@@ -46,9 +47,9 @@ export function buildWorld(scene, grid, data) {
   const Hs = (i, j) => H[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))];
 
   // ---- the road lines (game metres, resampled every 3 m), and the bridge across the gap at the head of the bay
-  const lines = data.roads.map((r) => {
+  const lines = capitolioRoads(data.roads, data.houses).map((r) => {   // (the streets round the Capitolio as in Havana: nmcapitolio.js)
     const rawPts = r.pts.map(([px, py]) => PX(px, py));
-    return { kind: r.kind, hw: ROAD_WIDTH[r.kind] / 2, raw: rawPts, pts: resample(rawPts, STEP) };
+    return { kind: r.kind, hw: (r.w || ROAD_WIDTH[r.kind]) / 2, raw: rawPts, pts: resample(rawPts, STEP), name: r.name };
   });
   const bridge = (() => {
     const { A, B } = BRIDGE, y0 = hAt(...A) + 0.03, y1 = hAt(...B) + 0.03, ex = B[0] - A[0], ez = B[1] - A[1], L2 = ex * ex + ez * ez;
@@ -57,6 +58,8 @@ export function buildWorld(scene, grid, data) {
     lines.push(l); return l;
   })();
   const idx = roadIndex(lines);
+  // El Capitolio's block brought to the Prado's pavement height, the new streets' beds levelled, before anything reads the heights
+  const capPod = levelGrounds(H, cols, rows, S, X0, Z0), cap = capitolioPlan(capPod);
 
   // ---- the ground hook: heights (or a bridge deck, or a pier), slopes, deep water
   const decks = [];
@@ -116,10 +119,12 @@ export function buildWorld(scene, grid, data) {
     if (!best) { console.warn('nmworld: no site for', kind); return null; }
     best.kind = kind; sites.push(best); return best;
   }
+  for (const r of cap.sites) sites.push(r);   // the Capitolio's block, the Gran Teatro, the Parque Central, the Fuente de la India: nothing else goes there
   const hospital = findSite('hospital', SITES.hospital, 25, 29, 5, 520);
   const shop = findSite('gunshop', SITES.gunshop, 9, 8, 1.6);
   const safe = findSite('safehouse', SITES.safe, 6, 5.5, 1.6);
   const parks = REFUGES.slice(1).map(([name, px, py]) => { const p = findSite('park', [px, py], 20, 16, 3.5); if (p) p.name = name; return p; }).filter(Boolean);
+  for (const p of cap.parks) parks.push({ ...p, y: hAt(p.cx, p.cz) });   // the Parque Central, across the Prado from the Capitolio
   const plazaAt = PX(REFUGES[0][1], REFUGES[0][2]);
   const plaza = { kind: 'plaza', name: REFUGES[0][0], cx: plazaAt[0], cz: plazaAt[1], hw: 24, hd: 24, a: 0, c: 1, s: 0, y: hAt(...plazaAt) };
   sites.push(plaza);
@@ -220,6 +225,9 @@ export function buildWorld(scene, grid, data) {
   spots.plaza = plazaAt;
   const lm = buildLandmarks(scene, grid, lines, spots);
   for (const d of lm.decks) { if (d.line) d.road = { cls: 'national', surface: 'paved' }; decks.push(d); }
+  const capitolio = buildCapitolio(scene, grid, hAt, cap, capPod);
+  for (const d of capitolio.decks) decks.push(d);
+  houses.buildings.push(...capitolio.buildings);   // the Capitolio and the Gran Teatro
 
   // ---- the ground itself, streamed round the camera; the sea
   const groundMat = groundMaterial();
@@ -272,7 +280,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- open ground (not a road or pavement, a house, a site, the airfield): for the trees and the grass
   const OPEN = openGround(roads, lines, houses.list, inSite, hAt, meta, X0, Z0, cols, rows, S, grid);
-  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza]);
+  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap);
   const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && OPEN(x, z) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
@@ -308,6 +316,7 @@ export function buildWorld(scene, grid, data) {
   for (const [k, text] of Object.entries(ANCHOR_NAMES)) { const a = ANCHORS[k]; if (a) labels.push({ text, x: a[0], z: a[1], kind: 'poi' }); }
   for (const p of [...parks, plaza]) labels.push({ text: p.name, x: p.cx, z: p.cz, kind: 'poi' });
   if (villa) labels.push({ text: 'VILLA DEL VEDADO', x: villa.cx, z: villa.cz, kind: 'poi' });
+  for (const b of capitolio.buildings) labels.push({ text: b.name, x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, kind: 'poi' });
 
   // ---- the sky dome and the sun's disc (the clock moves them; with the photographed sky they stay hidden)
   const skyGeo = new THREE.SphereGeometry(1000, 32, 16), sc = [], top = new THREE.Color('#5e93b8'), hor = new THREE.Color('#f2d1a0'), low = new THREE.Color('#e6c79a');
@@ -352,8 +361,8 @@ export function buildWorld(scene, grid, data) {
     blocks, buildings: houses.buildings, sidewalks, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
-    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
-    pois: [], sites: { hospital, shop, safe, parks, plaza, villa, villas },
+    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
+    pois: [], sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio },
     update(dt, cam) {
       streetLamps.update(dt, cam);
       trees.update(dt, cam);
@@ -363,7 +372,7 @@ export function buildWorld(scene, grid, data) {
   };
 
   const island = {
-    hAt, decks: decks.filter((d) => d.line), deckAt, roads: [], rails: [], lakes: [], inLake: () => null, colorImg: null, water,
+    hAt, decks: decks.filter((d) => d.line && d.road) /* the bridges (the Capitolio's stair is a ramp, not one) */, deckAt, roads: [], rails: [], lakes: [], inLake: () => null, colorImg: null, water,
     roadNear: () => null,
     biome: () => ({ forest: 0, farm: 0, swamp: 0, sand: 0, cattle: 0, scrub: 0 }),
     placeName: (x, z) => districtAt(x, z),
@@ -456,7 +465,7 @@ function openGround(roads, lines, houses, inSite, hAt, meta, X0, Z0, cols, rows,
 }
 
 /** Trees, palms and bushes: woods up the hills, palms along the shore and the main roads, a few in the gardens, palms round the parks. Each trunk is solid. */
-function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks) {
+function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null) {
   const TILE = 250;
   let s = 72; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const tiles = new Map();
@@ -469,7 +478,7 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks) {
   for (let i = 0; i < (W * D) / 80; i++) {
     const x = X0 + rnd() * W, z = Z0 + rnd() * D;
     const y = hAt(x, z), f = free(x, z);
-    if (y < 1.2 || !f) continue;
+    if (y < 1.2 || !f || formal?.lawn(x, z)) continue;   // (the Capitolio's lawns are kept: only their own palms)
     const r = rnd();
     if (f.shore && r < 0.16) add('palm', x, z, 0.85 + rnd() * 0.35);
     else if (f.roadside && r < 0.07) add('palm', x, z, 0.95 + rnd() * 0.3);
@@ -477,6 +486,8 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks) {
     else if (!f.garden && y > 30 && r < 0.25 + Math.min(y / 300, 0.45)) add(rnd() < 0.75 ? 'tree' : 'bush', x, z, 0.8 + rnd() * 0.8);
     else if (!f.garden && r < 0.035) add(rnd() < 0.6 ? 'tree' : 'bush', x, z, 0.7 + rnd() * 0.7);
   }
+  // the Capitolio's royal palms, in their rows
+  if (formal) for (const [x, z, sc] of formal.palms) add('palm', x, z, sc * (0.95 + rnd() * 0.12));
   // the parks and the plaza: royal palms round the edge
   for (const p of parks) {
     const n = p.kind === 'plaza' ? 12 : 16;
@@ -654,8 +665,11 @@ function makeGraph(lines) {
 /** Names for the longest roads: the main roads first, then the side streets. */
 function nameStreets(lines) {
   const len = (l) => { let s = 0; for (let i = 1; i < l.raw.length; i++) s += Math.hypot(l.raw[i][0] - l.raw[i - 1][0], l.raw[i][1] - l.raw[i - 1][1]); return s; };
-  for (const [kind, names, min] of [['main', MAIN_NAMES, 200], ['side', SIDE_NAMES, 140]]) {
-    const L = lines.filter((l) => l.kind === kind && !l.bridge).map((l) => [l, len(l)]).filter(([, n]) => n >= min).sort((p, q) => q[1] - p[1]);
+  const taken = new Set();   // the streets named already (the Capitolio's: nmcapitolio.js) keep their names, and nobody else gets them
+  for (const l of lines) if (l.name) { l.seg.name = l.name; taken.add(l.name); }
+  for (const [kind, all, min] of [['main', MAIN_NAMES, 200], ['side', SIDE_NAMES, 140]]) {
+    const names = all.filter((n) => !taken.has(n));
+    const L = lines.filter((l) => l.kind === kind && !l.bridge && !l.name).map((l) => [l, len(l)]).filter(([, n]) => n >= min).sort((p, q) => q[1] - p[1]);
     L.slice(0, names.length).forEach(([l], i) => { l.name = names[i]; l.seg.name = names[i]; });
   }
   const b = lines.find((l) => l.bridge); if (b) { b.name = 'PUENTE DE LA BAHÍA'; b.seg.name = b.name; }
