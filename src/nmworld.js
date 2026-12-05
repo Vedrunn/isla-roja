@@ -61,7 +61,10 @@ export function buildWorld(scene, grid, data) {
   const decks = [];
   const deckAt = (x, z) => {
     for (const d of decks) {
-      if (d.pad) { if (Math.abs(x - d.cx) <= d.hx && Math.abs(z - d.cz) <= d.hz) return d.y; continue; }
+      if (d.pad) { // (a turned pad: the villa's terrace)
+        const dx = x - d.cx, dz = z - d.cz, lx = d.a ? dx * d.c - dz * d.s : dx, lz = d.a ? dx * d.s + dz * d.c : dz;
+        if (Math.abs(lx) <= d.hx && Math.abs(lz) <= d.hz) return d.y; continue;
+      }
       if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) continue;
       for (let i = 0; i < d.pts.length - 1; i++) {
         const [ax, az] = d.pts[i], [bx, bz] = d.pts[i + 1], ex = bx - ax, ez = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
@@ -253,7 +256,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
   if (safe) buildSafehouse(scene, grid, safe);
-  if (villa) buildVilla(scene, grid, villa);
+  if (villa) { const v = buildVilla(scene, grid, villa); if (v) decks.push(v.deck); } // on its terrace, which is ground to stand on
 
   // ---- the street graph
   const graph = makeGraph(lines);

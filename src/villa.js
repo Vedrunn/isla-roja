@@ -7,7 +7,8 @@
 // Close to the camera the city's stone scans (stone.js) add their grain, relief and roughness under the baked colour.
 import * as THREE from 'three';
 import { loadMesh } from './meshbin.js';
-import { SU, STONE, STONE_FRAG, STONE_VERT_PARS, STONE_VERT } from './stone.js';
+import { SU, STONE, STONE_FRAG, STONE_VERT_PARS, STONE_VERT, dressedMaterial } from './stone.js';
+import { ground } from './ground.js';
 
 const BASE = 'assets/villa/';
 let A = null;
@@ -53,11 +54,33 @@ function materials() {
 
 /**
  * Builds the villa on the lot `s` (nmworld.js findSite: cx, cz, a, c, s, y; its local +z faces the street). The house's body, the two
- * stairs and the fence are solid; the footprint goes on the map. Returns the LOD object.
+ * stairs and the fence are solid; the footprint goes on the map. It stands on a stone terrace levelled just above the lot's highest
+ * ground. Returns { lod, deck }: the deck is the terrace's top, for the ground under feet and wheels (nmworld.js decks).
  */
 export function buildVilla(scene, grid, s) {
   if (!A) return null;
   const { walls, glass, plain } = materials();
+  const toW = (lx, lz) => [s.cx + lx * s.c + lz * s.s, s.cz - lx * s.s + lz * s.c];
+
+  // ---- the terrace: the lot is levelled a little above its highest ground and held by a dressed stone retaining wall down to the
+  // terrain all round, so the house never sinks into a slope; its top is paved and is ground to walk and drive on (the returned deck)
+  const hx = A.meta.hw + 0.3, hz = A.meta.hd + 0.3;
+  let lo = Infinity, hi = -Infinity;
+  for (let lx = -hx; lx <= hx + 0.01; lx += hx / 8) for (let lz = -hz; lz <= hz + 0.01; lz += hz / 10) {
+    const h = ground.y(...toW(lx, lz)); lo = Math.min(lo, h); hi = Math.max(hi, h);
+  }
+  const top = hi + 0.3, foot = lo - 0.8;   // a step up from the highest corner; the wall's foot well into the lowest
+  s.y = top;
+  {
+    const geo = new THREE.BoxGeometry(hx * 2, top - foot, hz * 2), n = geo.attributes.position.count;
+    const col = new Float32Array(n * 3), st = new Float32Array(n * 4), cream = new THREE.Color('#d6c9ab');
+    for (let i = 0; i < n; i++) { col.set([cream.r, cream.g, cream.b], i * 3); st.set([0, 0.61, 0, 0], i * 4); } // the sandstone courses
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aStone', new THREE.BufferAttribute(st, 4));
+    const terrace = new THREE.Mesh(geo, STONE.ready ? dressedMaterial() : new THREE.MeshStandardMaterial({ color: '#cdbf9f', roughness: 0.9 }));
+    terrace.position.set(s.cx, (top + foot) / 2 - 0.02, s.cz); terrace.rotation.y = s.a;
+    terrace.castShadow = terrace.receiveShadow = true; terrace.name = 'villa terrace'; scene.add(terrace);
+  }
+
   const lod = new THREE.LOD(); lod.name = 'villa';
   lod.position.set(s.cx, s.y, s.cz); lod.rotation.y = s.a;
   for (const [mesh, dist, near] of [[A.hi, 0, true], [A.mid, 55, true], [A.far, 160, false]]) {
@@ -72,11 +95,10 @@ export function buildVilla(scene, grid, s) {
   scene.add(lod);
 
   // solid: the house, the front stair, the side stair and the fence (with its two gateways open); [x0, z0, x1, z1, height] local boxes
-  const toW = (lx, lz) => [s.cx + lx * s.c + lz * s.s, s.cz - lx * s.s + lz * s.c];
   for (const [x0, z0, x1, z1, h, map] of A.meta.solids) {
     const [cx, cz] = toW((x0 + x1) / 2, (z0 + z1) / 2);
     const b = grid.add({ cx, cz, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, a: s.a, h: s.y + h });
     if (map) b.lm = 'villa';   // the house's footprint is drawn on the map (atlas.js draws the landmarks' boxes)
   }
-  return lod;
+  return { lod, deck: { pad: true, cx: s.cx, cz: s.cz, hx, hz, a: s.a, c: s.c, s: s.s, y: top } };
 }
