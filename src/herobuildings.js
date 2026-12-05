@@ -34,7 +34,7 @@ const MODELS = {
 const TEXTURES = {
   stone: { diff: 'stone_diff.jpg', nor: 'stone_nor.jpg', mean: 0.803 },     // the user's large_sandstone_blocks scan
   stucco: { diff: 'stucco_diff.jpg', nor: 'stucco_nor.jpg', mean: 0.82 },  // painted lime render, mottled and peeling (generated)
-  ruin: { diff: 'ruin_diff.jpg', nor: 'ruin_nor.jpg', mean: 0.735 },       // the same, with black run-off streaks and damp patches
+  ruin: { diff: 'ruin_diff.jpg', nor: 'ruin_nor.jpg', mean: 0.783 },       // the same, with black run-off streaks and damp patches
 };
 
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
