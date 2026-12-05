@@ -256,7 +256,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
   if (safe) buildSafehouse(scene, grid, safe);
-  if (villa) { const v = buildVilla(scene, grid, villa); if (v) decks.push(v.deck); } // on its terrace, which is ground to stand on
+  if (villa) { const v = buildVilla(scene, grid, villa); if (v) decks.push(...v.decks); } // on its terrace, which is ground to stand on
 
   // ---- the street graph
   const graph = makeGraph(lines);
