@@ -13,7 +13,7 @@ import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT } fro
 import { WALK_Y } from './sidewalks.js';
 import { buildHouses } from './nmhouses.js';
 import { buildLandmarks } from './nmlandmarks.js';
-import { HERO_SPOTS, ATTACHED, INLINE, EXTRA, loadHeroBuildings, placeHero } from './herobuildings.js';
+import { HERO_SPOTS, ATTACHED, INLINE, INLINE2, EXTRA, loadHeroBuildings, placeHero } from './herobuildings.js';
 import { buildVilla, villaLot } from './villa.js';
 import { building03Spec, placeBuilding03 } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
@@ -310,15 +310,15 @@ export function buildWorld(scene, grid, data) {
     }
     return hi - lo > h.flat + 1.5 ? `slope ${(hi - lo).toFixed(1)}` : '';
   }
-  function attachInline(s, k) {
-    const make = INLINE[s.hero.id]; if (!make) return null;
+  function attachInline(s, k, table = INLINE) {
+    const make = table[s.hero.id]; if (!make) return null;
     const R = s.hero, h = make(R.n, k), [ux, uz] = s.u, m = s.m, bx = uz * m, bz = -ux * m, G = 0.04, why = [];
     const tallRight = (R.tallEnd === 1) !== !!R.flip;          // which end of the row (in its own frame) holds its tall house
     for (const [right, tallNext] of [[tallRight, true], [!tallRight, false]]) {
       const x0 = right ? R.LA + G : -h.LA - G, o = [s.corner[0] + ux * x0, s.corner[1] + uz * x0];
       const W = (x, y) => [o[0] + ux * x + bx * y, o[1] + uz * x + bz * y];
       const [cx, cz] = W(h.LA / 2, h.LB / 2);
-      if (heroes.some((q) => q.hero.id === h.id && Math.hypot(q.cx - cx, q.cz - cz) < 70)) { why.push('another El Malecón close by'); continue; }
+      if (heroes.some((q) => q.hero.id === h.id && Math.hypot(q.cx - cx, q.cz - cz) < (h.inlineApart ?? 70))) { why.push(`another ${h.name} close by`); continue; }
       const bad = fits(h, W, s); if (bad) { why.push(bad); continue; }
       const nearEnd = right ? 0 : 1;                            // the end of the new row that meets the old one
       const flip = tallNext ? h.tallEnd !== nearEnd : h.tallEnd === nearEnd;
@@ -400,25 +400,28 @@ export function buildWorld(scene, grid, data) {
     const extra = [], counts = {};
     const draw = (spec) => {
       let got = 0, tries = 0;
-      for (; town.length && got < spec.count && tries < spec.count * 10; tries++) {
-        const [x, z] = town[Math.floor(R() * town.length)];
+      const pool = spec.within ? town.filter(([x, z]) => { const [px, py] = toPx(x, z); return Math.hypot(px - spec.within[0], py - spec.within[1]) < spec.within[2]; }) : town;
+      for (; pool.length && got < spec.count && tries < spec.count * 10; tries++) {
+        const [x, z] = pool[Math.floor(R() * pool.length)];
         if (heroes.some((o) => Math.hypot(o.cx - x, o.cz - z) < spec.near * 0.8)) continue;
-        const h = { ...spec, n: spec.kind === 'row' ? `x${got}` : 100 + got, px: toPx(x, z), look: spec.looks[got % spec.looks.length], flip: got % 2 === 1, ownNear: true };
+        const h = { ...spec, n: spec.kind === 'row' ? `${spec.tag || ''}x${got}` : 100 + got, px: toPx(x, z), look: spec.looks[got % spec.looks.length], flip: got % 2 === 1, ownNear: true };
         const s = spec.kind === 'row' ? findFrontage(h, 140) : findCorner(h, 200);
         if (!s) continue;
         got++; extra.push(s);
         if (spec.kind !== 'row') extra.push(...attachRows(s));
       }
-      counts[spec.id] = `${got}/${spec.count} in ${tries} draws`;
+      counts[spec.tag ? `${spec.id} ${spec.tag}` : spec.id] = `${got}/${spec.count} in ${tries} draws`;
     };
     const inlineIds = new Set(Object.values(INLINE).map((f) => f(0, 0).id));
     EXTRA.filter((e) => !inlineIds.has(e.id)).forEach(draw);
     const inline = [...heroSites, ...extra].filter((s) => INLINE[s.hero.id]).map((s, k) => attachInline(s, k)).filter(Boolean);
+    // La Celeste on a free end of the rows (INLINE2), El Malecón's new ones included
+    inline.push(...[...heroSites, ...extra, ...inline].filter((s) => INLINE2[s.hero.id]).map((s, k) => attachInline(s, k, INLINE2)).filter(Boolean));
     EXTRA.filter((e) => inlineIds.has(e.id)).forEach(draw);
     console.warn = warn;
     heroSites.push(...extra, ...inline);
     console.info(`nmworld: ${town.length} of ${data.houses.length} houses are built-up town (${cut}+ round them); more hero buildings in ${(performance.now() - t0).toFixed(0)} ms:`,
-      counts, `${inline.length} x El Malecón butted on to La Fila`, inlineWhy.length ? `(no room at ${inlineWhy.length}: ${inlineWhy.slice(0, 6).join(' | ')})` : '');
+      counts, `butted on to rows: ${inline.filter((s) => s.hero.id === 'building04').length} x El Malecón, ${inline.filter((s) => s.hero.id === 'building05').length} x La Celeste`, inlineWhy.length ? `(no room at ${inlineWhy.length}: ${inlineWhy.slice(0, 6).join(' | ')})` : '');
   }
   console.info('nmworld: hero buildings', HERO_SPOTS.map((h) => h.id).reduce((m, id) => ({ ...m, [id]: (m[id] || 0) + 1 }), {}),
     heroSites.reduce((m, s) => ({ ...m, [s.hero.id]: (m[s.hero.id] || 0) + 1 }), {}));
