@@ -15,6 +15,8 @@ Nothing here is hand-modelled: change a script and run it again.
 | `building02.py` | Building 02 "La Fila": three attached Centro Habana town houses (arched house, shop house, four floors over an arcade), crown and balustrade all round |
 | `materials02.py` | its render materials: procedural lime stucco (old paint, peeling, brick, dirt), per-house colours |
 | `export02.py`, `render02.py` | its game files (plus the generated stucco textures) and its preview renders |
+| `building04.py` | Building 04 "El Malecón": three weathered houses in one row (a cream house over a stone colonnade, a grey one with a boarded portal, a wide white one with a broken balustrade), brick showing through, weeds on the cornices, bunting and cables; its ends are flush so it can butt on to a row of La Fila |
+| `materials04.py`, `export04.py`, `render04.py` | its render materials (black run-off crust over the lime stucco), its game files (plus the generated `ruin` textures) and its preview renders |
 
 ## Textures
 
@@ -38,6 +40,12 @@ Blender 4.2 or later (tested with 5.x, EEVEE). Nothing outside Blender's own Pyt
 made by the script, no scan needed; `TEXONLY=1` writes just those). Building 02 is still white and grey: its own colours come later.
 On its stucco the vertex alpha is 1 for wall, 0 for trim and 0.5 for the banded rustication (the game cuts the grooves).
 
+    blender -b --factory-startup --python-exit-code 1 --python export04.py               # -> ../../assets/buildings
+    blender -b --factory-startup --python-exit-code 1 --python render04.py               # preview shots -> renders/
+
+`export04.py` (about a minute) writes `building04.irb`, `_far`, `_box` and `ruin_diff.jpg` / `ruin_nor.jpg` (weathered render: black
+streaks, damp, peeled paint; `TEXONLY=1` writes just those). The id is `building04` because `building03` is El Balcón (`src/building03.js`).
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;
@@ -58,3 +66,6 @@ baked from whichever side is open.
 square street corner near its spot, at least `apart` metres from the others; where the second street turns left the copy is mirrored.
 Building 02 is a row (`kind: 'row'`): a copy goes along both streets of every Building 01 (`ATTACHED`; each row runs on in line with the corner building's facade,
 turning up to 14° at its corner where the street is not square to it), and more stand on straight streets near `SPOTS02`.
+Building 04 (El Malecón) is butted on to the end of every row of La Fila where it fits (`INLINE`: same front line and heading, a 4 cm joint,
+its tall house against La Fila's tall end where it can be), and `EXTRA` adds more copies of all three at houses drawn at random (seeded)
+where the town is built up, after El Balcón, the villas and the Capitolio have their places.
