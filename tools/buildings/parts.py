@@ -6,6 +6,7 @@ from geo import (V, MB, Frame, box, prism, lathe, sweep, path_frames, resample, 
                  arch_outline, arch_top, offset_outline, ring, outline_profile_frame, offset_path)
 import ornament as orn
 
+ROOM_U = None   # (lo, hi): keep the rooms behind openings inside this range of u (set per house by building02)
 LOD = {'far': False, 'game': False}   # game: lighter balusters, brackets and ironwork   # far LOD: flat shutter leaves, solid balustrade panels, no ironwork scrolls
 
 
@@ -155,6 +156,8 @@ def wall_cell(mb, F, u0, u1, z0, z1, op, mat, rev_mat='reveal', depth=0.42, room
         top = arch_top(ou0, ou1, zs, kind, rise)
         rb = (ou0 - 0.8, ou1 + 0.8, oz0 - 0.02, max(top + 0.6, z1 - 0.05))
         u_a, u_b, z_a, z_b = rb
+        if ROOM_U:
+            u_a, u_b = max(u_a, ROOM_U[0]), min(u_b, ROOM_U[1])
         wa, wb = -depth - 0.001, -depth - 3.6
         P = [F(u, w, z) for z in (z_a, z_b) for w in (wa, wb) for u in (u_a, u_b)]
         faces = [(0, 1, 3, 2), (4, 6, 7, 5), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]

@@ -12,6 +12,9 @@ Nothing here is hand-modelled: change a script and run it again.
 | `building.py` | Building 01 "La Esquina": cream limestone corner building, chamfered corner, five floors and a crown |
 | `neighbours.py`, `render.py` | the preview renders (pastel neighbours, street, cameras) |
 | `export_game.py` | the game files: three detail levels with baked ambient occlusion, plus the stone textures |
+| `building02.py` | Building 02 "La Fila": three attached Centro Habana town houses (arched house, shop house, four floors over an arcade), crown and balustrade all round |
+| `materials02.py` | its render materials: procedural lime stucco (old paint, peeling, brick, dirt), per-house colours |
+| `export02.py`, `render02.py` | its game files (plus the generated stucco textures) and its preview renders |
 
 ## Textures
 
@@ -27,6 +30,13 @@ Blender 4.2 or later (tested with 5.x, EEVEE). Nothing outside Blender's own Pyt
 
 `export_game.py` takes about two minutes and writes `building01.irb` (near), `building01_far.irb` (no carvings, from 90 m),
 `building01_box.irb` (walls, glass and roof, from 300 m), `stone_diff.jpg` and `stone_nor.jpg`.
+
+    blender -b --factory-startup --python-exit-code 1 --python export02.py               # -> ../../assets/buildings
+    blender -b --factory-startup --python-exit-code 1 --python render02.py               # preview shots -> renders/
+
+`export02.py` (about two minutes) writes `building02.irb`, `_far`, `_box` and `stucco_diff.jpg` / `stucco_nor.jpg` (a tileable lime render
+made by the script, no scan needed; `TEXONLY=1` writes just those). Building 02 is still white and grey: its own colours come later.
+On its stucco the vertex alpha is 1 for wall, 0 for trim and 0.5 for the banded rustication (the game cuts the grooves).
 
 ## IRB1
 
@@ -45,4 +55,6 @@ baked from whichever side is open.
 ## Copies in the game
 
 `src/herobuildings.js` lists the spots (`SPOTS`: a pixel of the map drawing and a paint scheme from `LOOKS`). Each copy goes on the best
-square street corner near its spot, at least `MIN_APART` metres from the others; where the second street turns left the copy is mirrored.
+square street corner near its spot, at least `apart` metres from the others; where the second street turns left the copy is mirrored.
+Building 02 is a row (`kind: 'row'`): a copy goes along both streets of every Building 01 (`ATTACHED`; each row runs on in line with the corner building's facade,
+turning up to 14° at its corner where the street is not square to it), and more stand on straight streets near `SPOTS02`.
