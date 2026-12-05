@@ -9,6 +9,7 @@ import { loadRoadTextures } from './roads.js';
 import { loadSidewalkTextures } from './sidewalks.js';
 import { loadStoneTextures } from './stone.js';
 import { loadLampAssets } from './lamps.js';
+import { loadVillaAssets } from './villa.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
 import { loadGunAssets } from './gunmodels.js';
 import { ground } from './ground.js';
@@ -77,7 +78,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
+const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
 await progress(0.3, 'Drawing the streets of Havana');
 const havana = buildWorld(scene, grid, mapData); // ground, sea, roads, houses, landmarks, the street graph and the places the missions go (nmworld.js)
 const { city, island, graph } = havana;

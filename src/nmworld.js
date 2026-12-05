@@ -14,6 +14,7 @@ import { WALK_Y } from './sidewalks.js';
 import { buildHouses } from './nmhouses.js';
 import { buildLandmarks } from './nmlandmarks.js';
 import { HERO_SPOTS, MIN_APART, loadHeroBuildings, placeHero } from './herobuildings.js';
+import { buildVilla, villaLot } from './villa.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
@@ -179,6 +180,7 @@ export function buildWorld(scene, grid, data) {
     sites.push(best); heroes.push(best); return best;
   }
   const heroSites = data.heroes ? HERO_SPOTS.map((h) => findCorner(h)).filter(Boolean) : [];
+  const lot = villaLot(), villa = lot ? findSite('villa', SITES.villa, lot.hw, lot.hd, 1.2) : null; // the villa from the Blender generator (villa.js)
   console.info('nmworld: sites', sites.map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
   // ---- the houses (none where the game's places are), the roads and their lamps
@@ -251,6 +253,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
   if (safe) buildSafehouse(scene, grid, safe);
+  if (villa) buildVilla(scene, grid, villa);
 
   // ---- the street graph
   const graph = makeGraph(lines);
@@ -280,6 +283,7 @@ export function buildWorld(scene, grid, data) {
   for (const l of lines) if (l.name) { const m = l.pts[Math.floor(l.pts.length / 2)]; labels.push({ text: l.name, x: m[0], z: m[1], kind: 'street' }); }
   for (const [k, text] of Object.entries(ANCHOR_NAMES)) { const a = ANCHORS[k]; if (a) labels.push({ text, x: a[0], z: a[1], kind: 'poi' }); }
   for (const p of [...parks, plaza]) labels.push({ text: p.name, x: p.cx, z: p.cz, kind: 'poi' });
+  if (villa) labels.push({ text: 'VILLA DEL VEDADO', x: villa.cx, z: villa.cz, kind: 'poi' });
 
   // ---- the sky dome and the sun's disc (the clock moves them; with the photographed sky they stay hidden)
   const skyGeo = new THREE.SphereGeometry(1000, 32, 16), sc = [], top = new THREE.Color('#5e93b8'), hor = new THREE.Color('#f2d1a0'), low = new THREE.Color('#e6c79a');
@@ -325,7 +329,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
-    pois: [], sites: { hospital, shop, safe, parks, plaza },
+    pois: [], sites: { hospital, shop, safe, parks, plaza, villa },
     update(dt, cam) {
       streetLamps.update(dt, cam);
       trees.update(dt, cam);
