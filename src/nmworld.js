@@ -9,9 +9,11 @@ import { ground } from './ground.js';
 import { Sea } from './water.js';
 import { lawnMaterial, grassField } from './grass.js';
 import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
-import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP } from './nmroads.js';
+import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT } from './nmroads.js';
+import { WALK_Y } from './sidewalks.js';
 import { buildHouses } from './nmhouses.js';
 import { buildLandmarks } from './nmlandmarks.js';
+import { HERO_SPOTS, loadHeroBuildings, placeHero } from './herobuildings.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
@@ -21,10 +23,11 @@ const CHUNK = 64;                                     // ground samples per side
 /** Fetch the baked heights, the traced roads and the houses. */
 export async function loadWorld() {
   const get = (f, t) => fetch(DATA + f).then((r) => { if (!r.ok) throw new Error(`${DATA + f}: ${r.status}`); return r[t](); });
-  const [meta, bin, roads, houses] = await Promise.all([get('terrain.json', 'json'), get('terrain.bin', 'arrayBuffer'), get('roads.json', 'json'), get('houses.json', 'json')]);
+  const [meta, bin, roads, houses, heroes] = await Promise.all([get('terrain.json', 'json'), get('terrain.bin', 'arrayBuffer'), get('roads.json', 'json'), get('houses.json', 'json'),
+    loadHeroBuildings().catch((e) => { console.warn('nmworld: hero buildings not loaded,', e); return null; })]);
   const raw = new Uint16Array(bin), H = new Float32Array(raw.length);
   for (let i = 0; i < raw.length; i++) H[i] = raw[i] / 100 - 50;
-  return { meta, H, roads: roads.roads, houses: houses.houses };
+  return { meta, H, roads: roads.roads, houses: houses.houses, heroes };
 }
 
 /** Build the world into `scene` and `grid` (the collision grid). Returns { city, island, graph, districtAt }. */
@@ -115,11 +118,70 @@ export function buildWorld(scene, grid, data) {
   const plazaAt = PX(REFUGES[0][1], REFUGES[0][2]);
   const plaza = { kind: 'plaza', name: REFUGES[0][0], cx: plazaAt[0], cz: plazaAt[1], hw: 24, hd: 24, a: 0, c: 1, s: 0, y: hAt(...plazaAt) };
   sites.push(plaza);
+
+  // ---- the hero buildings (herobuildings.js): each on a street corner near its spot, where two streets meet at about a right angle
+  function findCorner(h, reach = 450) {
+    const [sx, sz] = PX(...h.px), segs = [];
+    lines.forEach((l, li) => {
+      if (l.bridge) return;
+      for (let i = 1; i < l.pts.length; i++) { const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i]; if (Math.hypot(ax - sx, az - sz) < reach) segs.push([li, i, ax, az, bx, bz]); }
+    });
+    // the direction of line l away from a crossing at point index i, both ways: measured 24 m out, and only where the line runs on that far fairly straight
+    const away = (l, i) => {
+      const P = l.pts, out = [];
+      for (const dir of [1, -1]) {
+        const i0 = dir > 0 ? i : i - 1, i1 = i0 + dir * 8, i2 = i0 + dir * 4;
+        if (i1 < 0 || i1 >= P.length) continue;
+        let dx = P[i1][0] - P[i0][0], dz = P[i1][1] - P[i0][1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        const ex = P[i2][0] - P[i0][0], ez = P[i2][1] - P[i0][1], E = Math.hypot(ex, ez) || 1;
+        if ((dx * ex + dz * ez) / E < 0.985) continue;
+        out.push([dx, dz]);
+      }
+      return out;
+    };
+    let best = null;
+    for (let p = 0; p < segs.length; p++) for (let q = p + 1; q < segs.length; q++) {
+      const A = segs[p], B = segs[q]; if (A[0] === B[0]) continue;
+      const rx = A[4] - A[2], rz = A[5] - A[3], qx = B[4] - B[2], qz = B[5] - B[3], den = rx * qz - rz * qx;
+      if (Math.abs(den) < 1e-6) continue;
+      const t = ((B[2] - A[2]) * qz - (B[3] - A[3]) * qx) / den, v = ((B[2] - A[2]) * rz - (B[3] - A[3]) * rx) / den;
+      if (t < 0 || t > 1 || v < 0 || v > 1) continue;
+      const jx = A[2] + rx * t, jz = A[3] + rz * t, la = lines[A[0]], lb = lines[B[0]];
+      for (const [l1, d1s, l2, d2s] of [[la, away(la, A[1]), lb, away(lb, B[1])], [lb, away(lb, B[1]), la, away(la, A[1])]]) for (const u of d1s) for (const w of d2s) {
+        const cross = u[0] * w[1] - u[1] * w[0];
+        if (cross > -0.96) continue;                              // the second street must turn off to the right of the first, square
+        const b = [u[1], -u[0]], g = SIDEWALK + 0.05;
+        const cx = jx + u[0] * (l2.hw + g) + b[0] * (l1.hw + g), cz = jz + u[1] * (l2.hw + g) + b[1] * (l1.hw + g);
+        const W = (x, y) => [cx + u[0] * x + b[0] * y, cz + u[1] * x + b[1] * y];
+        let lo = Infinity, hi = -Infinity, ok = true;
+        for (let x = 0; ok && x <= h.LA + 0.01; x += h.LA / 8) for (let y = 0; ok && y <= h.LB + 0.01; y += h.LB / 6) {
+          if (x + y < h.C) continue;
+          const [wx, wz] = W(x, y), hh = hAt(wx, wz);
+          if (hh < 1.2 || inSite(wx, wz, 2) || idx.onAny(wx, wz) < SIDEWALK - 0.05) { ok = false; break; }
+          lo = Math.min(lo, hh); hi = Math.max(hi, hh);
+          if (hi - lo > h.flat) ok = false;
+        }
+        if (!ok) continue;
+        const [mx, mz] = W(h.LA / 2, h.LB / 2), score = Math.hypot(mx - sx, mz - sz) + (hi - lo) * 30 + (1 + cross) * 800;
+        if (best && score >= best.score) continue;
+        // stand it on the pavement's height along its fronts (the highest point of them)
+        let y = -Infinity;
+        for (const [x, yy] of [[0, h.C], [h.C, 0], [h.LA / 2, 0], [h.LA, 0], [0, h.LB / 2], [0, h.LB]]) y = Math.max(y, hAt(...W(x, yy) ) );
+        const c = u[0], sn = -u[1];
+        best = { kind: 'hero', hero: h, corner: [cx, cz], u, cx: mx, cz: mz, hw: h.LA / 2 + 0.6, hd: h.LB / 2 + 0.6, a: Math.atan2(sn, c), c, s: sn,
+          y: y + LIFT.main + WALK_Y, score };
+      }
+    }
+    if (!best) { console.warn('nmworld: no corner for', h.id); return null; }
+    sites.push(best); return best;
+  }
+  const heroSites = data.heroes ? HERO_SPOTS.map((h) => findCorner(h)).filter(Boolean) : [];
   console.info('nmworld: sites', sites.map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
   // ---- the houses (none where the game's places are), the roads and their lamps
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
   const houses = buildHouses(scene, grid, data.houses, (x, z, r) => inSite(x, z, r + 1.5));
+  for (const s of heroSites) houses.buildings.push(placeHero(scene, grid, s));
   for (const l of lines) l.keepOff = (x, z) => inSite(x, z, 1);
   const roads = buildRoads(scene, hAt, lines, collide);
 
