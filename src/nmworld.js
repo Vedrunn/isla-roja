@@ -15,12 +15,14 @@ import { buildHouses } from './nmhouses.js';
 import { buildLandmarks } from './nmlandmarks.js';
 import { HERO_SPOTS, ATTACHED, loadHeroBuildings, placeHero } from './herobuildings.js';
 import { buildVilla, villaLot } from './villa.js';
+import { building03Spec, placeBuilding03 } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
 const BRIDGE = { A: PX(1085.0, 318.05), B: PX(1258.25, 330.52) };   // the bay bridge, over the head of the bay (pixels of the drawing: newmap/tools/bay.py BRIDGE)
 const VILLA_COUNT = 8, VILLA_APART = 260;            // how many villas (the Villa del Vedado and its copies), and how far apart (metres)
+const B03_COUNT = 4, B03_SEED = 1955;                 // Building 03 "El Balcón": how many copies, and the seed that draws their corners
 const CHUNK = 64;                                     // ground samples per side of a ground mesh (about 139 m)
 
 /** Fetch the baked heights, the traced roads and the houses. */
@@ -175,7 +177,7 @@ export function buildWorld(scene, grid, data) {
         }
         if (!ok) continue;
         const [mx, mz] = W(h.LA / 2, h.LB / 2), score = Math.hypot(mx - sx, mz - sz) + (hi - lo) * 30 + (1 - Math.abs(cross)) * 800;
-        if (heroes.some((o) => Math.hypot(o.cx - mx, o.cz - mz) < (o.hero.id === h.id ? h.apart : Math.max(h.near, o.hero.near)))) continue;
+        if (heroes.some((o) => Math.hypot(o.cx - mx, o.cz - mz) < (o.hero.id === h.id ? h.apart : h.ownNear ? h.near : Math.max(h.near, o.hero.near)))) continue;
         if (best && score >= best.score) continue;
         // stand it on the pavement's height along its fronts (the highest point of them)
         let y = -Infinity;
@@ -296,6 +298,27 @@ export function buildWorld(scene, grid, data) {
     heroSites = [...corners, ...attached, ...HERO_SPOTS.filter((h) => h.kind === 'row').map((h) => findFrontage(h)).filter(Boolean)];
     console.info(`nmworld: ${attached.length} rows built on beside ${corners.length} corner buildings (${attached.filter((r) => r.turned).length} turned to follow the street)`);
   }
+  // ---- Building 03 "El Balcón" (building03.js, the Blender corner generator in tools/building03): B03_COUNT copies, each on a square street
+  // corner near a house drawn at random from the whole city (seeded: the same in every game), placed like a corner hero building
+  // (findCorner: level ground, both fronts on the pavement, mirrored where the second street turns left), 90 m or more from any
+  // other hero building (its own spacing, not La Esquina's wider one: few free square corners are left after those) and 250 m from each other
+  const balcones = [], spec03 = building03Spec();
+  if (spec03 && data.houses.length) {
+    const toPx = (x, z) => [(x - OX) / SCALE, (z - OZ) / SCALE];
+    let seed = B03_SEED; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const t0 = performance.now(), warn = console.warn;
+    console.warn = (...m) => { if (!String(m[0]).startsWith('nmworld: no corner for building03')) warn(...m); };   // most draws find no free corner
+    let tries = 0;
+    for (; balcones.length < B03_COUNT && tries < 160; tries++) {
+      const [x, z] = data.houses[Math.floor(R() * data.houses.length)];
+      if (heroes.some((o) => Math.hypot(o.cx - x, o.cz - z) < spec03.near) || balcones.some((o) => Math.hypot(o.cx - x, o.cz - z) < spec03.apart)) continue;
+      const s = findCorner({ ...spec03, n: balcones.length, px: toPx(x, z) });
+      if (s) balcones.push(s);
+    }
+    console.warn = warn;
+    console.info(`nmworld: ${balcones.length} x building03 (El Balcón) after ${tries} draws, ${(performance.now() - t0).toFixed(0)} ms:`,
+      balcones.map((b) => `${b.cx.toFixed(0)},${b.cz.toFixed(0)}`).join(' · '));
+  }
   // ---- the villa from the Blender generator (villa.js): the Villa del Vedado at its spot, and copies of it about the residential
   // quarters (not the old town or the port), at houses drawn at random (seeded: the same in every game), each beside a street on its own
   // level lot and never close to another
@@ -325,6 +348,7 @@ export function buildWorld(scene, grid, data) {
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
   const houses = buildHouses(scene, grid, data.houses, (x, z, r) => inSite(x, z, r + 1.5));
   for (const s of heroSites) houses.buildings.push(placeHero(scene, grid, s));
+  for (const s of balcones) { const b = placeBuilding03(scene, grid, s); if (b) houses.buildings.push(b); }
   for (const l of lines) l.keepOff = (x, z) => inSite(x, z, 1);
   const roads = buildRoads(scene, hAt, lines, collide);
 
@@ -471,7 +495,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
-    pois: [], sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio },
+    pois: [], sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
     update(dt, cam) {
       streetLamps.update(dt, cam);
       trees.update(dt, cam);
