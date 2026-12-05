@@ -32,7 +32,8 @@ Blender 4.2 or later (tested with 5.x, EEVEE). Nothing outside Blender's own Pyt
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;
 groups (u32 first index, u32 index count, u32 material); u16 positions quantised to the bbox (metres, y up; padded to 4 bytes);
-i8 normals (xyz, pad); i16 uvs (/1024); u8 colours (rgb: linear tint x baked ambient occlusion; a: how brightly the room is lit at night,
+i8 normals (xyz, pad); i16 uvs (/1024); u8 colours (rgb: linear tint x baked ambient occlusion; a: on the stone 1 for the plain wall
+fields and 0 for the trim, so each copy can be painted its own colours; how brightly the room is lit at night,
 for the interior and the stained glass, else 1); u32 indices.
 
 Materials: 0 stone (textured), 1 wood, 2 iron, 3 glass, 4 stained glass, 5 interior.
@@ -40,3 +41,8 @@ The building's frame: facade A runs along +x from the corner, facade B along -z,
 
 The generated wall sheets are not all wound the same way, so the game draws these materials double-sided and the ambient occlusion is
 baked from whichever side is open.
+
+## Copies in the game
+
+`src/herobuildings.js` lists the spots (`SPOTS`: a pixel of the map drawing and a paint scheme from `LOOKS`). Each copy goes on the best
+square street corner near its spot, at least `MIN_APART` metres from the others; where the second street turns left the copy is mirrored.

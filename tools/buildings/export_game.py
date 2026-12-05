@@ -3,7 +3,7 @@
 #
 # IRB1 (little endian, the whole file gzipped): 'IRB1', u32 nv, u32 ni, u32 ng, f32 bbox min xyz, f32 bbox max xyz,
 #   groups (u32 first index, u32 index count, u32 material), u16 pos[nv*3] (bbox-quantised, metres, y up; padded to 4 bytes),
-#   i8 nor[nv*4], i16 uv[nv*2] (/1024), u8 col[nv*4] (rgb: linear tint * baked AO; a: how bright the room is lit at night, for the
+#   i8 nor[nv*4], i16 uv[nv*2] (/1024), u8 col[nv*4] (rgb: linear tint * baked AO; a: on stone 1 = plain wall, 0 = trim; how bright the room is lit at night, for the
 #   interior and stained glass, else 1), u32 idx[ni].
 # materials: 0 stone (textured), 1 wood, 2 iron, 3 glass, 4 stained glass, 5 interior
 import bpy, bmesh, sys, os, math, struct, random, time, gzip, io, zlib
@@ -44,12 +44,13 @@ def make(far, box=False):
     ornament.Q['skip'] = far
     parts.LOD['far'] = far
     mbs, info = building.build(PALETTE, seed=7)
-    # foundation skirt so the building can stand on sloping ground
+    # foundation skirt all round (fronts in rusticated stone, the back walls plain) so the building can stand on sloping ground
     W = mbs['walls']
     path = info['path']
-    for i in range(len(path) - 1):
-        (ax, ay), (bx, by) = path[i], path[i + 1]
-        W.add([(ax, ay, -4.0), (bx, by, -4.0), (bx, by, 0.0), (ax, ay, 0.0)], [(0, 1, 2, 3)], 'rust')
+    ring = list(path) + [(building.LX, building.LY), path[0]]
+    for i in range(len(ring) - 1):
+        (ax, ay), (bx, by) = ring[i], ring[i + 1]
+        W.add([(ax, ay, -6.0), (bx, by, -6.0), (bx, by, 0.0), (ax, ay, 0.0)], [(0, 1, 2, 3)], 'rust' if i < len(path) - 1 else 'wall')
     if box:   # very far: the wall skin, glass and the roof only
         W.add([(x, y, building.CROWN_TOP - 0.02) for x, y in [path[0], path[1], path[2], path[3], (building.LX, building.LY)]], [(0, 1, 2, 3, 4)], 'roof')
         mbs = {'walls': W, 'glass': mbs['glass']}
@@ -157,7 +158,9 @@ def bake(obs, rays=14, dist=1.4):
             gm, col = MAT[mname]
             fn = tri.normal
             ax = max(range(3), key=lambda i: abs(fn[i]))
-            al = room_lit(Vector(tri.center)) if gm in (4, 5) else 1.0
+            # alpha: the room's night light (interior, stained glass); on the stone, 1 marks the plain wall fields (the game paints
+            # them in each copy's wall colour) and 0 the trim (pilasters, carvings, cornices, rustication: the trim colour)
+            al = room_lit(Vector(tri.center)) if gm in (4, 5) else (1.0 if mname == 'wall' else 0.0) if gm == 0 else 1.0
             for li, vi in zip(tri.loops, tri.vertices):
                 p = me.vertices[vi].co
                 n = Vector(cn[li].vector)
