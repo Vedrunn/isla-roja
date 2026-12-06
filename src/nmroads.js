@@ -55,13 +55,11 @@ export function roadIndex(lines) {
 }
 
 /**
- * The pavements: Isla Roja's granite kerb at the asphalt's edge, sett paving out to SIDEWALK, an edging stone where it meets the grass.
- * Where another road crosses, the pavement stops at its kerb; where two would overlap, the main road's (or the earlier road's) runs through.
- * Returns the meshes, the walking stretches ({cx, cz, a, len}: down the middle of the paving) and the paving's outline boxes.
+ * The pavements (pavingMeshes, below, builds the paving and the kerbs) and where people walk on them: the walking stretches ({cx, cz, a,
+ * len}: down the middle of the paving, beside each road where there is room for it) and the paving's outline boxes.
  */
 function buildSidewalks(hAt, lines, idx) {
-  const STYLES = ['habana', 'centro', 'vedado', 'vieja'], CHUNK = 24, KERB_STONE = 0.9, SKIRT = 0.3;
-  const W = { P: [], A: [], B: [], I: [] }, K = { P: [], U: [], C: [], I: [] }, walks = [], boxes = [];
+  const walks = [], boxes = [];
   const rank = (l, li) => (l.kind === 'main' ? 0 : 1e6) + li;
   const onHigher = (li, x, z) => {
     let best = Infinity; const me = rank(lines[li], li);
@@ -71,13 +69,6 @@ function buildSidewalks(hAt, lines, idx) {
     });
     return best;
   };
-  function quad(buf, a0, a1, b0, b1, want) {
-    const P = buf.P, v = (i, k) => P[i * 3 + k];
-    const e1 = [v(b0, 0) - v(a0, 0), v(b0, 1) - v(a0, 1), v(b0, 2) - v(a0, 2)], e2 = [v(a1, 0) - v(a0, 0), v(a1, 1) - v(a0, 1), v(a1, 2) - v(a0, 2)];
-    const c = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    if (c[0] * want[0] + c[1] * want[1] + c[2] * want[2] >= 0) buf.I.push(a0, b0, a1, a1, b0, b1); else buf.I.push(a0, a1, b0, a1, b1, b0);
-  }
-  const col = new THREE.Color();
   // a walking stretch and its paving box, from point i0 to i1 of a line on one side
   const stretch = (l, i0, i1, side) => {
     const { pts, hw } = l, mid = hw + (KERB_W + SIDEWALK) / 2;
@@ -100,19 +91,6 @@ function buildSidewalks(hAt, lines, idx) {
       const [x0, z0] = pts[Math.max(i - 1, 0)], [x1, z1] = pts[Math.min(i + 1, n - 1)];
       const L = Math.hypot(x1 - x0, z1 - z0) || 1; return [(x1 - x0) / L, (z1 - z0) / L];
     });
-    const look = paveLook(pts[0][0], pts[0][1], 0, STYLES[li % 4]);
-    col.set(look.kerb);
-    const chunkA = new Map();
-    const attrA = (c) => {
-      if (!chunkA.has(c)) {
-        const i0 = s.findIndex((v) => v >= c * CHUNK), i1 = Math.max(i0, s.findLastIndex((v) => v < (c + 1) * CHUNK));
-        const tx = pts[i1][0] - pts[i0][0], tz = pts[i1][1] - pts[i0][1], L = Math.hypot(tx, tz);
-        const [ux, uz] = L > 0.5 ? [tx / L, tz / L] : tan[i0];
-        chunkA.set(c, [(pts[i0][0] + pts[i1][0]) / 2, (pts[i0][1] + pts[i1][1]) / 2, Math.atan2(-uz, ux) + look.a, look.tile]);
-      }
-      return chunkA.get(c);
-    };
-    const B = [look.seed, look.stone, look.contrast, look.wear];
 
     for (const side of [-1, 1]) {
       // is there room for pavement beside the point (x, z) of the line, running along (tx, tz)?
@@ -135,65 +113,216 @@ function buildSidewalks(hAt, lines, idx) {
         if (j > i) stretch(l, i, j, side);
         i = j > i ? j : i + 1;
       }
-      // The paving itself follows the line's points, plus, where it starts or stops between two of them, the exact point where it does:
-      // so it runs right up to the kerb (or the pavement) of the road it meets, with no strip of grass left at the corner.
-      const P = [], T = [], SS = [], OK = [];
-      const put = (x, z, tx, tz, sv, k) => { P.push([x, z]); T.push([tx, tz]); SS.push(sv); OK.push(k); };
-      for (let i = 0; i < n; i++) {
-        if (i > 0 && ok[i] !== ok[i - 1]) {
-          const [ax, az] = pts[i - 1], [bx, bz] = pts[i], [tax, taz] = tan[i - 1], [tbx, tbz] = tan[i];
-          const pt = (t) => { const tx = tax + (tbx - tax) * t, tz = taz + (tbz - taz) * t, L = Math.hypot(tx, tz) || 1; return [ax + (bx - ax) * t, az + (bz - az) * t, tx / L, tz / L]; };
-          let lo = 0, hi = 1; // lo keeps the state of point i - 1, hi that of point i
-          for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2, q = pt(m); if (okAt(q[0], q[1], q[2], q[3]) === ok[i - 1]) lo = m; else hi = m; }
-          const t = ok[i - 1] ? lo : hi, q = pt(t);
-          if (t > 0.02 && t < 0.98) put(q[0], q[1], q[2], q[3], s[i - 1] + (s[i] - s[i - 1]) * t, true);
-        }
-        put(pts[i][0], pts[i][1], tan[i][0], tan[i][1], s[i], ok[i]);
-      }
-      const at = (i, o) => { const x = P[i][0] - T[i][1] * o * side, z = P[i][1] + T[i][0] * o * side; return [x, z, hAt(x, z) + LIFT.main]; };
-      const row = (i, c) => {
-        const no = [-T[i][1] * side, T[i][0] * side], A = attrA(c), r = {};
-        const w = (o, dy) => { const [x, z, g] = at(i, o); W.P.push(x, g + dy, z); W.A.push(...A); W.B.push(...B); return W.P.length / 3 - 1; };
-        r.walk = [w(hw + KERB_W - 0.02, WALK_Y), w(hw + (KERB_W + SIDEWALK) / 2, WALK_Y), w(hw + SIDEWALK, WALK_Y)];
-        const k = (o, dy, v) => { const [x, z, g] = at(i, o); K.P.push(x, g + dy, z); K.U.push(SS[i] / KERB_STONE, v); K.C.push(col.r, col.g, col.b); return K.P.length / 3 - 1; };
-        r.face = [k(hw, -0.06, 0), k(hw, KERB_Y, 0.7)];
-        r.top = [k(hw, KERB_Y, 0.7), k(hw + KERB_W, KERB_Y, 1)];
-        r.back = [k(hw + KERB_W, KERB_Y, 1), k(hw + KERB_W, WALK_Y - 0.01, 0.95)];
-        r.skirt = [k(hw + SIDEWALK, WALK_Y + 0.02, 0.6), k(hw + SIDEWALK, -SKIRT, 0)];
-        r.no = no; r.i = i;
-        return r;
-      };
-      const cap = (r, dir) => {
-        const i = r.i, k = (o, dy) => { const [x, z, g] = at(i, o); K.P.push(x, g + dy, z); K.U.push(o / KERB_STONE, dy + SKIRT); K.C.push(col.r, col.g, col.b); return K.P.length / 3 - 1; };
-        const t0 = k(hw, KERB_Y), t1 = k(hw + KERB_W, KERB_Y), t2 = k(hw + KERB_W, WALK_Y), t3 = k(hw + SIDEWALK, WALK_Y);
-        const b0 = k(hw, -0.06), b1 = k(hw + KERB_W, -SKIRT), b3 = k(hw + SIDEWALK, -SKIRT);
-        const want = [T[i][0] * dir, 0, T[i][1] * dir];
-        quad(K, b0, b1, t0, t1, want); quad(K, b1, b3, t2, t3, want);
-      };
-      let prev = null;
-      for (let i = 0; i < P.length; i++) {
-        if (!OK[i] || (i > 0 && !OK[i - 1])) { if (prev) cap(prev, 1); prev = null; if (!OK[i]) continue; }
-        const c = Math.floor(SS[i] / CHUNK);
-        if (!prev) { prev = row(i, c); prev.c = c; cap(prev, -1); continue; }
-        if (prev.c !== c) { prev = row(i - 1, c); prev.c = c; }
-        const cur = row(i, c); cur.c = c;
-        const up = [0, 1, 0], toRoad = [-cur.no[0], 0, -cur.no[1]], away = [cur.no[0], 0, cur.no[1]];
-        for (let j = 0; j < 2; j++) quad(W, prev.walk[j], prev.walk[j + 1], cur.walk[j], cur.walk[j + 1], up);
-        quad(K, prev.face[0], prev.face[1], cur.face[0], cur.face[1], toRoad);
-        quad(K, prev.top[0], prev.top[1], cur.top[0], cur.top[1], up);
-        quad(K, prev.back[0], prev.back[1], cur.back[0], cur.back[1], away);
-        quad(K, prev.skirt[0], prev.skirt[1], cur.skirt[0], cur.skirt[1], away);
-        prev = cur;
-      }
-      if (prev) cap(prev, 1);
     }
   });
+
+  return { meshes: pavingMeshes(hAt, lines, idx), walks, boxes };
+}
+
+/**
+ * The paving and its kerbs as one surface: everything within SIDEWALK of the edge of any road (and not on a carriageway), so where two
+ * streets meet the pavements run round the corner into each other, and a street that ends in the open is paved round its end.
+ * Built on a grid (PAVE_G m) of the distance to the nearest carriageway's edge: each grid triangle is clipped to the band between the
+ * kerb (distance 0) and the paving's back edge (SIDEWALK), and away from the sea and the game's own sites (keepOff). The kerb stones run
+ * along the clipped edges at distance 0, a skirt down to the ground along the others. The setts in each triangle are laid square to the
+ * nearest road, in the frame of its stretch (CHUNK m) as before.
+ */
+const PAVE_G = 2.0, PAVE_TILE = 20, CHUNK = 24, KERB_STONE = 0.9, SKIRT = 0.3;
+function pavingMeshes(hAt, lines, idx) {
+  const t0 = performance.now(), STYLES = ['habana', 'centro', 'vedado', 'vieja'], keepOff = lines.find((l) => l.keepOff)?.keepOff;
+  // the segments of every road (the traced points: the resampled ones lie on them), with their ends: a dead end is square, as the
+  // asphalt's is; where a road runs into another its end is round
+  const segs = [], looks = [];
+  lines.forEach((l, li) => {
+    const P = l.raw || l.pts, n = P.length;
+    looks[li] = paveLook(P[0][0], P[0][1], 0, STYLES[li % 4]);
+    if (n < 2) return;
+    const open = [idx.widestTouching(li, ...P[0], 1.5) === 0, idx.widestTouching(li, ...P[n - 1], 1.5) === 0];
+    const s = [0]; for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    l.arc = s;
+    for (let i = 1; i < n; i++) {
+      const [ax, az] = P[i - 1], [bx, bz] = P[i], L = Math.hypot(bx - ax, bz - az);
+      if (L < 1e-3) continue;
+      segs.push({ ax, az, bx, bz, L, ux: (bx - ax) / L, uz: (bz - az) / L, hw: l.hw, li, s0: s[i - 1], bridge: !!l.bridge,
+        flat0: i === 1 && open[0], flat1: i === n - 1 && open[1] });
+    }
+  });
+  // signed distance from a segment's carriageway (negative on it)
+  const sd = (g, x, z) => {
+    const px = x - g.ax, pz = z - g.az, t = px * g.ux + pz * g.uz, lat = Math.abs(px * g.uz - pz * g.ux);
+    let over = 0;
+    if (t < 0) { if (!g.flat0) return Math.hypot(px, pz) - g.hw; over = -t; }
+    else if (t > g.L) { if (!g.flat1) return Math.hypot(x - g.bx, z - g.bz) - g.hw; over = t - g.L; }
+    else return lat - g.hw;
+    return lat > g.hw ? Math.hypot(lat - g.hw, over) : over;
+  };
+  // the stretch a point of a road is in: its centre and laying angle (as the old per-road paving had them)
+  const frames = new Map();
+  const frameOf = (g, x, z) => {
+    const l = lines[g.li], s = g.s0 + Math.max(0, Math.min(g.L, (x - g.ax) * g.ux + (z - g.az) * g.uz)), c = Math.floor(s / CHUNK), key = g.li * 100000 + c;
+    let f = frames.get(key);
+    if (!f) {
+      const P = l.raw || l.pts, S = l.arc, at = (v) => {
+        v = Math.max(0, Math.min(S[S.length - 1], v)); let i = 1; while (i < S.length - 1 && S[i] < v) i++;
+        const k = (v - S[i - 1]) / ((S[i] - S[i - 1]) || 1); return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k];
+      };
+      const A = at(c * CHUNK), B = at((c + 1) * CHUNK), tx = B[0] - A[0], tz = B[1] - A[1], L = Math.hypot(tx, tz);
+      const [ux, uz] = L > 0.5 ? [tx / L, tz / L] : [g.ux, g.uz], look = looks[g.li];
+      f = { A: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, Math.atan2(-uz, ux) + look.a, look.tile], B: [look.seed, look.stone, look.contrast, look.wear] };
+      frames.set(key, f);
+    }
+    return f;
+  };
+  // the segments near each tile
+  let X0 = Infinity, Z0 = Infinity, X1 = -Infinity, Z1 = -Infinity;
+  for (const g of segs) { X0 = Math.min(X0, g.ax, g.bx); Z0 = Math.min(Z0, g.az, g.bz); X1 = Math.max(X1, g.ax, g.bx); Z1 = Math.max(Z1, g.az, g.bz); }
+  const REACH = SIDEWALK + 2 * PAVE_G, TS = PAVE_G * PAVE_TILE;
+  X0 = Math.floor((X0 - 20) / PAVE_G) * PAVE_G; Z0 = Math.floor((Z0 - 20) / PAVE_G) * PAVE_G;
+  const tiles = new Map();
+  for (const g of segs) {
+    const r = g.hw + REACH;
+    for (let i = Math.floor((Math.min(g.ax, g.bx) - r - X0) / TS); i <= Math.floor((Math.max(g.ax, g.bx) + r - X0) / TS); i++)
+      for (let j = Math.floor((Math.min(g.az, g.bz) - r - Z0) / TS); j <= Math.floor((Math.max(g.az, g.bz) + r - Z0) / TS); j++) {
+        // only the tiles the segment's reach really touches
+        const cx = X0 + (i + 0.5) * TS, cz = Z0 + (j + 0.5) * TS, t = Math.max(0, Math.min(g.L, (cx - g.ax) * g.ux + (cz - g.az) * g.uz));
+        if (Math.max(Math.abs(g.ax + g.ux * t - cx), Math.abs(g.az + g.uz * t - cz)) > TS / 2 + r) continue;
+        const k = `${i},${j}`; (tiles.get(k) || tiles.set(k, []).get(k)).push(g);
+      }
+  }
+
+  const W = { P: [], A: [], B: [] }, cuts = { k: [], s: [] };
+  const N = PAVE_TILE + 1;
+  const dA = new Float32Array(N * N), dG = new Float32Array(N * N), ex = new Float32Array(N * N), near = new Array(N * N);
+  // a polygon's vertex: x, z, the three fields that must not go negative, and the tag of the edge to the next vertex
+  const lerpV = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t, f: [p.f[0] + (q.f[0] - p.f[0]) * t, p.f[1] + (q.f[1] - p.f[1]) * t, p.f[2] + (q.f[2] - p.f[2]) * t], e: 0 });
+  const clip = (poly, k, tag) => {
+    if (poly[0].f[k] >= 0 && poly[1].f[k] >= 0 && poly[2].f[k] >= 0 && (poly.length < 4 || poly.slice(3).every((v) => v.f[k] >= 0))) return poly;
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length], pin = p.f[k] >= 0, qin = q.f[k] >= 0;
+      if (pin) out.push(p);
+      if (pin !== qin) {
+        const v = lerpV(p, q, p.f[k] / (p.f[k] - q.f[k]));
+        if (pin) { v.e = tag; out.push(v); } else { v.e = p.e; out.push(v); }
+      }
+    }
+    return out;
+  };
+  for (const [key, list] of tiles) {
+    const [ti, tj] = key.split(',').map(Number), gx0 = X0 + ti * TS, gz0 = Z0 + tj * TS;
+    let any = false;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = gx0 + i * PAVE_G, z = gz0 + j * PAVE_G, k = j * N + i;
+      let a = 1e3, b = 1e3, nb = null;
+      for (const g of list) { const d = sd(g, x, z); if (d < a) a = d; if (!g.bridge && d < b) { b = d; nb = g; } }
+      dA[k] = a; dG[k] = b; near[k] = nb;
+      if (a > -2 * PAVE_G && b < SIDEWALK + 2 * PAVE_G) {
+        any = true;
+        ex[k] = Math.min(hAt(x, z) + LIFT.main - 0.9, keepOff && keepOff(x, z) ? -0.5 : 0.5);
+      } else ex[k] = -1;
+    }
+    if (!any) continue;
+    for (let j = 0; j < PAVE_TILE; j++) for (let i = 0; i < PAVE_TILE; i++) {
+      const c0 = j * N + i, c = [c0, c0 + 1, c0 + N + 1, c0 + N];
+      // nothing to pave in the cell: all on a carriageway, all beyond the paving, or all off limits
+      if ((dA[c[0]] < 0 && dA[c[1]] < 0 && dA[c[2]] < 0 && dA[c[3]] < 0) || (dG[c[0]] > SIDEWALK && dG[c[1]] > SIDEWALK && dG[c[2]] > SIDEWALK && dG[c[3]] > SIDEWALK)
+        || (ex[c[0]] < 0 && ex[c[1]] < 0 && ex[c[2]] < 0 && ex[c[3]] < 0)) continue;
+      const V = c.map((k, m) => ({ x: gx0 + (i + (m === 1 || m === 2 ? 1 : 0)) * PAVE_G, z: gz0 + (j + (m >= 2 ? 1 : 0)) * PAVE_G, f: [dA[k], SIDEWALK - dG[k], ex[k]], e: 0 }));
+      // the frame of the nearest road at the cell's corner nearest its own road
+      let best = -1; for (let m = 0; m < 4; m++) if (near[c[m]] && (best < 0 || Math.abs(dG[c[m]] - SIDEWALK / 2) < Math.abs(dG[c[best]] - SIDEWALK / 2))) best = m;
+      if (best < 0) continue;
+      const g = near[c[best]], fr = frameOf(g, V[best].x, V[best].z);
+      for (const tri of [[V[0], V[1], V[2]], [V[0], V[2], V[3]]]) {
+        let poly = tri;
+        poly = clip(poly, 0, 'k'); if (poly.length < 3) continue;
+        poly = clip(poly, 1, 's'); if (poly.length < 3) continue;
+        poly = clip(poly, 2, 's'); if (poly.length < 3) continue;
+        const y = poly.map((v) => hAt(v.x, v.z) + LIFT.main + WALK_Y);
+        // fan, wound to face up (the grid's triangles turn the other way seen from above)
+        const [a0, a1, a2, a3] = fr.A, [b0, b1, b2, b3] = fr.B;
+        for (let m = 1; m + 1 < poly.length; m++) for (const q of [0, m + 1, m]) { W.P.push(poly[q].x, y[q], poly[q].z); W.A.push(a0, a1, a2, a3); W.B.push(b0, b1, b2, b3); }
+        for (let m = 0; m < poly.length; m++) {
+          const p = poly[m];
+          if (p.e === 'k' || p.e === 's') { const q = poly[(m + 1) % poly.length]; cuts[p.e].push([p.x, p.z, q.x, q.z, g.li]); }
+        }
+      }
+    }
+  }
+
+  // ---- the kerbs and skirts: the cut edges joined end to end into runs (the pavement on their left), simplified, then built along
+  const chains = (list) => {
+    const K = (x, z) => (Math.round(x * 200) + 1e6) * 4e6 + Math.round(z * 200) + 1e6, from = new Map(), ends = new Set();
+    list.forEach((s, i) => { from.set(K(s[0], s[1]), i); ends.add(K(s[2], s[3])); });
+    const used = new Uint8Array(list.length), out = [];
+    const walk = (i) => {
+      const run = [[list[i][0], list[i][1], list[i][4]]];
+      while (i !== undefined && !used[i]) { used[i] = 1; const s = list[i]; run.push([s[2], s[3], s[4]]); i = from.get(K(s[2], s[3])); }
+      return run;
+    };
+    list.forEach((s, i) => { if (!used[i] && !ends.has(K(s[0], s[1]))) out.push(walk(i)); });
+    list.forEach((s, i) => { if (!used[i]) out.push(walk(i)); });
+    return out;
+  };
+  const simplify = (pts, tol) => {   // Douglas-Peucker, then no piece longer than 3 m (so the stones follow the ground)
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop(); const [ax, az] = pts[a], [bx, bz] = pts[b], L = Math.hypot(bx - ax, bz - az) || 1;
+      let worst = -1, wd = tol;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs((pts[i][0] - ax) * (bz - az) - (pts[i][1] - az) * (bx - ax)) / L; if (d > wd) { wd = d; worst = i; } }
+      if (worst > 0) { keep[worst] = 1; stack.push([a, worst], [worst, b]); }
+    }
+    const k = pts.filter((_, i) => keep[i]), out = [k[0]];
+    for (let i = 1; i < k.length; i++) {
+      const [ax, az] = k[i - 1], [bx, bz] = k[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 3);
+      for (let m = 1; m <= n; m++) out.push(m === n ? k[i] : [ax + (bx - ax) * m / n, az + (bz - az) * m / n, k[i][2]]);
+    }
+    return out;
+  };
+  const K = { P: [], U: [], C: [], I: [] }, col = new THREE.Color();
+  const quadK = (a0, a1, b0, b1, want) => {
+    const v = (i, k) => K.P[i * 3 + k];
+    const e1 = [v(b0, 0) - v(a0, 0), v(b0, 1) - v(a0, 1), v(b0, 2) - v(a0, 2)], e2 = [v(a1, 0) - v(a0, 0), v(a1, 1) - v(a0, 1), v(a1, 2) - v(a0, 2)];
+    const c = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    if (c[0] * want[0] + c[1] * want[1] + c[2] * want[2] >= 0) K.I.push(a0, b0, a1, a1, b0, b1); else K.I.push(a0, a1, b0, a1, b1, b0);
+  };
+  // a band of faces along a run: rows [offset into the paving, height over the road, v], and for each band between two rows the way
+  // its faces look: 'out' (away from the paving: the road, or the grass), 'in' (onto the paving), 'up'
+  const strip = (run, rows, looksTo) => {
+    const n = run.length; let s = 0, prev = null;
+    for (let i = 0; i < n; i++) {
+      const [x, z, li] = run[i], p = run[Math.max(i - 1, 0)], q = run[Math.min(i + 1, n - 1)];
+      let tx = q[0] - p[0], tz = q[1] - p[1]; const L = Math.hypot(tx, tz) || 1; tx /= L; tz /= L;
+      const nx = -tz, nz = tx;   // into the paving (it lies on the run's left)
+      if (i) s += Math.hypot(x - run[i - 1][0], z - run[i - 1][1]);
+      col.set(looks[li].kerb);
+      const cur = rows.map(([o, dy, v]) => { const px = x + nx * o, pz = z + nz * o; K.P.push(px, hAt(px, pz) + LIFT.main + dy, pz); K.U.push(s / KERB_STONE, v); K.C.push(col.r, col.g, col.b); return K.P.length / 3 - 1; });
+      if (prev) for (let r = 0; r + 1 < rows.length; r++) {
+        const w = looksTo[r], want = w === 'up' ? [0, 1, 0] : w === 'in' ? [nx, 0, nz] : [-nx, 0, -nz];
+        quadK(prev[r], prev[r + 1], cur[r], cur[r + 1], want);
+      }
+      prev = cur;
+    }
+  };
+  let kerbRuns = 0, skirtRuns = 0;
+  for (const run of chains(cuts.k)) {
+    const r = simplify(run, 0.04); if (r.length < 2) continue; kerbRuns++;
+    // the face (to the road), the top, the back down onto the setts
+    strip(r, [[0, -0.06, 0], [0, KERB_Y, 0.7]], ['out']);
+    strip(r, [[0, KERB_Y, 0.7], [KERB_W, KERB_Y, 1]], ['up']);
+    strip(r, [[KERB_W, KERB_Y, 1], [KERB_W, WALK_Y - 0.01, 0.95]], ['in']);
+  }
+  for (const run of chains(cuts.s)) {
+    const r = simplify(run, 0.04); if (r.length < 2) continue; skirtRuns++;
+    strip(r, [[0, WALK_Y + 0.02, 0.6], [0, -SKIRT, 0]], ['out']);
+  }
 
   const wg = new THREE.BufferGeometry();
   wg.setAttribute('position', new THREE.Float32BufferAttribute(W.P, 3));
   wg.setAttribute('aPaveA', new THREE.Float32BufferAttribute(W.A, 4));
   wg.setAttribute('aPaveB', new THREE.Float32BufferAttribute(W.B, 4));
-  wg.setIndex(W.I); wg.computeVertexNormals();
+  wg.computeVertexNormals();
   const kg = new THREE.BufferGeometry();
   kg.setAttribute('position', new THREE.Float32BufferAttribute(K.P, 3));
   kg.setAttribute('uv', new THREE.Float32BufferAttribute(K.U, 2));
@@ -202,7 +331,8 @@ function buildSidewalks(hAt, lines, idx) {
   const walk = new THREE.Mesh(wg, sidewalkMaterial()), kerb = new THREE.Mesh(kg, kerbMaterial());
   walk.receiveShadow = kerb.receiveShadow = true; kerb.castShadow = true;
   walk.name = 'sidewalks'; kerb.name = 'kerbs';
-  return { meshes: [walk, kerb], walks, boxes };
+  console.info(`nmroads: paving ${W.P.length / 9} triangles in ${tiles.size} tiles, ${kerbRuns} kerb runs and ${skirtRuns} skirts (${K.I.length / 3} triangles), ${(performance.now() - t0).toFixed(0)} ms`);
+  return [walk, kerb];
 }
 
 /**

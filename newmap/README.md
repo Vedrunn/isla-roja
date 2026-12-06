@@ -20,5 +20,6 @@ Keys: 1 orbit, 2 float, 3 walk, 4 drive (WASD, Space handbrake, R reset), V next
 
     python tools/roads.py          # writes data/roads.traced.json
     python tools/bay.py            # data/roads.json, without the traced road under the Puente de la Bahía
+    python tools/smooth.py         # data/roads.json: sharp bends rounded off, short streets joined to their road
     python tools/bake_terrain.py
-    python tools/houses.py
+    python tools/houses.py         # rows of houses facing the streets

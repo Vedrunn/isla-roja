@@ -154,14 +154,25 @@ export function buildWorld(scene, grid, data) {
       }
       return out;
     };
+    // the crossings: only pieces that share a cell of a fine grid can cross (the pieces are 3 m), and each crossing is taken in the
+    // one cell it lies in
+    const CC = 12, cellsOf = new Map(), pairs = [];
+    segs.forEach((g, k) => {
+      for (let i = Math.floor(Math.min(g[2], g[4]) / CC); i <= Math.floor(Math.max(g[2], g[4]) / CC); i++)
+        for (let j = Math.floor(Math.min(g[3], g[5]) / CC); j <= Math.floor(Math.max(g[3], g[5]) / CC); j++) {
+          const key = `${i},${j}`; (cellsOf.get(key) || cellsOf.set(key, []).get(key)).push(k);
+        }
+    });
+    for (const [key, list] of cellsOf) for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) pairs.push(key, Math.min(list[a], list[b]), Math.max(list[a], list[b]));
     let best = null;
-    for (let p = 0; p < segs.length; p++) for (let q = p + 1; q < segs.length; q++) {
-      const A = segs[p], B = segs[q]; if (A[0] === B[0]) continue;
+    for (let pi = 0; pi < pairs.length; pi += 3) {
+      const A = segs[pairs[pi + 1]], B = segs[pairs[pi + 2]]; if (A[0] === B[0]) continue;
       const rx = A[4] - A[2], rz = A[5] - A[3], qx = B[4] - B[2], qz = B[5] - B[3], den = rx * qz - rz * qx;
       if (Math.abs(den) < 1e-6) continue;
       const t = ((B[2] - A[2]) * qz - (B[3] - A[3]) * qx) / den, v = ((B[2] - A[2]) * rz - (B[3] - A[3]) * rx) / den;
       if (t < 0 || t > 1 || v < 0 || v > 1) continue;
       const jx = A[2] + rx * t, jz = A[3] + rz * t, la = lines[A[0]], lb = lines[B[0]];
+      if (`${Math.floor(jx / CC)},${Math.floor(jz / CC)}` !== pairs[pi]) continue;
       for (const [l1, d1s, l2, d2s] of [[la, away(la, A[1]), lb, away(lb, B[1])], [lb, away(lb, B[1]), la, away(la, A[1])]]) for (const u of d1s) for (const w of d2s) {
         const cross = u[0] * w[1] - u[1] * w[0];
         if (Math.abs(cross) < 0.92) continue;                     // the second street must turn off about square, to the right (or left: mirrored)
@@ -432,7 +443,19 @@ export function buildWorld(scene, grid, data) {
   const houses = buildHouses(scene, grid, data.houses, (x, z, r) => inSite(x, z, r + 1.5));
   for (const s of heroSites) houses.buildings.push(placeHero(scene, grid, s));
   for (const s of balcones) { const b = placeBuilding03(scene, grid, s); if (b) houses.buildings.push(b); }
-  for (const l of lines) l.keepOff = (x, z) => inSite(x, z, 1);
+  { // no pavement or lamp on a site: the sites (all placed by now) in a hash of 50 m cells, as the paving asks at every point of it
+    const C = 50, bins = new Map();
+    for (const s of sites) {
+      const r = Math.hypot(s.hw, s.hd) + 1;
+      for (let i = Math.floor((s.cx - r) / C); i <= Math.floor((s.cx + r) / C); i++) for (let j = Math.floor((s.cz - r) / C); j <= Math.floor((s.cz + r) / C); j++) {
+        const k = (i + 1000) * 4096 + j + 1000; (bins.get(k) || bins.set(k, []).get(k)).push(s);
+      }
+    }
+    const keepOff = (x, z) => (bins.get((Math.floor(x / C) + 1000) * 4096 + Math.floor(z / C) + 1000) || []).some((s) => {
+      const dx = x - s.cx, dz = z - s.cz, lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c; return Math.abs(lx) < s.hw + 1 && Math.abs(lz) < s.hd + 1;
+    });
+    for (const l of lines) l.keepOff = keepOff;
+  }
   const roads = buildRoads(scene, hAt, lines, collide);
 
   // ---- the landmarks
