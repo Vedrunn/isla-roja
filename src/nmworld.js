@@ -15,6 +15,7 @@ import { buildLandmarks } from './nmlandmarks.js';
 import { loadHeroBuildings, buildHeroes } from './herobuildings.js';
 import { planStreetFronts } from './streetfronts.js';
 import { buildVilla, villaLot } from './villa.js';
+import { Streamer, loadRadius } from './streaming.js';
 import { building03Spec, building03Levels } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
@@ -328,6 +329,10 @@ export function buildWorld(scene, grid, data) {
     .filter((w) => hAt(w.cx, w.cz) > 0.5 && !inPlace(w.cx, w.cz, 2));
   const sidewalks = new Grid(16); for (const b of roads.boxes) sidewalks.add({ ...b, h: 0, small: true });
 
+  // ---- what is drawn only near the player (streaming.js): the roads' squares, the villas, the Capitolio
+  const streamer = new Streamer();
+  for (const o of scene.children) if (o.name === 'roads') for (const m of o.children) streamer.add(m); else if (o.name === 'villa' || o.name === 'villa terrace' || o.name === 'capitolio') streamer.add(o);
+
   const city = {
     blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
@@ -336,6 +341,7 @@ export function buildWorld(scene, grid, data) {
     pois: [], sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
+      streamer.update(cam, loadRadius());
       streetLamps.update(dt, cam);
       trees.update(dt, cam);
       sky.position.copy(cam.position);
@@ -503,10 +509,10 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
     group,
     update(dt, camera) {
       tickWind(dt);
-      const p = camera.position;
+      const p = camera.position, R = loadRadius(), nearD = R ? Math.min(420, R * 0.5 + 60) : 420, farD = R ? R + 200 : 2600;   // (a tile is 250 m: its middle may be 180 m from its edge)
       for (const { t, near, far } of list) {
         const d = Math.hypot(t.cx - p.x, t.cz - p.z) + Math.max(0, p.y - 300) * 0.6;
-        near.visible = d < 420; far.visible = !near.visible && d < 2600;
+        near.visible = d < nearD; far.visible = !near.visible && d < farD;
       }
     },
   };

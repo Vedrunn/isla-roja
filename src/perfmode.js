@@ -47,7 +47,7 @@ export const MANAGED = [...new Set(PRESET_IDS.flatMap((k) => Object.keys(PRESETS
 const ORDER = {
   aoQ: ['full', 'half', 'off'], bloomQ: ['high', 'low', 'off'], particleQ: ['full', 'medium', 'low'], ssrQ: ['on', 'off'], shadowDist: ['full', 'mid', 'near'],
   aaQ: ['msaa8', 'msaa4', 'msaa2', 'smaa'], shadowRate: ['normal', 'reduced', 'minimal'], grassQ: ['max', 'ultra', 'high', 'medium', 'low'],
-  shadowQ: ['ultra', 'high', 'medium', 'low'], surfaceQ: ['ultra', 'high', 'medium', 'low'], trafficQ: ['max', 'ultra', 'high', 'medium', 'low'], viewDist: ['extreme', 'vfar', 'far', 'medium', 'near'],
+  shadowQ: ['ultra', 'high', 'medium', 'low'], surfaceQ: ['ultra', 'high', 'medium', 'low'], trafficQ: ['max', 'ultra', 'high', 'medium', 'low'], viewDist: ['island', 'extreme', 'vfar', 'far', 'medium', 'near'],
 };
 export const LADDER = [
   ['aoQ', 'half'], ['bloomQ', 'low'], ['particleQ', 'medium'], ['aaQ', 'smaa'], ['shadowRate', 'reduced'], ['ssrQ', 'off'], ['shadowDist', 'mid'], ['aoQ', 'off'],

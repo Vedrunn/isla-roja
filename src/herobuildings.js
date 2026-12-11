@@ -65,7 +65,7 @@ export const LOOKS = {
 const LOAD_IDS = ['building01', 'building02', 'building04', 'building05'];
 
 const DIR = 'assets/buildings/';
-const DIST = [0, 50, 170];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building: shadows draw it twice)
+const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
 const MARGIN = 45;                // metres round the view a copy is still drawn in (its shadow can fall into the view)
 
 async function fetchIRB(url) {

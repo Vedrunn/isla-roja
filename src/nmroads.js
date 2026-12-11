@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { asphaltMaterial, buildPaintStrips } from './roads.js';
 import { buildLamps } from './lamps.js';
-import { sidewalkMaterial, kerbMaterial, paveLook, WALK_Y, KERB_Y, KERB_W } from './sidewalks.js';
+import { splitChildren } from './streaming.js';
+import { sidewalkMaterial, kerbMaterial, WALK_Y, KERB_Y, KERB_W } from './sidewalks.js';
 
 export const ROAD_WIDTH = { main: 19, side: 13 };   // (newmap/tools/world.py ROAD_HALF_M: the bake levels the ground for these)
 export const SIDEWALK = 3.0;
@@ -128,14 +129,16 @@ function buildSidewalks(hAt, lines, idx) {
  * nearest road, in the frame of its stretch (CHUNK m) as before.
  */
 const PAVE_G = 2.0, PAVE_TILE = 20, CHUNK = 24, KERB_STONE = 0.9, SKIRT = 0.3;
+/** The look of all the city's setts: the reddish granite, laid square to the kerb, little worn (stone 2 of sidewalks.js's palette). */
+const PAVING = { a: 0, tile: 1, seed: 0.37, stone: 2, contrast: 0.85, wear: 0.12, kerb: '#d8d4cc', radius: 2 };
 function pavingMeshes(hAt, lines, idx) {
-  const t0 = performance.now(), STYLES = ['habana', 'centro', 'vedado', 'vieja'], keepOff = lines.find((l) => l.keepOff)?.keepOff;
+  const t0 = performance.now(), keepOff = lines.find((l) => l.keepOff)?.keepOff;
   // the segments of every road (the traced points: the resampled ones lie on them), with their ends: a dead end is square, as the
   // asphalt's is; where a road runs into another its end is round
   const segs = [], looks = [];
   lines.forEach((l, li) => {
     const P = l.raw || l.pts, n = P.length;
-    looks[li] = paveLook(P[0][0], P[0][1], 0, STYLES[li % 4]);
+    looks[li] = PAVING;   // (one paving for every street: a look of each street's own showed as a hard seam, a lighter or darker patch, where two streets meet)
     if (n < 2) return;
     const open = [idx.widestTouching(li, ...P[0], 1.5) === 0, idx.widestTouching(li, ...P[n - 1], 1.5) === 0];
     const s = [0]; for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
@@ -191,6 +194,8 @@ function pavingMeshes(hAt, lines, idx) {
   }
 
   const W = { P: [], A: [], B: [] }, cuts = { k: [], s: [] };
+  // every edge of the paving's polygons, once each way round: an edge that only one polygon has is the paving's border (a kerb where it meets the road, else a skirt)
+  const edges = new Map(), ekey = (x, z) => Math.round(x * 200) + ',' + Math.round(z * 200);
   const N = PAVE_TILE + 1;
   const dA = new Float32Array(N * N), dG = new Float32Array(N * N), ex = new Float32Array(N * N), near = new Array(N * N);
   // a polygon's vertex: x, z, the three fields that must not go negative, and the tag of the edge to the next vertex
@@ -242,11 +247,20 @@ function pavingMeshes(hAt, lines, idx) {
         const [a0, a1, a2, a3] = fr.A, [b0, b1, b2, b3] = fr.B;
         for (let m = 1; m + 1 < poly.length; m++) for (const q of [0, m + 1, m]) { W.P.push(poly[q].x, y[q], poly[q].z); W.A.push(a0, a1, a2, a3); W.B.push(b0, b1, b2, b3); }
         for (let m = 0; m < poly.length; m++) {
-          const p = poly[m];
-          if (p.e === 'k' || p.e === 's') { const q = poly[(m + 1) % poly.length]; cuts[p.e].push([p.x, p.z, q.x, q.z, g.li]); }
+          const p = poly[m], q = poly[(m + 1) % poly.length];
+          if (Math.hypot(q.x - p.x, q.z - p.z) < 0.02) continue;
+          const a = ekey(p.x, p.z), b = ekey(q.x, q.z), id = a < b ? a + '|' + b : b + '|' + a, e = edges.get(id);
+          if (e) e.n++; else edges.set(id, { x0: p.x, z0: p.z, x1: q.x, z1: q.z, li: g.li, tag: p.e, list, n: 1 });
         }
       }
     }
+  }
+  // (the kerb used to be cut only where a clip had tagged the edge, and a border that fell on a grid line or a seam got none: the lawn showed through the crack between the road and the paving)
+  for (const e of edges.values()) {
+    if (e.n !== 1) continue;
+    let tag = e.tag;
+    if (tag !== 'k' && tag !== 's') { const mx = (e.x0 + e.x1) / 2, mz = (e.z0 + e.z1) / 2; let d = 1e3; for (const g of e.list) d = Math.min(d, sd(g, mx, mz)); tag = d < 0.3 ? 'k' : 's'; }
+    cuts[tag].push([e.x0, e.z0, e.x1, e.z1, e.li]);
   }
 
   // ---- the kerbs and skirts: the cut edges joined end to end into runs (the pavement on their left), simplified, then built along
@@ -432,6 +446,7 @@ export function buildRoads(scene, hAt, lines, collide) {
   mesh.receiveShadow = true; mesh.name = 'asphalt';
   group.add(mesh, ...side.meshes);
   buildPaintStrips(group, strips);
+  splitChildren(group, 20000, 160);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js)
   scene.add(group);
   const lamps = buildLamps(scene, lampList, collide);
   return { group, walks: side.walks, boxes: side.boxes, lamps, idx };

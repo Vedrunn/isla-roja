@@ -7,6 +7,7 @@
 //   before it strikes back), with a quiet mains hum and a tick at each strike; a few lamps are faulty and do it more often.
 // - Physics: a car that clips a lamp makes it shudder on its springy post (and flicker); a hard hit knocks it over: it pivots on its
 //   foot under gravity, crashes down, bounces and lies there dark, and the street is clear where it stood.
+import { loadRadius } from './streaming.js';
 import * as THREE from 'three';
 import { loadMesh } from './meshbin.js';
 import { SHADOW } from './shadows.js';
@@ -76,7 +77,7 @@ export function buildLamps(scene, list, collide) {
   for (const group of tiles.values()) {
     const lo = make(A.lo.parts, group.length, false), far = make(A.far.parts, group.length, false), cx = group.reduce((s, L) => s + L.x, 0) / group.length, cz = group.reduce((s, L) => s + L.z, 0) / group.length;
     for (const m of far) m.visible = false;
-    const set = { lo, far, cx, cz, isFar: false }; tileSets.push(set);
+    const set = { lo, far, cx, cz, isFar: 0 }; tileSets.push(set);
     group.forEach((L, k) => { L.lo = [...lo, ...far]; L.loIdx = k; L.tile = set; });
   }
   const hi = make(A.hi.parts, HI_N, false), slots = new Array(HI_N).fill(null);
@@ -101,7 +102,14 @@ export function buildLamps(scene, list, collide) {
   };
   for (const L of lamps) write(L);
   for (const ms of new Set(lamps.map((L) => L.lo))) for (const m of ms) m.computeBoundingSphere();
-  const lodTiles = (px, pz) => { for (const t of tileSets) { const far = Math.hypot(t.cx - px, t.cz - pz) > FAR_TILE; if (far !== t.isFar) { t.isFar = far; for (const m of t.lo) m.visible = !far; for (const m of t.far) m.visible = far; } } };
+  // (a tile is 0 near, 1 far, 2 gone: beyond the load radius nothing of it is drawn, streaming.js)
+  const lodTiles = (px, pz) => {
+    const R = loadRadius();
+    for (const t of tileSets) {
+      const d = Math.hypot(t.cx - px, t.cz - pz), st = R && d > R + 130 ? 2 : d > FAR_TILE ? 1 : 0;
+      if (st !== t.isFar) { t.isFar = st; for (const m of t.lo) m.visible = st === 0; for (const m of t.far) m.visible = st === 1; }
+    }
+  };
 
   const bulbs = lamps.map((L) => [L.x, L.z, L.y + BULB_Y]);
   const active = new Set(); // lamps moving (shuddering or falling) or flickering

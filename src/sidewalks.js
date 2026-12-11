@@ -111,7 +111,7 @@ function paveMaterial() {
         vec3 tar = aCol * mix( 1.25, 0.62, clamp( ( pK - 0.6 ) / 0.8, 0.0, 1.0 ) ); // contrast: how dark the joints run
         // wear: moss and grime in the joints, dust over the stones
         float pGrime = vPaveB.w * smoothstep( 0.35, 0.75, texture2D( uWearMap, vWetW.xz * 0.11 + vPaveB.x ).b );
-        tar = mix( tar, tar * vec3( 0.72, 0.86, 0.5 ) + vec3( 0.008, 0.016, 0.003 ), pGrime );
+        tar = mix( tar, tar * vec3( 0.8, 0.77, 0.74 ), pGrime );   // (grime in the joints, no moss: nothing green grows on the setts)
         vec3 pCol = mix( tar, stone, pStone );
         pCol = mix( pCol, vec3( dot( pCol, vec3( 0.3333 ) ) ) * vec3( 1.08, 1.03, 0.94 ) * 1.1, vPaveB.w * 0.22 * pStone );
         diffuseColor.rgb = pCol;

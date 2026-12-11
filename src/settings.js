@@ -81,7 +81,7 @@ export class Settings {
       case 'xhair': for (const s of ['circle', 'dot', 'cross', 'off']) this.root.classList.toggle(`xh-${s}`, v === s); break;
       case 'xhairSize': this.root.style.setProperty('--xh-k', String(v / 100)); break;
       case 'xhairColor': this.root.style.setProperty('--xh', XHAIR[v] || XHAIR.cream); break;
-      case 'camFar': if (G.rig) G.rig.far = v; break;
+      case 'camFar': break;   // (the camera reads it itself: camera.js far / first)
       case 'soundCues': G.cues?.enable(v); break;
       default: break; // read where it is used
     }
@@ -142,7 +142,11 @@ export class Settings {
   }
 
   // ---------------------------------------------------------------- in-game keys that change a setting
-  toggleCamera() { store.set('camFar', !store.get('camFar')); }
+  toggleCamera() {
+    const o = [false, true, 'first'], v = o[(o.indexOf(store.get('camFar')) + 1) % o.length];
+    store.set('camFar', v);
+    this.g.hud?.toast('CAMERA', v === 'first' ? 'FIRST PERSON' : v ? 'FAR' : 'CLOSE', false, true);
+  }
   cyclePerf() { const o = ['off', 'fps', 'detailed']; store.set('perf', o[(o.indexOf(store.get('perf')) + 1) % o.length]); }
 
   // ---------------------------------------------------------------- what the rest of the game asks

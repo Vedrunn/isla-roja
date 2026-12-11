@@ -1,6 +1,7 @@
 // Graphics: quality presets (with an automatic mode) and the player's own overrides of each option, post-processing, sun shadow framing,
 // render resolution and dynamic resolution, the performance overlay and UI scaling. Everything that decides how the game looks lives here;
 // the settings themselves are kept by prefs.js (the settings screen is settingsmenu.js).
+import { setLoadRadius } from './streaming.js';
 import * as THREE from 'three';
 import { PostFX } from './postfx.js';
 import { Shadows } from './shadows.js';
@@ -26,7 +27,7 @@ export const PRESETS = {
   ultra: { name: 'ULTRA', pixel: 2, shadow: 4096, range: 85, far: 520, traffic: 40, bloom: 0.45, bloomScale: 1, ao: true, aoScale: 1, msaa: 4 },
 };
 const LEVELS = ['low', 'medium', 'high', 'ultra'];
-const FAR = { near: 300, medium: 380, far: 430, vfar: 520, extreme: 650 };
+const RADIUS = { near: 250, medium: 400, far: 600, vfar: 900, extreme: 1400, island: 0 };   // the render distance: how many metres round the player the world is drawn (streaming.js); 0 = all of it
 const GRASS = { low: 12, medium: 20, high: 26, ultra: 32, max: 40 };
 const TRAFFIC = { low: 14, medium: 24, high: 32, ultra: 40, max: 50 };
 const SHADOW_MAP = { off: 0, low: 1024, medium: 1024, high: 2048, ultra: 4096 };
@@ -115,7 +116,7 @@ export class Graphics {
     const ao = e('aoQ'); p.ao = ao !== 'off'; p.aoScale = ao === 'full' ? 1 : 0.5;
     p.ssr = e('ssrQ') === 'on';
     const aa = e('aaQ'); p.smaa = aa !== 'off'; p.msaa = Math.min(this.maxSamples, { msaa2: 2, msaa4: 4, msaa8: 8 }[aa] || 0);
-    p.far = FAR[e('viewDist')] ?? p.far;
+    p.radius = RADIUS[e('viewDist')] ?? 400;
     p.grass = GRASS[e('grassQ')] ?? 26;
     p.surface = e('surfaceQ');
     const bl = e('bloomQ'); p.bloom = bl === 'off' ? 0 : (PRESETS[name].bloom || 0.4); p.bloomScale = bl === 'low' ? 0.5 : 1;
@@ -124,6 +125,13 @@ export class Graphics {
     p.shadowDist = e('shadowDist'); p.shadowRate = e('shadowRate');
     p.particles = PARTICLES[e('particleQ')] ?? 1; p.treeLod = TREE_LOD[e('treeLodQ')] ?? 75;
     return p;
+  }
+
+  /** The haze: it closes in at the render distance (streaming.js: nothing is drawn beyond it); with the whole island drawn it is the haze of the far hills. */
+  setFog(p = this.preset) {
+    const R = p.radius, fog = this.scene.fog;
+    if (R) { fog.near = R * 0.4; fog.far = R * 1.12; }
+    else { fog.near = 300; fog.far = 2400; }   // the whole island: the haze of the far hills
   }
 
   /** Builds a level (with the options in use) and puts it into every system it decides. `keepRes`: the adaptive governor changing a rung, which is not a restart of the dynamic resolution. */
@@ -144,7 +152,7 @@ export class Graphics {
       Object.assign(sun.shadow.camera, { left: -p.range, right: p.range, top: p.range, bottom: -p.range });
       sun.shadow.camera.updateProjectionMatrix();
     }
-    scene.fog.far = p.far * 3.2; scene.fog.near = Math.max(90, p.far * 0.5); // the island has real distances
+    setLoadRadius(p.radius); this.setFog(p); // the island has real distances
     this.usePost = !!this.fx;
     const grade = document.getElementById('grade'); if (grade) grade.style.display = this.usePost ? 'none' : '';
     this.fx?.apply(p);

@@ -224,18 +224,37 @@ function setState(s) {
   G.state = s;
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop', 'settings']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
+  if (s !== 'play') G.releaseMouse?.();   // (pausing with P, or a shop, a briefing, the map: the mouse is needed for the screen, and was still captured)
 }
 G.setState = setState;
 /** The settings screen opens from the main menu or the pause menu and goes back to whichever it came from. */
 G.openSettings = (back) => { G.settingsBack = back; setState('settings'); G.menu.open(); };
 G.closeSettings = () => { G.menu.close(); setState(G.settingsBack || 'pause'); };
-/** Capture the mouse (with raw input, if it is on and the browser has it; a browser that refuses the option gets a plain lock). */
-G.lockMouse = () => {
-  const c = $('game'), plain = () => { try { c.requestPointerLock()?.catch?.(() => {}); } catch { /* a click will do it */ } };
-  const o = G.settings.lockOptions();
+/**
+ * Capture the mouse (with raw input, if it is on and the browser has it; a browser that refuses the option gets a plain lock). The browser
+ * will not hand the mouse back at once after the player has left it with Esc (and Esc itself is no click or key press that may ask for it), so
+ * a request made too soon is held back until it can succeed, and one that is refused is tried again a few times: one click is enough.
+ */
+let lockTimer = 0, lockLostAt = -1e9, lockAsked = -1e9, lockPageExit = false;
+const LOCK_COOLDOWN = 1300;   // ms after Esc during which a lock is refused
+function requestLock(tries = 0) {
+  lockTimer = 0;
+  if (document.pointerLockElement || G.state !== 'play') return;
+  lockAsked = performance.now();
+  const c = $('game'), o = G.settings.lockOptions();
+  const retry = () => { if (tries < 4 && G.state === 'play' && !document.pointerLockElement) lockTimer = setTimeout(() => requestLock(tries + 1), 400); };
+  const plain = () => { try { c.requestPointerLock()?.catch?.(retry); } catch { retry(); } };
   if (!o) return plain();
-  try { c.requestPointerLock(o)?.catch?.((e) => { if (e?.name === 'NotSupportedError') plain(); }); } catch { plain(); }
+  try { c.requestPointerLock(o)?.catch?.((e) => { if (e?.name === 'NotSupportedError') plain(); else retry(); }); } catch { plain(); }
+}
+G.lockMouse = () => {
+  if (document.pointerLockElement || performance.now() - lockAsked < 120) return;   // (a click and a button's own handler both ask: once is enough)
+  clearTimeout(lockTimer);
+  const wait = Math.max(0, LOCK_COOLDOWN - (performance.now() - lockLostAt));
+  if (wait > 0) lockTimer = setTimeout(requestLock, wait); else requestLock();
 };
+/** Give the mouse back (a menu is up): the pointer is shown again at once, and the browser lets the game take it again without a click. */
+G.releaseMouse = () => { if (document.pointerLockElement) { lockPageExit = true; document.exitPointerLock?.(); } };
 /** Which gearbox a car gets: its own, or the one the gearbox setting forces. */
 function gearbox(c) { const t = store.get('transmission'); return t === 'auto' ? true : t === 'manual' ? false : !c.manualBox; }
 function resume() { setState('play'); G.lockMouse(); }
@@ -253,10 +272,13 @@ document.addEventListener('click', (e) => {
 });
 G.leaveShop = () => { G.places.close(); setState('play'); };
 // Mouse look: click to capture the mouse; losing it (Esc, alt-tab) pauses the game.
+addEventListener('pointerdown', () => { if (G.state === 'play' && !document.pointerLockElement) G.lockMouse(); }, true);   // (on the press, not the release)
 addEventListener('click', () => { if (G.state === 'play' && !document.pointerLockElement) G.lockMouse(); });
 document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement) { lockLostAt = lockPageExit ? -1e9 : performance.now(); lockPageExit = false; }   // (only Esc and alt-tab start the wait)
   if (!document.pointerLockElement && G.state === 'play') { Input.endFrame(); setState('pause'); }
 });
+document.addEventListener('pointerlockerror', () => { if (G.state === 'play' && !document.pointerLockElement) lockTimer = lockTimer || setTimeout(() => requestLock(2), 400); });
 G.openBrief = (m) => {
   const i = MISSIONS.indexOf(m);
   $('brief-num').textContent = `FILE No. ${String(i + 1).padStart(2, '0')} · OPERATION ${ROMAN[i]}`;
@@ -706,7 +728,12 @@ function updatePlay(dt) {
   G.places.update(dt);
 
   G.hud.districtName = havana.districtAt(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region
+  // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls
+  const first = G.rig.first && !G.dying && !G.combat.scopeFov && !(car && G.combat.driveBy);
+  if (car) car.fpv = first; else if (G.playerCar) G.playerCar.fpv = false;
+  p.human.mesh.material.visible = !(first && !car);   // (his body is not drawn from the inside; what he holds, a child of the skeleton, still is)
   G.rig.update(dt, {
+    fp: first, eye: first && car ? carEye(car) : null,
     x: P.x, z: P.z, ground: ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
@@ -719,6 +746,14 @@ function updatePlay(dt) {
 }
 
 // ---------------------------------------------------------------- loop
+const _eye = new THREE.Vector3();
+/** Where the driver's eyes are, in the world: the head of the figure in the seat (car.js: seat.children[0] is the figure, in the car body's frame). */
+function carEye(car) {
+  const m = car.seat?.children[0]; if (!m) return null;
+  _eye.set(m.position.x, m.position.y + 1.6 * (m.scale.y || 1), m.position.z + 0.08);
+  car.seat.updateWorldMatrix(true, false);
+  return car.seat.localToWorld(_eye);
+}
 function startGame(fresh) {
   if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); G.clock.set(START_HOUR); writeSave(); }
   G.susp.reset(); G.wanted.reset();

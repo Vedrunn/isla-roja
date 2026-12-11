@@ -14,14 +14,18 @@ const tmp = [], qs = [];
  * a lamp post or a pole. The wall ray (world.js raycast) ignores those small things, but a dark trunk half a metre from the lens fills most of the screen
  * (a black band with the player hidden behind it), so the camera stops short of them. A pole the pivot itself stands beside does not count.
  */
-function smallClear(grid, px, pz, ux, uz, max, margin = 0.75) {
+function smallClear(grid, px, pz, ux, uz, max, margin = 0.75, py = null, slope = 0) {
   let best = max;
   grid.query(Math.min(px, px + ux * max) - 1.5, Math.min(pz, pz + uz * max) - 1.5, Math.max(px, px + ux * max) + 1.5, Math.max(pz, pz + uz * max) + 1.5, qs);
   for (const b of qs) {
     if (!b.small || b.hx > 1.5 || b.hz > 1.5) continue;          // (the invisible walls at the edge of the world are small too, and huge)
     const rx = b.cx - px, rz = b.cz - pz, along = rx * ux + rz * uz, perp = Math.abs(rx * uz - rz * ux), R = Math.max(b.hx, b.hz) + margin;
     if (perp >= R || Math.hypot(rx, rz) < R) continue;
-    best = Math.min(best, along - Math.sqrt(R * R - perp * perp)); // where the way back enters the circle round it
+    const entry = along - Math.sqrt(R * R - perp * perp);          // where the way back enters the circle round it
+    // (a camera that has swung up over the car, looking down, passes over a pole or a trunk: it is no obstacle, and must not snap the
+    // camera in as the car drives by. py: the pivot's height, slope: how fast the way back climbs per metre along the ground)
+    if (py !== null && b.h !== undefined && py + slope * Math.max(0, entry) - 0.5 > b.h) continue;
+    best = Math.min(best, entry);
   }
   return best;
 }
@@ -32,10 +36,13 @@ function settle(x, v, dt, w) {
 }
 export class CameraRig {
   constructor(camera) {
-    this.cam = camera; this.yaw = 0; this.cur = 6; this.far = false; this.shake = 0; this.look = new THREE.Vector3(); this.pitch = 0; this.idle = 9; this.free = false;
+    this.cam = camera; this.yaw = 0; this.cur = 6; this.shake = 0; this.look = new THREE.Vector3(); this.pitch = 0; this.idle = 9; this.free = false;
     this.mode = -1; this.since = 9; this.ramp = 1; this.lastPos = new THREE.Vector3(); this.lastLook = new THREE.Vector3(); this.aim = new THREE.Vector3();
     this.dPos = new THREE.Vector3(); this.dLook = new THREE.Vector3(); this.vPos = new THREE.Vector3(); this.vLook = new THREE.Vector3();
   }
+  /** The camera setting (C): the close chase camera, the far one, or the first person view from Calvin's eyes (or the driver's). */
+  get far() { return store.get('camFar') === true; }
+  get first() { return store.get('camFar') === 'first'; }
   snap(t) {
     this.yaw = t.heading; this.pitch = 0; this.idle = 9; this.cur = t.inCar ? 7 : 4.5; this.mode = -1; this.since = 9; this.ramp = 1;
     this.dPos.set(0, 0, 0); this.dLook.set(0, 0, 0); this.vPos.set(0, 0, 0); this.vLook.set(0, 0, 0);
@@ -61,7 +68,7 @@ export class CameraRig {
     const px = t.x - fz * side * k, pz = t.z + fx * side * k;
     const hit = raycast(grid, px, py, pz, px - dir.x * back, py - dir.y * back, pz - dir.z * back);
     const flat = Math.hypot(dir.x, dir.z) || 1;
-    let d = Math.max(0.5, Math.min(back * hit - 0.3, smallClear(grid, px, pz, -dir.x / flat, -dir.z / flat, back * flat) / flat));
+    let d = Math.max(0.5, Math.min(back * hit - 0.3, smallClear(grid, px, pz, -dir.x / flat, -dir.z / flat, back * flat, 0.75, py, -dir.y / flat) / flat));
     // (it comes in at once when something is in the way, and goes back out gently when the way is clear again: no hopping as a pole slides across the view)
     this.dA = this.dA === undefined || d <= this.dA || dt <= 0 ? d : damp(this.dA, d, 7, dt); d = this.dA;
     let cx = px - dir.x * d, cz = pz - dir.z * d;
@@ -90,7 +97,7 @@ export class CameraRig {
    * overshoot, over about half a second).
    */
   update(dt, t, grid) {
-    const mode = t.inCar ? 1 : 0, cam = this.cam, switched = this.mode >= 0 && this.mode !== mode;
+    const mode = (t.inCar ? 1 : 0) + (t.fp ? 2 : 0), cam = this.cam, switched = this.mode >= 0 && this.mode !== mode;
     // (and the chase camera does not whip round behind the car at once: its swing starts gently and takes up speed over the next half second)
     this.since = switched ? 0 : Math.min(9, this.since + dt);
     const r = clamp(this.since / 0.7, 0, 1); this.ramp = r * r * (3 - 2 * r);
@@ -108,7 +115,44 @@ export class CameraRig {
     } else { this.dPos.set(0, 0, 0); this.dLook.set(0, 0, 0); this.lastLook.copy(this.look); }
     this.lastPos.copy(cam.position);
   }
+  /**
+   * First person: the camera sits at Calvin's eyes (t.x, t.z, his height), or at the driver's head (t.eye, from the car), looking where the mouse
+   * turns it. In a car the head turns with the car and comes back to the road ahead when the mouse rests (the auto-centre setting); the view can
+   * turn a long way round but not right behind.
+   */
+  firstView(dt, t) {
+    const cam = this.cam, car = !!t.inCar;
+    if (car) {
+      if (this.fpCar !== true) { this.fpCar = true; this.fpHead = t.heading; this.yaw = t.heading; this.pitch = 0; }
+      this.yaw = angleWrap(this.yaw + angleWrap(t.heading - this.fpHead)); this.fpHead = t.heading;   // the head goes round with the car
+      const ac = CENTRE[store.get('autoCenter')];
+      this.idle += dt;
+      if (ac && this.idle > ac.wait * 0.6) {
+        const k = 1 - Math.exp(-ac.rate * 0.8 * dt);
+        this.yaw += angleWrap(t.heading - this.yaw) * k; this.pitch = damp(this.pitch, 0, 3, dt);
+      }
+      const rel = clamp(angleWrap(this.yaw - t.heading), -2.5, 2.5); this.yaw = angleWrap(t.heading + rel);
+    } else { this.fpCar = false; this.idle += dt; }
+    this.pitch = clamp(this.pitch, -1.1, 1.3);
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), cp = Math.cos(this.pitch), sp = -Math.sin(this.pitch);
+    let ex, ey, ez;
+    if (car && t.eye) { ex = t.eye.x; ey = t.eye.y; ez = t.eye.z; }
+    else {
+      const lift = (t.lift || 0) - (t.crouch || 0) * 0.55;
+      ex = t.x + fx * 0.12; ey = 1.64 + lift + (t.ground || 0); ez = t.z + fz * 0.12;   // (a little in front of his neck, so his own head is not in the lens)
+    }
+    this.shake = Math.max(0, this.shake - dt * 2.5);
+    const s = this.shake * this.shake * 0.3 * store.get('camShake') / 100;
+    cam.position.set(ex + (Math.random() - 0.5) * s, ey + (Math.random() - 0.5) * s, ez + (Math.random() - 0.5) * s);
+    this.look.set(ex + fx * cp * 10, ey + sp * 10, ez + fz * cp * 10);
+    cam.lookAt(this.look);
+    const ff = store.get('fovFoot'), fc = store.get('fovCar'), v = Math.abs(t.vF || 0);
+    const fov = car ? fc + 6 + Math.min(v, 40) * 0.2 * store.get('speedFov') / 100 : t.zoom ? 40 * ff / 60 : ff + 6;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 6, dt); cam.updateProjectionMatrix(); }
+  }
   solve(dt, t, grid) {
+    if (t.fp) return this.firstView(dt, t);
+    this.fpCar = false;
     const inCar = t.inCar, sp = Math.abs(t.vF || 0);
     const big = Math.max(0, (t.len || 5) - 5);
     const want = (inCar ? ((this.far ? 11 : 7.2) + sp * 0.05) * store.get('camDistCar') / 100 + big * 0.9 : (this.far ? 6.5 : 4.6) * store.get('camDistFoot') / 100);
@@ -127,10 +171,12 @@ export class CameraRig {
     const rise = height + (t.ground || 0) - py; // (height is over the ground under the car: the island's streets lie well above the sea)
     const len = Math.hypot(want, rise);
     // looking down swings the camera up and back; looking up only turns the view (the camera stays at shoulder height, so it never sinks into the ground)
-    const el = clamp(Math.atan2(rise, want) + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
+    // (the mouse cannot take the pitch past where the camera stops climbing: there is no dead zone to move through before the view answers)
+    const base = Math.atan2(rise, want); if (this.pitch > 1.2 - base) this.pitch = Math.max(0, 1.2 - base);
+    const el = clamp(base + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
     const dx = -fx * flat, dy = Math.sin(el) * len, dz = -fz * flat;
     const hit = raycast(grid, px, py, pz, px + dx, py + dy, pz + dz);
-    const allowed = Math.max(0.6, Math.min(len * hit - 0.4, smallClear(grid, px, pz, dx / flat, dz / flat, flat) * len / flat));
+    const allowed = Math.max(0.6, Math.min(len * hit - 0.4, smallClear(grid, px, pz, dx / flat, dz / flat, flat, 0.75, py, dy / flat) * len / flat));
     this.cur = allowed < this.cur ? allowed : Math.min(allowed, damp(this.cur, len, 3 * (0.3 + 0.7 * this.ramp), dt));
     const k = this.cur / len;
     let cx = px + dx * k, cy = Math.max(ground.y(px + dx * k, pz + dz * k) + 0.7, py + dy * k), cz = pz + dz * k;
