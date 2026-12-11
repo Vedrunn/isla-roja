@@ -7,8 +7,8 @@
 //   assets/building03/building03.bin, _mid.bin, _far.bin   the model, near to far (IRM1, meshbin.js; group 0 opaque, group 1 glass)
 //   assets/building03/building03.jpg   the baked colour: the add-on's procedural materials with their streaks, damp and dirt, under baked AO
 //   assets/building03/building03.json  the footprint W x D, the height and the triangle counts
-// The model's frame is findCorner's (nmworld.js): the street corner at the origin, facade A along +x, the block behind it along -z (b),
-// so a copy is put up exactly like a corner hero building (herobuildings.js placeHero).
+// The model's frame is a corner building's (streetfronts.js): the street corner at the origin, facade A along +x, the block behind it
+// along -z (b), so a copy is put up exactly like La Esquina (herobuildings.js buildHeroes draws every copy instanced).
 import * as THREE from 'three';
 import { loadMesh } from './meshbin.js';
 
@@ -28,12 +28,11 @@ export function loadBuilding03() {
     .catch((e) => { console.warn('building03:', e); return null; }));
 }
 
-/** The model as a corner hero building for nmworld.js findCorner (null until the assets are in): facades LA along the first street and
- *  LB along the second, the cut corner C, how much the ground may fall across it, how far apart its copies stay and how far from any
- *  other hero building (ownNear: its own 90 m only, not the others' wider spacing, so it can stand a block or two from them). */
+/** The model as a corner building for streetfronts.js (null until the assets are in): facades LA along the first street and LB along
+ *  the second, the cut corner C, how much the ground may fall across it, the top of the crown (H) and of its solid walls (Hsolid). */
 export function building03Spec() {
   if (!A) return null;
-  return { id: 'building03', name: 'El Balcón', kind: 'corner', LA: A.meta.W, LB: A.meta.D, C: 1.6, H: A.meta.top, flat: 3.5, apart: 250, near: 90, ownNear: true };
+  return { id: 'building03', name: 'El Balcón', kind: 'corner', LA: A.meta.W, LB: A.meta.D, C: 1.6, H: A.meta.top, Hsolid: A.meta.H, flat: 3.5, solid: true };
 }
 
 let mats = null;
@@ -48,33 +47,14 @@ function materials() {
 }
 
 /**
- * Puts one up at its corner site `s` (nmworld.js findCorner: corner [x, z] where the two facades' lines meet, u = facade A's direction,
- * m = 1 when the second street turns off to the right, -1 for a mirrored copy; y = the pavement's height) and makes its body solid.
- * Returns its outline for the maps, like placeHero.
+ * The model's detail levels for herobuildings.js buildHeroes, which draws every copy instanced: per level its parts ({ geometry, material }:
+ * group 1 the glass, the rest the walls, plainer on the far level) and the distances the levels take over at. Its frame is a corner
+ * building's (the street corner at the origin, facade A along +x, the block behind it along -z), so a copy goes up like La Esquina.
  */
-export function placeBuilding03(scene, grid, s) {
+export function building03Levels() {
   if (!A) return null;
-  const { walls, glass, plain } = materials(), m = s.m || 1, { W, D } = A.meta;
-  const lod = new THREE.LOD(); lod.name = `building03 ${s.hero.n}`;
-  for (const [mesh, dist, near] of [[A.hi, DIST[0], true], [A.mid, DIST[1], true], [A.far, DIST[2], false]]) {
-    const g = new THREE.Group();
-    mesh.parts.forEach((geo, i) => {
-      const me = new THREE.Mesh(geo, mesh.groups[i].id === 1 ? glass : near ? walls : plain);
-      me.castShadow = true; me.receiveShadow = near; me.name = 'building03'; g.add(me);
-    });
-    lod.addLevel(g, dist);
-  }
-  const [ux, uz] = s.u, bx = uz * m, bz = -ux * m;
-  const Wd = (x, y) => [s.corner[0] + ux * x + bx * y, s.corner[1] + uz * x + bz * y];
-  lod.position.set(s.corner[0], s.y, s.corner[1]);
-  lod.rotation.y = Math.atan2(-uz, ux);
-  if (m < 0) lod.scale.z = -1;                         // mirrored: the building stands on the other side of facade A
-  lod.updateMatrixWorld(true);
-  scene.add(lod);
-  // solid: the walls' block (the balcony and the shoring over the pavement stay open to walk under)
-  const top = s.y + A.meta.H, a = Math.atan2(uz, ux);
-  const [cx, cz] = Wd(W / 2, D / 2);
-  grid.add({ cx, cz, hx: W / 2, hz: D / 2, a: -a, h: top });
-  const poly = [Wd(0, 0), Wd(W, 0), Wd(W, D), Wd(0, D)], xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
-  return { poly, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), style: 'habana', h: top, hero: 'building03', lod };
+  const { walls, glass, plain } = materials();
+  const levels = [[A.hi, true], [A.mid, true], [A.far, false]].map(([mesh, near]) =>
+    mesh.parts.map((geometry, i) => ({ geometry, material: mesh.groups[i].id === 1 ? glass : near ? walls : plain })));
+  return { levels, dist: DIST };
 }

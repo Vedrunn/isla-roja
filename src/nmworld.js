@@ -11,11 +11,11 @@ import { lawnMaterial, grassField } from './grass.js';
 import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
 import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT } from './nmroads.js';
 import { WALK_Y } from './sidewalks.js';
-import { buildHouses } from './nmhouses.js';
 import { buildLandmarks } from './nmlandmarks.js';
-import { HERO_SPOTS, ATTACHED, INLINE, INLINE2, EXTRA, loadHeroBuildings, placeHero } from './herobuildings.js';
+import { loadHeroBuildings, buildHeroes } from './herobuildings.js';
+import { planStreetFronts } from './streetfronts.js';
 import { buildVilla, villaLot } from './villa.js';
-import { building03Spec, placeBuilding03 } from './building03.js';
+import { building03Spec, building03Levels } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
@@ -23,8 +23,15 @@ const V3 = THREE.Vector3;
 const BRIDGE = { A: PX(1085.0, 318.05), B: PX(1258.25, 330.52) };   // the bay bridge, over the head of the bay (pixels of the drawing: newmap/tools/bay.py BRIDGE)
 const TOWN = 0.55;                                    // the densest share of the houses (by the houses in the 150 m square round each) counts as built-up town
 const VILLA_COUNT = 8, VILLA_APART = 260;           // how many villas (the Villa del Vedado and its copies), and how far apart (metres)
-const B03_COUNT = 4, B03_SEED = 1955;                 // Building 03 "El Balcón": how many copies, and the seed that draws their corners
 const CHUNK = 64;                                     // ground samples per side of a ground mesh (about 139 m)
+
+/** The quarter a pixel of the drawing lies in (as newmap/tools/houses.py has them): the port's industrial zone, the old town, Vedado. */
+function zoneOf(px, py) {
+  if (px > 1330 && py > 200 && py < 480) return 'industrial';
+  if (px > 640 && px < 930 && py > 260 && py < 560) return 'centro';
+  if (px > 290 && px < 640 && py > 240 && py < 460) return 'vedado';
+  return 'town';
+}
 
 /** Fetch the baked heights, the traced roads and the houses. */
 export async function loadWorld() {
@@ -90,8 +97,22 @@ export function buildWorld(scene, grid, data) {
   });
 
   // ---- the game's own places: on clear, nearly level ground beside a street near their spots
-  const sites = [];
-  const inSite = (x, z, m = 0, skip = null) => sites.some((s) => { if (s === skip) return false; const dx = x - s.cx, dz = z - s.cz, lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c; return Math.abs(lx) < s.hw + m && Math.abs(lz) < s.hd + m; });
+  // (kept in a hash of SBC m cells, each site in every cell it reaches plus SBM m: the street fronts put up a thousand of them)
+  const sites = [], SB = new Map(), SBC = 32, SBM = 6, NONE = [];
+  const sbKeys = (s) => {
+    const r = Math.hypot(s.hw, s.hd) + SBM, k = [];
+    for (let i = Math.floor((s.cx - r) / SBC); i <= Math.floor((s.cx + r) / SBC); i++) for (let j = Math.floor((s.cz - r) / SBC); j <= Math.floor((s.cz + r) / SBC); j++) k.push(i * 65536 + j);
+    return k;
+  };
+  const addSite = (s) => { sites.push(s); for (const k of sbKeys(s)) (SB.get(k) || SB.set(k, []).get(k)).push(s); return s; };
+  const removeSite = (s) => {
+    const i = sites.indexOf(s); if (i >= 0) sites.splice(i, 1);
+    for (const k of sbKeys(s)) { const l = SB.get(k), j = l ? l.indexOf(s) : -1; if (j >= 0) l.splice(j, 1); }
+  };
+  const sitesAt = (x, z) => SB.get(Math.floor(x / SBC) * 65536 + Math.floor(z / SBC)) || NONE;   // the sites that may reach (x, z)
+  const inRect = (s, x, z, m) => { const dx = x - s.cx, dz = z - s.cz, lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c; return Math.abs(lx) < s.hw + m && Math.abs(lz) < s.hd + m; };
+  const inSite = (x, z, m = 0, skip = null) => sitesAt(x, z).some((s) => s !== skip && inRect(s, x, z, m));       // (m up to SBM)
+  const inPlace = (x, z, m = 0) => sitesAt(x, z).some((s) => s.kind !== 'hero' && inRect(s, x, z, m));          // the same, but for the buildings
   const toW = (s, lx, lz) => [s.cx + lx * s.c + lz * s.s, s.cz - lx * s.s + lz * s.c];
   function findSite(kind, [px, py], hw, hd, flat, reach = 320) {
     const [sx, sz] = PX(px, py), step = Math.max(3, Math.min(hw, hd) / 3);
@@ -120,9 +141,9 @@ export function buildWorld(scene, grid, data) {
       }
     });
     if (!best) { console.warn('nmworld: no site for', kind); return null; }
-    best.kind = kind; sites.push(best); return best;
+    best.kind = kind; addSite(best); return best;
   }
-  for (const r of cap.sites) sites.push(r);   // the Capitolio's block, the Gran Teatro, the Parque Central, the Fuente de la India: nothing else goes there
+  for (const r of cap.sites) addSite(r);   // the Capitolio's block, the Gran Teatro, the Parque Central, the Fuente de la India: nothing else goes there
   const hospital = findSite('hospital', SITES.hospital, 25, 29, 5, 520);
   const shop = findSite('gunshop', SITES.gunshop, 9, 8, 1.6);
   const safe = findSite('safehouse', SITES.safe, 6, 5.5, 1.6);
@@ -130,257 +151,16 @@ export function buildWorld(scene, grid, data) {
   for (const p of cap.parks) parks.push({ ...p, y: hAt(p.cx, p.cz) });   // the Parque Central, across the Prado from the Capitolio
   const plazaAt = PX(REFUGES[0][1], REFUGES[0][2]);
   const plaza = { kind: 'plaza', name: REFUGES[0][0], cx: plazaAt[0], cz: plazaAt[1], hw: 24, hd: 24, a: 0, c: 1, s: 0, y: hAt(...plazaAt) };
-  sites.push(plaza);
+  addSite(plaza);
 
-  // ---- the hero buildings (herobuildings.js): each on a street corner near its spot, where two streets meet at about a right angle
-  // (where the second street turns left the copy is mirrored), and never close to another copy
-  const heroes = [];
-  function findCorner(h, reach = 450) {
-    const [sx, sz] = PX(...h.px), segs = [];
-    lines.forEach((l, li) => {
-      if (l.bridge) return;
-      for (let i = 1; i < l.pts.length; i++) { const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i]; if (Math.hypot(ax - sx, az - sz) < reach) segs.push([li, i, ax, az, bx, bz]); }
-    });
-    // the direction of line l away from a crossing at point index i, both ways: measured 24 m out, and only where the line runs on that far fairly straight
-    const away = (l, i) => {
-      const P = l.pts, out = [];
-      for (const dir of [1, -1]) {
-        const i0 = dir > 0 ? i : i - 1, i1 = i0 + dir * 8, i2 = i0 + dir * 4;
-        if (i1 < 0 || i1 >= P.length) continue;
-        let dx = P[i1][0] - P[i0][0], dz = P[i1][1] - P[i0][1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-        const ex = P[i2][0] - P[i0][0], ez = P[i2][1] - P[i0][1], E = Math.hypot(ex, ez) || 1;
-        if ((dx * ex + dz * ez) / E < 0.985) continue;
-        out.push([dx, dz]);
-      }
-      return out;
-    };
-    // the crossings: only pieces that share a cell of a fine grid can cross (the pieces are 3 m), and each crossing is taken in the
-    // one cell it lies in
-    const CC = 12, cellsOf = new Map(), pairs = [];
-    segs.forEach((g, k) => {
-      for (let i = Math.floor(Math.min(g[2], g[4]) / CC); i <= Math.floor(Math.max(g[2], g[4]) / CC); i++)
-        for (let j = Math.floor(Math.min(g[3], g[5]) / CC); j <= Math.floor(Math.max(g[3], g[5]) / CC); j++) {
-          const key = `${i},${j}`; (cellsOf.get(key) || cellsOf.set(key, []).get(key)).push(k);
-        }
-    });
-    for (const [key, list] of cellsOf) for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) pairs.push(key, Math.min(list[a], list[b]), Math.max(list[a], list[b]));
-    let best = null;
-    for (let pi = 0; pi < pairs.length; pi += 3) {
-      const A = segs[pairs[pi + 1]], B = segs[pairs[pi + 2]]; if (A[0] === B[0]) continue;
-      const rx = A[4] - A[2], rz = A[5] - A[3], qx = B[4] - B[2], qz = B[5] - B[3], den = rx * qz - rz * qx;
-      if (Math.abs(den) < 1e-6) continue;
-      const t = ((B[2] - A[2]) * qz - (B[3] - A[3]) * qx) / den, v = ((B[2] - A[2]) * rz - (B[3] - A[3]) * rx) / den;
-      if (t < 0 || t > 1 || v < 0 || v > 1) continue;
-      const jx = A[2] + rx * t, jz = A[3] + rz * t, la = lines[A[0]], lb = lines[B[0]];
-      if (`${Math.floor(jx / CC)},${Math.floor(jz / CC)}` !== pairs[pi]) continue;
-      for (const [l1, d1s, l2, d2s] of [[la, away(la, A[1]), lb, away(lb, B[1])], [lb, away(lb, B[1]), la, away(la, A[1])]]) for (const u of d1s) for (const w of d2s) {
-        const cross = u[0] * w[1] - u[1] * w[0];
-        if (Math.abs(cross) < 0.92) continue;                     // the second street must turn off about square, to the right (or left: mirrored)
-        const m = cross < 0 ? 1 : -1, b = [u[1] * m, -u[0] * m], g = SIDEWALK + 0.05;
-        const cx = jx + u[0] * (l2.hw + g) + b[0] * (l1.hw + g), cz = jz + u[1] * (l2.hw + g) + b[1] * (l1.hw + g);
-        const W = (x, y) => [cx + u[0] * x + b[0] * y, cz + u[1] * x + b[1] * y];
-        let lo = Infinity, hi = -Infinity, ok = true;
-        for (let x = 0; ok && x <= h.LA + 0.01; x += h.LA / 8) for (let y = 0; ok && y <= h.LB + 0.01; y += h.LB / 6) {
-          if (x + y < h.C) continue;
-          const [wx, wz] = W(x, y), hh = hAt(wx, wz);
-          if (hh < 1.2 || inSite(wx, wz, 2) || idx.onAny(wx, wz) < SIDEWALK - 0.05) { ok = false; break; }
-          lo = Math.min(lo, hh); hi = Math.max(hi, hh);
-          if (hi - lo > h.flat) ok = false;
-        }
-        if (!ok) continue;
-        const [mx, mz] = W(h.LA / 2, h.LB / 2), score = Math.hypot(mx - sx, mz - sz) + (hi - lo) * 30 + (1 - Math.abs(cross)) * 800;
-        if (heroes.some((o) => Math.hypot(o.cx - mx, o.cz - mz) < (o.hero.id === h.id ? h.apart : h.ownNear ? h.near : Math.max(h.near, o.hero.near)))) continue;
-        if (best && score >= best.score) continue;
-        // stand it on the pavement's height along its fronts (the highest point of them)
-        let y = -Infinity;
-        for (const [x, yy] of [[0, h.C], [h.C, 0], [h.LA / 2, 0], [h.LA, 0], [0, h.LB / 2], [0, h.LB]]) y = Math.max(y, hAt(...W(x, yy) ) );
-        const c = u[0], sn = -u[1];
-        best = { kind: 'hero', hero: h, corner: [cx, cz], u, m, cx: mx, cz: mz, hw: h.LA / 2 + 0.6, hd: h.LB / 2 + 0.6, a: Math.atan2(sn, c), c, s: sn,
-          y: y + LIFT.main + WALK_Y, score };
-      }
-    }
-    if (!best) { console.warn(`nmworld: no corner for ${h.id} #${h.n} near pixel ${h.px}`); return null; }
-    sites.push(best); heroes.push(best); return best;
-  }
-  // a row of town houses (kind 'row'): along a straight run of one street near its spot, its front on the pavement's inner edge
-  function findFrontage(h, reach = 420) {
-    const [sx, sz] = PX(...h.px), need = h.LA + 8, n = Math.ceil(need / STEP);
-    let best = null;
-    for (const l of lines) {
-      if (l.bridge) continue;
-      const P = l.pts;
-      for (let i = 0; i + n < P.length; i += 2) {
-        const [ax, az] = P[i], [bx, bz] = P[i + n], mx = (ax + bx) / 2, mz = (az + bz) / 2;
-        if (Math.hypot(mx - sx, mz - sz) > reach) continue;
-        let tx = bx - ax, tz = bz - az; const L = Math.hypot(tx, tz); if (L < need * 0.97) continue; tx /= L; tz /= L;
-        let straight = true;
-        for (let k = i + 1; straight && k < i + n; k++) if (Math.abs((P[k][0] - ax) * tz - (P[k][1] - az) * tx) > 0.8) straight = false;
-        if (!straight) continue;
-        for (const side of [1, -1]) {
-          const b = [-tz * side, tx * side], u = [-b[1], b[0]], g = l.hw + SIDEWALK + 0.05;
-          const ox = mx + b[0] * g - u[0] * h.LA / 2, oz = mz + b[1] * g - u[1] * h.LA / 2;
-          const W = (x, y) => [ox + u[0] * x + b[0] * y, oz + u[1] * x + b[1] * y];
-          const [cx, cz] = W(h.LA / 2, h.LB / 2), dist = Math.hypot(cx - sx, cz - sz);
-          if (best && dist >= best.score) continue;
-          if (heroes.some((o) => Math.hypot(o.cx - cx, o.cz - cz) < (o.hero.id === h.id ? h.apart : h.ownNear ? h.near : Math.max(h.near, o.hero.near)))) continue;
-          let lo = Infinity, hi = -Infinity, ok = true;
-          for (let x = 0; ok && x <= h.LA + 0.01; x += h.LA / 10) for (let y = 0; ok && y <= h.LB + 0.01; y += h.LB / 5) {
-            const [wx, wz] = W(x, y), hh = hAt(wx, wz);
-            if (hh < 1.2 || inSite(wx, wz, 2) || idx.onAny(wx, wz) < SIDEWALK - 0.05) { ok = false; break; }
-            lo = Math.min(lo, hh); hi = Math.max(hi, hh);
-            if (hi - lo > h.flat) ok = false;
-          }
-          if (!ok) continue;
-          const score = dist + (hi - lo) * 30;
-          if (best && score >= best.score) continue;
-          // stand it on the pavement's height along its front (the highest point of it)
-          let y = -Infinity;
-          for (let x = 0; x <= h.LA + 0.01; x += h.LA / 6) y = Math.max(y, hAt(...W(x, 0)));
-          const c = u[0], sn = -u[1];
-          best = { kind: 'hero', hero: h, corner: [ox, oz], u, m: 1, cx, cz, hw: h.LA / 2 + 0.6, hd: h.LB / 2 + 0.6, a: Math.atan2(sn, c), c, s: sn,
-            y: y + LIFT.main + WALK_Y, score };
-        }
-      }
-    }
-    if (!best) { console.warn(`nmworld: no street front for ${h.id} #${h.n} near pixel ${h.px}`); return null; }
-    sites.push(best); heroes.push(best); return best;
-  }
-  // a row (ATTACHED) built on from both street fronts of a corner building: from the end of facade A on, and from the end of facade B on
-  // (there the row's houses stand towards the corner building's u, so it is the other hand). Its front starts at the facade's end corner
-  // and runs on in line with the facade; where the street is not square to the corner building and that line would run onto it, the row
-  // turns at that corner to follow the street (at most 14°: the fronts still meet, nothing stands forward of the corner building).
-  // Only where the street runs along the whole row, nothing else is in the way, and the ground is level enough (the skirt hides 6 m)
-  const segD = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2)) : 0; return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t); };
-  function streetDir(E, f, len) {
-    let near = null;
-    for (const l of lines) {
-      if (l.bridge) continue;
-      for (let i = 1; i < l.pts.length; i++) { const d = segD(E, l.pts[i - 1], l.pts[i]) - l.hw; if (!near || d < near.d) near = { d, l, i }; }
-    }
-    if (!near || near.d > SIDEWALK + 9) return null;
-    const P = near.l.pts, n = Math.ceil(len / STEP);
-    const fw = (P[near.i][0] - P[near.i - 1][0]) * f[0] + (P[near.i][1] - P[near.i - 1][1]) * f[1] > 0;
-    const j0 = fw ? near.i - 1 : near.i, j1 = Math.max(0, Math.min(P.length - 1, fw ? j0 + n : j0 - n));
-    const tx = P[j1][0] - P[j0][0], tz = P[j1][1] - P[j0][1], L = Math.hypot(tx, tz);
-    return L < 12 ? null : [tx / L, tz / L];
-  }
-  function attachRows(s) {
-    const make = ATTACHED[s.hero.id]; if (!make) return [];
-    const C = s.hero, [ux, uz] = s.u, m = s.m, bx = uz * m, bz = -ux * m, G = 0.05, out = [];
-    const W0 = (x, y) => [s.corner[0] + ux * x + bx * y, s.corner[1] + uz * x + bz * y];
-    // per facade: its end corner, the way it runs, and the way into the corner building from it
-    [[W0(C.LA, 0), [ux, uz], [bx, bz]], [W0(0, C.LB), [bx, bz], [ux, uz]]].forEach(([E, f, inw], side) => {
-      const h = make(C.n, side), why = [];
-      const t = streetDir(E, f, h.LA + 4), dirs = [f];
-      if (t && t[0] * f[0] + t[1] * f[1] > 0.97) dirs.push(t);
-      for (const [tx, tz] of dirs) {
-        const rm = tz * inw[0] - tx * inw[1] > 0 ? 1 : -1, rbx = tz * rm, rbz = -tx * rm, o = [E[0] + tx * G, E[1] + tz * G];
-        const W = (x, y) => [o[0] + tx * x + rbx * y, o[1] + tz * x + rbz * y];
-        const test = () => {
-          let lo = Infinity, hi = -Infinity;
-          for (let x = 0.5; x <= h.LA + 0.01; x += (h.LA - 0.5) / 10) {
-            if (idx.onAny(...W(x, 0)) > SIDEWALK + 7) return `street leaves at ${x.toFixed(0)}`;
-            for (let y = 0; y <= h.LB + 0.01; y += h.LB / 5) {
-              const [wx, wz] = W(x, y), hh = hAt(wx, wz);
-              if (hh < 1.2) return `water at ${x.toFixed(0)},${y.toFixed(0)}`;
-              if (inSite(wx, wz, 1, s)) return `site at ${x.toFixed(0)},${y.toFixed(0)}`;
-              if (idx.onAny(wx, wz) < SIDEWALK - 0.6) return `road at ${x.toFixed(0)},${y.toFixed(0)}`;
-              lo = Math.min(lo, hh); hi = Math.max(hi, hh);
-            }
-          }
-          return hi - lo > h.flat + 1.5 ? `slope ${(hi - lo).toFixed(1)}` : '';
-        };
-        const bad = test(); if (bad) { why.push(bad); continue; }
-        let y = -Infinity;
-        for (let x = 0; x <= h.LA + 0.01; x += h.LA / 6) y = Math.max(y, hAt(...W(x, 0)));
-        const [cx, cz] = W(h.LA / 2, h.LB / 2);
-        const r = { kind: 'hero', hero: h, corner: o, u: [tx, tz], m: rm, cx, cz, hw: h.LA / 2 + 0.6, hd: h.LB / 2 + 0.6, a: Math.atan2(-tz, tx), c: tx, s: -tz,
-          y: y + LIFT.main + WALK_Y, score: 0, beside: s, turned: tx !== f[0] };
-        sites.push(r); heroes.push(r); out.push(r);
-        return;
-      }
-      console.warn(`nmworld: no room for ${h.id} beside ${C.id} #${C.n} (${'AB'[side]}): ${why.join(' / ') || 'street turns'}`);
-    });
-    return out;
-  }
-  // El Malecón (INLINE) continuing a row of La Fila: the same front line and direction, butted against one of its ends (a 4 cm joint).
-  // First at the row's tall end with El Malecón's own tall house next to it, else at the other end with its low house next to it. Only
-  // where the street runs on straight along the whole of it, nothing else is in the way, and the ground is level enough (the skirt hides
-  // 6 m). On nearly level ground it takes the row's own floor height, so the two read as one street front.
-  function fits(h, W, skip) {
-    let lo = Infinity, hi = -Infinity;
-    for (let x = 0.5; x <= h.LA + 0.01; x += (h.LA - 0.5) / 12) {
-      if (idx.onAny(...W(x, 0)) > SIDEWALK + 7) return `street leaves at ${x.toFixed(0)}`;
-      for (let y = 0; y <= h.LB + 0.01; y += h.LB / 5) {
-        const [wx, wz] = W(x, y), hh = hAt(wx, wz);
-        if (hh < 1.2) return `water at ${x.toFixed(0)},${y.toFixed(0)}`;
-        if (inSite(wx, wz, 1, skip)) return `site at ${x.toFixed(0)},${y.toFixed(0)}`;
-        if (idx.onAny(wx, wz) < SIDEWALK - 0.6) return `road at ${x.toFixed(0)},${y.toFixed(0)}`;
-        lo = Math.min(lo, hh); hi = Math.max(hi, hh);
-      }
-    }
-    return hi - lo > h.flat + 1.5 ? `slope ${(hi - lo).toFixed(1)}` : '';
-  }
-  function attachInline(s, k, table = INLINE) {
-    const make = table[s.hero.id]; if (!make) return null;
-    const R = s.hero, h = make(R.n, k), [ux, uz] = s.u, m = s.m, bx = uz * m, bz = -ux * m, G = 0.04, why = [];
-    const tallRight = (R.tallEnd === 1) !== !!R.flip;          // which end of the row (in its own frame) holds its tall house
-    for (const [right, tallNext] of [[tallRight, true], [!tallRight, false]]) {
-      const x0 = right ? R.LA + G : -h.LA - G, o = [s.corner[0] + ux * x0, s.corner[1] + uz * x0];
-      const W = (x, y) => [o[0] + ux * x + bx * y, o[1] + uz * x + bz * y];
-      const [cx, cz] = W(h.LA / 2, h.LB / 2);
-      if (heroes.some((q) => q.hero.id === h.id && Math.hypot(q.cx - cx, q.cz - cz) < (h.inlineApart ?? 70))) { why.push(`another ${h.name} close by`); continue; }
-      const bad = fits(h, W, s); if (bad) { why.push(bad); continue; }
-      const nearEnd = right ? 0 : 1;                            // the end of the new row that meets the old one
-      const flip = tallNext ? h.tallEnd !== nearEnd : h.tallEnd === nearEnd;
-      let y = -Infinity;
-      for (let x = 0; x <= h.LA + 0.01; x += h.LA / 6) y = Math.max(y, hAt(...W(x, 0)));
-      y += LIFT.main + WALK_Y;
-      if (Math.abs(y - s.y) < 0.6) y = s.y;
-      const r = { kind: 'hero', hero: { ...h, flip }, corner: o, u: [ux, uz], m, cx, cz, hw: h.LA / 2 + 0.6, hd: h.LB / 2 + 0.6,
-        a: Math.atan2(-uz, ux), c: ux, s: -uz, y, score: 0, beside: s };
-      sites.push(r); heroes.push(r); return r;
-    }
-    inlineWhy.push(`${R.id} #${R.n}: ${why.join(' / ')}`);
-    return null;
-  }
-  const inlineWhy = [];
-  let heroSites = [];
-  if (data.heroes) {
-    const corners = HERO_SPOTS.filter((h) => h.kind !== 'row').map((h) => findCorner(h)).filter(Boolean);
-    const attached = corners.flatMap(attachRows);
-    heroSites = [...corners, ...attached, ...HERO_SPOTS.filter((h) => h.kind === 'row').map((h) => findFrontage(h)).filter(Boolean)];
-    console.info(`nmworld: ${attached.length} rows built on beside ${corners.length} corner buildings (${attached.filter((r) => r.turned).length} turned to follow the street)`);
-  }
-  // ---- Building 03 "El Balcón" (building03.js, the Blender corner generator in tools/building03): B03_COUNT copies, each on a square street
-  // corner near a house drawn at random from the whole city (seeded: the same in every game), placed like a corner hero building
-  // (findCorner: level ground, both fronts on the pavement, mirrored where the second street turns left), 90 m or more from any
-  // other hero building (its own spacing, not La Esquina's wider one: few free square corners are left after those) and 250 m from each other
-  const balcones = [], spec03 = building03Spec();
-  if (spec03 && data.houses.length) {
-    const toPx = (x, z) => [(x - OX) / SCALE, (z - OZ) / SCALE];
-    let seed = B03_SEED; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const t0 = performance.now(), warn = console.warn;
-    console.warn = (...m) => { if (!String(m[0]).startsWith('nmworld: no corner for building03')) warn(...m); };   // most draws find no free corner
-    let tries = 0;
-    for (; balcones.length < B03_COUNT && tries < 160; tries++) {
-      const [x, z] = data.houses[Math.floor(R() * data.houses.length)];
-      if (heroes.some((o) => Math.hypot(o.cx - x, o.cz - z) < spec03.near) || balcones.some((o) => Math.hypot(o.cx - x, o.cz - z) < spec03.apart)) continue;
-      const s = findCorner({ ...spec03, n: balcones.length, px: toPx(x, z) });
-      if (s) balcones.push(s);
-    }
-    console.warn = warn;
-    console.info(`nmworld: ${balcones.length} x building03 (El Balcón) after ${tries} draws, ${(performance.now() - t0).toFixed(0)} ms:`,
-      balcones.map((b) => `${b.cx.toFixed(0)},${b.cz.toFixed(0)}`).join(' · '));
-  }
   // ---- the villa from the Blender generator (villa.js): the Villa del Vedado at its spot, and copies of it about the residential
   // quarters (not the old town or the port), at houses drawn at random (seeded: the same in every game), each beside a street on its own
-  // level lot and never close to another
+  // level lot and never close to another. They go before the street fronts, which keep clear of their lots
   const villas = [], lot = villaLot();
   if (lot) {
     const at = (px, py, reach) => {
       const v = findSite('villa', [px, py], lot.hw, lot.hd, 1.2, reach); if (!v) return null;
-      if (villas.some((o) => Math.hypot(o.cx - v.cx, o.cz - v.cz) < VILLA_APART * 0.6)) { sites.splice(sites.indexOf(v), 1); return null; }
+      if (villas.some((o) => Math.hypot(o.cx - v.cx, o.cz - v.cz) < VILLA_APART * 0.6)) { removeSite(v); return null; }
       villas.push(v); return v;
     };
     at(...SITES.villa, 320);
@@ -394,68 +174,20 @@ export function buildWorld(scene, grid, data) {
     }
   }
   const villa = villas[0] || null;
-  // ---- more hero buildings in place of the plain generated houses (herobuildings.js EXTRA). This comes after everything above, so the
-  // Capitolio, El Balcón, the villas and the game's places keep their spots and these keep clear of them. Copies of La Esquina (with La
-  // Fila along both its streets) and of La Fila at houses drawn at random (seeded: the same in every game) where the city is built up,
-  // each on the corner or the straight street front nearest its house; then El Malecón butted on to every row of La Fila it fits beside;
-  // then free-standing copies of El Malecón the same way
-  if (data.heroes && data.houses.length) {
-    const t0 = performance.now(), toPx = (x, z) => [(x - OX) / SCALE, (z - OZ) / SCALE];
-    const C = 50, cell = new Map(), key = (i, j) => `${i},${j}`;
-    for (const [x, z] of data.houses) { const k = key(Math.floor(x / C), Math.floor(z / C)); cell.set(k, (cell.get(k) || 0) + 1); }
-    const around = (x, z) => { let n = 0; const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += cell.get(key(i + a, j + b)) || 0; return n; };
-    const dens = data.houses.map(([x, z]) => around(x, z)), cut = [...dens].sort((a, b) => b - a)[Math.floor(dens.length * TOWN)] ?? 0;
-    const town = data.houses.filter((p, i) => dens[i] >= Math.max(cut, 6));
-    let seed = 1972; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const warn = console.warn; console.warn = (...m) => { if (!String(m[0]).startsWith('nmworld: no ')) warn(...m); };   // most draws find no room
-    const extra = [], counts = {};
-    const draw = (spec) => {
-      let got = 0, tries = 0;
-      const pool = spec.within ? town.filter(([x, z]) => { const [px, py] = toPx(x, z); return Math.hypot(px - spec.within[0], py - spec.within[1]) < spec.within[2]; }) : town;
-      for (; pool.length && got < spec.count && tries < spec.count * 10; tries++) {
-        const [x, z] = pool[Math.floor(R() * pool.length)];
-        if (heroes.some((o) => Math.hypot(o.cx - x, o.cz - z) < spec.near * 0.8)) continue;
-        const h = { ...spec, n: spec.kind === 'row' ? `${spec.tag || ''}x${got}` : 100 + got, px: toPx(x, z), look: spec.looks[got % spec.looks.length], flip: got % 2 === 1, ownNear: true };
-        const s = spec.kind === 'row' ? findFrontage(h, 140) : findCorner(h, 200);
-        if (!s) continue;
-        got++; extra.push(s);
-        if (spec.kind !== 'row') extra.push(...attachRows(s));
-      }
-      counts[spec.tag ? `${spec.id} ${spec.tag}` : spec.id] = `${got}/${spec.count} in ${tries} draws`;
-    };
-    const inlineIds = new Set(Object.values(INLINE).map((f) => f(0, 0).id));
-    EXTRA.filter((e) => !inlineIds.has(e.id)).forEach(draw);
-    const inline = [...heroSites, ...extra].filter((s) => INLINE[s.hero.id]).map((s, k) => attachInline(s, k)).filter(Boolean);
-    // La Celeste on a free end of the rows (INLINE2), El Malecón's new ones included
-    inline.push(...[...heroSites, ...extra, ...inline].filter((s) => INLINE2[s.hero.id]).map((s, k) => attachInline(s, k, INLINE2)).filter(Boolean));
-    EXTRA.filter((e) => inlineIds.has(e.id)).forEach(draw);
-    console.warn = warn;
-    heroSites.push(...extra, ...inline);
-    console.info(`nmworld: ${town.length} of ${data.houses.length} houses are built-up town (${cut}+ round them); more hero buildings in ${(performance.now() - t0).toFixed(0)} ms:`,
-      counts, `butted on to rows: ${inline.filter((s) => s.hero.id === 'building04').length} x El Malecón, ${inline.filter((s) => s.hero.id === 'building05').length} x La Celeste`, inlineWhy.length ? `(no room at ${inlineWhy.length}: ${inlineWhy.slice(0, 6).join(' | ')})` : '');
-  }
-  console.info('nmworld: hero buildings', HERO_SPOTS.map((h) => h.id).reduce((m, id) => ({ ...m, [id]: (m[id] || 0) + 1 }), {}),
-    heroSites.reduce((m, s) => ({ ...m, [s.hero.id]: (m[s.hero.id] || 0) + 1 }), {}));
-  console.info('nmworld: sites', sites.map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
+  // ---- the street fronts (streetfronts.js): where the generated houses stood, every street front lined wall to wall with the hero
+  // buildings alone: La Esquina (and now and then El Balcón) on every square corner, rows of La Fila, El Malecón and La Celeste between
+  const fronts = data.heroes ? planStreetFronts({ lines, hAt, houses: data.houses, sitesAt, addSite, SIDEWALK, Y0: LIFT.main + WALK_Y,
+    spec03: building03Spec(), zoneAt: (x, z) => zoneOf(x / SCALE + GW / 2, z / SCALE + GH / 2) }) : { sites: [], balcones: [] };
+  const heroSites = fronts.sites, balcones = fronts.balcones;
+  console.info('nmworld: sites', sites.filter((s) => s.kind !== 'hero').map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
-  // ---- the houses (none where the game's places are), the roads and their lamps
+  // ---- the buildings (the hero buildings alone: herobuildings.js draws every copy instanced), the roads and their lamps
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
-  const houses = buildHouses(scene, grid, data.houses, (x, z, r) => inSite(x, z, r + 1.5));
-  for (const s of heroSites) houses.buildings.push(placeHero(scene, grid, s));
-  for (const s of balcones) { const b = placeBuilding03(scene, grid, s); if (b) houses.buildings.push(b); }
-  { // no pavement or lamp on a site: the sites (all placed by now) in a hash of 50 m cells, as the paving asks at every point of it
-    const C = 50, bins = new Map();
-    for (const s of sites) {
-      const r = Math.hypot(s.hw, s.hd) + 1;
-      for (let i = Math.floor((s.cx - r) / C); i <= Math.floor((s.cx + r) / C); i++) for (let j = Math.floor((s.cz - r) / C); j <= Math.floor((s.cz + r) / C); j++) {
-        const k = (i + 1000) * 4096 + j + 1000; (bins.get(k) || bins.set(k, []).get(k)).push(s);
-      }
-    }
-    const keepOff = (x, z) => (bins.get((Math.floor(x / C) + 1000) * 4096 + Math.floor(z / C) + 1000) || []).some((s) => {
-      const dx = x - s.cx, dz = z - s.cz, lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c; return Math.abs(lx) < s.hw + 1 && Math.abs(lz) < s.hd + 1;
-    });
-    for (const l of lines) l.keepOff = keepOff;
-  }
+  const heroes = data.heroes ? buildHeroes(scene, grid, heroSites, building03Levels()) : { buildings: [], list: [], update() {} };
+  const houses = { buildings: heroes.buildings, list: heroes.list };
+  // no pavement or lamp on the game's own sites (a building's lot starts at the back of the pavement, so the paving runs up to its front)
+  const keepOff = (x, z) => inPlace(x, z, 1);
+  for (const l of lines) l.keepOff = keepOff;
   const roads = buildRoads(scene, hAt, lines, collide);
 
   // ---- the landmarks
@@ -593,16 +325,17 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the people's walks: each stretch of pavement as a thin "block" they walk up one side of and back down the other
   const walks = roads.walks.map((w) => ({ cx: w.cx, cz: w.cz, hw: w.len / 2 + 1.3, hd: 1.5, c: Math.cos(w.a), s: Math.sin(w.a), kind: 'walk' }))
-    .filter((w) => hAt(w.cx, w.cz) > 0.5 && !inSite(w.cx, w.cz, 2));
+    .filter((w) => hAt(w.cx, w.cz) > 0.5 && !inPlace(w.cx, w.cz, 2));
   const sidewalks = new Grid(16); for (const b of roads.boxes) sidewalks.add({ ...b, h: 0, small: true });
 
   const city = {
-    blocks, buildings: houses.buildings, sidewalks, labels, trees: [], walks,
+    blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
     pois: [], sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
     update(dt, cam) {
+      heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       streetLamps.update(dt, cam);
       trees.update(dt, cam);
       sky.position.copy(cam.position);
