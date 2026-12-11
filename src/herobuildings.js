@@ -19,11 +19,13 @@ import { NIGHT } from './city.js';
  *  (x along the street from its left end, y back from the front). H: the height to the top of the crown; flat: how much the ground may
  *  fall across the footprint; tex: its texture set; tallEnd: which end holds the row's tallest house. */
 export const MODELS = {
-  building01: { name: 'La Esquina', kind: 'corner', LA: 17.0, LB: 13.4, C: 2.6, H: 24.5, flat: 4.0, tex: 'stone' },
+  building01: { name: 'La Esquina', kind: 'corner', LA: 17.0, LB: 13.4, C: 2.6, H: 24.5, flat: 4.0, tex: 'stone',
+    side: [8.5, 4.0, 2.7, 20.5], hollow: [-0.1, 4.3, 5.3] },   // side: the bare walls' windows (see the stone shader): the first floor's window centre, the storey, the ground floor's, the top row's;
+    // hollow: the ground-floor rooms behind the end wall (x from, x to, height) showed from outside as a flat brown patch: emptied on load (hollow)
   building02: { name: 'La Fila', kind: 'row', LA: 29.4, LB: 14.0, H: 21.5, flat: 3.5, tex: 'stucco',
     // houses A and B whole; house C behind its arcade (the portal is 4 m deep and open), and the four piers of the arcade
     boxes: [[0, 18.6, 0, 14], [18.6, 29.4, 4.0, 14], [18.6, 19.05, 0, 0.6], [21.75, 22.65, 0, 0.6], [25.35, 26.25, 0, 0.6], [28.95, 29.4, 0, 0.6]],
-    tallEnd: 1 },   // the arcade house (the tallest) stands at the right end
+    side: [8.0, 4.0, 2.6, 16.0], tallEnd: 1 },   // the arcade house (the tallest) stands at the right end
   // El Malecón (the user's "Building 03" after their photo of three ruined sea-front houses; the id building03 is El Balcón):
   // A cream ochre, a portal on a column; B pale grey, a portal of two arches; C warm white, wide, raised ground floor with steps;
   // painted as light and clean as La Fila, on its stucco
@@ -32,14 +34,14 @@ export const MODELS = {
     // three piers, house C whole
     boxes: [[0, 8.4, 3.8, 14], [0, 0.6, 0, 0.55], [7.8, 8.4, 0, 0.55], [4.0, 4.4, 0.08, 0.48],
       [8.4, 16.8, 3.4, 14], [8.4, 9.1, 0, 0.7], [12.25, 12.95, 0, 0.7], [16.1, 16.8, 0, 0.7], [16.8, 32.4, 0, 14]],
-    tallEnd: 0 },   // the cream house (the tallest) stands at the left end
+    side: [8.5, 3.6, 2.6, 15.7], tallEnd: 0 },   // the cream house (the tallest) stands at the left end
   // La Celeste (the user's "Building 04" after their photo of a cream and celeste Centro palace): 4½ storeys over a portal of five
   // arches, celeste trim, white carvings, a balustraded parapet with a crest; the biggest of the four, and symmetric
   building05: { name: 'La Celeste', kind: 'row', LA: 22.0, LB: 16.0, H: 26.0, flat: 3.5, tex: 'stucco',
     // the house behind its portal (3.8 m deep, open) and the six piers of the arcade
     boxes: [[0, 22, 3.8, 16], [0, 0.75, 0, 0.7], [3.65, 5.15, 0, 0.7], [8.05, 9.55, 0, 0.7], [12.45, 13.95, 0, 0.7], [16.85, 18.35, 0, 0.7],
       [21.25, 22, 0, 0.7]],
-    tallEnd: 0 },
+    side: [10.0, 4.2, 2.8, 22.4], tallEnd: 0 },
 };
 /** The row models (streetfronts.js lines the streets with these). */
 export const ROWS = ['building02', 'building04', 'building05'];
@@ -63,7 +65,7 @@ export const LOOKS = {
 const LOAD_IDS = ['building01', 'building02', 'building04', 'building05'];
 
 const DIR = 'assets/buildings/';
-const DIST = [0, 75, 220];        // metres: where the far and box levels take over
+const DIST = [0, 50, 170];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building: shadows draw it twice)
 const MARGIN = 45;                // metres round the view a copy is still drawn in (its shadow can fall into the view)
 
 async function fetchIRB(url) {
@@ -107,6 +109,18 @@ function parseIRB(buf, url) {
   return g;
 }
 
+/** Takes out of a model the room linings of its ground floor that MODELS.hollow names ([x from, x to, height]; interior material, group 5):
+ *  the rooms behind the openings of the end wall showed from outside as a flat brown slab 4 m wide and 5 m high. Their triangles are
+ *  made empty, so the groups keep their ranges. */
+function hollow(g, [x0, x1, h]) {
+  const pos = g.attributes.position, idx = g.index.array, grp = g.groups.find((q) => q.materialIndex === 5);
+  if (!grp) return g;
+  for (let t = grp.start; t < grp.start + grp.count; t += 3)
+    if ([0, 1, 2].every((k) => { const i = idx[t + k], x = pos.getX(i); return x >= x0 && x <= x1 && pos.getY(i) <= h; })) idx[t + 1] = idx[t + 2] = idx[t];
+  g.index.needsUpdate = true;
+  return g;
+}
+
 let assets = null;
 /** Loads every model's levels and the texture sets they use (once). */
 export function loadHeroBuildings() {
@@ -116,7 +130,7 @@ export function loadHeroBuildings() {
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
   });
   const ids = LOAD_IDS, sets = [...new Set(ids.map((id) => MODELS[id].tex))];
-  const levels = ids.map((id) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${id}${s}.irb`))));
+  const levels = ids.map((id) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${id}${s}.irb`).then((g) => (MODELS[id].hollow ? hollow(g, MODELS[id].hollow) : g)))));
   const texs = sets.map((k) => Promise.all([tex(TEXTURES[k].diff, true), tex(TEXTURES[k].nor, false)]));
   return (loadHeroBuildings.p = Promise.all([Promise.all(texs), Promise.all(levels)]).then(([tx, lv]) => {
     assets = { tex: Object.fromEntries(sets.map((k, i) => [k, { diff: tx[i][0], nor: tx[i][1], mean: TEXTURES[k].mean }])),
@@ -164,14 +178,51 @@ function materials(set = 'stone') {
   const stone = new THREE.MeshStandardMaterial({ map: T.diff, normalMap: T.nor, normalScale: new THREE.Vector2(0.9, 0.9), vertexColors: true,
     color: new THREE.Color(k, k, k), roughness: set === 'stone' ? 0.86 : 0.9, metalness: 0 });
   stone.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'attribute vec3 iWall;\nattribute vec3 iTrim;\nvarying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHeroY = position.y; vHeroWall = iWall; vHeroTrim = iTrim;');
-    sh.fragmentShader = 'varying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\n' + sh.fragmentShader.replace('#include <color_fragment>',
+    sh.uniforms.uNight = NIGHT;
+    sh.vertexShader = 'attribute vec3 iWall;\nattribute vec3 iTrim;\nattribute vec3 iWood;\nattribute vec4 iSide;\nattribute vec2 iDim;\n' +
+      'varying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHeroY = position.y; vHeroWall = iWall; vHeroTrim = iTrim; vHeroP = position; vHeroN = normal; vHeroWood = iWood; vHeroSide = iSide; vHeroDim = iDim;');
+    sh.fragmentShader = 'uniform float uNight;\nvarying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\nfloat heroWinLit;\n' +
+      sh.fragmentShader.replace('#include <color_fragment>',
       `#include <color_fragment>
  float heroA = vColor.a, heroBand = step( 0.25, heroA ) * ( 1.0 - step( 0.75, heroA ) );
  diffuseColor.rgb *= mix( vHeroTrim, vHeroWall, max( step( 0.75, heroA ), heroBand ) );
  if ( heroBand > 0.5 ) { float f = fract( vHeroY / 0.46 ), d = min( f, 1.0 - f ) * 0.46; diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.008, 0.022, d ) ); }
- diffuseColor.a = opacity;`);
+ // the bare walls (the ends of a row, a step between two houses, the back): windows in rows, set by the model (MODELS.side), no two
+ // alike: closed louvred shutters, one leaf open on the dark room, or glass; a lintel, a sill and a lighter surround; a few lit at night
+ heroWinLit = 0.0;
+ if ( heroA > 0.75 && vHeroSide.y > 0.0 ) {
+   vec3 hn = abs( vHeroN ); float hLA = vHeroDim.x, hLB = vHeroDim.y, hz = -vHeroP.z;
+   float onX = step( 0.9, hn.x ) * step( 4.6, hz ) * step( hz, hLB - 1.0 );
+   float onB = step( 0.9, hn.z ) * step( hLB - 0.4, hz ) * step( 1.2, vHeroP.x ) * step( vHeroP.x, hLA - 1.2 );
+   if ( onX + onB > 0.5 ) {
+     float lo = onX > 0.5 ? 4.6 : 1.2, hi = onX > 0.5 ? hLB - 1.0 : hLA - 1.2, s = onX > 0.5 ? hz : vHeroP.x;
+     float n = max( 1.0, floor( ( hi - lo ) / 3.3 ) ), w = ( hi - lo ) / n, cell = floor( ( s - lo ) / w );
+     float dx = ( ( s - lo ) / w - cell - 0.5 ) * w, yy = vHeroP.y;
+     float kf = floor( ( yy - vHeroSide.x ) / vHeroSide.y + 0.5 );
+     float up = kf >= 0.0 ? 1.0 : 0.0, cy = up > 0.5 ? vHeroSide.x + kf * vHeroSide.y : vHeroSide.z;
+     if ( ( up > 0.5 && cy <= vHeroSide.w + 0.01 ) || ( up < 0.5 && yy > 0.8 ) ) {
+       float hw = up > 0.5 ? 0.62 : 0.55, hh = up > 0.5 ? 1.15 : 0.95, ax = abs( dx ), dy = yy - cy, ay = abs( dy );
+       float hs = fract( sin( dot( vec2( cell + 3.1 * onB, kf + 11.0 * onB + hLA ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+       float hs2 = fract( hs * 91.7 + 0.37 );
+       float open = step( ax, hw ) * step( ay, hh );
+       float sur = step( ax, hw + 0.17 ) * step( ay, hh + 0.17 ) * ( 1.0 - open );
+       float hood = step( ax, hw + 0.3 ) * step( hh + 0.17, dy ) * step( dy, hh + 0.33 );
+       float sill = step( ax, hw + 0.26 ) * step( -hh - 0.3, dy ) * step( dy, -hh - 0.17 );
+       diffuseColor.rgb *= 1.0 + 0.22 * max( sur, max( hood, sill ) );
+       diffuseColor.rgb *= 1.0 - 0.45 * step( ax, hw + 0.3 ) * step( hh + 0.33, dy ) * step( dy, hh + 0.45 );   // the lintel's shadow
+       vec3 shut = clamp( vec3( 0.13, 0.075, 0.05 ) * vHeroWood, 0.0, 0.8 ) * ( 0.8 + 0.2 * step( 0.5, fract( dy * 7.0 ) ) );
+       vec3 dark = vec3( 0.03, 0.026, 0.024 ), glass = vec3( 0.05, 0.075, 0.095 );
+       float leaf = hs < 0.4 ? 1.0 : ( hs < 0.7 ? step( dx, 0.0 ) : 0.0 );   // closed, one leaf open, or glass behind open shutters
+       vec3 inside = hs < 0.4 ? shut : ( hs < 0.7 ? mix( dark, shut, leaf ) : glass );
+       inside *= mix( 0.5, 1.0, smoothstep( 0.0, 0.5, hh - dy ) );   // under the lintel it is in shadow
+       inside *= 1.0 - 0.35 * step( hw - 0.07, ax );                   // and the jamb
+       diffuseColor.rgb = mix( diffuseColor.rgb, inside, open );
+       heroWinLit = open * step( 0.7, hs ) * step( 0.66, hs2 ) * ( up > 0.5 ? 1.0 : 0.0 );
+     }
+   }
+ }
+ diffuseColor.a = opacity;`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3( 1.0, 0.64, 0.34 ) * 0.45 * uNight * heroWinLit;');
   };
   stone.customProgramCacheKey = () => 'hero stone instanced';
   const M = [stone, shared.wood, shared.iron, shared.glass, shared.stained, shared.interior];
@@ -269,7 +320,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
   const herds = {};
   for (const id of LOAD_IDS) {
     const M = materials(MODELS[id].tex);
-    herds[id] = new Herd(id, assets.levels[id].map((geometry) => [{ geometry, material: M }]), DIST, { iWall: 3, iTrim: 3, iWood: 3 });
+    herds[id] = new Herd(id, assets.levels[id].map((geometry) => [{ geometry, material: M }]), DIST, { iWall: 3, iTrim: 3, iWood: 3, iSide: 4, iDim: 2 });
   }
   if (b03) herds.building03 = new Herd('building03', b03.levels, b03.dist);
   const buildings = [], list = [], T = new THREE.Matrix4();
@@ -286,7 +337,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
       uz * sx, 0, -bz * kz, o[1],
       0, 0, 0, 1);
     const [cx, cz] = W(L / 2, D / 2), look = LOOKS[h.look] || LOOKS.cream;
-    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood]);
+    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB]);
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));
     const box = (x0, x1, y0, y1) => {

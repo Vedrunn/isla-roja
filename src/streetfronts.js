@@ -35,6 +35,14 @@ const MIX = {             // the share of each row model by quarter
 };
 const BALCON_SHARE = 0.2, BALCON_APART = 150;   // El Balcón on about one corner in five, never two within this many metres
 const PAINTS = Object.keys(LOOKS);
+// the paint of a row building (La Celeste keeps the cream and celeste it was made in): about half stay as modelled, the rest take one of
+// Havana's pastels, chosen by where the building stands (no random draw: the layout is the same with or without paint)
+const ROW_PAINTS = ['cream', 'cream', 'cream', 'rosa', 'ocre', 'celeste', 'verde', 'limon', 'salmon'];
+const rowPaint = (id, [x, z]) => {
+  if (id === 'building05') return 'cream';
+  const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  return ROW_PAINTS[Math.floor((h - Math.floor(h)) * ROW_PAINTS.length)];
+};
 
 /**
  * lines: the streets (nmworld.js: pts every 3 m, hw, kind); hAt: the ground's height; houses: the generated houses ([x, z, base, w, d,
@@ -456,7 +464,7 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
         y += Y0;
         if (prevY !== null && Math.abs(y - prevY) < 0.6) y = prevY;   // on nearly level ground the row keeps one floor height
         prevY = y;
-        made.push(siteOf({ ...MODELS[id], id, k, flip: R() < 0.5 }, corner, u, bb, y, CORE, 'cream'));
+        made.push(siteOf({ ...MODELS[id], id, k, flip: R() < 0.5 }, corner, u, bb, y, CORE, rowPaint(id, corner)));
         st.k.push(k);
       }
       for (const s of made) {

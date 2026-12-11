@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { loadMesh } from './meshbin.js';
 
 const BASE = 'assets/building03/';
-const DIST = [0, 60, 170];          // metres: where the mid and far levels take over
+const DIST = [0, 45, 150];          // metres: where the mid and far levels take over
 let A = null;
 
 /** Loads the meshes, the atlas and the layout (once). Resolves null (and no Building 03) if they cannot be loaded. */

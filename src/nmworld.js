@@ -114,7 +114,7 @@ export function buildWorld(scene, grid, data) {
   const inSite = (x, z, m = 0, skip = null) => sitesAt(x, z).some((s) => s !== skip && inRect(s, x, z, m));       // (m up to SBM)
   const inPlace = (x, z, m = 0) => sitesAt(x, z).some((s) => s.kind !== 'hero' && inRect(s, x, z, m));          // the same, but for the buildings
   const toW = (s, lx, lz) => [s.cx + lx * s.c + lz * s.s, s.cz - lx * s.s + lz * s.c];
-  function findSite(kind, [px, py], hw, hd, flat, reach = 320) {
+  function findSite(kind, [px, py], hw, hd, flat, reach = 320, quiet = false) {
     const [sx, sz] = PX(px, py), step = Math.max(3, Math.min(hw, hd) / 3);
     let best = null;
     lines.forEach((l) => {
@@ -140,7 +140,7 @@ export function buildWorld(scene, grid, data) {
         }
       }
     });
-    if (!best) { console.warn('nmworld: no site for', kind); return null; }
+    if (!best) { if (!quiet) console.warn('nmworld: no site for', kind); return null; }
     best.kind = kind; addSite(best); return best;
   }
   for (const r of cap.sites) addSite(r);   // the Capitolio's block, the Gran Teatro, the Parque Central, the Fuente de la India: nothing else goes there
@@ -158,8 +158,8 @@ export function buildWorld(scene, grid, data) {
   // level lot and never close to another. They go before the street fronts, which keep clear of their lots
   const villas = [], lot = villaLot();
   if (lot) {
-    const at = (px, py, reach) => {
-      const v = findSite('villa', [px, py], lot.hw, lot.hd, 1.2, reach); if (!v) return null;
+    const at = (px, py, reach, quiet = false) => {   // (quiet: the random tries mostly find nothing, which is no news)
+      const v = findSite('villa', [px, py], lot.hw, lot.hd, 1.2, reach, quiet); if (!v) return null;
       if (villas.some((o) => Math.hypot(o.cx - v.cx, o.cz - v.cz) < VILLA_APART * 0.6)) { removeSite(v); return null; }
       villas.push(v); return v;
     };
@@ -170,7 +170,7 @@ export function buildWorld(scene, grid, data) {
     for (let tries = 0; homes.length && villas.length < VILLA_COUNT && tries < 400; tries++) {
       const [x, z] = homes[Math.floor(R() * homes.length)];
       if (villas.some((o) => Math.hypot(o.cx - x, o.cz - z) < VILLA_APART)) continue;
-      at(...toPx(x, z), 120);
+      at(...toPx(x, z), 120, true);
     }
   }
   const villa = villas[0] || null;
@@ -412,10 +412,10 @@ function groundMaterial() {
   return m;
 }
 
-/** Where trees and grass may grow: not on a road or its pavement, not under a house or on a site, not on the airfield. */
+/** Where trees and grass may grow: not on a road or its pavement, not under a house or on a site, not on the airfield. `town`: within 45 m of a street. */
 function openGround(roads, lines, houses, inSite, hAt, meta, X0, Z0, cols, rows, S, grid) {
   const C = 2, W = Math.ceil(((cols - 1) * S) / C), D = Math.ceil(((rows - 1) * S) / C);
-  const road = new Uint8Array(W * D), house = new Uint8Array(W * D), gardens = new Uint8Array(W * D);
+  const road = new Uint8Array(W * D), house = new Uint8Array(W * D), gardens = new Uint8Array(W * D), town = new Uint8Array(W * D);
   const mark = (arr, x, z, r, v = 1) => {
     for (let i = Math.floor((x - r - X0) / C); i <= Math.floor((x + r - X0) / C); i++) for (let j = Math.floor((z - r - Z0) / C); j <= Math.floor((z + r - Z0) / C); j++) {
       if (i < 0 || j < 0 || i >= W || j >= D) continue;
@@ -423,7 +423,7 @@ function openGround(roads, lines, houses, inSite, hAt, meta, X0, Z0, cols, rows,
       if ((cx - x) ** 2 + (cz - z) ** 2 <= r * r) arr[j * W + i] = Math.max(arr[j * W + i], v);
     }
   };
-  for (const l of lines) for (const [x, z] of l.pts) { mark(road, x, z, l.hw + SIDEWALK + 1, 2); mark(road, x, z, l.hw + SIDEWALK + (l.kind === 'main' ? 8 : 3), 1); }
+  for (const l of lines) for (const [x, z] of l.pts) { mark(town, x, z, l.hw + SIDEWALK + 45); mark(road, x, z, l.hw + SIDEWALK + 1, 2); mark(road, x, z, l.hw + SIDEWALK + (l.kind === 'main' ? 8 : 3), 1); }
   for (const [x, z, , w, d] of houses) { mark(house, x, z, Math.hypot(w, d) / 2 + 2.5, 1); mark(gardens, x, z, Math.hypot(w, d) / 2 + 30, 1); }
   const airport = meta.airportHeight;
   return (x, z) => {
@@ -432,7 +432,7 @@ function openGround(roads, lines, houses, inSite, hAt, meta, X0, Z0, cols, rows,
     const k = j * W + i, y = hAt(x, z);
     if (road[k] === 2 || house[k] || inSite(x, z, 1)) return null;
     if (Math.abs(y - airport) < 0.3) return null;
-    return { roadside: road[k] === 1, garden: gardens[k] === 1, shore: y < 6 };
+    return { roadside: road[k] === 1, garden: gardens[k] === 1, shore: y < 6, town: town[k] === 1 };
   };
 }
 
@@ -454,6 +454,7 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
     const r = rnd();
     if (f.shore && r < 0.16) add('palm', x, z, 0.85 + rnd() * 0.35);
     else if (f.roadside && r < 0.07) add('palm', x, z, 0.95 + rnd() * 0.3);
+    else if (f.town && y < 30 && r < 0.15) add(rnd() < 0.5 ? 'tree' : rnd() < 0.6 ? 'palm' : 'bush', x, z, 0.8 + rnd() * 0.5);   // the open ground of the town (a park, a vacant block): shade within reach of a street
     else if (f.garden && r < 0.06) add(rnd() < 0.55 ? 'tree' : rnd() < 0.5 ? 'palm' : 'bush', x, z, 0.7 + rnd() * 0.5);
     else if (!f.garden && y > 30 && r < 0.25 + Math.min(y / 300, 0.45)) add(rnd() < 0.75 ? 'tree' : 'bush', x, z, 0.8 + rnd() * 0.8);
     else if (!f.garden && r < 0.035) add(rnd() < 0.6 ? 'tree' : 'bush', x, z, 0.7 + rnd() * 0.7);
@@ -571,9 +572,28 @@ function buildSafehouse(scene, grid, s) {
   box(w + 0.6, 0.4, d + 0.6, 0, 6.4, 0, M('#a99a78'));                          // the cornice
   const roof = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale(w / Math.SQRT2 + 0.6, 2.2, d / Math.SQRT2 + 0.6), M('#a4513a'));
   roof.position.y = 6.8 + 1.1; roof.castShadow = true; g.add(roof);
-  box(1.6, 2.6, 0.12, 0, 0, d / 2 + 0.02, M('#2f6b3a'));                       // the green door, on the street side
-  for (const x of [-w / 2 + 1.8, w / 2 - 1.8]) for (const y of [1, 4]) box(1.3, 1.6, 0.1, x, y, d / 2 + 0.02, M('#3a4a50'));
-  for (const y of [4]) box(1.3, 1.6, 0.1, 0, y, d / 2 + 0.02, M('#3a4a50'));
+  // the front (on the street side, +z) with its green door in a stone frame on a step; every wall has its windows, each with a frame, a sill
+  // and two shutters, so the house you start beside is not a bare box
+  const trim = M('#e4d9bd'), shut = M('#2f6b3a'), glass = M('#2c3a42'), dark = M('#4a3320');
+  box(2.3, 3.2, 0.1, 0, 0, d / 2 + 0.02, trim);                                // the door's frame
+  box(1.6, 2.6, 0.14, 0, 0, d / 2 + 0.06, shut);                               // the green door
+  box(0.1, 0.9, 0.16, 0.45, 1.0, d / 2 + 0.08, dark);                          // its panel
+  box(2.8, 0.2, 0.9, 0, -0.1, d / 2 + 0.4, M('#b8ad94'));                      // the step
+  // a window at u along a wall, y up it: face 'z' (the front, +1, or the back, -1) or 'x' (the right side, +1, or the left, -1)
+  const win = (face, sg, u, y) => {
+    const side = face === 'x', n0 = sg * (side ? w / 2 : d / 2);
+    const put = (bw, bh, bd, a, oy, n, m) => {   // a box bw along the wall, bh high, bd out from it, a along, n out
+      const bx = new THREE.Mesh(new THREE.BoxGeometry(side ? bd : bw, bh, side ? bw : bd), m);
+      bx.position.set(side ? n0 + sg * n : u + a, y + oy + bh / 2, side ? u + a : n0 + sg * n); bx.castShadow = bx.receiveShadow = true; g.add(bx); };
+    put(1.5, 1.8, 0.08, 0, -0.1, 0.02, trim);                                        // the frame
+    put(1.1, 1.4, 0.1, 0, 0.1, 0.05, glass);                                         // the glass
+    put(0.5, 1.5, 0.1, -0.8, 0.05, 0.07, shut); put(0.5, 1.5, 0.1, 0.8, 0.05, 0.07, shut);   // the shutters
+    put(1.7, 0.12, 0.3, 0, -0.2, 0.15, trim);                                        // the sill
+  };
+  for (const x of [-w / 2 + 1.8, w / 2 - 1.8]) for (const y of [1, 4]) win('z', 1, x, y);   // the front's windows
+  win('z', 1, 0, 4);
+  for (const sg of [-1, 1]) for (const z of [-d / 4, d / 4]) for (const y of [1, 4]) win('x', sg, z, y);   // both sides
+  for (const x of [-w / 4, w / 4]) for (const y of [1, 4]) win('z', -1, x, y);                      // the back
   grid.add({ cx: s.cx, cz: s.cz, hx: w / 2, hz: d / 2, a: s.a, h: s.y + 7 });
 }
 
