@@ -13,6 +13,7 @@ import { LOOKS, CIVILIANS } from './looks.js';
 import { fightPose } from './melee.js';
 import { now } from './deaths.js';
 import { Motion, footing } from './anim.js';
+import { ground } from './ground.js';
 export { LOOKS, CIVILIANS };
 
 // ---------------------------------------------------------------- body builder
@@ -529,7 +530,7 @@ export class Crowd {
           q.death = D.start(h, { x: q.x, z: q.z, heading: q.heading, lethal: !!q.dead, lie: q.downT, info, instant: !info || now.t - info.time > 0.6, vx: info?.vx, vz: info?.vz });
         } else if (!q.down && q.death) { q.death.release(); q.death = null; }
         if (q.death) return;
-        h.group.position.set(q.x, 0, q.z); h.group.rotation.y = q.heading;
+        h.group.position.set(q.x, ground.y(q.x, q.z), q.z); h.group.rotation.y = q.heading;   // (on the terrain: at y 0 he stood inside any hill, and was never seen)
         // close by, some of them look at you as they pass (a hash of the slot picks who); the feet are fitted to the kerbs within 25 m
         const curious = (i * 0.618) % 1 < 0.6 && away < 7;
         if (curious) this.eye.set(px, footing(px, pz) + 1.6, pz);

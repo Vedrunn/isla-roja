@@ -268,7 +268,7 @@ export class Officers {
   draw(o, speed) {
     const { group, human, gun } = o.mesh, dt = this.dt || 0, chasing = o.mode === 'chase';
     if (o.death && !o.death.gone) return; // falling or lying: deaths.js poses him
-    group.position.set(o.x, 0, o.z); group.rotation.y = o.heading;
+    group.position.set(o.x, ground.y(o.x, o.z), o.z); group.rotation.y = o.heading;   // (on the terrain, not at sea level)
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
     const hold = o.soldier ? 'long' : chasing ? 'pistol' : null;
