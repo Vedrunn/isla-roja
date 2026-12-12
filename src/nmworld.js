@@ -189,7 +189,7 @@ export function buildWorld(scene, grid, data) {
   // no pavement or lamp on the game's own sites (a building's lot starts at the back of the pavement, so the paving runs up to its front)
   const keepOff = (x, z) => inPlace(x, z, 1);
   for (const l of lines) l.keepOff = keepOff;
-  const roads = buildRoads(scene, hAt, lines, collide);
+  const roads = buildRoads(scene, hAt, lines, collide, (x, z) => zoneOf(x / SCALE + GW / 2, z / SCALE + GH / 2));   // (the paving's look goes by quarter)
 
   // ---- the landmarks
   const spots = landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta);

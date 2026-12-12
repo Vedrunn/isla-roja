@@ -128,6 +128,9 @@ function patch(sh, paint) {
         float aRough = mix( 0.62, 0.8, aArm.g );
       ` : `
         vec3 asphalt = aCol * ( 1.0 + ( wBig.r - 0.5 ) * 0.2 * uHex.w );
+        // the scan is cracked all over: here it is, there it is smoother (a street is cracked in stretches, in patches), the cracks' dark and relief eased
+        float crackAmt = 0.4 + 0.6 * smoothstep( 0.3, 0.7, wMid.g );
+        asphalt *= 1.0 + ( 1.0 - aArm.r ) * 0.7 * ( 1.0 - crackAmt );
         asphalt = mix( asphalt, vec3( dot( asphalt, vec3( 0.3333 ) ) ) * 1.18, grey * 0.35 ); // sun-bleached, greyer stretches
         asphalt = mix( asphalt, asphalt * vec3( 0.8, 0.8, 0.82 ), fresh );                   // patched: blacker, fresher tar
         // across the street: grime in the gutters, polished wheel paths and an oil line down the middle of each lane
@@ -146,7 +149,7 @@ function patch(sh, paint) {
     `)
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( aRough, 0.04, 1.0 );')
     .replace('#include <normal_fragment_maps>', `
-      { vec3 mapN = aNrm; mapN.xy *= uHex.z${paint ? ' * 0.7' : ' * ( 1.0 - 0.3 * fresh )'}; normal = normalize( roadFrame( normal ) * mapN ); }`)
+      { vec3 mapN = aNrm; mapN.xy *= uHex.z${paint ? ' * 0.7' : ' * ( 1.0 - 0.3 * fresh ) * mix( 0.55, 1.0, crackAmt )'}; normal = normalize( roadFrame( normal ) * mapN ); }`)
     .replace('#include <aomap_fragment>', `
       { float ao = mix( 1.0, aArm.r, 0.9 ); reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= mix( 1.0, ao, 0.6 ); }`);
 }
@@ -159,7 +162,7 @@ function make(paint) {
   wettable(m, paint ? 0 : 1);
   const wet = m.onBeforeCompile, wetKey = m.customProgramCacheKey;
   m.onBeforeCompile = function (sh, r) { wet.call(this, sh, r); patch(sh, paint); };
-  m.customProgramCacheKey = function () { return `${paint ? 'paint' : 'asphalt'}-v1|${wetKey.call(this)}`; };
+  m.customProgramCacheKey = function () { return `${paint ? 'paint' : 'asphalt'}-v2|${wetKey.call(this)}`; };
   return m;
 }
 /** The asphalt (shared by every street and highway). */

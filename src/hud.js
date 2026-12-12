@@ -269,6 +269,7 @@ export class HUD {
     el.pesos.textContent = '$' + g.save.pesos;
     el.passFill.style.width = Math.min(100, (g.save.pesos / (g.passage || 6500)) * 100) + '%';
     el.district.textContent = this.districtName;
+    this.announceDistrict(g, dt);
     if (!this.promptSet) el.prompt.classList.add('hidden');
     this.promptSet = false;
     this.nav?.update(dt, P);
@@ -308,6 +309,27 @@ export class HUD {
     if (this.el.extra.innerHTML !== html) this.el.extra.innerHTML = html;
     if (timer === null || timer === undefined) this.el.timer.textContent = '';
     else { const s = Math.max(0, Math.ceil(timer)); this.el.timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; this.el.timer.classList.toggle('warn', s < 20); }
+  }
+
+  /** The name of a quarter across the top of the screen for a few seconds when the player walks or drives into it (and when the game begins). */
+  announceDistrict(g, dt) {
+    const name = this.districtName;
+    if (!name || g.state !== 'play') return;
+    if (name !== this.cand) { this.cand = name; this.candT = 0; }   // (it has to hold for a moment: on a border the nearest quarter flips)
+    this.candT += dt;
+    if (this.candT < 1 || name === this.bannerShown) return;
+    this.bannerShown = name;
+    let el = this.bannerEl;
+    if (!el) {
+      const st = document.createElement('style');
+      st.textContent = '#district-banner { position: fixed; top: 14%; left: 0; right: 0; text-align: center; pointer-events: none; z-index: 6; opacity: 0; transition: opacity .9s ease; color: #f5e6bf; font: 700 34px Oswald, sans-serif; letter-spacing: 12px; text-shadow: 0 2px 10px rgba(0,0,0,.7); }'
+        + '#district-banner small { display: block; margin-top: 4px; font: 400 13px "Special Elite", serif; letter-spacing: 4px; color: #e0c27a; }'
+        + '#district-banner.on { opacity: 1; }';
+      document.head.append(st);
+      el = this.bannerEl = document.createElement('div'); el.id = 'district-banner'; document.body.append(el);
+    }
+    el.innerHTML = `${name}<small>HAVANA · JULY 1970</small>`;
+    el.classList.add('on'); clearTimeout(this.bannerT); this.bannerT = setTimeout(() => el.classList.remove('on'), 3600);
   }
 
   /** A short message on the side. With notifications turned off only the red warnings (and `force`: answers to a key the player pressed) are shown. */

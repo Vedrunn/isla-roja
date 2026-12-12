@@ -12,7 +12,7 @@ import { buildCoupe, buildSedan } from './classics.js';
 import { buildMuscle } from './muscle.js';
 import { buildPolice } from './police.js';
 import { buildChopper, buildRoadster } from './vehicles.js';
-import { useDoor } from './carkit.js';
+import { useDoor, cabinView, softTop } from './carkit.js';
 import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
 
 // ---------------------------------------------------------------- models
@@ -237,6 +237,7 @@ export class Car {
     this.squash = this.wheels.map((w) => {
       const sq = new THREE.Group(); sq.position.copy(w.position); w.parent.add(sq); sq.add(w); w.position.set(0, 0, 0); sq.userData.y0 = sq.position.y; return sq;
     });
+    if (model === 'taxi' || model === 'cabrio') { this.top = softTop(); this.body.add(this.top); }   // (the cloth top: only in first person, see update)
     // a police car always has a police officer at the wheel; bikes seat their rider themselves, posed on the bars and pegs
     if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : null);
     scene.add(this.group);
@@ -500,6 +501,7 @@ export class Car {
     if (this.seatHide > 0) this.seatHide -= dt;
     // (peek: Calvin himself is leaning out, see driveby.js)
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004) && !(this.fpv && this.driver === 'player'); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
+    { const inside = !!this.fpv && this.driver === 'player'; if (this.top) this.top.visible = inside; if (!this.spec.bike) cabinView(this, inside); }   // (first person: a roof overhead)
     for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.lights.length) {

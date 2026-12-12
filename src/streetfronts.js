@@ -21,8 +21,8 @@ const JOINT = 0.04;       // between two buildings of a row, and between a row a
 const CORE = 0.62;        // the front share of a row's depth no other building may stand in
 const SQUARE = 0.87;      // how square two streets must meet for a corner building (the sine of their angle: 60° to 120°); off square
                           // it is sheared to the corner's angle, each facade along its own street
-const KMIN = 0.78, KMAX = 1.2;   // how far a row building may be squeezed or stretched along its street to fill a front exactly
-const GROW = 0.2;         // how far a corner building's facade may be drawn out along its street to close a gap too short for a row
+const KMIN = 0.72, KMAX = 1.25;  // how far a row building may be squeezed or stretched along its street to fill a front exactly
+const GROW = 0.3;         // how far a corner building's facade may be drawn out along its street to close a gap too short for a row
 const BRIDGE = 14;        // a stretch this short where no house stood, between built ones, is built over all the same (m)
 const PROBE = 1.0;        // metres between the probes along a street front
 const DEPTHS = [0.35, 2.5, 5, 7.5, 9.5, 11.5, 13.5, 15.6];   // where a probe looks, back from the front (the deepest row is 16 m)

@@ -1,4 +1,5 @@
 // Traffic drivers, pedestrians and police — kept simple on purpose.
+import { CIVILIANS } from './looks.js';
 import * as THREE from 'three';
 import { clamp, dist } from './util.js';
 import { now } from './deaths.js';
@@ -226,13 +227,15 @@ export class AIDriver {
 const CLOTHES = ['#f2efe6', '#e9e2cf', '#c8102e', '#3f8f8a', '#d9a441', '#596037', '#8aa7c4', '#e8a598', '#4a4a4a'];
 const SKIN = ['#8d5a3b', '#c08a62', '#e0b48c', '#5c3a24', '#a8714c'];
 const pc = [];
+// how fast each of the looks (looks.js civ0 …) walks, against an ordinary stroll: the old and the stout go slowly, the young briskly
+const PACE = { civ0: 0.75, civ5: 0.65, civ13: 0.7, civ17: 0.6, civ18: 0.85, civ12: 0.85, civ3: 0.95, civ1: 1.1, civ8: 1.2, civ9: 1.1, civ11: 1.2, civ14: 1.15, civ15: 1.05, civ19: 1.1 };
 
 export class Pedestrians {
   constructor(scene, blocks, grid, count = 70) {
     this.grid = grid; this.list = [];
     this.blocks = blocks.filter((b) => b.style !== 'puerto');
     for (let i = 0; i < count; i++) {
-      this.list.push({ x: 0, z: 0, heading: 0, s: 0, dir: 1, speed: 1.2, pause: 0, ox: 0, oz: 0, fvx: 0, fvz: 0, fleeT: 0, down: false, downT: 0, phase: Math.random() * 9, b: null });
+      this.list.push({ i, x: 0, z: 0, heading: 0, s: 0, dir: 1, speed: 1.2, pause: 0, ox: 0, oz: 0, fvx: 0, fvz: 0, fleeT: 0, down: false, downT: 0, phase: Math.random() * 9, b: null });
     }
     this.crowd = new Crowd(scene, count);
   }
@@ -255,7 +258,7 @@ export class Pedestrians {
       const b = near[Math.floor(Math.random() * near.length)];
       const d = dist(b.cx, b.cz, px, pz);
       if (d < min || d > max) continue;
-      Object.assign(p, { b, s: Math.random() * 400, dir: Math.random() < 0.5 ? 1 : -1, speed: 1 + Math.random() * 0.7, ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0 });
+      Object.assign(p, { b, s: Math.random() * 400, dir: Math.random() < 0.5 ? 1 : -1, speed: (1 + Math.random() * 0.7) * (PACE[CIVILIANS[p.i % CIVILIANS.length]] ?? 1), ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0 });
       [p.x, p.z] = this.ring(b, p.s); return;
     }
   }

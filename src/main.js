@@ -51,7 +51,7 @@ import { progress, finish } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
-const CROWD = { low: 40, medium: 70, high: 100 };
+const CROWD = { low: 45, medium: 90, high: 140 };
 /** The name of the key (or pad button, if the pad is in use) an action is bound to, for prompts and hints. */
 const kn = (id) => { const b = Input.binding(id); return keyName(Input.padActive && b?.pad ? b.pad : b?.keys[0] || b?.keys[1] || b?.pad); };
 
@@ -732,7 +732,7 @@ function updatePlay(dt) {
   // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls
   const first = G.rig.first && !G.dying && !G.combat.scopeFov && !(car && G.combat.driveBy);
   if (car) car.fpv = first; else if (G.playerCar) G.playerCar.fpv = false;
-  p.human.mesh.material.visible = !(first && !car);   // (his body is not drawn from the inside; what he holds, a child of the skeleton, still is)
+  p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {
     fp: first, eye: first && car ? carEye(car) : null,
     x: P.x, z: P.z, ground: ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,

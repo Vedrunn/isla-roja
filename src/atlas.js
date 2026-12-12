@@ -2,7 +2,7 @@
 // the towns from the city's blocks, streets and houses, the highways, bridges and railways from the island's roads, the airfields and the marks
 // from their data. Move a road, a block or a bridge and both maps follow, because there is nothing else for them to draw from.
 // Two palettes over the same geometry: ATLAS (the pause-screen map, bright) and RADAR (the minimap, darker so the streets and the route read at speed).
-import { OX, OZ, GW, GH, SCALE, SEA, HM, EMAX, K, AIRPORTS, MARKS, REGIONS, WATERS, CITIES } from './nmdata.js';
+import { OX, OZ, GW, GH, SCALE, SEA, HM, EMAX, K, AIRPORTS, MARKS, REGIONS, WATERS, CITIES, DISTRICTS } from './nmdata.js';
 
 const BX0 = OX, BZ0 = OZ, BW = GW * SCALE, BH = GH * SCALE;
 const mix = (a, b, t) => a + (b - a) * t, clamp01 = (t) => Math.max(0, Math.min(1, t));
@@ -205,6 +205,8 @@ export function drawAtlasLabels(g, G, S, k, W, H, zoom = k >= 0.5) {
   // the marks: a round symbol each, its name beside it when the map is close enough
   const marks = MARKS.map(([name, kp, icon, cat]) => { const [x, y] = S(...K(...kp)); return { name, x, y, icon, cat }; }).filter((m) => m.x > 0 && m.y > 0 && m.x < W && m.y < H);
   for (const mk of marks) placed.push([mk.x - 11, mk.y - 11, mk.x + 11, mk.y + 11]);
+  // the quarters of the city by name, at every zoom (a little bigger as the map comes closer)
+  for (const d of DISTRICTS) { const [x, y] = S(d.p[0], d.p[1]); if (x > 0 && y > 0 && x < W && y < H) label(g, placed, d.name, x, y, { size: Math.round(11 + 6 * Math.min(1, k / 0.9)), weight: 700, track: 1, color: '#8a1a24', halo: 'rgba(255,252,240,.92)' }); }
   if (zoom) for (const t of towns(G)) { const [x, y] = S(t.x, t.z); if (x > 0 && y > 0 && x < W && y < H) label(g, placed, t.name, x, y, { size: 13, weight: 600, track: 1, color: '#2a2a2a' }); }
   if (zoom) for (const l of G.city.labels || []) { // street names, laid along their street and kept upright
     if (l.kind !== 'street') continue;

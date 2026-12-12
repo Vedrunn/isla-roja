@@ -72,7 +72,7 @@ export function roadIndex(lines) {
  * The pavements (pavingMeshes, below, builds the paving and the kerbs) and where people walk on them: the walking stretches ({cx, cz, a,
  * len}: down the middle of the paving, beside each road where there is room for it) and the paving's outline boxes.
  */
-function buildSidewalks(hAt, lines, idx) {
+function buildSidewalks(hAt, lines, idx, zoneAt = null) {
   const walks = [], boxes = [];
   const rank = (l, li) => (l.kind === 'main' ? 0 : 1e6) + li;
   const onHigher = (li, x, z) => {
@@ -130,7 +130,7 @@ function buildSidewalks(hAt, lines, idx) {
     }
   });
 
-  return { meshes: pavingMeshes(hAt, lines, idx), walks, boxes };
+  return { meshes: pavingMeshes(hAt, lines, idx, zoneAt), walks, boxes };
 }
 
 /**
@@ -142,16 +142,24 @@ function buildSidewalks(hAt, lines, idx) {
  * nearest road, in the frame of its stretch (CHUNK m) as before.
  */
 const PAVE_G = 2.0, PAVE_TILE = 20, CHUNK = 24, KERB_STONE = 0.9, SKIRT = 0.3;
-/** The look of all the city's setts: the reddish granite, laid square to the kerb, little worn (stone 2 of sidewalks.js's palette). */
-const PAVING = { a: 0, tile: 1, seed: 0.37, stone: 2, contrast: 0.85, wear: 0.12, kerb: '#d8d4cc', radius: 2 };
-function pavingMeshes(hAt, lines, idx) {
+/**
+ * The look of the setts by quarter (stones are those of sidewalks.js's palette: 1 grey granite, 2 reddish, 3 sandy, 4 dark basalt), laid square to the
+ * kerb. One look to a quarter and not to a street: a look of each street's own showed as a hard seam, a lighter or darker patch, where two streets meet.
+ */
+const PAVINGS = {
+  centro: { a: 0, tile: 1, seed: 0.37, stone: 2, contrast: 0.85, wear: 0.12, kerb: '#d8d4cc', radius: 2 },        // the old town and the centre: red granite
+  vedado: { a: 0, tile: 1.3, seed: 0.61, stone: 1, contrast: 0.7, wear: 0.08, kerb: '#e0d6c4', radius: 2 },       // Vedado: pale grey slabs, bigger and cleaner
+  town: { a: 0, tile: 1.1, seed: 0.83, stone: 3, contrast: 0.8, wear: 0.16, kerb: '#cfc7bb', radius: 2 },         // the rest of the city: sandy setts
+  industrial: { a: 0, tile: 1, seed: 0.19, stone: 4, contrast: 0.95, wear: 0.3, kerb: '#a9a49c', radius: 2 },      // the port: dark basalt, grimy
+};
+function pavingMeshes(hAt, lines, idx, zoneAt = null) {
+  const lookAt = (x, z) => PAVINGS[zoneAt ? zoneAt(x, z) : 'centro'] || PAVINGS.centro;
   const t0 = performance.now(), keepOff = lines.find((l) => l.keepOff)?.keepOff;
   // the segments of every road (the traced points: the resampled ones lie on them), with their ends: a dead end is square, as the
   // asphalt's is; where a road runs into another its end is round
-  const segs = [], looks = [];
+  const segs = [];
   lines.forEach((l, li) => {
     const P = l.raw || l.pts, n = P.length;
-    looks[li] = PAVING;   // (one paving for every street: a look of each street's own showed as a hard seam, a lighter or darker patch, where two streets meet)
     if (n < 2) return;
     const open = [idx.widestTouching(li, ...P[0], 1.5) === 0, idx.widestTouching(li, ...P[n - 1], 1.5) === 0];
     const s = [0]; for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
@@ -183,7 +191,7 @@ function pavingMeshes(hAt, lines, idx) {
         const k = (v - S[i - 1]) / ((S[i] - S[i - 1]) || 1); return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k];
       };
       const A = at(c * CHUNK), B = at((c + 1) * CHUNK), tx = B[0] - A[0], tz = B[1] - A[1], L = Math.hypot(tx, tz);
-      const [ux, uz] = L > 0.5 ? [tx / L, tz / L] : [g.ux, g.uz], look = looks[g.li];
+      const [ux, uz] = L > 0.5 ? [tx / L, tz / L] : [g.ux, g.uz], look = lookAt((A[0] + B[0]) / 2, (A[1] + B[1]) / 2);
       f = { A: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, Math.atan2(-uz, ux) + look.a, look.tile], B: [look.seed, look.stone, look.contrast, look.wear] };
       frames.set(key, f);
     }
@@ -328,7 +336,7 @@ function pavingMeshes(hAt, lines, idx) {
       let tx = q[0] - p[0], tz = q[1] - p[1]; const L = Math.hypot(tx, tz) || 1; tx /= L; tz /= L;
       const nx = -tz, nz = tx;   // into the paving (it lies on the run's left)
       if (i) s += Math.hypot(x - run[i - 1][0], z - run[i - 1][1]);
-      col.set(looks[li].kerb);
+      col.set(lookAt(x, z).kerb);
       const cur = rows.map(([o, dy, v]) => { const px = x + nx * o, pz = z + nz * o; K.P.push(px, hAt(px, pz) + LIFT.main + dy, pz); K.U.push(s / KERB_STONE, v); K.C.push(col.r, col.g, col.b); return K.P.length / 3 - 1; });
       if (prev) for (let r = 0; r + 1 < rows.length; r++) {
         const w = looksTo[r], want = w === 'up' ? [0, 1, 0] : w === 'in' ? [nx, 0, nz] : [-nx, 0, -nz];
@@ -371,7 +379,7 @@ function pavingMeshes(hAt, lines, idx) {
  * Lay the roads. `lines`: [{kind, hw, pts (resampled every STEP m), yAt?(x, z) for a bridge deck, bridge?}]; `hAt` the ground;
  * `collide(x0, z0, x1, z1, h)` makes a lamp post solid. Returns { group, walks, boxes, lamps, idx }.
  */
-export function buildRoads(scene, hAt, lines, collide) {
+export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   const idx = roadIndex(lines);
   const pos = [], road = [], dir = [], ind = [];
   const strips = [], lampList = [];
@@ -452,7 +460,7 @@ export function buildRoads(scene, hAt, lines, collide) {
     }
   });
 
-  const side = buildSidewalks(hAt, lines, idx);
+  const side = buildSidewalks(hAt, lines, idx, zoneAt);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('aRoad', new THREE.Float32BufferAttribute(road, 3));

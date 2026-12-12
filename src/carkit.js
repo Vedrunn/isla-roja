@@ -156,6 +156,50 @@ let doorHint = null;
 export function useDoor(spec) { doorHint = spec; }
 
 const carved = new Map(), twoSided = new Map(), twins = [];
+/**
+ * From the driver's seat in first person (the roof, the pillars and the door tops of a closed car are seen from inside). The body is one
+ * shell with its outside facing out, so from inside its roof was not drawn at all and the sky showed through it: while the player looks
+ * out from the car the paint is swapped for its two-sided twin (the inside is painted too, as it was on the real ones).
+ */
+export function cabinView(car, on) {
+  if (!car.body || car.cabin === on) return;
+  car.cabin = on;
+  const lod = car.body.children[0]; if (!lod) return;
+  const coats = new Set(paints.values());
+  lod.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    if (o.userData.shell === undefined) o.userData.shell = coats.has(o.material) ? o.material : null;
+    if (o.userData.shell) o.material = on ? both(o.userData.shell) : o.userData.shell;
+  });
+}
+
+/**
+ * The cloth top the open cars (the taxi and the convertible) get while the player looks out from them in first person: a crowned roof from the
+ * windscreen's header back over the seats, its rails, the posts behind the doors and the rear panel under the back window. It is made for the
+ * car's own cabin (windscreen top 1.47 m at z 0.44, doors 1.1 m, the width of the seats). Hidden otherwise, so the car is as open as it was.
+ */
+export function softTop() {
+  const g = new THREE.Group(); g.name = 'soft top'; g.visible = false;
+  const cloth = new THREE.MeshStandardMaterial({ color: '#7a6f5c', emissive: '#4a4132', emissiveIntensity: 0.7, roughness: 0.96, metalness: 0, side: THREE.DoubleSide });   // (a tan headliner, lit a little from within: its underside faces away from the sky)
+  const rail = new THREE.MeshStandardMaterial({ color: '#1d1b18', roughness: 0.8, metalness: 0.2 });
+  const NU = 10, NV = 6, z0 = 0.5, z1 = -1.3, W = 0.93, pos = [], idx = [];
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+    const v = j / NV, u = (i / NU) * 2 - 1;
+    pos.push(u * W, 1.6 - 0.12 * v - 0.16 * u * u, z0 + (z1 - z0) * v);
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  g.add(new THREE.Mesh(geo, cloth));
+  const box = (w, h, d, x, y, z, m = rail) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); };
+  box(1.9, 0.06, 0.1, 0, 1.57, z0 + 0.02);                      // the header over the windscreen
+  for (const s of [-1, 1]) {
+    box(0.05, 0.05, z0 - z1, s * 0.9, 1.44, (z0 + z1) / 2);       // the roof rail above the side windows
+    box(0.06, 0.4, 0.07, s * 0.92, 1.24, -0.62, cloth);           // the post behind the door
+  }
+  box(1.86, 0.22, 0.05, 0, 1.08, z1, cloth);                     // the rear panel under the back window
+  return g;
+}
+
 /** A copy of a material that is drawn from both sides: the inside of an open door is painted too. */
 function both(material) {
   if (!twoSided.has(material)) { const m = material.clone(); m.side = THREE.DoubleSide; twoSided.set(material, m); twins.push([material, m]); }

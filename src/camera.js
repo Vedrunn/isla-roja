@@ -140,6 +140,13 @@ export class CameraRig {
     else {
       const lift = (t.lift || 0) - (t.crouch || 0) * 0.55;
       ex = t.x + fx * 0.12; ey = 1.64 + lift + (t.ground || 0); ez = t.z + fz * 0.12;   // (a little in front of his neck, so his own head is not in the lens)
+      // walking: the eye rises and falls with each step and sways a little, more at a run; standing still it settles (the camera shake setting scales it)
+      const v = Math.min(7, Math.abs(t.vF || 0)), live = v > 0.3 && !t.zoom && lift < 0.05 ? 1 : 0, k = store.get('camShake') / 100;
+      this.bobA = damp(this.bobA || 0, live * Math.min(1, v / 4.5), 7, dt);
+      this.bobT = (this.bobT || 0) + dt * (3.2 + v * 1.25);
+      ey += Math.sin(this.bobT * 2) * 0.032 * this.bobA * k;
+      const sway = Math.cos(this.bobT) * 0.022 * this.bobA * k;
+      ex += Math.cos(this.yaw) * sway; ez -= Math.sin(this.yaw) * sway;
     }
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const s = this.shake * this.shake * 0.3 * store.get('camShake') / 100;
@@ -147,7 +154,7 @@ export class CameraRig {
     this.look.set(ex + fx * cp * 10, ey + sp * 10, ez + fz * cp * 10);
     cam.lookAt(this.look);
     const ff = store.get('fovFoot'), fc = store.get('fovCar'), v = Math.abs(t.vF || 0);
-    const fov = car ? fc + 6 + Math.min(v, 40) * 0.2 * store.get('speedFov') / 100 : t.zoom ? 40 * ff / 60 : ff + 6;
+    const fov = car ? fc + 6 + Math.min(v, 40) * 0.2 * store.get('speedFov') / 100 : t.zoom ? 40 * ff / 60 : ff + 6 + Math.min(v, 6) * 0.5 * store.get('speedFov') / 100;   // (on foot, a run opens the view a little)
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 6, dt); cam.updateProjectionMatrix(); }
   }
   solve(dt, t, grid) {
