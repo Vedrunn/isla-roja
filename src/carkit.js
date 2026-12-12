@@ -173,33 +173,6 @@ export function cabinView(car, on) {
   });
 }
 
-/**
- * The cloth top the open cars (the taxi and the convertible) get while the player looks out from them in first person: a crowned roof from the
- * windscreen's header back over the seats, its rails, the posts behind the doors and the rear panel under the back window. It is made for the
- * car's own cabin (windscreen top 1.47 m at z 0.44, doors 1.1 m, the width of the seats). Hidden otherwise, so the car is as open as it was.
- */
-export function softTop() {
-  const g = new THREE.Group(); g.name = 'soft top'; g.visible = false;
-  const cloth = new THREE.MeshStandardMaterial({ color: '#7a6f5c', emissive: '#4a4132', emissiveIntensity: 0.7, roughness: 0.96, metalness: 0, side: THREE.DoubleSide });   // (a tan headliner, lit a little from within: its underside faces away from the sky)
-  const rail = new THREE.MeshStandardMaterial({ color: '#1d1b18', roughness: 0.8, metalness: 0.2 });
-  const NU = 10, NV = 6, z0 = 0.5, z1 = -1.3, W = 0.93, pos = [], idx = [];
-  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
-    const v = j / NV, u = (i / NU) * 2 - 1;
-    pos.push(u * W, 1.6 - 0.12 * v - 0.16 * u * u, z0 + (z1 - z0) * v);
-  }
-  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
-  g.add(new THREE.Mesh(geo, cloth));
-  const box = (w, h, d, x, y, z, m = rail) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); };
-  box(1.9, 0.06, 0.1, 0, 1.57, z0 + 0.02);                      // the header over the windscreen
-  for (const s of [-1, 1]) {
-    box(0.05, 0.05, z0 - z1, s * 0.9, 1.44, (z0 + z1) / 2);       // the roof rail above the side windows
-    box(0.06, 0.4, 0.07, s * 0.92, 1.24, -0.62, cloth);           // the post behind the door
-  }
-  box(1.86, 0.22, 0.05, 0, 1.08, z1, cloth);                     // the rear panel under the back window
-  return g;
-}
-
 /** A copy of a material that is drawn from both sides: the inside of an open door is painted too. */
 function both(material) {
   if (!twoSided.has(material)) { const m = material.clone(); m.side = THREE.DoubleSide; twoSided.set(material, m); twins.push([material, m]); }
@@ -280,6 +253,35 @@ function carve(palette, packed, s) {
   });
 }
 
+// ---------------------------------------------------------------- the steering wheel
+// The wheel is part of the modelled body, so it could not turn. Every triangle that lies wholly inside the sphere round the wheel is taken out of the
+// close-up body into a mesh of its own, hung on a pivot at the hub, and turned about the column with the front tyres (car.js helm). The models are
+// not touched: this is done to a copy, when the car is built. Where each wheel is was read off the meshes: its centre in car coordinates, the outer
+// radius of its rim and how far its plane leans back from upright (rad); keyed by where the driver sits.
+const WHEELS = {
+  '0.42,0.96,0': { x: 0.42, y: 1.015, z: 0.38, R: 0.208, tilt: 0.48 },          // the taxi and the convertible
+  '0.42,0.86,-0.02': { x: 0.42, y: 1.0135, z: 0.3585, R: 0.208, tilt: 0.48 },   // the coupe and the sedan
+  '0.38,0.7,-0.13': { x: 0.3765, y: 0.9235, z: 0.2885, R: 0.18, tilt: 0.436 },  // the muscle car
+  '0.38,0.84,0.04': { x: 0.3765, y: 0.9635, z: 0.4585, R: 0.18, tilt: 0.436 },  // the police car
+};
+const TUBE = 0.015;   // the rim's tube: its centre line runs this far inside the outer radius
+const wheelCut = new Map();
+/** The parts split into what stays on the body and the wheel (its vertices relative to the hub). */
+function splitWheel(parts, w, key) {
+  return cache(wheelCut, key, () => {
+    const rest = [], wheel = [], r2 = (w.R + 0.012) ** 2;
+    for (const { group, geo } of parts) {
+      const P = geo.attributes.position, I = geo.index.array, inn = [], out = [];
+      const inside = (v) => { const dx = P.getX(v) - w.x, dy = P.getY(v) - w.y, dz = P.getZ(v) - w.z; return dx * dx + dy * dy + dz * dz <= r2; };
+      for (let i = 0; i < I.length; i += 3) (inside(I[i]) && inside(I[i + 1]) && inside(I[i + 2]) ? inn : out).push(I[i], I[i + 1], I[i + 2]);
+      if (!inn.length) { rest.push({ group, geo }); continue; }
+      rest.push({ group, geo: assemble(geo, out, [], false, null) });
+      const g = assemble(geo, inn, [], true, [w.x, 0, w.z]); g.translate(0, -w.y, 0); wheel.push({ group, geo: g });
+    }
+    return { rest, wheel };
+  });
+}
+
 // ---------------------------------------------------------------- the far model
 // One mesh per car past FAR: the far body and the four far wheels merged, every part's colour in its vertices (paint from the car's two colours,
 // glass darkened as it reads from a distance). Head and tail lamps (they glow at night) and pictures (plates, signs) stay separate meshes.
@@ -336,13 +338,25 @@ export function makeCar(data, c1, c2) {
     if (group >= 10) return picture(data.images[IMAGE_KEYS[group - 10]]);
     return [matte, chrome, glass, head, tail][group - 2];
   };
-  const meshes = (packed, cut = null) => {
+  const wheelAt = data.driver ? WHEELS[`${data.driver.x},${data.driver.y},${data.driver.z}`] : null;
+  let helm = null;
+  const meshes = (packed, cut = null, w = null) => {
     const g = new THREE.Group(), add = (parent, { group, geo }, material) => {
       const m = new THREE.Mesh(geo, material); m.castShadow = group !== 4; parent.add(m); return m;
     };
-    if (!cut) { for (const part of unpack(data.palette, packed)) add(g, part, materialFor(part.group)); return g; }
-    const { body, door: panel, xh } = carve(data.palette, packed, cut);
-    for (const part of body) add(g, part, materialFor(part.group));
+    const cutOut = cut ? carve(data.palette, packed, cut) : null;
+    let parts = cutOut ? cutOut.body : unpack(data.palette, packed);
+    if (w) { // the steering wheel, on a pivot at its hub that turns about the column: leaning back by `tilt`, its top away from the driver
+      const s = splitWheel(parts, w, packed + (cut ? 'c' : 'u')), pivot = new THREE.Group(), spin = new THREE.Group();
+      parts = s.rest; pivot.position.set(w.x, w.y, w.z); pivot.add(spin); g.add(pivot);
+      for (const part of s.wheel) add(spin, part, materialFor(part.group));
+      const sn = Math.sin(w.tilt), cs = Math.cos(w.tilt);
+      helm = { pivot, spin, Rc: w.R - TUBE, u: new THREE.Vector3(0, cs, sn), n: new THREE.Vector3(0, -sn, cs), angle: 0,
+        turn(a) { this.angle = a; spin.quaternion.setFromAxisAngle(this.n, a); spin.updateMatrix(); } };
+    }
+    for (const part of parts) add(g, part, materialFor(part.group));
+    if (!cut) return g;
+    const { door: panel, xh } = cutOut;
     // the door: hinged at its front edge, swinging outwards (negative turn about the vertical axis)
     const pivot = new THREE.Group(); pivot.position.set(xh, 0, cut.zf); g.add(pivot);
     for (const part of panel) add(pivot, part, both(materialFor(part.group)));
@@ -355,7 +369,7 @@ export function makeCar(data, c1, c2) {
   const lod = new CarLOD(), far = new THREE.Group(), whole = new THREE.Mesh(farShape(data, c1, c2), farMaterial());
   whole.castShadow = true; far.add(whole);
   for (const part of unpack(data.palette, data.far)) if (KEPT_APART(part.group)) far.add(new THREE.Mesh(part.geo, materialFor(part.group)));
-  lod.addLevel(meshes(data.body, spec), 0); lod.addLevel(far, FAR, 0.08);
+  lod.addLevel(meshes(data.body, spec, wheelAt), 0); lod.addLevel(far, FAR, 0.08);
 
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
@@ -379,5 +393,5 @@ export function makeCar(data, c1, c2) {
     wheels.push(spin);
     if (z > 0) pivots.push(pivot);
   }
-  return { group, body, wheels, pivots, lights, seat, door };
+  return { group, body, wheels, pivots, lights, seat, door, helm };
 }

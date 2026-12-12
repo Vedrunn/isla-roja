@@ -34,6 +34,7 @@ function settle(x, v, dt, w) {
   const e = Math.exp(-w * dt);
   for (const a of ['x', 'y', 'z']) { const t = v[a] + w * x[a]; x[a] = (x[a] + t * dt) * e; v[a] = (v[a] - w * t * dt) * e; }
 }
+const CAR_PITCH = 0;      // in first person in a car the view rests a little below the horizon (rad), so that the wheel and the hands on it are in it
 export class CameraRig {
   constructor(camera) {
     this.cam = camera; this.yaw = 0; this.cur = 6; this.shake = 0; this.look = new THREE.Vector3(); this.pitch = 0; this.idle = 9; this.free = false;
@@ -123,13 +124,13 @@ export class CameraRig {
   firstView(dt, t) {
     const cam = this.cam, car = !!t.inCar;
     if (car) {
-      if (this.fpCar !== true) { this.fpCar = true; this.fpHead = t.heading; this.yaw = t.heading; this.pitch = 0; }
+      if (this.fpCar !== true) { this.fpCar = true; this.fpHead = t.heading; this.yaw = t.heading; this.pitch = CAR_PITCH; }
       this.yaw = angleWrap(this.yaw + angleWrap(t.heading - this.fpHead)); this.fpHead = t.heading;   // the head goes round with the car
       const ac = CENTRE[store.get('autoCenter')];
       this.idle += dt;
       if (ac && this.idle > ac.wait * 0.6) {
         const k = 1 - Math.exp(-ac.rate * 0.8 * dt);
-        this.yaw += angleWrap(t.heading - this.yaw) * k; this.pitch = damp(this.pitch, 0, 3, dt);
+        this.yaw += angleWrap(t.heading - this.yaw) * k; this.pitch = damp(this.pitch, CAR_PITCH, 3, dt);
       }
       const rel = clamp(angleWrap(this.yaw - t.heading), -2.5, 2.5); this.yaw = angleWrap(t.heading + rel);
     } else { this.fpCar = false; this.idle += dt; }
@@ -154,7 +155,7 @@ export class CameraRig {
     this.look.set(ex + fx * cp * 10, ey + sp * 10, ez + fz * cp * 10);
     cam.lookAt(this.look);
     const ff = store.get('fovFoot'), fc = store.get('fovCar'), v = Math.abs(t.vF || 0);
-    const fov = car ? fc + 6 + Math.min(v, 40) * 0.2 * store.get('speedFov') / 100 : t.zoom ? 40 * ff / 60 : ff + 6 + Math.min(v, 6) * 0.5 * store.get('speedFov') / 100;   // (on foot, a run opens the view a little)
+    const fov = car ? Math.min(100, fc + 16 + Math.min(v, 40) * 0.25 * store.get('speedFov') / 100) : t.zoom ? 40 * ff / 60 : ff + 6 + Math.min(v, 6) * 0.5 * store.get('speedFov') / 100;   // (on foot, a run opens the view a little)
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 6, dt); cam.updateProjectionMatrix(); }
   }
   solve(dt, t, grid) {

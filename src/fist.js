@@ -98,7 +98,13 @@ function smoothMesh(P, idx, iters = 2) {
 }
 
 /** The skin: one mesh with smooth normals, a colour on every vertex and texture coordinates for the skin maps. */
-function skinGeometry(h = 0.14) {   // (cells of 1.4 mm: the faceting is far below a pixel at the size of the picture, and the normals are smooth)
+const skinMade = new Map();
+/** The skin, modelled once per cell size (0.6 s) and handed out as copies: the fists picture and the hands on the steering wheel (drivearms.js) share it. */
+function skinGeometry(h = 0.14) {
+  if (!skinMade.has(h)) skinMade.set(h, makeSkin(h));
+  return skinMade.get(h).clone();
+}
+function makeSkin(h) {   // (cells of 1.4 mm: the faceting is far below a pixel at the size of the picture, and the normals are smooth)
   const field = handField(), eval3 = (x, y, z) => field.eval(x, y, z);
   const ox = -10.5, oy = -4.5, oz = -5.9, nx = Math.ceil(16.3 / h), ny = Math.ceil(8.4 / h), nz = Math.ceil(11.9 / h);
   // (the coarse search for the surface trusts the distances, and the ellipsoids overstate them: shrink them so that no cell of the skin is missed)

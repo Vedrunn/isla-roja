@@ -20,6 +20,7 @@ const off0 = (f = pct) => (v) => (v <= 0 ? 'OFF' : f(v));
 const ev = (v) => (v === 0 ? '0 EV' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2).replace(/0$/, '').replace(/\.0$/, '')} EV`);
 const mult = (v) => `${v.toFixed(2)}×`;
 const deg = (v) => `${Math.round(v)}°`;
+const cm = (v) => (v === 0 ? 'STANDARD' : `${v > 0 ? '+' : '−'}${Math.abs(Math.round(v))} CM`);
 
 export const TABS = [
   { id: 'display', label: 'DISPLAY' },
@@ -200,6 +201,7 @@ export const SETTINGS = [
   // ---------------------------------------------------------------- CAMERA
   { id: 'fovFoot', tab: 'camera', group: 'FIELD OF VIEW', label: 'On-foot field of view', type: 'slider', def: 60, min: 45, max: 90, step: 1, fmt: deg, also: ['display'], desc: 'How wide the camera sees on foot (vertical angle). Aiming zooms in from it.' },
   { id: 'fovCar', tab: 'camera', group: 'FIELD OF VIEW', label: 'Vehicle field of view', type: 'slider', def: 60, min: 45, max: 90, step: 1, fmt: deg, also: ['display'], desc: 'How wide the chase camera sees behind a car, before the speed widens it.' },
+  { id: 'eyeCar', tab: 'camera', group: 'FIELD OF VIEW', label: 'First-person seat height', type: 'slider', def: 0, min: -15, max: 25, step: 1, fmt: cm, desc: 'How high the driver\'s eyes are in first person in a car, from the standard height: higher to see more over the dashboard and out through the windscreen, lower to sit down in the seat.' },
   { id: 'speedFov', tab: 'camera', group: 'FIELD OF VIEW', label: 'Speed effect', type: 'slider', def: 100, min: 0, max: 150, step: 10, fmt: off0(), desc: 'The chase camera widens as the car gathers speed.' },
   { id: 'camDistFoot', tab: 'camera', group: 'CAMERA', label: 'On-foot camera distance', type: 'slider', def: 100, min: 75, max: 150, step: 5, fmt: pct, desc: 'How far behind Calvin\'s shoulder the camera sits. The camera still comes in close in tight alleys.' },
   { id: 'camDistCar', tab: 'camera', group: 'CAMERA', label: 'Vehicle camera distance', type: 'slider', def: 100, min: 75, max: 150, step: 5, fmt: pct, desc: 'How far behind the car the chase camera sits.' },

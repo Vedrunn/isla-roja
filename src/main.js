@@ -47,6 +47,7 @@ import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsmenu.js';
 import { Cues } from './cues.js';
 import { warmGunImages } from './gunicons.js';
+import { warmDrivingFist, eyeRise } from './drivearms.js';
 import { progress, finish } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
@@ -751,7 +752,7 @@ const _eye = new THREE.Vector3();
 /** Where the driver's eyes are, in the world: the head of the figure in the seat (car.js: seat.children[0] is the figure, in the car body's frame). */
 function carEye(car) {
   const m = car.seat?.children[0]; if (!m) return null;
-  _eye.set(m.position.x, m.position.y + 1.6 * (m.scale.y || 1), m.position.z + 0.08);
+  _eye.set(m.position.x, m.position.y + 1.6 * (m.scale.y || 1) + eyeRise(car.model), m.position.z + 0.08);   // (a little above the seated figure's head: he sees over the dashboard)
   car.seat.updateWorldMatrix(true, false);
   return car.seat.localToWorld(_eye);
 }
@@ -859,3 +860,4 @@ window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };
 await finish(); // the loading screen fades away
 warmGunImages(); // the weapons' 3D pictures, drawn one by one on the title screen (gunicons.js)
+setTimeout(warmDrivingFist, 1200); // the hand that grips the steering wheel in first person: modelled now, while the title is up (drivearms.js)
