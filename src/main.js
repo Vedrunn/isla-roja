@@ -46,6 +46,7 @@ import { Comms } from './comms.js';
 import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsmenu.js';
 import { Cues } from './cues.js';
+import { warmGunImages } from './gunicons.js';
 import { progress, finish } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
@@ -857,3 +858,4 @@ requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };
 await finish(); // the loading screen fades away
+warmGunImages(); // the weapons' 3D pictures, drawn one by one on the title screen (gunicons.js)

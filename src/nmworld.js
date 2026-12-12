@@ -331,7 +331,12 @@ export function buildWorld(scene, grid, data) {
 
   // ---- what is drawn only near the player (streaming.js): the roads' squares, the villas, the Capitolio
   const streamer = new Streamer();
-  for (const o of scene.children) if (o.name === 'roads') for (const m of o.children) streamer.add(m); else if (o.name === 'villa' || o.name === 'villa terrace' || o.name === 'capitolio') streamer.add(o);
+  for (const o of scene.children) {   // (the villas and the Capitolio get their spheres from where they stand: measuring their heavy meshes took half a second)
+    if (o.name === 'roads') for (const m of o.children) streamer.add(m);
+    else if (o.name === 'villa') streamer.add(o, new THREE.Sphere(o.position.clone(), 70));
+    else if (o.name === 'villa terrace') streamer.add(o);
+    else if (o.name === 'capitolio') streamer.add(o, new THREE.Sphere(new THREE.Vector3(cap.site.cx, 0, cap.site.cz), 280));
+  }
 
   const city = {
     blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,

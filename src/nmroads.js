@@ -39,19 +39,32 @@ const dir2 = (dx, dz) => { const l = Math.hypot(dx, dz) || 1, x = dx / l, z = dz
 
 /** A point hash over the lines' segments, to ask how far a point is from any other road. */
 export function roadIndex(lines) {
-  const CELL = 40, grid = new Map();
-  lines.forEach((l, li) => { for (let i = 1; i < l.pts.length; i++) { const k = `${Math.floor(l.pts[i][0] / CELL)},${Math.floor(l.pts[i][1] / CELL)}`; (grid.get(k) || grid.set(k, []).get(k)).push([li, i]); } });
+  const CELL = 40, grid = new Map(), NONE = [], key = (cx, cz) => (cx + 8192) * 16384 + (cz + 8192);   // (numbers for keys: this is asked a million times at start-up)
+  lines.forEach((l, li) => { for (let i = 1; i < l.pts.length; i++) { const k = key(Math.floor(l.pts[i][0] / CELL), Math.floor(l.pts[i][1] / CELL)); (grid.get(k) || grid.set(k, []).get(k)).push([li, i]); } });
   const each = (x, z, f) => {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [lj, i] of grid.get(`${cx + a},${cz + b}`) || []) f(lj, i);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [lj, i] of grid.get(key(cx + a, cz + b)) || NONE) f(lj, i);
+  };
+  // the same, without the line's own segments (the most of what a road finds near itself): each line keeps its own list per cell
+  const mine = new Map();
+  const eachOther = (li, x, z, f) => {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), ck = key(cx, cz);
+    let cells = mine.get(li); if (!cells) mine.set(li, (cells = new Map()));
+    let list = cells.get(ck);
+    if (!list) {
+      list = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const e of grid.get(key(cx + a, cz + b)) || NONE) if (e[0] !== li) list.push(e);
+      cells.set(ck, list);
+    }
+    for (let n = 0; n < list.length; n++) f(list[n][0], list[n][1]);
   };
   return {
     /** How far (x, z) is from the edge of any road but li (negative: on it). */
-    onOther(li, x, z) { let best = Infinity; each(x, z, (lj, i) => { if (lj === li) return; const p = lines[lj].pts; best = Math.min(best, segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) - lines[lj].hw); }); return best; },
+    onOther(li, x, z) { let best = Infinity; eachOther(li, x, z, (lj, i) => { const p = lines[lj].pts; best = Math.min(best, segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) - lines[lj].hw); }); return best; },
     /** How far (x, z) is from the edge of any road at all. */
     onAny(x, z) { return this.onOther(-1, x, z); },
-    widestTouching(li, x, z, reach) { let w = 0; each(x, z, (lj, i) => { if (lj === li) return; const p = lines[lj].pts; if (segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= reach + lines[lj].hw) w = Math.max(w, lines[lj].hw); }); return w; },
-    each,
+    widestTouching(li, x, z, reach) { let w = 0; eachOther(li, x, z, (lj, i) => { const p = lines[lj].pts; if (segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= reach + lines[lj].hw) w = Math.max(w, lines[lj].hw); }); return w; },
+    each, eachOther,
   };
 }
 
@@ -64,8 +77,8 @@ function buildSidewalks(hAt, lines, idx) {
   const rank = (l, li) => (l.kind === 'main' ? 0 : 1e6) + li;
   const onHigher = (li, x, z) => {
     let best = Infinity; const me = rank(lines[li], li);
-    idx.each(x, z, (lj, i) => {
-      if (lj === li || rank(lines[lj], lj) > me) return;
+    idx.eachOther(li, x, z, (lj, i) => {
+      if (rank(lines[lj], lj) > me) return;
       const p = lines[lj].pts; best = Math.min(best, segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) - lines[lj].hw - SIDEWALK);
     });
     return best;
@@ -184,6 +197,8 @@ function pavingMeshes(hAt, lines, idx) {
   const tiles = new Map();
   for (const g of segs) {
     const r = g.hw + REACH;
+    // (a node farther from the carriageway than this box is more than REACH away: its distance is never needed exactly, see the node loop)
+    g.bx0 = Math.min(g.ax, g.bx) - r - 1; g.bx1 = Math.max(g.ax, g.bx) + r + 1; g.bz0 = Math.min(g.az, g.bz) - r - 1; g.bz1 = Math.max(g.az, g.bz) + r + 1;
     for (let i = Math.floor((Math.min(g.ax, g.bx) - r - X0) / TS); i <= Math.floor((Math.max(g.ax, g.bx) + r - X0) / TS); i++)
       for (let j = Math.floor((Math.min(g.az, g.bz) - r - Z0) / TS); j <= Math.floor((Math.max(g.az, g.bz) + r - Z0) / TS); j++) {
         // only the tiles the segment's reach really touches
@@ -195,9 +210,9 @@ function pavingMeshes(hAt, lines, idx) {
 
   const W = { P: [], A: [], B: [] }, cuts = { k: [], s: [] };
   // every edge of the paving's polygons, once each way round: an edge that only one polygon has is the paving's border (a kerb where it meets the road, else a skirt)
-  const edges = new Map(), ekey = (x, z) => Math.round(x * 200) + ',' + Math.round(z * 200);
+  const edges = new Map(), ekey = (x, z) => (Math.round(x * 200) + 1e6) * 4e6 + Math.round(z * 200) + 1e6;   // (an edge is filed under its lower end, as a number: strings for keys were slow here)
   const N = PAVE_TILE + 1;
-  const dA = new Float32Array(N * N), dG = new Float32Array(N * N), ex = new Float32Array(N * N), near = new Array(N * N);
+  const dA = new Float32Array(N * N), dG = new Float32Array(N * N), ex = new Float32Array(N * N), hn = new Float64Array(N * N), near = new Array(N * N);
   // a polygon's vertex: x, z, the three fields that must not go negative, and the tag of the edge to the next vertex
   const lerpV = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t, f: [p.f[0] + (q.f[0] - p.f[0]) * t, p.f[1] + (q.f[1] - p.f[1]) * t, p.f[2] + (q.f[2] - p.f[2]) * t], e: 0 });
   const clip = (poly, k, tag) => {
@@ -219,11 +234,12 @@ function pavingMeshes(hAt, lines, idx) {
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = gx0 + i * PAVE_G, z = gz0 + j * PAVE_G, k = j * N + i;
       let a = 1e3, b = 1e3, nb = null;
-      for (const g of list) { const d = sd(g, x, z); if (d < a) a = d; if (!g.bridge && d < b) { b = d; nb = g; } }
+      for (const g of list) { if (x < g.bx0 || x > g.bx1 || z < g.bz0 || z > g.bz1) continue; const d = sd(g, x, z); if (d < a) a = d; if (!g.bridge && d < b) { b = d; nb = g; } }
       dA[k] = a; dG[k] = b; near[k] = nb;
       if (a > -2 * PAVE_G && b < SIDEWALK + 2 * PAVE_G) {
         any = true;
-        ex[k] = Math.min(hAt(x, z) + LIFT.main - 0.9, keepOff && keepOff(x, z) ? -0.5 : 0.5);
+        const h = hAt(x, z); hn[k] = h;   // (kept: the polygon's own corners need it again)
+        ex[k] = Math.min(h + LIFT.main - 0.9, keepOff && keepOff(x, z) ? -0.5 : 0.5);
       } else ex[k] = -1;
     }
     if (!any) continue;
@@ -232,7 +248,7 @@ function pavingMeshes(hAt, lines, idx) {
       // nothing to pave in the cell: all on a carriageway, all beyond the paving, or all off limits
       if ((dA[c[0]] < 0 && dA[c[1]] < 0 && dA[c[2]] < 0 && dA[c[3]] < 0) || (dG[c[0]] > SIDEWALK && dG[c[1]] > SIDEWALK && dG[c[2]] > SIDEWALK && dG[c[3]] > SIDEWALK)
         || (ex[c[0]] < 0 && ex[c[1]] < 0 && ex[c[2]] < 0 && ex[c[3]] < 0)) continue;
-      const V = c.map((k, m) => ({ x: gx0 + (i + (m === 1 || m === 2 ? 1 : 0)) * PAVE_G, z: gz0 + (j + (m >= 2 ? 1 : 0)) * PAVE_G, f: [dA[k], SIDEWALK - dG[k], ex[k]], e: 0 }));
+      const V = c.map((k, m) => ({ x: gx0 + (i + (m === 1 || m === 2 ? 1 : 0)) * PAVE_G, z: gz0 + (j + (m >= 2 ? 1 : 0)) * PAVE_G, f: [dA[k], SIDEWALK - dG[k], ex[k]], e: 0, h: ex[k] === -1 ? undefined : hn[k] }));   // (-1: a node the paving never reaches, its height was not looked up)
       // the frame of the nearest road at the cell's corner nearest its own road
       let best = -1; for (let m = 0; m < 4; m++) if (near[c[m]] && (best < 0 || Math.abs(dG[c[m]] - SIDEWALK / 2) < Math.abs(dG[c[best]] - SIDEWALK / 2))) best = m;
       if (best < 0) continue;
@@ -242,21 +258,23 @@ function pavingMeshes(hAt, lines, idx) {
         poly = clip(poly, 0, 'k'); if (poly.length < 3) continue;
         poly = clip(poly, 1, 's'); if (poly.length < 3) continue;
         poly = clip(poly, 2, 's'); if (poly.length < 3) continue;
-        const y = poly.map((v) => hAt(v.x, v.z) + LIFT.main + WALK_Y);
+        const y = poly.map((v) => (v.h ?? hAt(v.x, v.z)) + LIFT.main + WALK_Y);
         // fan, wound to face up (the grid's triangles turn the other way seen from above)
         const [a0, a1, a2, a3] = fr.A, [b0, b1, b2, b3] = fr.B;
         for (let m = 1; m + 1 < poly.length; m++) for (const q of [0, m + 1, m]) { W.P.push(poly[q].x, y[q], poly[q].z); W.A.push(a0, a1, a2, a3); W.B.push(b0, b1, b2, b3); }
         for (let m = 0; m < poly.length; m++) {
           const p = poly[m], q = poly[(m + 1) % poly.length];
           if (Math.hypot(q.x - p.x, q.z - p.z) < 0.02) continue;
-          const a = ekey(p.x, p.z), b = ekey(q.x, q.z), id = a < b ? a + '|' + b : b + '|' + a, e = edges.get(id);
-          if (e) e.n++; else edges.set(id, { x0: p.x, z0: p.z, x1: q.x, z1: q.z, li: g.li, tag: p.e, list, n: 1 });
+          const a = ekey(p.x, p.z), b = ekey(q.x, q.z), lo = a < b ? a : b, hi = a < b ? b : a;
+          let bucket = edges.get(lo); if (!bucket) edges.set(lo, (bucket = []));
+          let e = null; for (const t of bucket) if (t.hi === hi) { e = t; break; }
+          if (e) e.n++; else bucket.push({ hi, x0: p.x, z0: p.z, x1: q.x, z1: q.z, li: g.li, tag: p.e, list, n: 1 });
         }
       }
     }
   }
   // (the kerb used to be cut only where a clip had tagged the edge, and a border that fell on a grid line or a seam got none: the lawn showed through the crack between the road and the paving)
-  for (const e of edges.values()) {
+  for (const bucket of edges.values()) for (const e of bucket) {
     if (e.n !== 1) continue;
     let tag = e.tag;
     if (tag !== 'k' && tag !== 's') { const mx = (e.x0 + e.x1) / 2, mz = (e.z0 + e.z1) / 2; let d = 1e3; for (const g of e.list) d = Math.min(d, sd(g, mx, mz)); tag = d < 0.3 ? 'k' : 's'; }
@@ -343,7 +361,7 @@ function pavingMeshes(hAt, lines, idx) {
   kg.setAttribute('color', new THREE.Float32BufferAttribute(K.C, 3));
   kg.setIndex(K.I); kg.computeVertexNormals();
   const walk = new THREE.Mesh(wg, sidewalkMaterial()), kerb = new THREE.Mesh(kg, kerbMaterial());
-  walk.receiveShadow = kerb.receiveShadow = true; kerb.castShadow = true;
+  walk.receiveShadow = kerb.receiveShadow = true;   // (the kerb does not cast: a shadow 18 cm high, drawn again in every cascade)
   walk.name = 'sidewalks'; kerb.name = 'kerbs';
   console.info(`nmroads: paving ${W.P.length / 9} triangles in ${tiles.size} tiles, ${kerbRuns} kerb runs and ${skirtRuns} skirts (${K.I.length / 3} triangles), ${(performance.now() - t0).toFixed(0)} ms`);
   return [walk, kerb];

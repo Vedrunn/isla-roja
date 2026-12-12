@@ -461,9 +461,9 @@ export const GUN_VIEWS = {
  * Draw every gun and return { id: { hero: dataURL, side: dataURL } } (W × H PNGs). Returns {} when there is no WebGL. Each picture is drawn at
  * SS times the size (with multisampling on top) and filtered down, so the edges and the small parts come out clean, also on high-DPI screens.
  */
-export function renderGunImages(W = 720, H = 288, SS = 2) {
+export function* gunImageJob(W = 720, H = 288, SS = 2) {
   let renderer;
-  try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { return {}; }
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { return; }
   const small = document.createElement('canvas'); small.width = W; small.height = H;
   const g = small.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   const picture = () => { g.clearRect(0, 0, W, H); g.drawImage(renderer.domElement, 0, 0, W, H); return small.toDataURL('image/png'); };
@@ -476,20 +476,23 @@ export function renderGunImages(W = 720, H = 288, SS = 2) {
     const fill = new THREE.DirectionalLight('#b9d0ff', 0.7); fill.position.set(70, 10, 40);
     const rim = new THREE.DirectionalLight('#ffffff', 1.4); rim.position.set(0, 40, -70);
     scene.add(key, fill, rim, new THREE.AmbientLight('#ffffff', 0.25));
-    const out = {};
     for (const [id, build] of Object.entries(MODELS)) {
-      const model = build(M); scene.add(model); out[id] = {};
+      const model = build(M); scene.add(model); const views = {};
       for (const [view, { az, el }] of Object.entries(GUN_VIEWS)) {
         const cam = frame(model, W, H, az, el, 0.06);
-        renderer.render(scene, cam); out[id][view] = picture();
+        renderer.render(scene, cam); views[view] = picture();
       }
       scene.remove(model);
       model.traverse((o) => { o.geometry?.dispose(); if (o.material && !Object.values(M).includes(o.material)) { o.material.map?.dispose(); o.material.dispose(); } }); // the lettering plates own theirs
+      yield { id, views };   // (one weapon at a time: the caller can spread the work over the title screen)
     }
     const seen = new Set();
     for (const m of Object.values(M)) { if (seen.has(m)) continue; seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) m[k]?.dispose(); m.dispose(); }
     env.dispose();
-    return out;
-  } catch (e) { console.warn('gun pictures failed:', e); return {}; }
+  } catch (e) { console.warn('gun pictures failed:', e); }
   finally { renderer.dispose(); renderer.forceContextLoss(); }
+}
+/** All the pictures at once: { id: { view: data URL } }. */
+export function renderGunImages(W = 720, H = 288, SS = 2) {
+  const out = {}; for (const r of gunImageJob(W, H, SS)) out[r.id] = r.views; return out;
 }
