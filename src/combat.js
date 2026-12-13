@@ -423,7 +423,7 @@ export class Combat {
     Input.rumble(Math.min(1, 0.35 + amount / 30), 0.6, 180);
     this.health = Math.max(0, this.health - amount); this.hurtT = 0; this.flash = 1;
     this.g.rig.shake = Math.max(this.g.rig.shake, 0.25);
-    this.g.screenfx?.hit(amount);
+    this.g.screenfx?.hit(amount, from); // (from: the blood is on the side the shot came from)
     if (from) { const P = this.g.playerPos(), d = Math.hypot(P.x - from.x, P.z - from.z) || 1; this.lastHit = { dx: (P.x - from.x) / d, dz: (P.z - from.z) / d, power: clamp(amount / 40, 0.4, 1.5) }; }
   }
 
