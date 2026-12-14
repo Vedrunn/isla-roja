@@ -109,16 +109,16 @@ export class ScreenFx {
     // blood on the lens: in at once, a moment where it is, then thinning away; it creeps a little way down as it goes
     if (this.splats.length || this.drawn) {
       const c = this.ctx, H = this.canvas.height; c.clearRect(0, 0, this.canvas.width, H);
+      for (const s of this.splats) s.age += dt;
+      this.splats = this.splats.filter((s) => s.age < s.life); // (gone ones are dropped before drawing: the canvas was just cleared, so nothing of them is left)
       for (const s of this.splats) {
-        s.age += dt;
-        const u = s.age / s.life, a = s.peak * Math.min(1, s.age / 0.06) * (u < 0.3 ? 1 : (1 - (u - 0.3) / 0.7) ** 1.6);
-        if (a <= 0.003) continue;
+        const u = Math.min(1, s.age / s.life), a = s.peak * Math.min(1, s.age / 0.06) * (u < 0.3 ? 1 : Math.max(0, 1 - (u - 0.3) / 0.7) ** 1.6);
+        if (!(a > 0.003)) continue; // (also never draw with a NaN alpha: the canvas ignores it and draws at full strength)
         c.save(); c.globalAlpha = a; c.translate(s.x, s.y + s.slide * s.age); c.rotate(s.rot); c.scale(1, s.flip);
         c.drawImage(this.sprites[s.sp], -s.size * 0.2, -s.size * 0.5, s.size, s.size); // (where it struck, 14% across the sprite, sits just off the edge)
         c.restore();
       }
-      this.splats = this.splats.filter((s) => s.age < s.life);
-      this.drawn = this.splats.length > 0;
+      this.drawn = this.splats.length > 0; // (when the last one goes, this frame has already cleared the canvas)
     }
     // low health: red edges that throb with the pulse (lub-dub), faster as it gets worse
     const fxK = store.get('screenFx') / 100, calm = store.get('reduceFlash'); // the damage screen effects and reduce flashing settings
