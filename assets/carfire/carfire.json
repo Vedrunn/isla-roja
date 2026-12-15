@@ -1,0 +1,21 @@
+{
+ "explosion": {
+  "grid": 8,
+  "frames": 64,
+  "size": 10.0,
+  "center": 4.8,
+  "loop": false,
+  "fps": 18.462,
+  "peak": 1.552,
+  "tint": 0.1
+ },
+ "flames": {
+  "grid": 8,
+  "frames": 64,
+  "size": 3.2,
+  "center": 1.55,
+  "loop": true,
+  "fps": 24,
+  "peak": 3.24
+ }
+}

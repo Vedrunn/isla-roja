@@ -31,6 +31,7 @@ import { Riders } from './riders.js';
 import { DriveBy } from './driveby.js';
 import { Doors } from './cardoors.js';
 import { Fx, surface } from './fx.js';
+import { CarFire } from './carfire.js';
 import { Deaths, now, drivePose, CAR_OUT_Q, CAR_IN_Q } from './deaths.js';
 import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
@@ -116,6 +117,7 @@ G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 surface.sidewalks = city.sidewalks;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
+G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
 G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
@@ -224,9 +226,18 @@ function spawnTraffic(px, pz, min, max, police = false) {
   }
 }
 
+/** The player's own car, unless it has burned out: a burnt-out wreck is never given back. It stays where it burned, and a new car of the same kind waits at the safehouse. */
+function playerCar() {
+  const old = G.playerCar;
+  if (!old.burned && !old.wreck) return old;
+  old.owned = false;
+  const c = (G.playerCar = new Car(scene, { x: SAFEHOUSE.carX, z: SAFEHOUSE.carZ, heading: SAFEHOUSE.carH, model: old.model, colors: old.paint }));
+  c.owned = true; G.cars.push(c);
+  return c;
+}
 G.putInCar = (x, z, h) => {
   clearArea(x, z);
-  const c = G.playerCar; c.place(x, z, h); c.health = 100; c.driver = 'player';
+  const c = playerCar(); c.place(x, z, h); c.health = 100; c.driver = 'player';
   if (!G.cars.includes(c)) G.cars.push(c);
   c.auto = gearbox(c); G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
 };
@@ -234,7 +245,7 @@ G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
   clearArea(x, z);
   G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
-  const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
+  const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
 function clearArea(x, z) { G.player.walk = null; if (G.dying?.board) endDying(); G.combat.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
@@ -440,6 +451,35 @@ function bailOut(car, speed) {
   G.hud.toast(bike ? 'BAILED OFF THE BIKE' : 'JUMPED OUT', speed > 9 ? 'Landing hard' : '', true);
   return true;
 }
+/**
+ * His car blows up with him still in it: the blast throws him out of the driver's side, burnt, into the road (where he gets up, if he lives). Called by
+ * response.js the moment the tank goes. A man already dead at the wheel stays there.
+ */
+G.blownOut = (car) => {
+  const p = G.player;
+  if (p.inCar !== car || (G.dying && !G.dying.thrown)) return;
+  G.driveby.release();
+  G.combat.hurt(45);
+  const lx = Math.cos(car.heading), lz = -Math.sin(car.heading), v = 7;
+  const info = { kind: 'blast', power: 1.5, dx: lx, dz: lz, time: now.t };
+  p.human.setLevel(1);
+  let death;
+  if (car.spec.bike) {
+    const e = G.riders.fall(car, { dead: false, human: p.human, fall: 'rideSide', side: -1, vx: lx * v, vz: lz * v, lie: 3, info, solid: true });
+    if (!e) return;
+    death = e.death; car.wheelie = false;
+  } else {
+    const at = car.seat ? G.ejected.seatAt(car) : { x: car.x, z: car.z, y: 0.8 };
+    drivePose(p.human);
+    G.doors.open(car, 2.2);
+    death = G.deaths.start(p.human, { x: at.x, z: at.z, heading: car.heading, lethal: false, fall: 'carBail', side: -1, hips: at.y, k0: seatScale(car), vx: lx * v, vz: lz * v, carry: 0.92, speed: v, lie: 3, info, car, solid: true, zOut: backOfDoor(car, at) });
+  }
+  car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;
+  p.inCar = null; p.mesh.visible = true; p.heading = car.heading; p.x = death.bx; p.z = death.bz;
+  G.rig.snap({ heading: p.heading, inCar: false });
+  G.dying = { t: 0, thrown: true, death };
+  G.hud.toast('BLOWN OUT OF THE CAR', '', true);
+};
 function endDying() {
   G.player.walk = null;
   if (!G.dying) return;
@@ -630,6 +670,7 @@ function report(amount, es, en, wf) {
 }
 
 function resetCar(c) {
+  if (c.health <= 0) { G.hud.toast(c.burned ? 'BURNT OUT' : 'CAR ON FIRE', 'Get out (F)', true); return; } // (a wreck cannot be put back on the road)
   const n = G.graph.nearest(c.x, c.z), e = G.graph.nodes[n].adj[0], L = G.graph.lane(n, e.to);
   c.place(L.sx + L.dx * 6, L.sz + L.dz * 6, Math.atan2(L.dx, L.dz));
 }
@@ -693,7 +734,7 @@ function updatePlay(dt) {
   G.combat.update(dt, P);
   G.ejected.update(dt, P);
   G.doors.update(dt);
-  G.deaths.update(dt); G.riders.update(dt, P); G.fx.update(dt);
+  G.deaths.update(dt); G.riders.update(dt, P); G.fx.update(dt); G.carfire.update(dt);
   if (G.dying?.board && G.dying.thrown) boardingStep();
   if (G.dying?.thrown && G.dying.death.done) { // he is back on his feet, or at the wheel
     if (G.dying.board?.kind === 'in') finishEnter();

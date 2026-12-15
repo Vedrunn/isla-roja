@@ -144,7 +144,7 @@ export class Graphics {
     r.setSize(innerWidth, innerHeight);
     this.shadows?.apply(p.shadow && p.shadowLevel !== 'low' ? p.shadowLevel : null, p.shadowDist, p.shadowRate); // cascades from Medium up (they hide the sun light and stand in for it)
     setStoneQuality(p.surface); // the stone's relief from Medium up, and how far its carved stonework is drawn (stone.js)
-    this.g?.fx?.setDensity(p.particles); setLeafDensity(p.particles); setTreeLod(p.treeLod); // smoke, sparks, blood and leaves (fx.js, foliage.js); how far trees keep their full wood
+    this.g?.fx?.setDensity(p.particles); this.g?.carfire?.setDensity(p.particles); setLeafDensity(p.particles); setTreeLod(p.treeLod); // smoke, sparks, blood and leaves (fx.js, foliage.js); how far trees keep their full wood
     sun.castShadow = p.shadow > 0 && !this.shadows?.on;
     if (sun.castShadow && (sun.shadow.mapSize.x !== p.shadow || this.range !== p.range)) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;

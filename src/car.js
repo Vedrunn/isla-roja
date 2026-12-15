@@ -337,6 +337,7 @@ export class Car {
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
     const sgn = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
     const slow = (v, a) => v - sgn(v) * Math.min(Math.abs(v), a);
+    if (this.burned) { this.throttle = 0; this.brake = 1; this.handbrake = true; this.steer = 0; } // a burnt-out wreck: seized, on burst tyres, it goes nowhere
     const alive = this.health > 0;
     if (alive && this.auto) this.autoShift();
     else if (alive && this.driver === 'player') this.pedalShift();

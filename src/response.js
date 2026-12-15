@@ -7,6 +7,7 @@ import { hurtPed } from './ballistics.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { now } from './deaths.js';
 import { burnOut } from './wreck.js';
+import { BURN_TIME } from './carfire.js';
 import { blastTrees } from './foliage.js';
 
 const _top = [];
@@ -68,7 +69,7 @@ export class Response {
     for (const h of this.helis) this.g.scene.remove(h.group, h.blob);
     this.helis = []; this.shells = [];
     for (const e of this.effects) this.g.scene.remove(e.mesh);
-    this.effects = []; this.heliT = 6; this.armyT = 3; this.soldierT = 4;
+    this.effects = []; this.g.carfire?.clear(); this.heliT = 6; this.armyT = 3; this.soldierT = 4;
     for (const cop of [...this.g.police.cops]) if (cop.car.army) this.g.removeAI(cop.car);
     this.sound(0);
   }
@@ -89,6 +90,7 @@ export class Response {
   /** A wreck has blown up: it is left burnt, trashed and on burst tyres (wreck.js), its door hanging open, with a shower of sparks and fire from the cabin. */
   burnOutCar(c) {
     const g = this.g;
+    if (c.wreck) return;
     burnOut(c, g.scene);
     c.seatHide = Infinity; // whoever was at the wheel is gone from the seat
     if (c.door) { const d = c.door; d.target = d.max * 0.5; d.hold = Infinity; d.shut = false; g.doors.active.add(c); }
@@ -98,18 +100,22 @@ export class Response {
     }
   }
 
-  /** Blast at (x, z): hurts the player, cars, bystanders and officers within `radius`. */
-  explode(x, y, z, radius, damage) {
+  /** Blast at (x, z): hurts the player, cars, bystanders and officers within `radius`. `own`: the car whose tank it is (carfire.js throws its debris and chars it). */
+  explode(x, y, z, radius, damage, own = null) {
     const g = this.g, P = g.playerPos();
-    this.flash(x, y + 1, z, radius * 0.55);
-    for (let i = 0; i < 6; i++) this.puff(x + (Math.random() - 0.5) * radius * 0.5, y + 0.5 + Math.random() * 2, z + (Math.random() - 0.5) * radius * 0.5, '#2a2623', radius * 0.3 + Math.random(), 3.2, 3);
+    if (g.carfire) g.carfire.boom(x, y, z, radius / 7, own); // the fireball (simulated in Blender), sparks, debris, the flash on the street
+    else {
+      this.flash(x, y + 1, z, radius * 0.55);
+      for (let i = 0; i < 6; i++) this.puff(x + (Math.random() - 0.5) * radius * 0.5, y + 0.5 + Math.random() * 2, z + (Math.random() - 0.5) * radius * 0.5, '#2a2623', radius * 0.3 + Math.random(), 3.2, 3);
+    }
     g.combat.bang(240, clamp(1 - dist(x, z, P.x, P.z) / 260, 0, 1), undefined, x, z);
     g.rig.shake = Math.max(g.rig.shake, clamp(1 - dist(x, z, P.x, P.z) / 60, 0, 1));
     blastTrees(x, z, radius * 2.2, 14); // the trees round the blast are thrown back and shed their leaves
     const d = dist(x, z, P.x, P.z);
     if (d < radius) {
       const k = 1 - d / radius, car = g.player.inCar;
-      if (car) { car.health = Math.max(0, car.health - (damage * 0.75 * k) / Math.sqrt(car.mass)); g.combat.hurt(damage * 0.3 * k); }
+      if (car && car === own) { /* (his own car blew up under him: G.blownOut has thrown him out and hurt him) */ }
+      else if (car) { car.health = Math.max(0, car.health - (damage * 0.75 * k) / Math.sqrt(car.mass)); g.combat.hurt(damage * 0.3 * k); }
       else g.combat.hurt(damage * k);
     }
     for (const c of g.cars) {
@@ -305,7 +311,7 @@ export class Response {
     for (const cop of g.police.cops) if (cop.car.tank) this.updateTank(cop.car, cop, dt, P);
 
     // shells in flight
-    for (const s of this.shells) { s.t -= dt; if (s.t <= 0) { this.explode(s.x, 0, s.z, 8, 70); s.done = true; } }
+    for (const s of this.shells) { s.t -= dt; if (s.t <= 0) { this.explode(s.x, ground.y(s.x, s.z), s.z, 8, 70); s.done = true; } }
     this.shells = this.shells.filter((s) => !s.done);
 
     // wrecks smoke
@@ -315,17 +321,20 @@ export class Response {
       let n = 0;
       for (const c of g.cars) {
         if (c.health > 0) continue;
-        // a wreck burns for nine seconds, then blows up: get out of it
+        // a wreck burns for nine seconds (carfire.js shows the fire taking hold, and keeps car.burnT), then its tank blows up: get out of it
         if (!c.burned && Math.abs(c.x - P.x) < 120 && Math.abs(c.z - P.z) < 120) {
-          c.burnT = (c.burnT || 0) + 0.3;
+          if (!g.carfire) c.burnT = (c.burnT || 0) + 0.3;
           if (c === g.player.inCar && !c.warned) { c.warned = true; g.hud.toast('CAR ON FIRE', 'Get out before it blows up (F)', true); }
-          if (c.burnT > 9) {
-            c.burned = true; this.explode(c.x, 0, c.z, 7, 60);
-            this.burnOutCar(c);
+          if ((c.burnT || 0) > BURN_TIME) {
+            c.burned = true;                                // (a wreck from now on: brakes locked, nobody gets in, R does not move it)
+            const inside = c === g.player.inCar;
+            this.explode(c.x, c.group.position.y, c.z, 7, 60, c); // (spares him: he is thrown out, below)
+            if (inside) g.blownOut?.(c);                     // the blast throws him out of the door, badly burnt
+            if (!g.carfire) this.burnOutCar(c);
           }
         }
-        if (n > 6 || Math.abs(c.x - P.x) > 70 || Math.abs(c.z - P.z) > 70) continue;
-        // flames while it burns, and for a while after the blast (dying down as the embers go out)
+        if (g.carfire || n > 6 || Math.abs(c.x - P.x) > 70 || Math.abs(c.z - P.z) > 70) continue;
+        // (without carfire.js) flames while it burns, and for a while after the blast
         const flame = c.burned ? 0.35 * Math.max(0, 1 - (c.wreck?.age ?? 99) / 25) : 0.4;
         n++; this.puff(c.x + (Math.random() - 0.5) * 0.8, 1.2, c.z + (Math.random() - 0.5) * 0.8, Math.random() < flame ? '#ff7a1a' : '#37322d', 0.7 + Math.random() * 0.5, 2.2, 1.6);
       }
