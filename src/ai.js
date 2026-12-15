@@ -228,23 +228,31 @@ const CLOTHES = ['#f2efe6', '#e9e2cf', '#c8102e', '#3f8f8a', '#d9a441', '#596037
 const SKIN = ['#8d5a3b', '#c08a62', '#e0b48c', '#5c3a24', '#a8714c'];
 const pc = [];
 // how fast each of the looks (looks.js civ0 …) walks, against an ordinary stroll: the old and the stout go slowly, the young briskly
-const PACE = { civ0: 0.75, civ5: 0.65, civ13: 0.7, civ17: 0.6, civ18: 0.85, civ12: 0.85, civ3: 0.95, civ1: 1.1, civ8: 1.2, civ9: 1.1, civ11: 1.2, civ14: 1.15, civ15: 1.05, civ19: 1.1 };
+const PACE = { civ0: 0.75, civ5: 0.65, civ13: 0.7, civ17: 0.6, civ18: 0.85, civ12: 0.85, civ3: 0.95, civ1: 1.1, civ8: 1.2, civ9: 1.1, civ11: 1.2, civ14: 1.15, civ15: 1.05, civ19: 1.1,
+  civ20: 0.7, civ21: 1.15, civ22: 1.2, civ23: 0.8, civ24: 1.0, civ25: 1.1, civ26: 1.25, civ27: 0.95, civ28: 1.0, civ29: 0.85, civ30: 1.05, civ31: 1.15, civ32: 0.65, civ33: 1.0 };
+/** How far in from the edge of its box the walk of a stretch of pavement runs (a thin box: the four lanes of a three metre pavement), and the metres of one lane. */
+const margin = (b) => (b.kind === 'walk' ? 0.75 : 1.3), LANE = 0.4;
+const perimeter = (b) => { const m = margin(b); return b._per || (b._per = 2 * (Math.max(0.1, 2 * b.hw - 2 * m) + Math.max(0.1, 2 * b.hd - 2 * m))); };
+const capacity = (b) => Math.max(1, Math.min(4, Math.floor(perimeter(b) / 20)));   // people at most on one stretch of pavement: one to four, by its length
 
 export class Pedestrians {
   constructor(scene, blocks, grid, count = 70) {
     this.grid = grid; this.list = [];
-    this.blocks = blocks.filter((b) => b.style !== 'puerto');
+    this.blocks = blocks.filter((b) => b.style !== 'puerto'); for (const b of this.blocks) b.peds = [];
     for (let i = 0; i < count; i++) {
-      this.list.push({ i, x: 0, z: 0, heading: 0, s: 0, dir: 1, speed: 1.2, pause: 0, ox: 0, oz: 0, fvx: 0, fvz: 0, fleeT: 0, down: false, downT: 0, phase: Math.random() * 9, b: null });
+      this.list.push({ i, x: 0, z: 0, heading: 0, s: 0, dir: 1, speed: 1.2, pause: 0, ox: 0, oz: 0, fvx: 0, fvz: 0, fleeT: 0, down: false, downT: 0, phase: Math.random() * 9, b: null, jit: 0, scale: 1 });
     }
     this.crowd = new Crowd(scene, count);
+    // how far out they are kept: the more people there are, the wider (there is only so much pavement round the player: ninety on the pavement within 115 m of the start stacked up)
+    this.R = Math.max(100, Math.min(210, 105 * Math.sqrt(count / 50))); this.crowd.range = this.R + 5;
   }
-  ring(b, s) {
-    // walk the sidewalk round the block: a rectangle in the block's own frame, turned into place
-    const x0 = -b.hw + 1.3, x1 = b.hw - 1.3, z0 = -b.hd + 1.3, z1 = b.hd - 1.3, w = x1 - x0, h = z1 - z0;
+  ring(b, s, off = 0) {
+    // walk the sidewalk round the block: a rectangle in the block's own frame, turned into place (`off`: metres out from the loop, or in if negative: people going
+    // the one way keep to the outer lane and people going the other way to the inner, so two who meet pass each other instead of through each other)
+    const m = margin(b), x0 = -b.hw + m, x1 = b.hw - m, z0 = -b.hd + m, z1 = b.hd - m, w = Math.max(0.1, x1 - x0), h = Math.max(0.1, z1 - z0);
     s = ((s % (2 * (w + h))) + 2 * (w + h)) % (2 * (w + h));
     let lx, lz;
-    if (s < w) { lx = x0 + s; lz = z0; } else if (s < w + h) { lx = x1; lz = z0 + s - w; } else if (s < 2 * w + h) { lx = x1 - (s - w - h); lz = z1; } else { lx = x0; lz = z1 - (s - 2 * w - h); }
+    if (s < w) { lx = x0 + s; lz = z0 - off; } else if (s < w + h) { lx = x1 + off; lz = z0 + s - w; } else if (s < 2 * w + h) { lx = x1 - (s - w - h); lz = z1 + off; } else { lx = x0 - off; lz = z1 - (s - 2 * w - h); }
     return [b.cx + lx * b.c + lz * b.s, b.cz - lx * b.s + lz * b.c];
   }
   respawn(p, px, pz, min, max) {
@@ -254,20 +262,48 @@ export class Pedestrians {
     const r = Math.ceil(max / 100), gx = Math.floor(px / 100), gz = Math.floor(pz / 100);
     for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) { const l = this.cells.get(i * 65536 + j); if (l) for (const b of l) near.push(b); }
     if (!near.length) return;
-    for (let k = 0; k < 20; k++) {
-      const b = near[Math.floor(Math.random() * near.length)];
-      const d = dist(b.cx, b.cz, px, pz);
+    // a stretch of pavement that is not full (one to three people on each, by its length), the emptiest seen if they all are
+    // (of three such, the one nearest the player: the crowd thickens towards them, where it is seen, instead of being spread thin over the whole ring)
+    let pick = null, least = 99, best = Infinity, found = 0;
+    for (let k = 0; k < 48; k++) {
+      const b = near[Math.floor(Math.random() * near.length)], d = dist(b.cx, b.cz, px, pz);
       if (d < min || d > max) continue;
-      Object.assign(p, { b, s: Math.random() * 400, dir: Math.random() < 0.5 ? 1 : -1, speed: (1 + Math.random() * 0.7) * (PACE[CIVILIANS[p.i % CIVILIANS.length]] ?? 1), ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0 });
-      [p.x, p.z] = this.ring(b, p.s); return;
+      const n = b.peds.length;
+      if (n < capacity(b)) { if (d < best) { best = d; pick = b; least = -1; } if (++found >= 3) break; }
+      else if (least >= 0 && n < least) { least = n; pick = b; }
     }
+    if (!pick) return;
+    const b = pick, per = perimeter(b);
+    let s = 0;
+    for (let t = 0; t < 10; t++) {   // somewhere along it that is not within a few metres of the others
+      s = Math.random() * per; let clear = true;
+      for (const o of b.peds) { const ds = (((o.s - s) % per) + per) % per; if (Math.min(ds, per - ds) < 8) { clear = false; break; } }
+      if (clear) break;
+    }
+    if (p.b) { const l = p.b.peds, k = l.indexOf(p); if (k >= 0) l.splice(k, 1); }
+    b.peds.push(p);
+    Object.assign(p, { b, s, dir: Math.random() < 0.5 ? 1 : -1, speed: (1 + Math.random() * 0.7) * (PACE[CIVILIANS[p.i % CIVILIANS.length]] ?? 1), ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0, jit: (Math.random() - 0.5) * 0.2, scale: 0.94 + Math.random() * 0.12 });
+    [p.x, p.z] = this.ring(b, p.s, LANE * p.dir);
   }
   /** Returns peds knocked down this frame by `car` objects: [{ped, car}] */
   update(dt, cars, px, pz) {
-    const hits = [];
+    const hits = [], L = this.list;
+    // people keep apart: two that come within 0.8 m ease away from each other, sideways off their line (and are brought back to it as they part)
+    for (let a = 0; a < L.length; a++) {
+      const p = L[a]; if (!p.b || p.down || Math.abs(p.x - px) > 70 || Math.abs(p.z - pz) > 70) continue;
+      for (let c = a + 1; c < L.length; c++) {
+        const q = L[c]; if (!q.b || q.down) continue;
+        let dx = q.x - p.x, dz = q.z - p.z; if (Math.abs(dx) > 0.8 || Math.abs(dz) > 0.8) continue;
+        let d = Math.hypot(dx, dz); if (d >= 0.8) continue;
+        if (d < 0.02) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; d = Math.hypot(dx, dz) || 1; }
+        const k = (0.8 - d) * Math.min(1, dt * 5) * 0.5 / d;
+        p.ox -= dx * k; p.oz -= dz * k; q.ox += dx * k; q.oz += dz * k;
+      }
+    }
     for (const p of this.list) {
-      if (!p.b || dist(p.x, p.z, px, pz) > 125) { this.respawn(p, px, pz, p.b ? 60 : 8, 115); if (!p.b) continue; }
-      if (p.down) { p.downT -= dt; if (p.downT <= 0) { if (p.dead) this.respawn(p, px, pz, 60, 115); else { p.down = false; p.fleeT = 2; } } }
+      const dd = p.b ? dist(p.x, p.z, px, pz) : Infinity;
+      if (dd > this.R + 10) { this.respawn(p, px, pz, dd > this.R * 1.8 ? 8 : this.R * 0.52, this.R); if (!p.b) continue; }   // (those that wander out of range come back at its far side; after a jump across the island they fill in all round)
+      if (p.down) { p.downT -= dt; if (p.downT <= 0) { if (p.dead) this.respawn(p, px, pz, this.R * 0.52, this.R); else { p.down = false; p.fleeT = 2; } } }
       else {
         for (const c of cars) {
           const d = dist(c.x, c.z, p.x, p.z), sp = c.speed;
@@ -292,7 +328,7 @@ export class Pedestrians {
           const ol = Math.hypot(p.ox, p.oz); if (ol > 4) { p.ox *= 4 / ol; p.oz *= 4 / ol; }
         }
       }
-      const [bx, bz] = this.ring(p.b, p.s);
+      const [bx, bz] = this.ring(p.b, p.s, LANE * p.dir + p.jit);
       let x = bx + p.ox, z = bz + p.oz;
       for (const c of circleContacts(this.grid, x, z, 0.3, pc)) { x += c.nx * c.pen; z += c.nz * c.pen; }
       p.ox = x - bx; p.oz = z - bz;

@@ -158,5 +158,80 @@ export const LOOKS = {
     skin: '#a8714c', hair: '#1b120d', moustache: true, shirt: '#bdd2ae', pants: '#d7ccb0', hat: { type: 'straw', color: '#e2d09a', band: '#6b4a2a' }, build: { muscle: 0.45, chest: 1.02 }, face: { nose: 1.06 },
     top: guayabera('#bdd2ae', '#a6bb98'), beltOn: false, bottom: { color: '#d7ccb0', flare: 0.015 }, shoes: '#3a2a1c',
   },
+
+  // ---- more people (civ20 …): the same streets, a wider crowd
+  // an old man in a grey tweed jacket and a flat cap
+  civ20: {
+    skin: '#c08a62', hair: '#b9b6ae', gray: 0.7, moustache: true, shirt: '#8a8680', pants: '#4a4036', sleeves: 'long', hat: { type: 'cap', color: '#6e6a62', band: '#4a463e' },
+    build: { belly: 0.55, shoulders: 0.95, muscle: 0.2 }, face: { jaw: 0.97, ears: 1.12, nose: 1.1 },
+    top: { type: 'shirt', color: '#8a8680', color2: '#5e5a54', pattern: 'tweed', sleeves: 'long', neck: 'open', tucked: true }, bottom: { color: '#4a4036', flare: 0.01 }, shoes: '#2a1c14',
+  },
+  // a young woman in a turquoise sleeveless top and a white skirt, hair in a bob
+  civ21: {
+    skin: '#a8714c', shirt: '#38a3a0', skirt: '#f4f1e8', style: 'bob', hair: '#17110c', female: true, build: { bust: 1.0, waist: 0.94, hips: 1.02 }, face: { lips: 1.08, eyeSize: 1.05 },
+    top: { type: 'shirt', color: '#38a3a0', sleeves: 'tank', neck: 'boat', tucked: true, detail: false }, skirtSpec: { color: '#f4f1e8', hem: 0.52, flare: 0.08 }, shoes: '#b04a3a',
+  },
+  // a young man with an afro in an orange shirt and black bell-bottoms
+  civ22: {
+    skin: '#5c3a24', shirt: '#e8782a', pants: '#1f1f24', hair: '#0e0a08', style: 'afro', build: { waist: 0.92, chest: 0.98, muscle: 0.4 }, face: { lips: 1.1, jaw: 0.96 },
+    top: { type: 'shirt', color: '#e8782a', sleeves: 'short', neck: 'open', tucked: false, tails: 0.88 }, beltOn: false, bottom: { color: '#1f1f24', flare: 0.045 }, shoes: '#241812',
+  },
+  // a stout woman in a pink flowered housedress, hair in a bun
+  civ23: {
+    skin: '#7b4a30', shirt: '#e6a9b8', skirt: '#e6a9b8', style: 'bun', hair: '#15100c', female: true, build: { bust: 1.12, waist: 1.1, hips: 1.1, muscle: 0.1 }, face: { cheeks: 1.08, lips: 1.1 },
+    top: { type: 'shirt', color: '#e6a9b8', color2: '#f7ece0', pattern: 'tropical', pat: [0.05, 0.4, 0.9], sleeves: 'short', neck: 'v', tucked: true, detail: false },
+    skirtSpec: { color: '#e6a9b8', color2: '#f7ece0', pattern: 'tropical', pat: [0.05, 0.4, 0.9], hem: 0.47, flare: 0.07 }, shoes: '#4a2a22',
+  },
+  // a man in a straw hat, a white shirt with fine blue stripes and khaki trousers
+  civ24: {
+    skin: '#e0b48c', hair: '#3a2a1c', shirt: '#f1f0ec', pants: '#b9a77c', sleeves: 'short', hat: { type: 'straw', color: '#d9c48e', band: '#31495f' }, build: { chest: 1.02, muscle: 0.4 },
+    top: { type: 'shirt', color: '#f1f0ec', color2: '#6f8fb5', pattern: 'stripeV', pat: [0.04, 0.35, 0.8], sleeves: 'short', neck: 'open', tucked: true }, bottom: { color: '#b9a77c', flare: 0.02 }, shoes: '#4a3220',
+  },
+  // a woman with long hair in a red and white striped top and a denim skirt
+  civ25: {
+    skin: '#e0b48c', shirt: '#d63a3a', skirt: '#4a6a96', style: 'long', hair: '#6a3a1c', female: true, build: { bust: 1.02, waist: 0.95, hips: 1.0 }, face: { eyeSize: 1.06 },
+    top: { type: 'shirt', color: '#d63a3a', color2: '#f4eee2', pattern: 'stripeH', pat: [0.045, 0.5, 1], sleeves: 'short', neck: 'boat', tucked: true, detail: false },
+    skirtSpec: { color: '#4a6a96', pattern: 'denim', hem: 0.5, flare: 0.05 }, shoes: '#6a3a22',
+  },
+  // a lanky boy in a cap and a green shirt
+  civ26: {
+    skin: '#8d5a3b', hair: '#17110c', shirt: '#6f9a58', pants: '#555a66', sleeves: 'short', hat: { type: 'cap', color: '#2f4f6a', band: '#1c2a38' }, build: { waist: 0.9, chest: 0.94, shoulders: 0.94, muscle: 0.2 }, face: { jaw: 0.92 },
+    top: { type: 'shirt', color: '#6f9a58', sleeves: 'short', neck: 'crew', tucked: false, tails: 0.86 }, bottom: { color: '#555a66', flare: 0.02 }, shoes: '#e8e2d2',
+  },
+  // a docker, bald, in a grey vest and dark work trousers
+  civ27: {
+    skin: '#7b4a30', hair: '#17110c', style: 'bald', beard: 'stubble', shirt: '#bfbcb4', pants: '#3a3d44', build: { muscle: 0.85, chest: 1.08, shoulders: 1.06 }, face: { jaw: 1.1, brow: 1.1 },
+    top: { type: 'shirt', color: '#bfbcb4', sleeves: 'tank', neck: 'crew', tucked: true }, bottom: { color: '#3a3d44', flare: 0.008 }, shoes: '#1a1510', boots: true,
+  },
+  // a lady in a lilac dress and a cream headscarf
+  civ28: {
+    skin: '#dcae88', shirt: '#b8a2d6', skirt: '#b8a2d6', style: 'bob', hair: '#8a5a30', female: true, hat: { type: 'scarf', color: '#f1e8d2' }, build: { bust: 1.04, waist: 0.96 }, face: { cheeks: 1.04 },
+    top: { type: 'shirt', color: '#b8a2d6', sleeves: 'short', neck: 'v', tucked: true, detail: false }, skirtSpec: { color: '#b8a2d6', hem: 0.5, flare: 0.07 }, shoes: '#e8e2d2',
+  },
+  // a grey-haired man in a sky-blue guayabera and a panama
+  civ29: {
+    skin: '#c08a62', hair: '#c4c0b8', gray: 0.8, shirt: '#a8c6e0', pants: '#6a6a70', hat: { type: 'fedora', color: '#e4dcc4', band: '#3a4a5a' },
+    build: { belly: 0.5, muscle: 0.25 }, face: { nose: 1.1, ears: 1.1 }, top: guayabera('#a8c6e0', '#8eaecb'), beltOn: false, bottom: { color: '#6a6a70', flare: 0.012 }, shoes: '#241812',
+  },
+  // a woman in a maroon beret, a white blouse and a black skirt
+  civ30: {
+    skin: '#e0b48c', shirt: '#f4f1ea', skirt: '#1f1f24', style: 'long', hair: '#241810', female: true, hat: { type: 'beret', color: '#7a1f2e' }, build: { bust: 1.0, waist: 0.93 }, face: { eyeSize: 1.06, lips: 1.05 },
+    top: { type: 'shirt', color: '#f4f1ea', sleeves: 'long', neck: 'open', tucked: true, detail: false }, skirtSpec: { color: '#1f1f24', hem: 0.52, flare: 0.05 }, shoes: '#17110c',
+  },
+  // a young man in a yellow tropical-print shirt, slicked hair, white bell-bottoms
+  civ31: {
+    skin: '#5c3a24', hair: '#0e0a08', style: 'slick', shirt: '#e8c24a', pants: '#f0ece0', build: { waist: 0.93, muscle: 0.5 }, face: { lips: 1.1, nose: 1.06 },
+    top: { type: 'shirt', color: '#e8c24a', color2: '#2f8f6a', pattern: 'tropical', pat: [0.05, 0.5, 0.9], neck: 'open', sleeves: 'short', tucked: false, tails: 0.88 }, beltOn: false, bottom: { color: '#f0ece0', flare: 0.045 }, shoes: '#e8e2d2',
+  },
+  // an old woman in a straw hat, a lavender blouse and a long dark-green skirt
+  civ32: {
+    skin: '#a8714c', shirt: '#c9b8dc', skirt: '#2f4a3a', style: 'bun', hair: '#c4c0b8', gray: 0.9, female: true, hat: { type: 'straw', color: '#d4be86', band: '#6a3a4a' }, build: { bust: 1.06, waist: 1.08, hips: 1.05, muscle: 0.05 }, face: { cheeks: 0.96, ears: 1.12 },
+    top: { type: 'shirt', color: '#c9b8dc', sleeves: 'long', neck: 'crew', tucked: true, detail: false }, skirtSpec: { color: '#2f4a3a', hem: 0.4, flare: 0.05 }, shoes: '#2a1c14',
+  },
+  // a bearded man in a navy cap, a grey shirt and black trousers
+  civ33: {
+    skin: '#dcae88', hair: '#2a1c12', beard: 'stubble', shirt: '#8e9298', pants: '#1f1f24', sleeves: 'long', hat: { type: 'cap', color: '#1f2c4a', band: '#141c30' }, build: { chest: 1.03, muscle: 0.55 }, face: { jaw: 1.06 },
+    top: { type: 'shirt', color: '#8e9298', sleeves: 'long', neck: 'open', tucked: true }, bottom: { color: '#1f1f24', flare: 0.015 }, shoes: '#17110c',
+  },
 };
 export const CIVILIANS = Object.keys(LOOKS).filter((k) => k.startsWith('civ'));
