@@ -181,7 +181,7 @@ export class Places {
     this.g.city.labels.push({ text: 'HOSPITAL', x: lx, z: lz, kind: 'poi' });
     // an ambulance at the kerb
     const [dx, dz] = this.world(cx, R.z0 + 23), [sx, sz] = this.world(cx, R.z0 + 24.2), [px, pz] = this.world(cx, R.z0 + 8);
-    this.spots.push({ id: 'hospital', x: dx, z: dz, r: 3.4, ...this.marker(dx, dz, '#69d37a', 'HOSPITAL') });
+    this.spots.push({ id: 'hospital', x: dx, z: dz, r: 3.4, ...this.marker(dx, dz, '#ff2d6f', 'HOSPITAL') });
     this.g.city.pois = [...(this.g.city.pois || []), { x: px, z: pz, icon: 'cross' }];
     return { x: sx, z: sz, heading: b.a };
   }
@@ -197,7 +197,7 @@ export class Places {
     for (const x of [-3.4, 3.4]) this.solid(cx + x - 0.12, R.z1 - 1.9, cx + x + 0.12, R.z1 - 1.66, 0, 3.4, M('#2d2f2c')); // awning posts
     const [lx, lz] = this.world(cx, (R.z0 + R.z1) / 2), [dx, dz] = this.world(cx, R.z1 + 0.2);
     this.g.city.labels.push({ text: 'ARMERÍA', x: lx, z: lz, kind: 'poi' });
-    this.spots.push({ id: 'shop', x: dx, z: dz, r: 3.2, ...this.marker(dx, dz, '#e0b44a', 'ARMERÍA') });
+    this.spots.push({ id: 'shop', x: dx, z: dz, r: 3.2, ...this.marker(dx, dz, '#ff8a00', 'ARMERÍA') });
     this.g.city.pois = [...(this.g.city.pois || []), { x: lx, z: lz, icon: 'gun' }];
     return { x: dx, z: dz };
   }

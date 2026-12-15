@@ -36,6 +36,7 @@ import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { Aircraft } from './aircraft.js';
+import { Pins } from './pins.js';
 import { Places, START_CASH } from './places.js';
 import { Graphics } from './graphics.js';
 import { BG_FPS } from './perfmode.js';
@@ -104,6 +105,7 @@ const G = {
 await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
+G.pins = new Pins(G);     // and their pins (and El Capitolio's), on the maps and floating over the places themselves (pins.js)
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
 G.peds = new Pedestrians(scene, city.walks, grid, CROWD[store.get('crowdQ')] ?? 70); // people on the sidewalks of every Havana district (as many as the crowd density setting asks: it takes a restart)
 await progress(0.88, 'Printing the maps');
@@ -747,7 +749,7 @@ function updatePlay(dt) {
     if (near) G.hud.prompt(kn('interact'), near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
   }
   G.missions.update(dt);
-  G.places.update(dt);
+  G.places.update(dt); G.pins.update(dt, camera);
 
   G.hud.districtName = havana.districtAt(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region
   // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls

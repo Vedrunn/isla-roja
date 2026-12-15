@@ -7,6 +7,7 @@ import { OX, OZ, GW, GH, SCALE, K, MARKS } from './nmdata.js';
 import { Navigator } from './route.js';
 import { store } from './prefs.js';
 import { ATLAS, RADAR, drawWorld, drawAtlasLabels, blip, terrain } from './atlas.js';
+import { drawPin } from './pins.js';
 
 const $ = (id) => document.getElementById(id);
 const MS = 1.5;   // minimap bitmap: px per metre
@@ -165,6 +166,25 @@ export class HUD {
   }
   /** Pixel position of a world point on a bitmap drawn at `ms` px per metre. */
   at(ms, x, z) { return [(x - BOUNDS.minX + 30) * ms, (z - BOUNDS.minZ + 30) * ms]; }
+
+  /**
+   * The pins of the hospital, the gun shop and El Capitolio (pins.js). On the minimap (`clipR`: its radius) one that is off the dial is held on the rim, with its head
+   * on the rim; on the city plan (`labels`) each has its name beside it.
+   */
+  drawPins(ctx, to, scale, clipR, g, labels = false, W = 0, H = 0) {
+    for (const p of g?.pins?.list || []) {
+      let [x, y] = to(p.x, p.z), k = scale, tip = y;
+      if (clipR) {
+        const dx = x - clipR, dy = y - clipR, dd = Math.hypot(dx, dy), lim = clipR - 17;
+        if (dd > lim) { x = clipR + (dx / dd) * lim; y = clipR + (dy / dd) * lim; k *= 0.85; tip = y + 19 * k; }
+      } else if (x < -30 || y < -40 || x > W + 30 || y > H + 30) continue;
+      drawPin(ctx, x, tip, p.color, p.glyph, k);
+      if (labels) {
+        ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(246,238,216,.95)'; ctx.strokeText(p.name, x + 15 * k, tip - 19 * k); ctx.fillStyle = '#1c1a16'; ctx.fillText(p.name, x + 15 * k, tip - 19 * k);
+      }
+    }
+  }
 
   /** Little round badges for the hospital, the gun shop and the cemetery. */
   drawPois(ctx, to, scale, clipR) {
@@ -356,7 +376,7 @@ export class HUD {
     const cos = Math.cos(phi), sin = Math.sin(phi);
     const to = (x, z) => { const dx = (x - P.x) * m, dz = (z - P.z) * m; return [R + dx * cos - dz * sin, R + dx * sin + dz * cos]; };
     if (!this.island) this.drawLabels(ctx, to, 0.8, R); // (the radar carries symbols, not words)
-    this.drawPois(ctx, to, 0.8, R);
+    this.drawPins(ctx, to, 0.8, R, g);   // the hospital, the gun shop and El Capitolio, each its own colour
     if (gps) this.drawGoalRoute(ctx, to, P, 5); // the way to the next mark, or to the mission objective (unless the GPS route is turned off)
     for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
       let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
@@ -570,6 +590,7 @@ export class HUD {
     const zoom = Math.min(1.7, Math.max(0.95, 0.95 + 0.4 * Math.log2(k / this.fitK()))), P = g.playerPos();
     if (cityA > 0.5) { this.drawLabels(ctx, to, zoom, 0); this.drawPois(ctx, to, 1.3 + (zoom - 0.95) * 0.5, 0); }
     this.drawRoute(ctx, to, k < 0.3 ? 3 : 5);
+    this.drawPins(ctx, to, 1.25, 0, g, true, W, H);
     this.drawGoalRoute(ctx, to, P, k < 0.3 ? 3 : 5, true); // with no marks: the way to the mission objective
     // scale bar: the length of 100, 200 or 500 metres, whichever fits
     const metres = [50, 100, 200, 500, 1000, 2000, 5000].find((m) => m * k > 90) || 5000, bar = metres * k;

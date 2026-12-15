@@ -166,6 +166,7 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `route.js` | shortest-street routing (Dijkstra over the road graph) and the map marks |
 | `ai.js`, `officers.js`, `suspicion.js`, `wanted.js`, `hideouts.js` | traffic, pedestrians, police, suspicion and stars (`HEAT_FOR` in `wanted.js` sets what earns each star), hideouts |
 | `response.js` | helicopters, the army (trucks, jeeps, tanks, soldiers), explosions and burning wrecks |
+| `pins.js` | the pins of the hospital (rose, cross), the gun shop (orange, pistol) and El Capitolio (violet, dome): drawn on the minimap (held on its rim when far) and the city plan with their names, and floating over the places in the world |
 | `aircraft.js` | the three helicopters on the airport's pads, which the player can fly: **F** beside one climbs in, **W S** fly, **A D** turn, **Space** climbs, **Ctrl** descends, **F** on the ground gets out (`Aircraft`; the pads are built by `nmlandmarks.js`) |
 | `roadsigns.js` | the PARE (stop) and speed-limit signs: where `nmroads.js` puts them (right-hand verge, at the stop line, facing the drivers) and how they are drawn (one atlas texture, merged meshes cut into 160 m squares) |
 | `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore of the harbour, La Punta, street names and what the map draws |

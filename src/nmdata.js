@@ -33,7 +33,6 @@ export const MARKS = [
   ['Playa del Este', KM(250, 640), 'umbrella', 'teal'],
   ['Puente de la Bahía', KM(1172, 324), 'bridge', 'gold', false],
   ['Monumento · Plaza Central', KM(800, 430), 'obelisk', 'red'],
-  ['El Capitolio', KM(876.6, 475), 'dome', 'gold'],
   ['Catedral', KM(760, 322), 'church', 'red', false],
 ];
 export const AIRPORTS = [];   // the airport is built and drawn by nmlandmarks.js (its runway goes where the baked ground is levelled)
