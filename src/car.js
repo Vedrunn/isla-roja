@@ -82,8 +82,20 @@ const mat = (color, o = {}) => {
   if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.15, ...o }));
   return mats.get(k);
 };
+/** The glow of a car's lamps at night: soft additive halos at the head and tail lamps of a car that is being driven (opacity follows the night, see setCarGlow). */
+let HALO = null;
+function halos() {
+  if (HALO) return HALO;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.22, 'rgba(255,255,255,0.5)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  const map = new THREE.CanvasTexture(c), mk = (color) => new THREE.SpriteMaterial({ map, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, fog: false });
+  return (HALO = { head: mk('#fff0c4'), tail: mk('#ff2412') });
+}
 /** After dark the simple cars' headlights and tail lamps glow brighter. k is 0 by day, 1 at night. */
 export function setCarGlow(k) {
+  { const h = halos(); h.head.opacity = 0.7 * k; h.tail.opacity = 0.5 * k; h.head.visible = h.tail.visible = k > 0.02; }
   for (const [key, m] of mats) { // the lamps are the materials made by lightsFB() below
     if (key.startsWith('#fff6d0')) m.emissiveIntensity = 0.7 + 2.3 * k; else if (key.startsWith('#9e1b1b')) m.emissiveIntensity = 0.5 + 1.0 * k;
   }
@@ -238,6 +250,16 @@ export class Car {
     this.squash = this.wheels.map((w) => {
       const sq = new THREE.Group(); sq.position.copy(w.position); w.parent.add(sq); sq.add(w); w.position.set(0, 0, 0); sq.userData.y0 = sq.position.y; return sq;
     });
+    // the head and tail lamps' halos (shown at night, on a car that has a driver: update())
+    this.halo = [];
+    if (!s.tank) {
+      const H = halos(), bike = !!s.bike, hx = bike ? [0] : [-s.wid * 0.34, s.wid * 0.34], hy = bike ? 0.95 : s.len > 6 ? 1.0 : 0.78, hz = s.len / 2 + 0.1;
+      for (const x of hx) {
+        const a = new THREE.Sprite(H.head), b = new THREE.Sprite(H.tail);
+        a.position.set(x, hy, hz); a.scale.setScalar(bike ? 0.9 : 1.15); b.position.set(x, hy + 0.04, -hz); b.scale.setScalar(bike ? 0.45 : 0.6);
+        a.visible = b.visible = false; this.body.add(a, b); this.halo.push(a, b);
+      }
+    }
     // a police car always has a police officer at the wheel; bikes seat their rider themselves, posed on the bars and pegs
     if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : null);
     scene.add(this.group);
@@ -499,6 +521,7 @@ export class Car {
       this.body.rotation.set(p, 0, this.roll + (this.wreckR || 0)); this.body.position.set(0, pz * Math.sin(p) + hop - sink.mean, pz * (1 - Math.cos(p)));
     } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (sink.rt - sink.l) / (this.spec.wid * 0.8) + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -sink.mean + hop; }
     if (this.seatHide > 0) this.seatHide -= dt;
+    { const lit = !!this.driver && this.health > 0; if (lit !== this._lit) { this._lit = lit; for (const h of this.halo) h.visible = lit; } }   // (the lamps' glow at night: only a car that is being driven has its lamps on)
     // (peek: Calvin himself is leaning out, see driveby.js)
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004) && !(this.fpv && this.driver === 'player'); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     if (!this.spec.bike && this.model !== 'taxi' && this.model !== 'cabrio') cabinView(this, !!this.fpv && this.driver === 'player');   // (first person in a closed car: its roof is painted inside; the taxi and the convertible have none)

@@ -5,10 +5,17 @@
 // surfaces that face the lamp. No shadows; the pool decals under the lamps (city.js) stay as the glow on the ground.
 import * as THREE from 'three';
 
-export const LAMP_N = 24;
-const RANGE = 26;
+export const LAMP_N = 32;
+const RANGE = 28;
+export const CAR_N = 10;      // the headlights of this many cars light the road and the walls in front of them
+const CAR_RANGE = 36;
 /** xyz: the bulb, w: its intensity (0: no lamp in this slot). `on`: 0 by day, else the night's lamp level (daynight.js). */
-export const LAMPF = { pos: { value: Array.from({ length: LAMP_N }, () => new THREE.Vector4()) }, on: { value: 0 }, color: { value: new THREE.Color('#ffcf85') } };
+export const LAMPF = {
+  pos: { value: Array.from({ length: LAMP_N }, () => new THREE.Vector4()) }, on: { value: 0 }, color: { value: new THREE.Color('#ffcf85') },
+  carP: { value: Array.from({ length: CAR_N }, () => new THREE.Vector4()) },   // xyz: the car's lamps, w: their strength (0: no car in this slot)
+  carD: { value: Array.from({ length: CAR_N }, () => new THREE.Vector4(0, 0, 1, 0.8)) },   // xyz: the way they point, w: the cosine of the edge of the beam
+  carC: { value: new THREE.Color('#ffeec4') },
+};
 
 /** Adds the lamp field to a MeshStandardMaterial (after whatever onBeforeCompile it already has). */
 export function lampLit(m) {
@@ -17,14 +24,14 @@ export function lampLit(m) {
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = function (sh, r) {
     if (prev) prev.call(this, sh, r);
-    sh.uniforms.uLampP = LAMPF.pos; sh.uniforms.uLampOn = LAMPF.on; sh.uniforms.uLampC = LAMPF.color;
+    sh.uniforms.uLampP = LAMPF.pos; sh.uniforms.uLampOn = LAMPF.on; sh.uniforms.uLampC = LAMPF.color; sh.uniforms.uCarP = LAMPF.carP; sh.uniforms.uCarD = LAMPF.carD; sh.uniforms.uCarC = LAMPF.carC;
     sh.vertexShader = 'varying vec3 vLampW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       #ifdef USE_INSTANCING
         vLampW = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
       #else
         vLampW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
       #endif`);
-    sh.fragmentShader = `uniform vec4 uLampP[ ${LAMP_N} ];\nuniform float uLampOn;\nuniform vec3 uLampC;\nvarying vec3 vLampW;\n` + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    sh.fragmentShader = `uniform vec4 uLampP[ ${LAMP_N} ];\nuniform vec4 uCarP[ ${CAR_N} ];\nuniform vec4 uCarD[ ${CAR_N} ];\nuniform vec3 uCarC;\nuniform float uLampOn;\nuniform vec3 uLampC;\nvarying vec3 vLampW;\n` + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       if ( uLampOn > 0.001 ) {
         vec3 lN = inverseTransformDirection( normal, viewMatrix ), lAcc = vec3( 0.0 );
         for ( int i = 0; i < ${LAMP_N}; i ++ ) {
@@ -37,9 +44,27 @@ export function lampLit(m) {
           lAcc += L.w * max( dot( lN, d * inversesqrt( r2 ) ), 0.0 ) * cut * cut / max( r2, 2.5 ); // (no hot spot on the wall right behind a lamp)
         }
         reflectedLight.directDiffuse += lAcc * uLampOn * uLampC * BRDF_Lambert( material.diffuseColor );
+        // the headlights of the cars about: a beam (full in the middle, falling off to its edge) that reaches out ahead of each car, and lights the road it falls on as
+        // well as the wall (a wall facing the car takes it in full, the flat road a third of it: the lamps sit low and graze the road)
+        vec3 cAcc = vec3( 0.0 );
+        for ( int i = 0; i < ${CAR_N}; i ++ ) {
+          vec4 C = uCarP[ i ];
+          if ( C.w <= 0.0 ) continue;
+          vec3 d = C.xyz - vLampW;
+          float r2 = dot( d, d );
+          if ( r2 > ${(CAR_RANGE * CAR_RANGE).toFixed(1)} ) continue;
+          vec3 toS = - d * inversesqrt( r2 );
+          vec4 D = uCarD[ i ];
+          float beam = smoothstep( D.w, D.w + 0.2, dot( toS, D.xyz ) );
+          if ( beam <= 0.0 ) continue;
+          float cut = 1.0 - r2 / ${(CAR_RANGE * CAR_RANGE).toFixed(1)};
+          float face = 0.34 + 0.66 * max( dot( lN, - toS ), 0.0 );
+          cAcc += C.w * beam * face * cut * cut / max( r2, 5.0 );
+        }
+        reflectedLight.directDiffuse += cAcc * uLampOn * uCarC * BRDF_Lambert( material.diffuseColor );
       }`);
   };
-  m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|lampfield1'; };
+  m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|lampfield2'; };
   m.needsUpdate = true;
   return m;
 }
@@ -74,5 +99,27 @@ export function fillLamps(L, skip, cx, cz, level, on, intensity) {
     if (k >= near.length) { P[k].w = 0; continue; }
     const i = near[k] % 100000;
     P[k].set(L[i][0], L[i][2] ?? 4.5, L[i][1], intensity * level(i));
+  }
+}
+
+/**
+ * The headlights of the cars that are being driven: `cars` the car list, `skip` the player's own car (it has a real spot light, daynight.js), the camera's x, z, and the
+ * night's lamp level. The nearest CAR_N of them go into the field: a beam about 35 degrees either way, reaching out ahead of the car.
+ */
+const lit = [];
+export function fillCars(cars, skip, cx, cz, on) {
+  const P = LAMPF.carP.value, D = LAMPF.carD.value;
+  lit.length = 0;
+  if (on > 0.03) for (const c of cars) {
+    if (c === skip || !c.driver || c.health <= 0) continue;
+    const d = (c.x - cx) ** 2 + (c.z - cz) ** 2;
+    if (d < 90 * 90) lit.push([d, c]);
+  }
+  lit.sort((a, b) => a[0] - b[0]);
+  for (let k = 0; k < CAR_N; k++) {
+    if (k >= lit.length) { P[k].w = 0; continue; }
+    const c = lit[k][1], fx = Math.sin(c.heading), fz = Math.cos(c.heading), ahead = c.spec.len / 2 - 0.3, bike = !!c.spec.bike;
+    P[k].set(c.x + fx * ahead, c.group.position.y + 0.78, c.z + fz * ahead, (bike ? 520 : 1050) * on);
+    D[k].set(fx * 0.995, -0.06, fz * 0.995, bike ? 0.9 : 0.82);
   }
 }

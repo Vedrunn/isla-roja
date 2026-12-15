@@ -384,6 +384,12 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   const idx = roadIndex(lines);
   const pos = [], road = [], dir = [], ind = [];
   const strips = [], lampList = [], signList = [];
+  const lampCells = new Map(), cellOf = (x, z) => Math.floor(x / 16) * 100003 + Math.floor(z / 16);
+  const lampNear = (x, z, r) => {   // is there a lamp within r (<= 16) m of (x, z)?
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = lampCells.get(cellOf(x + i * 16, z + j * 16)); if (c) for (const q of c) if (Math.hypot(q[0] - x, q[1] - z) < r) return true; }
+    return false;
+  };
+  const addLamp = (x, z, ry, y) => { lampList.push([x, z, ry, y]); const k = cellOf(x, z); (lampCells.get(k) || lampCells.set(k, []).get(k)).push([x, z]); };
   // the widest road (and its kind) whose carriageway comes within `reach` of the point, other than line li: what a junction here is made of
   const touching = (li, x, z, reach) => {
     let hw = 0, kind = null;
@@ -488,6 +494,13 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
         for (const dir of [1, -1]) {
           if ((e.end === -1 && dir === 1) || (e.end === 1 && dir === -1)) continue;   // (the end of a road is only approached going towards it)
           const cs = e.s - dir * (ho + 2.4), ss = e.s - dir * (ho + 5.2);
+          { // a lamp on the right-hand verge a few metres before the junction (it lights the crossing and the corner)
+            const ls = e.s - dir * (ho + 9);
+            if (ls > 4 && ls < total - 4 && clearOf(ls, e, 2)) {
+              const c = spot(ls), x = c.x + c.nx * (hw + 1.1) * dir, z = c.z + c.nz * (hw + 1.1) * dir;
+              if (!(l.keepOff?.(x, z) || idx.onOther(li, x, z) < 2 || hAt(x, z) < 1 || lampNear(x, z, 16))) addLamp(x, z, Math.atan2(-c.nx * dir, -c.nz * dir), (l.yAt ? l.yAt(x, z) : hAt(x, z) + LIFT.main + WALK_Y) - 0.02);
+            }
+          }
           if (ss < 3 || ss > total - 3 || !clearOf(ss, e) || !clearOf(cs, e, 1.5)) continue;
           // a zebra crossing on the main roads, its bars along the traffic, across the whole carriageway
           if (l.kind === 'main' && hw >= 9) for (let o = -(hw - 1); o <= hw - 0.9; o += 1.2) {
@@ -528,7 +541,18 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
         next = s[i] + 40; side = -side;
         const off = hw + 1.1, x = pts[i][0] + nrm[i][0] * off * side, z = pts[i][1] + nrm[i][1] * off * side;
         if (idx.onOther(li, x, z) < 2 || hAt(x, z) < 1 || l.keepOff?.(x, z)) continue;
-        lampList.push([x, z, Math.atan2(-nrm[i][0] * side, -nrm[i][1] * side), hAt(x, z) + LIFT.main + WALK_Y - 0.02]);
+        addLamp(x, z, Math.atan2(-nrm[i][0] * side, -nrm[i][1] * side), hAt(x, z) + LIFT.main + WALK_Y - 0.02);
+      }
+    }
+    // the side streets had none, and were pitch black at night: a lamp every ~46 m on alternate sides, off the junctions
+    if (l.kind === 'side' && !l.bridge && s[n - 1] > 30) {
+      let next = 22, side = 1;
+      for (let i = 0; i < n; i++) {
+        if (s[i] < next || toJunction[i] < 9) continue;
+        next = s[i] + 46; side = -side;
+        const off = hw + 1.1, x = pts[i][0] + nrm[i][0] * off * side, z = pts[i][1] + nrm[i][1] * off * side;
+        if (idx.onOther(li, x, z) < 2 || hAt(x, z) < 1 || l.keepOff?.(x, z) || lampNear(x, z, 18)) continue;
+        addLamp(x, z, Math.atan2(-nrm[i][0] * side, -nrm[i][1] * side), hAt(x, z) + LIFT.main + WALK_Y - 0.02);
       }
     }
   });
@@ -547,7 +571,7 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   buildPaintStrips(group, strips);
   for (const sg of signList) collide(sg.x - 0.1, sg.z - 0.1, sg.x + 0.1, sg.z + 0.1, 2.4, true);
   group.add(...buildSigns(signList));
-  console.info(`nmroads: ${signList.filter((q) => q.kind === 'stop').length} stop signs, ${signList.filter((q) => q.kind !== 'stop').length} speed limits`);
+  console.info(`nmroads: ${signList.filter((q) => q.kind === 'stop').length} stop signs, ${signList.filter((q) => q.kind !== 'stop').length} speed limits, ${lampList.length} street lamps`);
   splitChildren(group, 20000, 160);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js)
   scene.add(group);
   const lamps = buildLamps(scene, lampList, collide);

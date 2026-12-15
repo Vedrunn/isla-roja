@@ -8,7 +8,7 @@ import { NIGHT } from './city.js';
 import { setCarGlow } from './car.js';
 import { setKitGlow, useSceneEnv } from './carkit.js';
 import { Sky } from './sky.js';
-import { fillLamps } from './lampfield.js';
+import { fillLamps, fillCars } from './lampfield.js';
 
 export const SUNRISE = 6, SUNSET = 20; // Havana in July: a long day
 export const START_HOUR = 9;
@@ -20,9 +20,9 @@ const SOUTH = 0.35;                    // the sun crosses the sky a little to th
 // hor / top: sky at the horizon and overhead. fog: distance haze. sun: colour and strength of the sun. hs / hg / hi: sky and ground colour and strength of the
 // ambient light. moon: strength of the moonlight. lamps: how much of the night's lights are on (lamps, windows, headlights). stars. exp: exposure.
 const STOPS = [
-  { e: -90, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#41559a', hg: '#10131f', hi: 0.58, moon: 0.5, lamps: 1, stars: 1, exp: 1.2 },
-  { e: -14, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#41559a', hg: '#10131f', hi: 0.58, moon: 0.5, lamps: 1, stars: 1, exp: 1.2 },
-  { e: -7, hor: '#27305f', top: '#0c1634', fog: '#222a52', sun: '#ff8a4a', sunI: 0, hs: '#5c64a8', hg: '#1b1a26', hi: 0.62, moon: 0.46, lamps: 1, stars: 0.7, exp: 1.16 },
+  { e: -90, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#41559a', hg: '#10131f', hi: 0.7, moon: 0.75, lamps: 1, stars: 1, exp: 1.3 },
+  { e: -14, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#41559a', hg: '#10131f', hi: 0.7, moon: 0.75, lamps: 1, stars: 1, exp: 1.3 },
+  { e: -7, hor: '#27305f', top: '#0c1634', fog: '#222a52', sun: '#ff8a4a', sunI: 0, hs: '#5c64a8', hg: '#1b1a26', hi: 0.72, moon: 0.68, lamps: 1, stars: 0.7, exp: 1.24 },
   { e: -2, hor: '#b5604a', top: '#2c3868', fog: '#9a6458', sun: '#ff6f3a', sunI: 0.15, hs: '#ff9a7a', hg: '#3d3234', hi: 0.7, moon: 0.28, lamps: 0.9, stars: 0.15, exp: 1.1 },
   { e: 3, hor: '#f0905a', top: '#5f7fb0', fog: '#e59d72', sun: '#ff8f45', sunI: 0.9, hs: '#ffc19a', hg: '#5f4c42', hi: 0.85, moon: 0, lamps: 0.45, stars: 0, exp: 1.06 },
   { e: 12, hor: '#f5c590', top: '#5f93bb', fog: '#eac396', sun: '#ffc27a', sunI: 1.9, hs: '#ffe3c0', hg: '#6b5a48', hi: 1.0, moon: 0, lamps: 0, stars: 0, exp: 1.05 },
@@ -33,10 +33,10 @@ const COLORS = ['hor', 'top', 'fog', 'sun', 'hs', 'hg'], NUMBERS = ['sunI', 'hi'
 for (const s of STOPS) for (const k of COLORS) s[k] = new THREE.Color(s[k]);
 // With the sky's environment map (sky.js) the ambient light comes from the sky itself (image-based light, about 3x the hemisphere light
 // for the same colours), so the hemisphere light is only a small fill and the sun is a little stronger: harder, warmer contrast.
-const ENV = { env: 1, hemi: 0.2, hemiNight: 0.8, sun: 1.25 };
+const ENV = { env: 1, hemi: 0.2, hemiNight: 1.05, sun: 1.25 };
 
 const WHITE = new THREE.Color('#fff3d0');
-const LAMP_I = 65;                    // a street lamp's light (candela): a warm pool on the setts and the walls round it
+const LAMP_I = 115;                    // a street lamp's light (candela): a warm pool on the setts and the walls round it
 const BOUNCE = new THREE.Color('#c98f5c'); // sunlight after a bounce off sandstone, tar and ochre paint
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
 
@@ -75,7 +75,7 @@ export class DayNight {
     // no shadows from low on the far side, into the shaded walls and up under balconies, cornices, eaves and porticos
     this.bounce = new THREE.DirectionalLight('#d9a66e', 0); scene.add(this.bounce);
     this.lampLights = Array.from({ length: 5 }, () => { const l = new THREE.PointLight('#ffcf85', 0, 26, 2); l.position.set(0, -50, 0); l.userData.lamp = -1; scene.add(l); return l; });
-    this.head = new THREE.SpotLight('#fff1c4', 0, 62, 0.5, 0.6, 1.6); this.head.position.set(0, -50, 0); scene.add(this.head, this.head.target);
+    this.head = new THREE.SpotLight('#fff1c4', 0, 70, 0.6, 0.55, 1.5); this.head.position.set(0, -50, 0); scene.add(this.head, this.head.target);
 
     // stars, a moon and a glow round the sun
     const n = 650, pos = new Float32Array(n * 3);
@@ -250,12 +250,14 @@ export class DayNight {
       const cam = this.camera?.position ?? P, skip = new Set(this.lampLights.map((l) => l.userData.lamp));
       fillLamps(this.city.lamps, skip, cam.x, cam.z, level, on ? this.lamps : 0, LAMP_I);
     }
+    // the headlights of every car that is being driven (the nearest few; the player's own has its spot light below)
+    { const cam = this.camera?.position ?? P; fillCars(g.cars, car, cam.x, cam.z, on ? this.lamps : 0); }
     // the player's car lights the road ahead
     const h = this.head;
     if (on && car) {
       const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
       h.position.set(car.x + fx * 1.6, 0.9, car.z + fz * 1.6); h.target.position.set(car.x + fx * 24, 0, car.z + fz * 24);
-      h.intensity = 95 * this.lamps;
+      h.intensity = 130 * this.lamps;
     } else h.intensity = 0;
   }
 
