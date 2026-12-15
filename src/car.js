@@ -10,7 +10,7 @@ import { seatDriver } from './humans.js';
 import { buildTaxi, buildCabrio } from './taxi.js';
 import { buildCoupe, buildSedan } from './classics.js';
 import { buildMuscle } from './muscle.js';
-import { buildPolice } from './police.js';
+import { buildCruiser } from './cruiser.js';
 import { buildChopper, buildRoadster } from './vehicles.js';
 import { useDoor, cabinView } from './carkit.js';
 import { drivingArms, eyeRise } from './drivearms.js';
@@ -41,7 +41,7 @@ export const MODELS = {
              colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
   truck:   { label: 'CARGO TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 350, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 24, wheelR: 0.48, brake: 6, latMax: 5, grip: 5.5, cda: 5,
              colors: [['#596037', '#7a7650'], ['#4b5d6b', '#8c8a78'], ['#7a3b2a', '#8c8a78']] },
-  police:  { label: 'POLICE SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 240, redline: 5400, ratios: [3.5, 2.26, 1.45, 1.0], top: 41, wheelR: 0.34, brake: 9, latMax: 9, grip: 8.5, cda: 1.0,
+  police:  { label: 'PATROL SEDAN', len: 5.4, wid: 2.0, mass: 1650, torque: 330, redline: 4900, ratios: [2.94, 1.68, 1.0], top: 44, wheelR: 0.36, wheelbase: 3.0, brake: 9, latMax: 9, grip: 8.5, cda: 1.1,
              colors: [['#f1efe8', '#1f4f9a']] },
   armytruck: { label: 'ARMY TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 380, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 25, wheelR: 0.48, brake: 6.5, latMax: 5.5, grip: 5.5, cda: 5,
              colors: [['#4a5a2c', '#5b6b36']] },
@@ -180,7 +180,7 @@ const BUILD = {
   },
 };
 
-const DETAILED = { chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildPolice };
+const DETAILED = { chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildCruiser };
 
 // The driver's door of each detailed model, in car coordinates (+x is the driver's side): it is cut out of the close-up mesh between the front edge zf
 // (the hinge) and the rear edge zr, from the sill y0 to the roof line, and swings up to `max` radians. Bikes and the box-built cars have none.
@@ -190,7 +190,7 @@ const DOORS = {
   cabrio: { x0: 0.5, zf: 0.88, zr: -0.44, y0: 0.36, top: 1.3, max: 1.1 },
   taxi: { x0: 0.5, zf: 0.88, zr: -0.44, y0: 0.36, top: 1.3, max: 1.1 },
   muscle: { x0: 0.5, zf: 0.67, zr: -0.49, y0: 0.33, top: 1.2, max: 1.0 },
-  police: { x0: 0.5, zf: 0.86, zr: -0.02, y0: 0.32, top: 1.4, max: 1.15 },
+  police: { x0: 0.5, zf: 0.92, zr: -0.3, y0: 0.4, top: 1.45, max: 1.2 },   // (the patrol car is the '57 sedan: cruiser.js)
 };
 
 function buildMesh(model, s, c1, c2) {
