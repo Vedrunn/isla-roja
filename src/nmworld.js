@@ -34,6 +34,55 @@ function zoneOf(px, py) {
   return 'town';
 }
 
+/** The bay bridge's frame: its two ends, the unit vector between them, and the deck's height at each end (the ground's, as baked). */
+function bridgeFrame(hAt) {
+  const { A, B } = BRIDGE, ex = B[0] - A[0], ez = B[1] - A[1], L = Math.hypot(ex, ez);
+  return { A, B, ex, ez, L, ux: ex / L, uz: ez / L, y0: hAt(...A) + 0.03, y1: hAt(...B) + 0.03, hAt };
+}
+const deckHeight = (br, s) => br.y0 + (br.y1 - br.y0) * (s / br.L);
+
+/**
+ * A traced road with the stretch under the bridge's deck taken out (where the ground is more than 2.5 m below it and the road lies within the
+ * deck's width): the pieces left, each of two points or more.
+ */
+function cutUnderBridge(raw, br) {
+  const HW = ROAD_WIDTH.main / 2 + 4;
+  const under = (x, z) => {
+    const dx = x - br.A[0], dz = z - br.A[1], s = dx * br.ux + dz * br.uz, l = -dx * br.uz + dz * br.ux;
+    return s > 0 && s < br.L && Math.abs(l) < HW && deckHeight(br, s) - br.hAt(x, z) > 2.5;
+  };
+  const crosses = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3)); for (let k = 0; k <= n; k++) if (under(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)) return true; return false; };
+  const out = []; let cur = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (i && crosses(raw[i - 1], raw[i])) { if (cur.length > 1) out.push(cur); cur = []; }
+    if (!under(...raw[i])) cur.push(raw[i]);
+  }
+  if (cur.length > 1) out.push(cur);
+  return out;
+}
+
+/**
+ * Build up the ground at each end of the bridge to the deck's height, from the junction to a few metres past where the structure begins, as wide as
+ * the road, its pavements and a shoulder that eases out into the land: the road goes onto the bridge level instead of floating over a slope, and
+ * the deck's edge starts flush with the ground.
+ */
+function fillBridgeEnds(H, cols, rows, S, X0, Z0, br, s0, s1, hw) {
+  const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+  const lat0 = hw + SIDEWALK + 1, lat1 = lat0 + 9;
+  for (const [E, sg, reach] of [[br.A, 1, s0], [br.B, -1, s1]]) {
+    const R = reach + 12, ux = br.ux * sg, uz = br.uz * sg, nx = -uz, nz = ux, W = R + lat1 + 14;
+    for (let j = Math.max(0, Math.floor((E[1] - W - Z0) / S)); j <= Math.min(rows - 1, Math.ceil((E[1] + W - Z0) / S)); j++)
+      for (let i = Math.max(0, Math.floor((E[0] - W - X0) / S)); i <= Math.min(cols - 1, Math.ceil((E[0] + W - X0) / S)); i++) {
+        const dx = X0 + i * S - E[0], dz = Z0 + j * S - E[1], s = dx * ux + dz * uz, l = Math.abs(dx * nx + dz * nz);
+        if (s < -14 || s > R || l > lat1) continue;
+        let w = l <= lat0 ? 1 : 1 - smooth((l - lat0) / (lat1 - lat0));
+        if (s < 0) w *= 1 - smooth(-s / 14); else if (s > reach - 2) w *= 1 - smooth((s - (reach - 2)) / 14);
+        const k = j * cols + i, t = Math.max(0, sg > 0 ? s : br.L - s), target = deckHeight(br, Math.min(br.L, t));
+        H[k] += (target - H[k]) * w;
+      }
+  }
+}
+
 /** Fetch the baked heights, the traced roads and the houses. */
 export async function loadWorld() {
   const get = (f, t) => fetch(DATA + f).then((r) => { if (!r.ok) throw new Error(`${DATA + f}: ${r.status}`); return r[t](); });
@@ -58,17 +107,27 @@ export function buildWorld(scene, grid, data) {
   const Hs = (i, j) => H[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))];
 
   // ---- the road lines (game metres, resampled every 3 m), and the bridge across the gap at the head of the bay
-  const lines = capitolioRoads(data.roads, data.houses).map((r) => {   // (the streets round the Capitolio as in Havana: nmcapitolio.js)
-    const rawPts = r.pts.map(([px, py]) => PX(px, py));
-    return { kind: r.kind, hw: (r.w || ROAD_WIDTH[r.kind]) / 2, raw: rawPts, pts: resample(rawPts, STEP), name: r.name };
-  });
+  const BR = bridgeFrame(hAt);
+  const lines = [];
+  for (const r of capitolioRoads(data.roads, data.houses)) {   // (the streets round the Capitolio as in Havana: nmcapitolio.js)
+    // a road that runs under the bridge's deck (the traced one that starts beneath it, on the far shore) is cut there: it is not on the bridge, and
+    // a car that came to the end of it would be set on the deck, 4 m up, by the ground's height (and the street graph joined it to the bridge)
+    for (const raw of cutUnderBridge(r.pts.map(([px, py]) => PX(px, py)), BR)) lines.push({ kind: r.kind, hw: (r.w || ROAD_WIDTH[r.kind]) / 2, raw, pts: resample(raw, STEP), name: r.name });
+  }
   const bridge = (() => {
-    const { A, B } = BRIDGE, y0 = hAt(...A) + 0.03, y1 = hAt(...B) + 0.03, ex = B[0] - A[0], ez = B[1] - A[1], L2 = ex * ex + ez * ez;
-    const yAt = (x, z) => { const t = Math.max(0, Math.min(1, ((x - A[0]) * ex + (z - A[1]) * ez) / L2)); return y0 + (y1 - y0) * t; };
+    const { A, B, y0, y1 } = BR;
+    const yAt = (x, z) => { const t = Math.max(0, Math.min(1, ((x - A[0]) * BR.ex + (z - A[1]) * BR.ez) / (BR.L * BR.L))); return y0 + (y1 - y0) * t; };
     const l = { kind: 'main', hw: ROAD_WIDTH.main / 2, raw: [A, B], pts: resample([A, B], STEP), yAt, bridge: true, y0, y1 };
     lines.push(l); return l;
   })();
   const idx = roadIndex(lines);
+  // where the bridge's own structure (deck edge, parapets, piers) begins at each end: past the junction, where the parapets stand clear of every other road
+  const bi = lines.length - 1, clearAt = (E, sg, s) => [1, -1].every((side) => idx.onOther(bi, E[0] + sg * BR.ux * s - BR.uz * side * (bridge.hw + 1.5), E[1] + sg * BR.uz * s + BR.ux * side * (bridge.hw + 1.5)) > 1.2);
+  for (const [key, E, sg] of [['s0', BR.A, 1], ['s1', BR.B, -1]]) {
+    let s = 14; while (s < 80 && ![0, 2, 4, 6, 8].every((k) => clearAt(E, sg, s + k))) s += 2;
+    bridge[key] = s;
+  }
+  fillBridgeEnds(H, cols, rows, S, X0, Z0, BR, bridge.s0, bridge.s1, bridge.hw);   // the approach is built up to the deck's height before anything reads the ground
   // El Capitolio's block brought to the Prado's pavement height, the new streets' beds levelled, before anything reads the heights
   const capPod = levelGrounds(H, cols, rows, S, X0, Z0), cap = capitolioPlan(capPod);
 
@@ -193,7 +252,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the landmarks
   const spots = landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta);
-  spots.bridge = { A: bridge.raw[0], B: bridge.raw[1], y0: bridge.y0, y1: bridge.y1, hw: bridge.hw };
+  spots.bridge = { A: bridge.raw[0], B: bridge.raw[1], y0: bridge.y0, y1: bridge.y1, hw: bridge.hw, s0: bridge.s0, s1: bridge.s1 };
   spots.plaza = plazaAt;
   const lm = buildLandmarks(scene, grid, lines, spots);
   for (const d of lm.decks) { if (d.line) d.road = { cls: 'national', surface: 'paved' }; decks.push(d); }

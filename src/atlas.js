@@ -130,13 +130,24 @@ export function drawWorld(g, G, k, r, pal = ATLAS, opt = {}) {
     const w = px(rl.gauge === 'narrow' ? 1.5 : 2.3); g.strokeStyle = pal.rail; g.lineWidth = w; path(rl.pts); g.stroke();
     g.setLineDash([px(4), px(4)]); g.strokeStyle = pal.railTie; g.lineWidth = w * 0.45; g.stroke(); g.setLineDash([]);
   }
-  // bridges: a dark parapet line either side, over whatever they cross
-  g.lineCap = 'butt';
+  // bridges: a rail bridge keeps its dark casing; a road bridge is drawn exactly like the avenues it joins (the same width, casing and colour, so it runs on
+  // into them at each end), with a thin dark parapet line either side along the stretch where it stands on its own, over whatever it crosses
   for (const d of isl.decks) {
-    const [fill, , min] = d.rail ? [pal.rail, null, 2.3] : look(d.road), w = Math.max(d.hw * 2, px(min));
-    g.strokeStyle = pal.bridge; g.lineWidth = w + px(3.2); path(d.pts); g.stroke();
-    g.strokeStyle = fill; g.lineWidth = w; g.stroke();
-    if (d.rail) { g.setLineDash([px(4), px(4)]); g.strokeStyle = pal.railTie; g.lineWidth = w * 0.45; g.stroke(); g.setLineDash([]); }
+    g.lineCap = 'butt';
+    if (d.rail) {
+      const w = Math.max(d.hw * 2, px(2.3));
+      g.strokeStyle = pal.bridge; g.lineWidth = w + px(3.2); path(d.pts); g.stroke();
+      g.strokeStyle = pal.rail; g.lineWidth = w; g.stroke();
+      g.setLineDash([px(4), px(4)]); g.strokeStyle = pal.railTie; g.lineWidth = w * 0.45; g.stroke(); g.setLineDash([]);
+      continue;
+    }
+    const road = (d.hw - 1) * 2, w = Math.max(road * (opt.streetK || 1), px(opt.minAvenue ?? 1.8));
+    g.lineCap = 'round';
+    g.strokeStyle = pal.avenueCase; g.lineWidth = w + px(1.3); path(d.pts); g.stroke();
+    g.strokeStyle = pal.avenue; g.lineWidth = w; g.stroke();
+    const S = d.span || d.pts, ex = S[S.length - 1][0] - S[0][0], ez = S[S.length - 1][1] - S[0][1], L = Math.hypot(ex, ez) || 1, nx = -ez / L, nz = ex / L;
+    g.lineCap = 'butt'; g.strokeStyle = pal.bridge; g.lineWidth = px(1.2);
+    for (const e of [-1, 1]) { g.beginPath(); g.moveTo(S[0][0] + nx * e * w / 2, S[0][1] + nz * e * w / 2); g.lineTo(S[S.length - 1][0] + nx * e * w / 2, S[S.length - 1][1] + nz * e * w / 2); g.stroke(); }
   }
   g.lineCap = 'round';
 }
