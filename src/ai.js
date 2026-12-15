@@ -325,9 +325,12 @@ export class Police {
       }
       cop.sees = sees;
       if (sees) { seeing++; cop.lastX = P.x; cop.lastZ = P.z; cop.lostT = 0; } else cop.lostT += dt;
+      // a car sent to the player (main.js spawnTraffic) knows where they are for a while, and drives to them by the streets
+      if (cop.respond > 0) { cop.respond -= dt; if (!g.hidden && L >= 1) { cop.lastX = P.x; cop.lastZ = P.z; cop.lostT = Math.min(cop.lostT, 2); } }
 
       // one star: they follow you; two and up: they chase; four stars and the army always knows where you are
       if (g.hidden) cop.state = 'patrol'; // the player is in a hideout
+      else if (cop.respond > 0 && L >= 1) cop.state = 'pursue';
       else if (L >= 4 || (cop.car.army && L >= 3)) { cop.state = 'pursue'; cop.lastX = P.x; cop.lastZ = P.z; }
       else if (L >= 2 && (sees || cop.lostT < (L >= 3 ? 10 : 6))) cop.state = 'pursue';
       else if (L >= 1 && sees) cop.state = d < 45 ? 'pursue' : 'tail';           // one star: a patrol that has you in sight and close gives chase, one further off closes in

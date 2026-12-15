@@ -49,18 +49,19 @@ export class Officers {
     for (let k = 0; k < 25; k++) {
       const b = peds.blocks[Math.floor(Math.random() * peds.blocks.length)];
       const s = Math.random() * 400, [x, z] = peds.ring(b, s), d = dist(x, z, P.x, P.z);
-      if (d > 22 && d < 100) return this.add(x, z, { b, s });
+      if (d > 40 && d < 110 && (!this.g.unseen || this.g.unseen(x, z))) return this.add(x, z, { b, s });   // (a beat officer is not put down in front of the player)
     }
     return null;
   }
 
-  /** Reinforcements arrive on foot from a nearby corner, preferably out of sight. */
+  /** Reinforcements come on foot from a block or two away, from a corner the player cannot see, and walk to them by the streets. None appear in front of the player: if no such corner is near, none come yet. */
   spawnBackup(P, soldier = false) {
     if (soldier ? this.soldiers >= this.soldierCap : this.cops >= this.crowd) return;
-    const near = this.g.graph.nodes.filter((n) => { const d = dist(n.x, n.z, P.x, P.z); return d > 28 && d < 70; });
+    const near = this.g.graph.nodes.filter((n) => { const d = dist(n.x, n.z, P.x, P.z); return d > 60 && d < 125; });
     if (!near.length) return;
-    const hidden = near.filter((n) => !lineOfSight(this.g.grid, n.x, n.z, P.x, P.z));
-    const list = hidden.length ? hidden : near, n = list[Math.floor(Math.random() * list.length)];
+    const hidden = near.filter((n) => (this.g.unseen ? this.g.unseen(n.x, n.z) : !lineOfSight(this.g.grid, n.x, n.z, P.x, P.z)));
+    if (!hidden.length) { this.backupT = 1.5; return; }
+    const list = hidden, n = list[Math.floor(Math.random() * list.length)];
     this.add(n.x + Math.random() * 2 - 1, n.z + Math.random() * 2 - 1, { mode: 'chase', soldier });
   }
 
@@ -130,7 +131,7 @@ export class Officers {
     for (const o of this.list) {
       const dx = P.x - o.x, dz = P.z - o.z, d = Math.hypot(dx, dz);
       if (o.mode === 'down') { o.downT -= dt; if (o.downT <= 0) this.remove(o); else this.draw(o, 0); continue; }
-      if (d > 140) { this.remove(o); continue; }
+      if (d > 170) { this.remove(o); continue; }
       nearest = Math.min(nearest, d);
       const sight = !hidden && d < 55 && lineOfSight(g.grid, o.x, o.z, P.x, P.z);
       const facing = Math.cos(angleWrap(Math.atan2(dx, dz) - o.heading));

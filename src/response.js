@@ -209,7 +209,7 @@ export class Response {
 
   // ---------------------------------------------------------------- the army on the ground
   spawnArmy(kind) {
-    const g = this.g, P = g.playerPos(), e = g.randomEdgeNear(P.x, P.z, 110, 230);
+    const g = this.g, P = g.playerPos(), e = g.randomEdgeNear(P.x, P.z, 130, 235, true);   // (from a street the player cannot see, not in front of them)
     if (!e) return;
     const jeep = kind === 'jeep';
     const { car, ai } = g.spawnAI({ model: ARMY[kind], colors: jeep ? ['#4a5a2c', '#4a5a2c'] : null, cruise: 18, from: e[0], to: e[1] });

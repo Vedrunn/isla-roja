@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Input, IDLE, keyName } from './input.js';
 import { store } from './prefs.js';
-import { Grid, ANCHORS, circleContacts } from './world.js';
+import { Grid, ANCHORS, circleContacts, lineOfSight } from './world.js';
 import { lightWorld } from './lampfield.js';
 import { loadWorld, buildWorld } from './nmworld.js';
 import { loadCapitolio } from './nmcapitolio.js';
@@ -169,25 +169,38 @@ G.removeAI = (car) => {
   G.police.remove(car);
 };
 
+/** Out of the player's sight: beside or behind the camera (outside its view by a margin), or with a building in the way. Police and the army are put where this holds. */
+const _look = new THREE.Vector3();
+function unseen(x, z) {
+  const P = G.playerPos(), c = camera.position; camera.getWorldDirection(_look);
+  const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz) || 1, f = Math.hypot(_look.x, _look.z) || 1;
+  if ((_look.x * dx + _look.z * dz) / f / d < 0.15) return true;   // (more than 80 degrees off where the camera looks)
+  return !lineOfSight(grid, x, z, P.x, P.z);
+}
+G.unseen = unseen;
 const nearEdges = [];
-function randomEdgeNear(px, pz, min, max) {
+/** A street between min and max metres from the player, with no car on it; `hidden`: one the player cannot see (see unseen), so the ones sent after them come from round a corner. */
+function randomEdgeNear(px, pz, min, max, hidden = false) {
   const E = G.graph.edgesNear(px, pz, min, max, nearEdges), N = G.graph.nodes; // (the city is too big to pick at random from all of it)
   if (!E.length) return null;
-  for (let k = 0; k < 24; k++) {
+  for (let k = 0; k < (hidden ? 48 : 24); k++) {
     const [a, b] = E[Math.floor(Math.random() * E.length)];
     const mx = (N[a].x + N[b].x) / 2, mz = (N[a].z + N[b].z) / 2;
     if (G.cars.some((c) => dist(c.x, c.z, mx, mz) < 14)) continue;
+    if (hidden && !(unseen(N[a].x, N[a].z) && unseen(mx, mz) && unseen(N[b].x, N[b].z))) continue;
     return Math.random() < 0.5 ? [a, b] : [b, a];
   }
   return null;
 }
 G.randomEdgeNear = randomEdgeNear;
 function spawnTraffic(px, pz, min, max, police = false) {
-  const e = randomEdgeNear(px, pz, min, max); if (!e) return;
+  const e = randomEdgeNear(px, pz, police ? Math.max(min, 130) : min, police ? Math.min(max, 235) : max, police); if (!e) return;
   const r = G.spawnAI(police
-    ? { model: 'police', cruise: 11, from: e[0], to: e[1] }
+    ? { model: 'police', cruise: 11, from: e[0], to: e[1], t: 0.2 + Math.random() * 0.6 }
     : (() => { const model = randomModel(), big = MODELS[model].len > 6; return { model, cruise: big ? 7 + Math.random() * 2 : 9 + Math.random() * 4, from: e[0], to: e[1] }; })());
   r.car.traffic = true;
+  // a patrol car sent while the police are after somebody comes straight to them, by the streets, from where it started (police.update keeps it on the way)
+  if (police && G.wanted?.level >= 1) { const cop = G.police.cops.at(-1); if (cop?.car === r.car) { cop.respond = 45; cop.lastX = px; cop.lastZ = pz; cop.lostT = 0; } }
 }
 
 // Parked cars along the kerbs of the wide streets.
