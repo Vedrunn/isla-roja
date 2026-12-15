@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { asphaltMaterial, buildPaintStrips } from './roads.js';
 import { buildLamps } from './lamps.js';
 import { splitChildren } from './streaming.js';
+import { buildSigns } from './roadsigns.js';
 import { sidewalkMaterial, kerbMaterial, WALK_Y, KERB_Y, KERB_W } from './sidewalks.js';
 
 export const ROAD_WIDTH = { main: 19, side: 13 };   // (newmap/tools/world.py ROAD_HALF_M: the bake levels the ground for these)
@@ -382,7 +383,13 @@ function pavingMeshes(hAt, lines, idx, zoneAt = null) {
 export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   const idx = roadIndex(lines);
   const pos = [], road = [], dir = [], ind = [];
-  const strips = [], lampList = [];
+  const strips = [], lampList = [], signList = [];
+  // the widest road (and its kind) whose carriageway comes within `reach` of the point, other than line li: what a junction here is made of
+  const touching = (li, x, z, reach) => {
+    let hw = 0, kind = null;
+    idx.eachOther(li, x, z, (lj, i) => { const o = lines[lj], p = o.pts; if (o.hw > hw && segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= reach + o.hw) { hw = o.hw; kind = o.bridge ? 'bridge' : o.kind; } });
+    return { hw, kind };
+  };
   const vert = (x, y, z, lat, hw, k, d) => { pos.push(x, y, z); road.push(lat, hw, k); dir.push(d[0], d[1]); return pos.length / 3 - 1; };
   const YELLOW = '#e8b828', WHITE = '#efeee8';
 
@@ -434,17 +441,83 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
         pi = vi; po = vo;
       }
     }
-    // paint: runs of points clear of the junctions
+    // paint: runs of points clear of the junctions. The line is smoothed first (the traced centre line has a kink at every vertex, and paint laid straight on it
+    // wavered), so the double yellow and the edge lines run in clean, even curves; only the paint is smoothed, the asphalt keeps the traced line
     const runs = []; let run = null;
     for (let i = 0; i < n; i++) { if (toJunction[i] > JUNCTION) { if (!run) runs.push((run = [])); run.push(i); } else run = null; }
-    const along = (i, off) => { const x = pts[i][0] + nrm[i][0] * off, z = pts[i][1] + nrm[i][1] * off; return [x, on(x, z) + PAINT, z]; };
+    const smoothRun = (r) => {
+      let Q = r.map((i) => [pts[i][0], pts[i][1]]);
+      for (let pass = 0; pass < 6 && Q.length > 2; pass++) { const R = Q.map((q) => q.slice()); for (let k = 1; k < Q.length - 1; k++) { R[k][0] = (Q[k - 1][0] + 2 * Q[k][0] + Q[k + 1][0]) / 4; R[k][1] = (Q[k - 1][1] + 2 * Q[k][1] + Q[k + 1][1]) / 4; } Q = R; }
+      return Q.map((q, k) => { const a = Q[Math.max(0, k - 1)], b = Q[Math.min(Q.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [q[0], q[1], -(b[1] - a[1]) / L, (b[0] - a[0]) / L]; });
+    };
     for (const r of runs) {
       if (r.length < 2) continue;
+      const Sm = smoothRun(r), at = (k, off) => { const x = Sm[k][0] + Sm[k][2] * off, z = Sm[k][1] + Sm[k][3] * off; return [x, on(x, z) + PAINT, z]; }, ks = r.map((_, k) => k);
       if (l.kind === 'main') {
-        for (const off of [-0.16, 0.16]) strips.push({ pts: r.map((i) => along(i, off)), width: 0.13, color: YELLOW });
-        for (const off of [-(hw - 0.55), hw - 0.55]) strips.push({ pts: r.map((i) => along(i, off)), width: 0.16, color: WHITE });
+        for (const off of [-0.2, 0.2]) strips.push({ pts: ks.map((k) => at(k, off)), width: 0.13, color: YELLOW });
+        for (const off of [-(hw - 0.55), hw - 0.55]) strips.push({ pts: ks.map((k) => at(k, off)), width: 0.16, color: WHITE });
       } else {
-        for (let j = 0; j + 1 < r.length; j += 3) strips.push({ pts: [along(r[j], 0), along(r[j + 1], 0)], width: 0.14, color: WHITE });
+        for (let j = 0; j + 1 < r.length; j += 3) strips.push({ pts: [at(j, 0), at(j + 1, 0)], width: 0.14, color: WHITE });
+      }
+    }
+    // junction approaches: where this road ends on another, or another ends on it or crosses it, each way in has its stop line (and sign) or its zebra crossing
+    if (!l.bridge) {
+      const total = s[n - 1], ev = [];
+      for (const [e, i] of [[-1, 0], [1, n - 1]]) if (endsMeet[e > 0 ? 1 : 0]) ev.push({ s: s[i], end: e, ...touching(li, pts[i][0], pts[i][1], 1.5) });
+      for (let i = 0; i < n; ) {
+        if (!crossing[i]) { i++; continue; }
+        let j = i; while (j + 1 < n && crossing[j + 1]) j++;
+        const m = (i + j) >> 1;
+        if (i > 0 && j < n - 1 && s[m] > 8 && s[m] < total - 8) ev.push({ s: s[m], end: 0, ...touching(li, pts[m][0], pts[m][1], 1.5) });
+        i = j + 1;
+      }
+      const spot = (sv) => {   // the point of the line sv metres along it, and its right-hand normal there
+        sv = Math.max(0, Math.min(total, sv)); let lo = 0, hi = n - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid] <= sv) lo = mid; else hi = mid; }
+        const t = (sv - s[lo]) / (s[hi] - s[lo] || 1); let nx = nrm[lo][0] + (nrm[hi][0] - nrm[lo][0]) * t, nz = nrm[lo][1] + (nrm[hi][1] - nrm[lo][1]) * t; const L = Math.hypot(nx, nz) || 1; nx /= L; nz /= L;
+        return { x: pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t, z: pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t, nx, nz };
+      };
+      const clearOf = (sv, skip, m = 3) => ev.every((e) => e === skip || Math.abs(e.s - sv) > Math.max(e.hw, 6.5) + m);   // (not at another junction)
+      // a sign on the right-hand verge of the way travelled (dir: +1 with the line's own direction, -1 against it), facing the drivers who come up to it
+      const post = (c, dir, kind) => {
+        const px = c.x + c.nx * (hw + 1.0) * dir, pz = c.z + c.nz * (hw + 1.0) * dir;
+        if (l.keepOff?.(px, pz) || idx.onOther(li, px, pz) < 0.8 || hAt(px, pz) < 1) return;
+        signList.push({ x: px, z: pz, y: hAt(px, pz) + LIFT.main + WALK_Y - 0.02, nx: -dir * c.nz, nz: dir * c.nx, kind });
+      };
+      for (const e of ev) {
+        const ho = Math.max(e.hw, 6.5);
+        for (const dir of [1, -1]) {
+          if ((e.end === -1 && dir === 1) || (e.end === 1 && dir === -1)) continue;   // (the end of a road is only approached going towards it)
+          const cs = e.s - dir * (ho + 2.4), ss = e.s - dir * (ho + 5.2);
+          if (ss < 3 || ss > total - 3 || !clearOf(ss, e) || !clearOf(cs, e, 1.5)) continue;
+          // a zebra crossing on the main roads, its bars along the traffic, across the whole carriageway
+          if (l.kind === 'main' && hw >= 9) for (let o = -(hw - 1); o <= hw - 0.9; o += 1.2) {
+            const a = spot(cs - 1.5), b = spot(cs + 1.5), P = (q) => { const x = q.x + q.nx * o, z = q.z + q.nz * o; return [x, on(x, z) + PAINT, z]; };
+            strips.push({ pts: [P(a), P(b)], width: 0.5, color: WHITE });
+          }
+          // the road that ends on another gives way: a stop line across its right-hand lane and the sign beside it; so does a side road across a main road
+          if (e.end !== 0 || (l.kind === 'side' && (e.kind === 'main' || e.kind === 'bridge'))) {
+            const c = spot(ss), P = (o) => { const x = c.x + c.nx * o * dir, z = c.z + c.nz * o * dir; return [x, on(x, z) + PAINT, z]; };
+            strips.push({ pts: [P(0.3), P(hw - 0.5)], width: 0.55, color: WHITE });
+            post(c, dir, 'stop');
+          }
+        }
+      }
+      // speed limits: the first sign on the way out of each junction (or soon after a road starts in the open), then every 340 m
+      const limit = l.kind === 'main' ? 50 : 30, every = l.kind === 'main' ? 340 : 420;
+      if (total > (l.kind === 'main' ? 90 : 160)) for (const dir of [1, -1]) {
+        const startEv = ev.find((e) => e.end === -dir), first = startEv ? Math.max(startEv.hw, 6.5) + 17 : 14;
+        for (let d = first; d < total - 30; d += every) {
+          const sv = dir > 0 ? d : total - d;
+          if (clearOf(sv, null, 9)) post(spot(sv), dir, limit);
+        }
+      }
+    }
+    // the bridge: a lamp every 44 m along its parapets (alternate sides), from where its structure begins to where it ends
+    if (l.bridge && l.s0 !== undefined) {
+      let side = 1;
+      for (let d = l.s0 + 12; d < s[n - 1] - l.s1 - 10; d += 44, side = -side) {
+        const i = Math.min(n - 1, Math.round(d / STEP)), off = hw + 1.2, x = pts[i][0] + nrm[i][0] * off * side, z = pts[i][1] + nrm[i][1] * off * side;
+        lampList.push([x, z, Math.atan2(-nrm[i][0] * side, -nrm[i][1] * side), l.yAt(x, z) + 0.02]);
       }
     }
     // lamps: along the main roads, every ~40 m on alternate sides, on the pavement just off the kerb
@@ -472,6 +545,9 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   mesh.receiveShadow = true; mesh.name = 'asphalt';
   group.add(mesh, ...side.meshes);
   buildPaintStrips(group, strips);
+  for (const sg of signList) collide(sg.x - 0.1, sg.z - 0.1, sg.x + 0.1, sg.z + 0.1, 2.4, true);
+  group.add(...buildSigns(signList));
+  console.info(`nmroads: ${signList.filter((q) => q.kind === 'stop').length} stop signs, ${signList.filter((q) => q.kind !== 'stop').length} speed limits`);
   splitChildren(group, 20000, 160);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js)
   scene.add(group);
   const lamps = buildLamps(scene, lampList, collide);
