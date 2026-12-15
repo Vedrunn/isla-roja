@@ -9,7 +9,17 @@ import { now } from './deaths.js';
 import { burnOut } from './wreck.js';
 import { blastTrees } from './foliage.js';
 
-const HELI_HP = 260, GUNSHIP_HP = 380; // a few magazines bring one down
+const _top = [];
+/** The highest thing within `r` m of (x, z): the ground (eight samples round it) or the top of a solid building. Helicopters keep above this, so none flies into a hill or a roof. */
+export function topAt(grid, x, z, r = 30) {
+  let top = ground.y(x, z);
+  for (let a = 0; a < 8; a++) { const t = (a * Math.PI) / 4; top = Math.max(top, ground.y(x + Math.cos(t) * r, z + Math.sin(t) * r)); }
+  grid.query(x - r, z - r, x + r, z + r, _top);
+  for (const b of _top) if (!b.small && b.h > top && b.h < 400) top = b.h;
+  return top;
+}
+
+const HELI_HP = 110, GUNSHIP_HP = 170; // (a magazine or two brings one down: they used to take four or five)
 const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
 const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks]
   4: [2, 1, 0], 5: [2, 2, 1],
@@ -18,10 +28,10 @@ const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks
 const mats = {};
 const M = (color, o = {}) => { const k = color + JSON.stringify(o); return (mats[k] ??= new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.2, ...o })); };
 
-/** A helicopter: white and blue for the police, olive drab for the army. */
-function buildHeli(army) {
+/** A helicopter: white and blue for the police, olive drab for the army (`paint` {body, trim}: another livery, for the ones at the airport). */
+export function buildHeli(army, paint = null) {
   const g = new THREE.Group();
-  const body = army ? '#4a5a2c' : '#f1efe8', trim = army ? '#394622' : '#1f4f9a', dark = '#1c1f22';
+  const body = paint?.body ?? (army ? '#4a5a2c' : '#f1efe8'), trim = paint?.trim ?? (army ? '#394622' : '#1f4f9a'), dark = '#1c1f22';
   const glass = M('#1b2a33', { roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.85 });
   const put = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
   put(new THREE.SphereGeometry(1, 16, 12).scale(1.35, 1.3, 3.0), M(body), 0, 0, 0);
@@ -120,8 +130,9 @@ export class Response {
   spawnHeli(army, slot) {
     const P = this.g.playerPos(), a = Math.random() * Math.PI * 2, built = buildHeli(army);
     const blob = new THREE.Mesh(new THREE.CircleGeometry(5.5, 16).rotateX(-Math.PI / 2), this.shadow); blob.position.y = 0.06;
+    const sx = P.x + Math.cos(a) * 330, sz = P.z + Math.sin(a) * 330;
     const h = {
-      ...built, blob, army, slot, mode: 'arrive', hp: army ? GUNSHIP_HP : HELI_HP, x: P.x + Math.cos(a) * 330, z: P.z + Math.sin(a) * 330, y: 52,
+      ...built, blob, army, slot, mode: 'arrive', hp: army ? GUNSHIP_HP : HELI_HP, x: sx, z: sz, y: topAt(this.g.grid, sx, sz, 40) + 70,
       vx: 0, vy: 0, vz: 0, heading: 0, pitch: 0, roll: 0, theta: a, dir: slot % 2 ? -1 : 1, fireT: 3 + Math.random() * 2, burst: 0, t: 0, spin: 0, seesT: 0,
     };
     this.g.scene.add(h.group, blob);
@@ -147,27 +158,31 @@ export class Response {
     if (h.mode === 'wreck') {
       h.vy -= 14 * dt; h.y += h.vy * dt; h.x += h.vx * dt * 0.3; h.z += h.vz * dt * 0.3; h.heading += h.spin * dt;
       this.puff(h.x, h.y, h.z, '#1c1a18', 1.8, 2.4, 3);
-      if (h.y <= 1.4) { this.explode(h.x, 0, h.z, 15, 95); h.mode = 'gone'; }
+      const floor = topAt(g.grid, h.x, h.z, 3);
+      if (h.y <= floor + 1.4) { this.explode(h.x, floor, h.z, 15, 95); h.mode = 'gone'; }
     } else {
       const want = h.army ? level >= 4 : level >= 3;
       if (h.mode !== 'leave' && !want) { h.mode = 'leave'; h.t = 0; }
       const arriving = h.mode === 'arrive' && dist(h.x, h.z, P.x, P.z) > 90;
       if (h.mode === 'arrive' && !arriving) h.mode = 'hunt';
       // (slow, heavy machines: they climb to the chase and swing after a car in wide curves instead of darting after it)
-      let gx, gy, gz, k = 1.35, vmax = 29;
-      if (h.mode === 'leave') { const away = Math.atan2(h.x - P.x, h.z - P.z); gx = h.x + Math.sin(away) * 200; gz = h.z + Math.cos(away) * 200; gy = 95; vmax = 24; if (h.t > 26) h.mode = 'gone'; }
-      else if (h.mode === 'arrive') { gx = P.x; gz = P.z; gy = 38; vmax = 36; }
+      // (its height is over what is under it and what lies ahead: the ground, a hill, the top of a tall building; high in the sky, not a few metres up)
+      let gx, gy, gz, k = 1.35, vmax = 24;
+      const here = topAt(g.grid, h.x, h.z, 36), ahead = topAt(g.grid, h.x + h.vx * 3, h.z + h.vz * 3, 36), safe = Math.max(here, ahead, ground.y(P.x, P.z));
+      if (h.mode === 'leave') { const away = Math.atan2(h.x - P.x, h.z - P.z); gx = h.x + Math.sin(away) * 200; gz = h.z + Math.cos(away) * 200; gy = safe + 95; vmax = 22; if (h.t > 26) h.mode = 'gone'; }
+      else if (h.mode === 'arrive') { gx = P.x; gz = P.z; gy = safe + 60; vmax = 30; }
       else {
         // circle the player, keeping a little ahead of a moving target
         const R = 34 + h.slot * 10;
         h.theta += (h.dir * 0.36 * dt) * (30 / R);
         gx = P.x + P.vF * Math.sin(P.heading) * 0.7 + Math.cos(h.theta) * R; gz = P.z + P.vF * Math.cos(P.heading) * 0.7 + Math.sin(h.theta) * R;
-        gy = 22 + h.slot * 4 + Math.sin(h.t * 0.7) * 2; // low enough to shoot at
+        gy = safe + 34 + h.slot * 7 + Math.sin(h.t * 0.7) * 2.5; // in the sky, over the roofs, but near enough to shoot from
       }
       const ax = (gx - h.x) * k - h.vx * 2.4, ay = (gy - h.y) * 1.6 - h.vy * 2.2, az = (gz - h.z) * k - h.vz * 2.4;
       h.vx += ax * dt; h.vy += ay * dt; h.vz += az * dt;
       const sp = Math.hypot(h.vx, h.vz); if (sp > vmax) { h.vx *= vmax / sp; h.vz *= vmax / sp; }
       h.x += h.vx * dt; h.y += h.vy * dt; h.z += h.vz * dt;
+      h.y = Math.max(h.y, Math.max(here, topAt(g.grid, h.x, h.z, 12)) + 18);   // (never lower than that, whatever the climb: nothing underground, nothing through a roof)
       const face = h.mode === 'leave' || h.mode === 'arrive' ? Math.atan2(h.vx, h.vz) : Math.atan2(P.x - h.x, P.z - h.z);
       h.heading += angleWrap(face - h.heading) * (1 - Math.exp(-1.8 * dt));
       h.pitch += (clamp(sp * 0.014, 0, 0.3) - h.pitch) * Math.min(1, dt * 3);
@@ -175,36 +190,37 @@ export class Response {
 
       // the crew look for you, and fire when they have a clear shot
       const d = dist(h.x, h.z, P.x, P.z);
-      const clear = h.mode === 'hunt' && !g.hidden && d < 125 && raycast(g.grid, h.x, h.y - 1, h.z, P.x, ground.y(P.x, P.z) + 1.2, P.z) >= 0.97;
+      const clear = h.mode === 'hunt' && !g.hidden && d < 110 && raycast(g.grid, h.x, h.y - 1, h.z, P.x, ground.y(P.x, P.z) + 1.2, P.z) >= 0.97;
       if (clear) {
         this.seeing++; h.seesT = 0;
         h.fireT -= dt;
         if (h.fireT <= 0 && g.combat.health > 0) {
           h.burst++;
-          const size = h.army ? 6 : 5;
-          if (h.burst >= size) { h.burst = 0; h.fireT = (h.army ? 2.4 + Math.random() : 3.6 + Math.random() * 1.5) * (level >= 5 ? 1.25 : 1); } else h.fireT = 0.085;
+          const size = h.army ? 4 : 3;
+          if (h.burst >= size) { h.burst = 0; h.fireT = (h.army ? 3.4 + Math.random() * 1.2 : 5.2 + Math.random() * 2) * (level >= 5 ? 1.25 : 1); } else h.fireT = 0.11;
           this.fireHeli(h, P, d);
         }
       } else h.seesT += dt;
     }
     h.group.position.set(h.x, h.y, h.z);
     h.group.rotation.set(h.mode === 'wreck' ? 0.3 : h.pitch, h.heading, h.mode === 'wreck' ? 0.4 : h.roll, 'YXZ');
-    h.blob.position.set(h.x, 0.06, h.z); h.blob.scale.setScalar(clamp(1 - h.y / 120, 0.4, 1));
+    const under = ground.y(h.x, h.z);
+    h.blob.position.set(h.x, under + 0.06, h.z); h.blob.scale.setScalar(clamp(1 - (h.y - under) / 120, 0.4, 1));
   }
 
   fireHeli(h, P, d) {
-    const g = this.g, car = g.player.inCar, spread = 1 + d * 0.04;
+    const g = this.g, car = g.player.inCar, spread = 1.6 + d * 0.06;
     const fx = Math.sin(h.heading), fz = Math.cos(h.heading);
     const from = new THREE.Vector3(h.x + fx * 3 + (h.army ? Math.cos(h.heading) * 1.3 * (h.burst % 2 ? 1 : -1) : 0), h.y - 0.9, h.z + fz * 3);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * spread * 2, 1.0 + Math.random() * 0.5, P.z + (Math.random() - 0.5) * spread * 2);
     g.combat.tracer(from, to);
     g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140), 'smg', h.x, h.z);
-    let chance = (h.army ? 0.13 : 0.08) * (g.wanted.level >= 5 ? 0.8 : 1);   // all-out war is fierce, but it is not meant to be hopeless
+    let chance = (h.army ? 0.08 : 0.045) * (g.wanted.level >= 5 ? 0.8 : 1);   // all-out war is fierce, but it is not meant to be hopeless
     if (car && car.speed > 12) chance *= 0.7;
     if (g.player.crouching) chance *= 0.6;
     if (Math.random() > chance) return;
-    if (car) { car.health = Math.max(0, car.health - (h.army ? 0.9 : 0.6) / Math.sqrt(car.mass)); g.combat.hurt(h.army ? 2.5 : 1.8); }
-    else g.combat.hurt(h.army ? 3.5 : 2.5);
+    if (car) { car.health = Math.max(0, car.health - (h.army ? 0.55 : 0.35) / Math.sqrt(car.mass)); g.combat.hurt(h.army ? 1.6 : 1.1); }
+    else g.combat.hurt(h.army ? 2.3 : 1.5);
   }
 
   // ---------------------------------------------------------------- the army on the ground
@@ -268,7 +284,7 @@ export class Response {
     for (const h of this.helis) { this.updateHeli(h, dt, P, level); nearest = Math.min(nearest, dist(h.x, h.z, P.x, P.z)); }
     for (const h of this.helis) if (h.mode === 'gone') { g.scene.remove(h.group, h.blob); }
     this.helis = this.helis.filter((h) => h.mode !== 'gone');
-    this.sound(this.helis.length ? clamp(1 - nearest / 220, 0, 1) * 0.7 : 0);
+    this.sound(Math.max(this.helis.length ? clamp(1 - nearest / 220, 0, 1) * 0.7 : 0, g.aircraft?.noise || 0));   // (and the rotor of one the player is flying)
 
     // army vehicles and soldiers
     const want = WANT[level];

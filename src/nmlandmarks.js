@@ -76,7 +76,7 @@ export function buildLandmarks(scene, grid, lines, spots) {
     const at = { x, z, y }; placed.push(at); return at;
   };
   const ring = (n, r, f) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; f(Math.cos(a) * r, Math.sin(a) * r, a, i); } };
-  const decks = [];
+  const decks = [], helipads = [];   // helipads: where the three helicopters of the airport stand (aircraft.js flies them)
 
   // ---- El Morro: the stepped fortress on its point and the lighthouse
   if (spots.morro) place(...spots.morro, 0.5, (m) => {
@@ -141,6 +141,16 @@ export function buildLandmarks(scene, grid, lines, spots) {
       for (let i = 0; i < 4; i++) plane(m, 60 - aw / 2 + 50 + i * 75, Z(az - 6), S * Math.PI / 2, 1, 'white', i % 2 ? 'blue' : 'red');
       hangar(m, -L * 0.3, Z(az + 8), 64, 46, 16); hangar(m, -L * 0.3 - 80, Z(az + 8), 64, 46, 16);
       sock(m, L / 2 - 60, Z(W / 2 + 22));
+      // three helicopter pads on the far strip of the apron, behind the airliners: a grey disc with a yellow H
+      m.free = true;
+      for (const px of [-60, 15, 90]) {
+        const pz = Z(az + 24);
+        m.cyl(8.5, 8.5, 0.26, px, 0.0, pz, 'grey', 28);
+        m.box(1.2, 0.3, 6.4, px - 1.9, 0.02, pz, 'yellow'); m.box(1.2, 0.3, 6.4, px + 1.9, 0.02, pz, 'yellow'); m.box(4.6, 0.3, 1.2, px, 0.02, pz, 'yellow');
+        const wx = at.x + px * Math.cos(ry) + pz * Math.sin(ry), wz = at.z - px * Math.sin(ry) + pz * Math.cos(ry);
+        helipads.push({ x: wx, z: wz, y: ground.y(wx, wz) + 0.26, heading: ry + Math.PI / 2 });
+      }
+      m.free = false;
     }, { exact: true, clip: true, r: L / 2, d: W / 2 });
   }
 
@@ -218,5 +228,5 @@ export function buildLandmarks(scene, grid, lines, spots) {
     decks.push({ line: true, A, B, y0, y1, hw: hw + 1, x0: Math.min(A[0], B[0]) - hw - 2, x1: Math.max(A[0], B[0]) + hw + 2, z0: Math.min(A[1], B[1]) - hw - 2, z1: Math.max(A[1], B[1]) + hw + 2, pts: [A, B], hs: [y0, y1],
       span: [[A[0] + ex * T0, A[1] + ez * T0], [A[0] + ex * T1, A[1] + ez * T1]] });
   }
-  return { decks, placed };
+  return { decks, placed, helipads };
 }

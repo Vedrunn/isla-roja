@@ -35,6 +35,7 @@ import { Deaths, now, drivePose, CAR_OUT_Q, CAR_IN_Q } from './deaths.js';
 import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
+import { Aircraft } from './aircraft.js';
 import { Places, START_CASH } from './places.js';
 import { Graphics } from './graphics.js';
 import { BG_FPS } from './perfmode.js';
@@ -127,6 +128,7 @@ for (const b of city.blocks) if (b.kind === 'park' || b.kind === 'plaza') HIDEOU
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);
 G.response = new Response(G);
+G.aircraft = new Aircraft(G, city.helipads);   // the three helicopters on the airport's pads, which the player can fly (aircraft.js)
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
@@ -149,7 +151,8 @@ function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.sav
 G.writeSave = writeSave;
 
 G.playerPos = () => {
-  const c = G.player.inCar;
+  const c = G.player.inCar, ac = G.aircraft?.pilot;
+  if (ac) return { x: ac.x, z: ac.z, speed: Math.hypot(ac.vx, ac.vz), heading: ac.heading, vF: ac.vx * Math.sin(ac.heading) + ac.vz * Math.cos(ac.heading), y: ac.y };   // (flying a helicopter)
   return c ? { x: c.x, z: c.z, speed: c.speed, heading: c.heading, vF: c.vF } : { x: G.player.x, z: G.player.z, speed: Math.abs(G.player.speed), heading: G.player.heading, vF: G.player.speed };
 };
 
@@ -226,6 +229,7 @@ G.putInCar = (x, z, h) => {
   c.auto = gearbox(c); G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
 };
 G.putOnFoot = (x, z, h) => {
+  if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
   clearArea(x, z);
   G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
   const c = G.playerCar; c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
@@ -329,6 +333,7 @@ function arrested(reason = 'arrest') {
 }
 /** Health ran out: he goes down (on foot, in the same death animations as everybody else; in a car he slumps over the wheel), slowly, before WASTED. */
 function startDying() {
+  G.aircraft?.crash();   // (dead at the controls: the helicopter falls, the man is on the ground below it)
   G.driveby.release();
   const b = G.dying?.board;
   if (b) { // hit while he was getting into or out of a car
@@ -567,6 +572,7 @@ function afterResult(retry) {
 // ---------------------------------------------------------------- play
 function toggleCar() {
   const p = G.player;
+  if (G.aircraft.interact()) return;   // (getting into a helicopter beside it, or out of one that has landed)
   if (p.inCar) {
     const c = p.inCar;
     G.driveby.release(); // (he is not leaning out of the window when he gets out)
@@ -628,7 +634,7 @@ function resetCar(c) {
 
 let recycleT = 0;
 function updatePlay(dt) {
-  const p = G.player, I = G.dying || p.walk ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
+  const p = G.player, heli = G.aircraft.pilot, I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
   if (Input.hit('pause')) return setState('pause');
   if (G.dying) { G.dying.t += dt; if (!G.dying.thrown && store.get('deathSlow')) dt *= 0.45; } // the last seconds go by in slow motion
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
@@ -638,7 +644,7 @@ function updatePlay(dt) {
   if (Input.hit('camera')) G.settings.toggleCamera();
   if (Input.hit('mute')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', '', false, true);
   if (Input.hit('fps')) G.settings.cyclePerf();
-  if (I.hit('interact')) toggleCar();
+  if (I.hit('interact') || (heli && Input.hit('interact'))) toggleCar();
   if (I.hit('resetCar') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
   if (p.inCar && !p.inCar.auto) { // each car comes with its own gearbox (or the one the gearbox setting gives every car)
     const why = I.hit('shiftUp') ? p.inCar.shiftUp() : I.hit('shiftDown') ? p.inCar.shiftDown() : null;
@@ -673,13 +679,14 @@ function updatePlay(dt) {
     for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
   }
   for (const c of G.cars) c.syncMesh(dt);
-  if (!car && !G.dying) p.update(dt, I, grid, G.cars, G.rig);
-  else if (!car && G.dying.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on
+  if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
+  else if (!car && G.dying?.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on
 
   const P = G.playerPos();
+  G.aircraft.update(dt, P);
   for (const c of G.cars) if (Math.abs(c.x - P.x) < 70 && Math.abs(c.z - P.z) < 70) G.fx.car(c, dt); // exhaust, tyre smoke, skid marks
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
-  G.hidden = G.hideouts.check(P);
+  G.hidden = !G.aircraft.pilot && G.hideouts.check(P);   // (nobody hides in the air)
   G.copInfo = G.police.update(dt, G, P);
   G.combat.update(dt, P);
   G.ejected.update(dt, P);
@@ -744,13 +751,13 @@ function updatePlay(dt) {
 
   G.hud.districtName = havana.districtAt(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region
   // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls
-  const first = G.rig.first && !G.dying && !G.combat.scopeFov && !(car && G.combat.driveBy);
+  const first = G.rig.first && !G.dying && !G.aircraft.pilot && !G.combat.scopeFov && !(car && G.combat.driveBy);
   if (car) car.fpv = first; else if (G.playerCar) G.playerCar.fpv = false;
   p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {
     fp: first, eye: first && car ? carEye(car) : null,
-    x: P.x, z: P.z, ground: ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car, len: car ? car.spec.len : 0,
-    lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : G.combat.armed, zoom: G.combat.zoom,
+    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 12 : 0,
+    lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : heli ? false : G.combat.armed, zoom: heli ? false : G.combat.zoom,
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);
   G.combat.shoot(dt, I);
