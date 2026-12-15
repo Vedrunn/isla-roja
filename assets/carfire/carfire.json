@@ -16,6 +16,7 @@
   "center": 1.55,
   "loop": true,
   "fps": 24,
-  "peak": 3.24
+  "peak": 1.784,
+  "tint": 0.16
  }
 }
