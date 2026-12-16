@@ -141,7 +141,9 @@ export function buildWorld(scene, grid, data) {
       }
       if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) continue;
       for (let i = 0; i < d.pts.length - 1; i++) {
-        const [ax, az] = d.pts[i], [bx, bz] = d.pts[i + 1], ex = bx - ax, ez = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+        const [ax, az] = d.pts[i], [bx, bz] = d.pts[i + 1], ex = bx - ax, ez = bz - az, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), t = Math.max(0, Math.min(1, t0));
+        // (a bridge has no round cap beyond its ends: the half circle of deck height past each end stood up to 0.8 m off the sloping approach, a step across the road)
+        if (d.road && (t0 < 0 || t0 > 1)) continue;
         if (Math.hypot(ax + ex * t - x, az + ez * t - z) < d.hw + 0.4) return d.hs[i] + (d.hs[i + 1] - d.hs[i]) * t + 0.02;
       }
     }

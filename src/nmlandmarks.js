@@ -216,7 +216,8 @@ export function buildLandmarks(scene, grid, lines, spots) {
       if (top - g < 1) continue;
       for (const e of [-1, 1]) add(new THREE.BoxGeometry(2.4, top - g, 2.4).translate(x + nx * e * (hw - 3), g + (top - g) / 2, z + nz * e * (hw - 3)), 'concrete');
       add(new THREE.BoxGeometry(2, 1.6, hw * 2).rotateY(ang + Math.PI / 2).translate(x, top - 0.8, z), 'concrete');
-      for (const e of [-1, 1]) grid.add({ cx: x + nx * e * (hw - 3), cz: z + nz * e * (hw - 3), hx: 1.2, hz: 1.2, a: 0, h: top - 2 });
+      // (no collision box for the piers: the game's collision is flat, so a box under the deck, in the lanes, blocked the cars crossing on top of it; nothing can be under
+      // the deck anyway, the ground there is the deck itself)
     }
     // the parapets are solid for cars on the deck: boxes along both edges
     for (let t = T0; t < T1 - 1e-6; t += 6 / L) for (const e of [-1, 1]) {
