@@ -125,6 +125,11 @@ export class Combat {
     this.owned = new Set(Object.keys(saved));
     this.ammo = WEAPONS.map((w) => { const s = saved[w.id]; return s ? { clip: s[0], spare: s[1] } : { clip: w.clip || 0, spare: 0 }; });
   }
+  /** Every gun, each with a full magazine and `spare` rounds besides (the God Mode cheat, cheats.js). */
+  giveAll(spare = 999) {
+    for (const [i, w] of WEAPONS.entries()) { if (!i) continue; this.owned.add(w.id); this.ammo[i] = { clip: w.clip || 0, spare }; }
+    this.saveArms();
+  }
   give(i) { const w = WEAPONS[i]; this.owned.add(w.id); this.ammo[i] = { clip: w.clip || 0, spare: Math.round((w.clip || 0) * 2) }; }
   saveArms() {
     const out = {};

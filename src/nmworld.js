@@ -374,13 +374,13 @@ export function buildWorld(scene, grid, data) {
     const bulbs = streetLamps.bulbs, M = new THREE.Matrix4();
     const poolMat = new THREE.MeshBasicMaterial({ map: glowMap, color: '#ffc470', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, bulbs.length);
-    bulbs.forEach(([x, z], i) => { pools.setMatrixAt(i, M.makeScale(17, 1, 17).setPosition(x, gy(x, z) + 0.3, z)); pools.setColorAt(i, new THREE.Color(1, 1, 1)); });
+    bulbs.forEach(([x, z], i) => { pools.setMatrixAt(i, M.makeScale(14, 1, 14).setPosition(x, gy(x, z) + 0.3, z)); pools.setColorAt(i, new THREE.Color(1, 1, 1)); });
     pools.frustumCulled = false; pools.renderOrder = 3; pools.visible = false; scene.add(pools);
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.flatMap(([x, z, y]) => [x, y, z]), 3));
     hg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(bulbs.length * 3).fill(1), 3));
-    const haloMat = new THREE.PointsMaterial({ map: glowMap, color: '#ffd08a', size: 2.6, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, vertexColors: true });
+    const haloMat = new THREE.PointsMaterial({ map: glowMap, color: '#ffd08a', size: 2.0, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, vertexColors: true });
     const halos = new THREE.Points(hg, haloMat); halos.frustumCulled = false; halos.renderOrder = 3; halos.visible = false; scene.add(halos);
-    lampGlow = (v) => { streetLamps.setNight(v); poolMat.opacity = 0.85 * v; haloMat.opacity = 1.0 * v; pools.visible = halos.visible = v > 0.02; };
+    lampGlow = (v) => { streetLamps.setNight(v); poolMat.opacity = 0.5 * v; haloMat.opacity = 0.6 * v; pools.visible = halos.visible = v > 0.02; };
     const hc = hg.attributes.color, gcol = new THREE.Color();
     streetLamps.onLevel = (i, g) => { pools.setColorAt(i, gcol.setRGB(g, g, g)); pools.instanceColor.needsUpdate = true; hc.setXYZ(i, g, g, g); hc.needsUpdate = true; };
   }

@@ -120,7 +120,7 @@ export function buildLamps(scene, list, collide) {
     /** How lit lamp i is (0 dark .. 1): the flicker and the broken ones. */
     level: (i) => lamps[i].glow,
     /** The clock's night (0 day .. 1 night): the bulbs and glass glow. */
-    setNight(v) { night = v; glass.emissiveIntensity = 1.6 * v; bulb.emissiveIntensity = 0.2 + 5 * v; },
+    setNight(v) { night = v; glass.emissiveIntensity = 1.0 * v; bulb.emissiveIntensity = 0.2 + 2.8 * v; },
     /** A knock on lamp i, pushed towards (dx, dz) by a blow of `speed` m/s (a car). */
     hit(i, dx, dz, speed) {
       const L = lamps[i]; if (!L || L.fall || speed < 1) return;

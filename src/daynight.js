@@ -37,7 +37,7 @@ for (const s of STOPS) for (const k of COLORS) s[k] = new THREE.Color(s[k]);
 const ENV = { env: 1, hemi: 0.2, hemiNight: 1.05, sun: 1.25 };
 
 const WHITE = new THREE.Color('#fff3d0');
-const LAMP_I = 115;                    // a street lamp's light (candela): a warm pool on the setts and the walls round it
+const LAMP_I = 70;                     // a street lamp's light (candela): a warm pool on the setts and the walls round it
 const BOUNCE = new THREE.Color('#c98f5c'); // sunlight after a bounce off sandstone, tar and ochre paint
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
 

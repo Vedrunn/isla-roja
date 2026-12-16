@@ -170,6 +170,7 @@ Everything is plain JavaScript in `src/`. Edit a file, refresh the browser.
 | `response.js` | helicopters, the army (trucks, jeeps, tanks, soldiers), explosions and burning wrecks |
 | `carfire.js` | a burning car's fire taking hold, the fireball, debris and the fire's light, drawn from the Blender flipbooks in `assets/carfire/` (made by `tools/carfire/carfire.py`) |
 | `pins.js` | the pins of the hospital (rose, cross), the gun shop (orange, pistol) and El Capitolio (violet, dome): drawn on the minimap (held on its rim when far) and the city plan with their names, and floating over the places in the world |
+| `cheats.js` | typed cheat words: **poopy** = God Mode (every gun, full magazines and 999 spare rounds, health and car kept full; type it again to turn the invulnerability off) |
 | `aircraft.js` | the three helicopters on the airport's pads, which the player can fly: **F** beside one climbs in, **W S** fly, **A D** turn, **Space** climbs, **Ctrl** descends, **F** on the ground gets out (`Aircraft`; the pads are built by `nmlandmarks.js`) |
 | `roadsigns.js` | the PARE (stop) and speed-limit signs: where `nmroads.js` puts them (right-hand verge, at the stop line, facing the drivers) and how they are drawn (one atlas texture, merged meshes cut into 160 m squares) |
 | `places.js`, `havana.js` | the hospital and the gun shop (stock and prices in `STOCK`); the far shore of the harbour, La Punta, street names and what the map draws |

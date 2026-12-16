@@ -26,6 +26,7 @@ import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN, clamp, angleWrap } from './util.js';
 import { Combat } from './combat.js';
+import { Cheats } from './cheats.js';
 import { Ejected } from './ejected.js';
 import { Riders } from './riders.js';
 import { DriveBy } from './driveby.js';
@@ -115,6 +116,7 @@ G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the r
 G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
+G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
 surface.sidewalks = city.sidewalks;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
@@ -290,6 +292,7 @@ G.releaseMouse = () => { if (document.pointerLockElement) { lockPageExit = true;
 /** Which gearbox a car gets: its own, or the one the gearbox setting forces. */
 function gearbox(c) { const t = store.get('transmission'); return t === 'auto' ? true : t === 'manual' ? false : !c.manualBox; }
 function resume() { setState('play'); G.lockMouse(); }
+G.resume = resume;
 function deleteSave() { localStorage.removeItem(SAVE_KEY); location.reload(); }
 function playGame(fresh) { G.sound.init(); startGame(fresh); }
 // the menu buttons (main menu, pause menu, settings); the same things the keys do
@@ -731,6 +734,7 @@ function updatePlay(dt) {
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
   G.hidden = !G.aircraft.pilot && G.hideouts.check(P);   // (nobody hides in the air)
   G.copInfo = G.police.update(dt, G, P);
+  G.cheats.update();   // (God Mode keeps health and ammunition full)
   G.combat.update(dt, P);
   G.ejected.update(dt, P);
   G.doors.update(dt);
