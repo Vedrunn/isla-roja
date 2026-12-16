@@ -5,7 +5,8 @@
 //   Havana's lawns get them, and graded a little warm and dusty so the green sits with the setts and the asphalt. The open ground of the
 //   old town takes the dry, dusty side of it.
 // - Blades: round the camera, the clumps themselves stand on every lawn (deterministically scattered, dense near you, thinning out,
-//   the full clumps close by and the lighter ones further off), each one in the same green-to-dry blend as the ground under it.
+//   the full clumps close by and the lighter ones further off), each one in the same green-to-dry blend as the ground under it. Only the
+//   4 m cells in the camera's view (with a margin for turning) are filled: what is behind or beside the camera is not drawn at all.
 // - Motion: gusts roll across a lawn as waves, every clump leans and swings with them and its blade tips flutter (WIND, the trees' wind).
 // - Physics: what walks or drives through the grass presses it down and aside (a trample map round the camera: where you, a car or a
 //   bike passed, the blades are pushed away from it and flattened), and it springs slowly back up over a couple of seconds.
@@ -18,7 +19,9 @@ import { wettable } from './atmosphere.js';
 const LAWN_TILE = 2;                     // metres of lawn one repeat of the baked texture covers
 const NEAR = 8, FAR = 26;                // full clumps out to NEAR m, the light ones out to FAR m
 const STEP = 0.28;                       // the scatter grid (m)
-const CELL = 4;                          // clumps are made per 4 m cell and kept while near
+const SPAN = Math.round(4 / STEP);       // clumps are made per cell of SPAN × SPAN scatter points (about 4 m) and kept while near
+const CELL = SPAN * STEP;                 // the cell's true width (3.92 m): what a cell holds and where it is looked for must agree, or
+                                         // the cells drift away from the camera the further it is from the middle of the map
 // the clumps: name, weight, scale range; groups in grass.bin come in pairs (LOD0, LOD2) in this order
 const KINDS = [['large_a', 1.2, 1.1, 1.5], ['large_b', 1.2, 1.1, 1.5], ['large_c', 1.2, 1.1, 1.5], ['mid_a', 1.5, 1, 1.4], ['mid_b', 1.5, 1, 1.4], ['mid_c', 1.5, 1, 1.4],
   ['small_a', 1.6, 1, 1.4], ['small_b', 1.6, 1, 1.4], ['tall_a', 0.9, 0.9, 1.3], ['tall_b', 0.9, 0.9, 1.3], ['tall_c', 0.9, 0.9, 1.3],
@@ -220,7 +223,7 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
   const cellOf = (cx, cz) => {
     const key = lk(cx, cz); let c = cells.get(key); if (c) return c;
     c = [];
-    const n = Math.round(CELL / STEP);
+    const n = SPAN;
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const gx = cx * n + i, gz = cz * n + j, x = (gx + 0.15 + hash(gx, gz) * 0.7) * STEP, z = (gz + 0.15 + hash(gz + 9, gx - 3) * 0.7) * STEP;
       const L = lawnAt(x, z); let y = L ? L.y : ground(x, z), sparse = L ? 1 : 0.3;
@@ -230,7 +233,25 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
       const K = KINDS[kind];
       c.push([x, y, z, kind, hash(gx - 7, gz + 11) * 6.283, (K[2] + hash(gx + 5, gz + 5) * (K[3] - K[2])) * 1.35, hash(gx + 41, gz - 19)]); // (a little taller than the scan's: an unmown city lawn)
     }
-    c.cx = cx; c.cz = cz; cells.set(key, c); return c;
+    c.cx = cx; c.cz = cz; c.y0 = Infinity; c.y1 = -Infinity;
+    for (const e of c) { if (e[1] < c.y0) c.y0 = e[1]; if (e[1] > c.y1) c.y1 = e[1]; }
+    cells.set(key, c); return c;
+  };
+  // Only the cells the camera can see are filled: a cell's box (its 4 m square, from its lowest clump to its highest plus the blades) is
+  // tested against the camera's view, widened by VIEW_PAD on every side so that a quick turn does not show bare lawn before the next
+  // rebuild, which a turn of TURN or more brings on at once. Behind the camera, nothing is drawn.
+  const VIEW_PAD = THREE.MathUtils.degToRad(10), TURN = Math.cos(THREE.MathUtils.degToRad(8)), BOX_PAD = 2, BLADE_H = 1.2;
+  const view = new THREE.Frustum(), viewCam = new THREE.PerspectiveCamera(), PV = new THREE.Matrix4(), INV = new THREE.Matrix4(), box = new THREE.Box3(), fwd = new THREE.Vector3(), lastFwd = new THREE.Vector3();
+  let lastFov = 0, lastAspect = 0;
+  /** Sets `view` to the camera's view widened by VIEW_PAD each way; false when the camera is not a perspective one (then nothing is culled). */
+  const setView = (cam) => {
+    if (!cam.isPerspectiveCamera) return false;
+    const v = THREE.MathUtils.degToRad(cam.fov) / 2, h = Math.atan(Math.tan(v) * cam.aspect);
+    const v2 = Math.min(v + VIEW_PAD, 1.45), h2 = Math.min(h + VIEW_PAD, 1.45);
+    viewCam.fov = THREE.MathUtils.radToDeg(v2 * 2); viewCam.aspect = Math.tan(h2) / Math.tan(v2);
+    viewCam.near = 0.05; viewCam.far = far + CELL * 2; viewCam.updateProjectionMatrix();
+    view.setFromProjectionMatrix(PV.multiplyMatrices(viewCam.projectionMatrix, INV.copy(cam.matrixWorld).invert()));
+    return true;
   };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   let lastX = 1e9, lastZ = 1e9, timer = 0, far = FAR, trT = 0;
@@ -242,15 +263,18 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
     setRange(r) { far = r; lastX = 1e9; },
     update(dt, cam, pushers = []) {
       const px = cam.position.x, pz = cam.position.z;
-      // where the clumps are drawn: rebuilt when the camera has moved half a metre, or every half second
+      // where the clumps are drawn: rebuilt when the camera has moved half a metre, turned TURN, zoomed, or every half second
       timer -= dt;
-      if (Math.hypot(px - lastX, pz - lastZ) > 0.5 || timer <= 0) {
-        timer = 0.5; lastX = px; lastZ = pz;
+      cam.updateMatrixWorld(); cam.getWorldDirection(fwd);
+      if (Math.hypot(px - lastX, pz - lastZ) > 0.5 || timer <= 0 || fwd.dot(lastFwd) < TURN || cam.fov !== lastFov || cam.aspect !== lastAspect) {
+        timer = 0.5; lastX = px; lastZ = pz; lastFwd.copy(fwd); lastFov = cam.fov; lastAspect = cam.aspect;
         for (const row of meshes) for (const m of row) m.count = 0;
-        const R = Math.ceil(far / CELL);
+        const R = Math.ceil(far / CELL), cull = setView(cam);
         for (let cx = Math.floor(px / CELL) - R; cx <= Math.floor(px / CELL) + R; cx++) for (let cz = Math.floor(pz / CELL) - R; cz <= Math.floor(pz / CELL) + R; cz++) {
           const ccx = (cx + 0.5) * CELL - px, ccz = (cz + 0.5) * CELL - pz; if (ccx * ccx + ccz * ccz > (far + CELL) ** 2) continue;
-          for (const [x, y, z, kind, ry, sc, keep] of cellOf(cx, cz)) {
+          const cell = cellOf(cx, cz); if (!cell.length) continue;
+          if (cull && !view.intersectsBox(box.set(V.set(cx * CELL - BOX_PAD, cell.y0 - BOX_PAD, cz * CELL - BOX_PAD), S.set((cx + 1) * CELL + BOX_PAD, cell.y1 + BLADE_H + BOX_PAD, (cz + 1) * CELL + BOX_PAD)))) continue;
+          for (const [x, y, z, kind, ry, sc, keep] of cell) {
             const d = Math.hypot(x - px, z - pz); if (d > far) continue;
             const near = d < NEAR;
             if (!near && keep > 0.12) continue; // thinner further out
@@ -260,7 +284,9 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
             m.setMatrixAt(m.count++, M.compose(V.set(x, y, z), Q.setFromAxisAngle(Y, ry), S.set(sc, sc * fade, sc)));
           }
         }
-        for (const row of meshes) for (const m of row) m.instanceMatrix.needsUpdate = true;
+        for (const row of meshes) for (const m of row) { // (only the copies in use go to the graphics card, not the whole buffer)
+          const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; }
+        }
         for (const [key, c] of cells) if (Math.abs((c.cx + 0.5) * CELL - px) > far + 40 || Math.abs((c.cz + 0.5) * CELL - pz) > far + 40) cells.delete(key); // forget the far ones
       }
       // the trample map: everything springs back (about two seconds), then what is in the grass now presses it down again
