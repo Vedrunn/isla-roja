@@ -321,7 +321,7 @@ export class Response {
       let n = 0;
       for (const c of g.cars) {
         if (c.health > 0) continue;
-        // a wreck burns for nine seconds (carfire.js shows the fire taking hold, and keeps car.burnT), then its tank blows up: get out of it
+        // a wreck burns for BURN_TIME seconds (carfire.js shows the fire taking hold, and keeps car.burnT), then its tank blows up: get out of it
         if (!c.burned && Math.abs(c.x - P.x) < 120 && Math.abs(c.z - P.z) < 120) {
           if (!g.carfire) c.burnT = (c.burnT || 0) + 0.3;
           if (c === g.player.inCar && !c.warned) { c.warned = true; g.hud.toast('CAR ON FIRE', 'Get out before it blows up (F)', true); }
