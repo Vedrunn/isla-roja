@@ -178,7 +178,8 @@ export class Shadows {
       if (o.isInstancedMesh && !o.count && o.parent !== this.scene) return; // (none of its copies drawn yet, viewcull.js: sized once it has some)
       this.big.add(o);
       const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
-      let r = g.boundingSphere.radius * o.getWorldScale(V).x;
+      o.getWorldScale(V); // (a mirrored copy's scale is negative: its size is not)
+      let r = g.boundingSphere.radius * Math.max(Math.abs(V.x), Math.abs(V.y), Math.abs(V.z));
       if (o.isInstancedMesh) {
         if (o.count) { o.getMatrixAt(0, M); r *= M.getMaxScaleOnAxis(); } // one instance's size, not the whole set's
         if (!o.boundingSphere) o.computeBoundingSphere();
