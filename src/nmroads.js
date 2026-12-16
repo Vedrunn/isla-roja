@@ -383,7 +383,7 @@ function pavingMeshes(hAt, lines, idx, zoneAt = null) {
 export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   const idx = roadIndex(lines);
   const pos = [], road = [], dir = [], ind = [];
-  const strips = [], lampList = [], signList = [];
+  const strips = [], lampList = [], signList = []; let joinCount = 0;
   const lampCells = new Map(), cellOf = (x, z) => Math.floor(x / 16) * 100003 + Math.floor(z / 16);
   const lampNear = (x, z, r) => {   // is there a lamp within r (<= 16) m of (x, z)?
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = lampCells.get(cellOf(x + i * 16, z + j * 16)); if (c) for (const q of c) if (Math.hypot(q[0] - x, q[1] - z) < r) return true; }
@@ -398,14 +398,60 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   };
   const vert = (x, y, z, lat, hw, k, d) => { pos.push(x, y, z); road.push(lat, hw, k); dir.push(d[0], d[1]); return pos.length / 3 - 1; };
   const YELLOW = '#e8b828', WHITE = '#efeee8';
+  // What a road's end runs into. The traced network is untidy: a street is often in pieces that meet end to end (a few metres apart, with scraps of a few metres between
+  // them), or drawn twice. A junction is a place where three or more DIFFERENT ways meet; the end of a road that meets one other way (or only scraps) is a 'join': the street just
+  // goes on, with no stop line, no sign and no break in the paint. (Scraps: pieces shorter than STUB metres. The same way: roads within 25 degrees of one another.)
+  const STUB = 15, lenOf = new Map();
+  const lineLen = (lj) => { let v = lenOf.get(lj); if (v === undefined) { const p = lines[lj].pts; v = 0; for (let i = 1; i < p.length; i++) v += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); lenOf.set(lj, v); } return v; };
+  const endKind = (li, which) => {
+    const P = lines[li].pts, n = P.length, e = which ? n - 1 : 0, [x, z] = P[e], k = which ? Math.max(0, e - 4) : Math.min(n - 1, 4);
+    const arms = [[P[k][0] - x, P[k][1] - z]];   // (the way this road goes from its end)
+    const near = new Map();
+    idx.eachOther(li, x, z, (lj, i) => {
+      const p = lines[lj].pts, a = p[i - 1], b = p[i], ex = b[0] - a[0], ez = b[1] - a[1], t0 = ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1), t = Math.max(0, Math.min(1, t0));
+      const d = Math.hypot(a[0] + ex * t - x, a[1] + ez * t - z), c = near.get(lj);
+      if (!c || d < c.d) near.set(lj, { d, i, t0 });
+    });
+    const ids = [];
+    for (const [lj, c] of near) {
+      const o = lines[lj]; if (c.d > 1.5 + o.hw) continue;
+      ids.push(lj);
+      if (lineLen(lj) < STUB) continue;
+      const q = o.pts, m = q.length, a = q[c.i - 1], b = q[c.i];
+      if (c.i === 1 && c.t0 <= 0.001) arms.push([q[Math.min(m - 1, 4)][0] - q[0][0], q[Math.min(m - 1, 4)][1] - q[0][1]]);                       // it begins here
+      else if (c.i === m - 1 && c.t0 >= 0.999) arms.push([q[Math.max(0, m - 5)][0] - q[m - 1][0], q[Math.max(0, m - 5)][1] - q[m - 1][1]]);   // it ends here
+      else arms.push([b[0] - a[0], b[1] - a[1]], [a[0] - b[0], a[1] - b[1]]);                                                                     // it passes by: two ways
+    }
+    const dirs = [];
+    for (const [dx, dz] of arms) { const l = Math.hypot(dx, dz) || 1; if (!dirs.some(([ux, uz]) => (ux * dx + uz * dz) / l > 0.9)) dirs.push([dx / l, dz / l]); }
+    return { kind: !ids.length ? null : dirs.length >= 3 ? 'junction' : 'join', ids };
+  };
+  /** Does another road (not a scrap, not running along this one) cross the carriageway at (x, z), where this road runs (tx, tz)? `skip`: lines to leave out. */
+  const crossAt = (li, x, z, tx, tz, skip) => {
+    let hit = false;
+    idx.eachOther(li, x, z, (lj, k) => {
+      if (hit || (skip && skip.includes(lj)) || lineLen(lj) < STUB) return;
+      const p = lines[lj].pts, a = p[k - 1], b = p[k], ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez) || 1;
+      if (segDist(x, z, a[0], a[1], b[0], b[1]) - lines[lj].hw >= 1) return;
+      if (Math.abs((ex * tx + ez * tz) / el) > 0.9) return;   // (it runs along this road: the same road drawn twice, not a crossing)
+      hit = true;
+    });
+    return hit;
+  };
 
   lines.forEach((l, li) => {
     const { pts, hw } = l, n = pts.length;
     if (n < 2) return;
     const nrm = [];
-    const endsMeet = [idx.widestTouching(li, ...pts[0], 1.5) > 0, idx.widestTouching(li, ...pts[n - 1], 1.5) > 0];
+    const ek = [endKind(li, 0), endKind(li, 1)], endsMeet = ek.map((e) => e.kind === 'junction');
+    joinCount += ek.filter((e) => e.kind === 'join').length;
     const s = [0]; for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    const crossing = pts.map(([x, z]) => idx.onOther(li, x, z) < 1);
+    const crossing = pts.map(([x, z], i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      // (near an end where this road simply goes on as another, that other road is not crossing it)
+      const skip = ek[0].kind === 'join' && s[i] < 24 ? ek[0].ids : ek[1].kind === 'join' && s[n - 1] - s[i] < 24 ? ek[1].ids : null;
+      return crossAt(li, x, z, (b[0] - a[0]) / tl, (b[1] - a[1]) / tl, skip);
+    });
     const toJunction = pts.map((_, i) => {
       let d = Math.min(endsMeet[0] ? s[i] : Infinity, endsMeet[1] ? s[n - 1] - s[i] : Infinity);
       for (let j = Math.max(0, i - 8); j < Math.min(n, i + 9); j++) if (crossing[j]) d = Math.min(d, Math.abs(s[j] - s[i]));
@@ -571,7 +617,7 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   buildPaintStrips(group, strips);
   for (const sg of signList) collide(sg.x - 0.1, sg.z - 0.1, sg.x + 0.1, sg.z + 0.1, 2.4, true);
   group.add(...buildSigns(signList));
-  console.info(`nmroads: ${signList.filter((q) => q.kind === 'stop').length} stop signs, ${signList.filter((q) => q.kind !== 'stop').length} speed limits, ${lampList.length} street lamps`);
+  console.info(`nmroads: ${Math.round(joinCount / 2)} street joins (not junctions), ${signList.filter((q) => q.kind === 'stop').length} stop signs, ${signList.filter((q) => q.kind !== 'stop').length} speed limits, ${lampList.length} street lamps`);
   splitChildren(group, 20000, 160);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js)
   scene.add(group);
   const lamps = buildLamps(scene, lampList, collide);
