@@ -455,7 +455,7 @@ export function buildWorld(scene, grid, data) {
     return best;
   }
 
-  return { city, island, graph, districtAt, lines, sites: city.sites };
+  return { city, island, graph, districtAt, lines, roadIdx: idx, sites: city.sites };   // (roadIdx: what the cars drive on, roadsurface.js)
 }
 
 // ---------------------------------------------------------------- the ground's look

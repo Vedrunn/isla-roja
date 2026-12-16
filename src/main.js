@@ -53,6 +53,9 @@ import { warmGunImages } from './gunicons.js';
 import { warmDrivingFist, eyeRise } from './drivearms.js';
 import { progress, finish } from './loading.js';
 import { view, park, unpark, showIf } from './viewcull.js';
+import { FIXED_DT, RENDER } from './vehphys.js';
+import { surfaceProbe } from './roadsurface.js';
+import { DriveDebug } from './drivedebug.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -135,6 +138,9 @@ G.wanted = new Wanted(G);
 G.response = new Response(G);
 G.aircraft = new Aircraft(G, city.helipads);   // the three helicopters on the airport's pads, which the player can fly (aircraft.js)
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
+// what each car drives on (roadsurface.js), and the driving debug overlay (F4)
+G.surfaceAt = surfaceProbe({ roadIdx: havana.roadIdx, sidewalks: city.sidewalks, wetness: () => G.gfx.weather?.wet ?? 0 });
+G.driveDebug = new DriveDebug();
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
 G.cues = new Cues(G);         // the visual sound cues (accessibility)
@@ -158,7 +164,8 @@ G.writeSave = writeSave;
 G.playerPos = () => {
   const c = G.player.inCar, ac = G.aircraft?.pilot;
   if (ac) return { x: ac.x, z: ac.z, speed: Math.hypot(ac.vx, ac.vz), heading: ac.heading, vF: ac.vx * Math.sin(ac.heading) + ac.vz * Math.cos(ac.heading), y: ac.y };   // (flying a helicopter)
-  return c ? { x: c.x, z: c.z, speed: c.speed, heading: c.heading, vF: c.vF } : { x: G.player.x, z: G.player.z, speed: Math.abs(G.player.speed), heading: G.player.heading, vF: G.player.speed };
+  return c ? { x: c.drawX ?? c.x, z: c.drawZ ?? c.z, speed: c.speed, heading: c.drawHeading ?? c.heading, vF: c.vF } :   // (a car: where it is drawn, between its physics ticks, so the camera stays on it)
+         { x: G.player.x, z: G.player.z, speed: Math.abs(G.player.speed), heading: G.player.heading, vF: G.player.speed };
 };
 
 G.spawnAI = ({ model = 'sedan', colors = null, cruise = 11, from, to, t = 0.5 }) => {
@@ -677,6 +684,7 @@ function resetCar(c) {
 }
 
 let recycleT = 0;
+let physOwed = 0; // simulated time not yet run by the fixed physics tick
 function updatePlay(dt) {
   const p = G.player, heli = G.aircraft.pilot, I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
   if (Input.hit('pause')) return setState('pause');
@@ -688,6 +696,7 @@ function updatePlay(dt) {
   if (Input.hit('camera')) G.settings.toggleCamera();
   if (Input.hit('mute')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', '', false, true);
   if (Input.hit('fps')) G.settings.cyclePerf();
+  if (Input.pressed('F4')) G.hud.toast(G.driveDebug.toggle() ? 'DRIVE DEBUG ON' : 'DRIVE DEBUG OFF', '', false, true); // (dev: the handling solver's numbers)
   if (I.hit('interact') || (heli && Input.hit('interact'))) toggleCar();
   if (I.hit('resetCar') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
   if (p.inCar && !p.inCar.auto) { // each car comes with its own gearbox (or the one the gearbox setting gives every car)
@@ -717,11 +726,17 @@ function updatePlay(dt) {
   for (const ai of G.ais) ai.update(dt, world);
 
   for (const c of G.cars) { c.impact = 0; c.vx0 = c.vx; c.vz0 = c.vz; } // (the speed before a crash: a thrown rider keeps it)
-  const n = Math.ceil(dt / (1 / 120)), h = dt / n;
-  for (let s = 0; s < n; s++) {
-    for (const c of G.cars) c.step(h, grid);
+  // the ground under each car: every frame for the player's, twice a second (staggered) for the rest
+  for (const c of G.cars) if ((c.surfT -= dt) <= 0) { c.surfT = c === car ? 0 : 0.4 + Math.random() * 0.2; c.surf = G.surfaceAt(c.x, c.z); }
+  // the physics runs at a fixed 60 Hz (vehphys.js): as many ticks as the frame's time owes, the picture drawn between the last two
+  physOwed += dt; let ticks = 0;
+  while (physOwed >= FIXED_DT - 1e-9 && ticks < 5) {
+    for (const c of G.cars) c.step(FIXED_DT, grid);
     for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
+    physOwed -= FIXED_DT; ticks++;
   }
+  if (physOwed > FIXED_DT) physOwed = FIXED_DT;   // (a long stall is not made up afterwards)
+  RENDER.alpha = Math.max(0, Math.min(1, physOwed / FIXED_DT));
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
   else if (!car && G.dying?.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on
@@ -807,6 +822,7 @@ function updatePlay(dt) {
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
+  G.driveDebug.update(car, dt, G.cars, P);
   G.hud.update(G, dt);
   G.cues.update(dt);
 }

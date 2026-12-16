@@ -1,22 +1,6 @@
-// Shared driving constants. Per-car numbers (mass, torque, gearing, grip) live in MODELS in car.js.
-export const DRIVE = {
-  rolling: 0.15,        // rolling resistance (m/s²)
-  traction: 7.2,        // max drive accel before wheelspin (m/s²)
-  engineBrake: 0.28,    // fraction of peak torque the engine drags with when off throttle
-  handbrakeGrip: 0.18,  // lateral grip multiplier with the handbrake on
-  handbrakeDecel: 8,    // m/s² the locked rear wheels take off the speed (enough to hold the car on the steepest street)
-  handbrakeHold: 2.5,   // m/s: slower than this, the handbrake holds the car still, uphill or down
-  handbrakeYaw: 1.6,
-  slideGrip: 0.6,       // grip multiplier once sliding
-  slideThreshold: 4,    // sideways m/s that counts as a slide
-  maxSteerLow: 0.58,    // rad at walking pace
-  maxSteerHigh: 0.12,   // rad at steerSpeedRef
-  steerSpeedRef: 32,
-  yawResponse: 13,
-  steerIn: 7,         // keyboard steering ramp-in (1/s)
-  steerOut: 11,          // ramp back to centre
+// Shared driving constants. How each car drives (mass, power, gearing, grip) is handling.js.
+export const DRIVE = { // (how cars drive is handling.js and vehphys.js now: this is only what the collision code still reads)
   restitution: 0.2,
-  shiftTime: 0.22,      // clutch-in time per manual shift (s)
 };
 
 export const SAFEHOUSE = { x: 143.2, z: -84, carX: 149.8, carZ: -76, carH: Math.PI };
