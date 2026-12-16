@@ -11,6 +11,7 @@ import { loadRadius } from './streaming.js';
 import * as THREE from 'three';
 import { loadMesh } from './meshbin.js';
 import { SHADOW } from './shadows.js';
+import { view, Culled, cullTile } from './viewcull.js';
 
 const HI_N = 6, HI_RANGE = 30, TILE = 160, FAR_TILE = 200; // full models near; light copies; very light copies for tiles further than FAR_TILE m
 /** A car hitting a lamp faster than this (m/s, into it) knocks it over. */
@@ -76,9 +77,11 @@ export function buildLamps(scene, list, collide) {
   const tileSets = [];
   for (const group of tiles.values()) {
     const lo = make(A.lo.parts, group.length, false), far = make(A.far.parts, group.length, false), cx = group.reduce((s, L) => s + L.x, 0) / group.length, cz = group.reduce((s, L) => s + L.z, 0) / group.length;
-    for (const m of far) m.visible = false;
-    const set = { lo, far, cx, cz, isFar: 0 }; tileSets.push(set);
-    group.forEach((L, k) => { L.lo = [...lo, ...far]; L.loIdx = k; L.tile = set; });
+    // each copy's ball for the culling (viewcull.js): the post and its arm, upright or fallen over; the tile's ball round all of them
+    const balls = group.map((L) => [L.x, L.y + 2.5, L.z, 5.5, 0]);
+    let r = 0, y0 = Infinity, y1 = -Infinity; for (const L of group) { r = Math.max(r, Math.hypot(L.x - cx, L.z - cz)); y0 = Math.min(y0, L.y); y1 = Math.max(y1, L.y); }
+    const set = { lo, far, cx, cz, isFar: 0, ball: [cx, (y0 + y1) / 2 + 2.5, cz, Math.hypot(r, (y1 - y0) / 2) + 5.5, 0], cut: [new Culled(lo, balls), new Culled(far, balls)] }; tileSets.push(set);
+    group.forEach((L, k) => { L.lo = set.cut; L.loIdx = k; L.tile = set; });
   }
   const hi = make(A.hi.parts, HI_N, false), slots = new Array(HI_N).fill(null);
   // the full models (30 000 triangles each) are drawn only for the slots in view, packed at the front of each mesh (see showHi)
@@ -98,16 +101,16 @@ export function buildLamps(scene, list, collide) {
   const write = (L) => {
     const mx = matrixOf(L), c = C.setRGB(L.glow, L.glow, L.glow);
     if (L.hi >= 0) { hiShadow.setMatrixAt(L.hi, mx); hiShadow.instanceMatrix.needsUpdate = true; } // (the drawn full models: showHi, every frame)
-    for (const m of L.lo) { m.setMatrixAt(L.loIdx, L.hi >= 0 ? ZERO : mx); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) { m.setColorAt(L.loIdx, c); m.instanceColor.needsUpdate = true; } }
+    for (const s of L.lo) s.setAt(L.loIdx, L.hi >= 0 ? ZERO : mx, c); // (drawn at the next cull: update)
   };
   for (const L of lamps) write(L);
-  for (const ms of new Set(lamps.map((L) => L.lo))) for (const m of ms) m.computeBoundingSphere();
+  for (const t of tileSets) for (const s of t.cut) { s.cull(view, 1); for (const m of s.meshes) m.computeBoundingSphere(); } // (all copies: the bounds round the whole tile)
   // (a tile is 0 near, 1 far, 2 gone: beyond the load radius nothing of it is drawn, streaming.js)
   const lodTiles = (px, pz) => {
     const R = loadRadius();
     for (const t of tileSets) {
       const d = Math.hypot(t.cx - px, t.cz - pz), st = R && d > R + 130 ? 2 : d > FAR_TILE ? 1 : 0;
-      if (st !== t.isFar) { t.isFar = st; for (const m of t.lo) m.visible = st === 0; for (const m of t.far) m.visible = st === 1; }
+      t.isFar = st; // (which of its sets is drawn: update)
     }
   };
 
@@ -152,6 +155,8 @@ export function buildLamps(scene, list, collide) {
         slots.forEach((L, k) => { if (L && !want.has(L)) { slots[k] = null; L.hi = -1; for (const m of hi) { m.setMatrixAt(k, ZERO); m.instanceMatrix.needsUpdate = true; } write(L); } });
         for (const L of want) if (L.hi < 0) { const k = slots.indexOf(null); if (k < 0) break; slots[k] = L; L.hi = k; write(L); }
       }
+      // of each tile drawn, only the copies in view (viewcull.js; these copies cast no shadow: the near ones' come from hiShadow)
+      for (const t of tileSets) { if (t.isFar < 2) cullTile([t.cut[t.isFar]], ...t.ball); for (let k = 0; k < 2; k++) if (k !== t.isFar) t.cut[k].cull(view, 0); } // (the other set: none, hidden)
       // a lamp near you starts to flicker now and then (only when the lamps are on)
       if (night > 0.05 && (nextFlicker -= dt) <= 0) {
         nextFlicker = rnd(2.5, 8);

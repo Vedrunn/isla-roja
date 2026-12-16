@@ -21,6 +21,7 @@ export const SHADOW = 6;             // layer for shadow-only copies (drawn by t
 const BIG_RADIUS = 3.5;              // metres: a caster at least this big counts as BIG
 const SPREAD = 250, TILE = 100;      // instanced meshes wider than SPREAD metres get shadow copies in TILE-metre tiles
 const STEP = THREE.MathUtils.degToRad(0.15); // the sun's direction is moved when it has turned this far
+const TURNED = Math.cos(THREE.MathUtils.degToRad(2)); // a far cascade kept from an earlier frame is drawn again once the camera has turned this far
 const MIN_SUN_Y = 0.12;              // the shadow light stays ~7° above the horizon (long evening shadows, but inside the cascades)
 const LIGHT_FAR = 900, MARGIN = 260; // light-space depth range, and how far behind a cascade casters are looked for (tall buildings, low sun)
 const DEPTH_BIAS = 0.035;            // metres, turned into the shadow camera's normalised depth
@@ -54,7 +55,7 @@ skipDarkPointLights();
 
 const LIT = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial;
 const DEFAULT_KEY = THREE.Material.prototype.customProgramCacheKey;
-const V = new THREE.Vector3(), M = new THREE.Matrix4();
+const V = new THREE.Vector3(), M = new THREE.Matrix4(), LOOK = new THREE.Vector3();
 
 export class Shadows {
   constructor(renderer, scene, camera, sun) {
@@ -174,6 +175,7 @@ export class Shadows {
     const spread = [];
     this.scene.traverse((o) => {
       if (!(o.isMesh && o.castShadow) || this.big.has(o)) return;
+      if (o.isInstancedMesh && !o.count && o.parent !== this.scene) return; // (none of its copies drawn yet, viewcull.js: sized once it has some)
       this.big.add(o);
       const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
       let r = g.boundingSphere.radius * o.getWorldScale(V).x;
@@ -231,11 +233,12 @@ export class Shadows {
     // always agree: the ground does not see a shadow slide, only something moving 36+ m away has its shadow a frame behind. And a stale
     // map is only kept while it still covers all of its slice of the view (checked below): a fast turn redraws it at once.
     const f = this.frame, n = csm.lights.length, period = RATES[this.rate] || RATES.normal;
+    this.lookAt ??= []; cam.getWorldDirection(LOOK);
     csm.lights.forEach((l, i) => {
       l.color.copy(sun.color); l.intensity = sun.intensity;
       const turn = i < n - 2 ? 0 : i === n - 2 ? f % period[0] : f % period[1]; // 0: due this frame
       l.shadow.autoUpdate = lit && (all || turn === 0 || !this.covers(i));
-      if (l.shadow.autoUpdate) this.drawn[i] = true; // its matrix is set when it is drawn, this frame
+      if (l.shadow.autoUpdate) { this.drawn[i] = true; (this.lookAt[i] ??= new THREE.Vector3()).copy(LOOK); } // its matrix is set when it is drawn, this frame (and which way the camera looked)
     });
   }
 
@@ -244,6 +247,8 @@ export class Shadows {
   covers(i) {
     const csm = this.csm, cam = this.camera, l = csm.lights[i], fr = csm.frustums[i];
     if (!this.drawn?.[i]) return false;
+    // only what was in view (or cast a shadow into it) was drawn into it (viewcull.js): after a turn past that view's margin, draw it again
+    if (!this.lookAt[i] || this.lookAt[i].dot(LOOK) < TURNED) return false;
     const range = Math.max(cam.far, csm.maxFar) - cam.near;
     for (const set of [fr.vertices.near, fr.vertices.far]) {
       for (const p of set) {

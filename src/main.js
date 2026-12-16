@@ -52,7 +52,7 @@ import { Cues } from './cues.js';
 import { warmGunImages } from './gunicons.js';
 import { warmDrivingFist, eyeRise } from './drivearms.js';
 import { progress, finish } from './loading.js';
-import { view, park, unpark } from './viewcull.js';
+import { view, park, unpark, showIf } from './viewcull.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -824,17 +824,23 @@ function carEye(car) {
 // ---------------------------------------------------------------- out of view (viewcull.js)
 // Each frame, once the camera is placed: a car out of the (widened) view is taken out of the scene (park: not drawn, no shadow, its ~60
 // parts' matrices not worked out again), and the next frame's syncMesh keeps only what the game reads (car.js). It still drives, collides and is driven
-// as before. Never out of view: the player's car, a car on fire or burnt out (carfire.js puts its flames on the model), and any car within
-// CAR_KEEP m of the camera, whose shadow may fall into the picture. A car coming back into view is put in place before it is drawn.
-const CAR_KEEP = 30;
+// as before. A car whose shadow falls into the picture counts as seen (view.caster). Never out of view: the player's car, and a car on fire or
+// burnt out (carfire.js puts its flames on the model). A car coming back into view is put in place before it is drawn.
 function cullCars() {
-  const cx = view.pos.x, cz = view.pos.z;
   for (const c of G.cars) {
-    const r = c.spec.len * 0.6 + 1;
-    const seen = c.driver === 'player' || c.health <= 0 || !!c._fire || Math.hypot(c.x - cx, c.z - cz) < CAR_KEEP + r || view.sphere(c.x, ground.y(c.x, c.z) + 1, c.z, r);
+    const r = c.spec.len * 0.6 + 0.5;
+    const seen = c.driver === 'player' || c.health <= 0 || !!c._fire || view.caster(c.x, ground.y(c.x, c.z) + 0.8, c.z, r, 2);
     if (seen === !c.offView) continue;
     c.offView = !seen;
     if (seen) { unpark(c.group); c.syncMesh(0); } else park(c.group);
+  }
+}
+// The helicopters (the airport's and the police's, response.js buildHeli: their parts are never culled by three.js) are hidden while
+// neither they nor their shadows are in view; they fly on as before.
+function cullHelis() {
+  for (const list of [G.aircraft?.list, G.response?.helis]) for (const h of list || []) {
+    const p = h.group.position;
+    showIf(h.group, view.caster(p.x, p.y + 1, p.z, 8, p.y + 3 - ground.y(p.x, p.z)));
   }
 }
 function startGame(fresh) {
@@ -921,6 +927,8 @@ function advance(dt) {
   G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
+  // the camera is placed for this frame: what it sees, and which way the shadows fall (viewcull.js; no shadows, nothing out of view casts into it)
+  { const sh = G.gfx.shadows, on = renderer.shadowMap.enabled && sh?.csm && sh.sun.intensity > 0.01; view.set(camera).setLight(on ? sh.csm.lightDirection : null); } // (shadows.js: no sun, no shadow maps)
   city.update(dt, camera);
   { // the grass round the camera: what walks or drives through it presses it down (grass.js)
     const pushers = [], px = camera.position.x, pz = camera.position.z, me = G.player;
@@ -929,7 +937,7 @@ function advance(dt) {
     city.grass.update(dt, camera, pushers);
   }
   island.update(camera, dt, scene.fog.far * 1.05, G.state === 'title' ? 12 : 5);
-  view.set(camera); cullCars(); G.peds.crowd.cull(); // what is out of the camera's view is left out (viewcull.js)
+  cullCars(); cullHelis(); G.peds.crowd.cull(); // what is out of the camera's view is left out (viewcull.js)
   G.gfx.render(dt);
   Input.endFrame();
 }

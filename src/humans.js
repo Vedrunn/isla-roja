@@ -14,6 +14,7 @@ import { fightPose } from './melee.js';
 import { now } from './deaths.js';
 import { Motion, footing } from './anim.js';
 import { ground } from './ground.js';
+import { showCount } from './viewcull.js';
 export { LOOKS, CIVILIANS };
 
 // ---------------------------------------------------------------- body builder
@@ -538,7 +539,7 @@ export class Crowd {
         const gy = ground.y(q.x, q.z);
         h.group.position.set(q.x, gy, q.z); h.group.rotation.y = q.heading; h.group.scale.setScalar(q.scale || 1);   // (everybody a little taller or shorter than the next)   // (on the terrain: at y 0 he stood inside any hill, and was never seen)
         // out of view and past the shadows' reach: not animated (the time is kept, so the walk carries on from where it would be)
-        if (view && away >= 32 && !view.sphere(q.x, gy + 0.9, q.z, 1.3)) { h.skipT = (h.skipT || 0) + dt; return; }
+        if (view && !view.caster(q.x, gy + 0.9, q.z, 1.3, 1.9)) { h.skipT = (h.skipT || 0) + dt; return; }
         const t = dt + Math.min(h.skipT || 0, 0.1); h.skipT = 0;
         // close by, some of them look at you as they pass (a hash of the slot picks who); the feet are fitted to the kerbs within 25 m
         const curious = (i * 0.618) % 1 < 0.6 && away < 7;
@@ -564,9 +565,9 @@ export class Crowd {
     for (const m of this.far) m.count = 0;
     for (let i = 0; i < this.farN; i++) {
       const r = this.farRec[i], m = this.far[r.v];
-      if (view && !view.sphere(r.x, r.y + 0.9, r.z, 1.3)) continue;
+      if (view && !view.caster(r.x, r.y + 0.9, r.z, 1.2, 1.9)) continue;   // (in view, or its shadow is)
       if (m.count < m.instanceMatrix.count) m.setMatrixAt(m.count++, r.m);
     }
-    for (const m of this.far) { const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; } }
+    for (const m of this.far) { const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; } showCount(m); } // (an empty one is hidden: viewcull.js)
   }
 }

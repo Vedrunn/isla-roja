@@ -15,7 +15,7 @@ import { loadMesh } from './meshbin.js';
 import { WIND } from './foliage.js';
 import { wearTexture } from './surfaces.js';
 import { wettable } from './atmosphere.js';
-import { View } from './viewcull.js';
+import { View, showCount } from './viewcull.js';
 
 const LAWN_TILE = 2;                     // metres of lawn one repeat of the baked texture covers
 const NEAR = 8, FAR = 26;                // full clumps out to NEAR m, the light ones out to FAR m
@@ -276,7 +276,7 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
           }
         }
         for (const row of meshes) for (const m of row) { // (only the copies in use go to the graphics card, not the whole buffer)
-          const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; }
+          const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; } showCount(m);
         }
         for (const [key, c] of cells) if (Math.abs((c.cx + 0.5) * CELL - px) > far + 40 || Math.abs((c.cz + 0.5) * CELL - pz) > far + 40) cells.delete(key); // forget the far ones
       }

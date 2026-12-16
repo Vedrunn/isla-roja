@@ -13,6 +13,7 @@
 // on the stone the vertex alpha tells the plain wall fields (1) from the trim (0), so every copy can be painted its own way.
 import * as THREE from 'three';
 import { NIGHT } from './city.js';
+import { view, showCount } from './viewcull.js';
 
 /** The models. kind 'corner': facades LA along one street and LB along the other (metres), the chamfered corner cut C (streetfronts.js
  *  corners). kind 'row': a row of town houses LA along one street and LB deep (streetfronts.js rows), its collision boxes in its own frame
@@ -66,7 +67,7 @@ const LOAD_IDS = ['building01', 'building02', 'building04', 'building05'];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
-const MARGIN = 45;                // metres round the view a copy is still drawn in (its shadow can fall into the view)
+// (a copy out of view is left out unless its shadow falls into it: viewcull.js View.caster)
 
 async function fetchIRB(url) {
   const res = await fetch(url); if (!res.ok) throw new Error(`hero building: cannot load ${url} (${res.status})`);
@@ -232,7 +233,6 @@ function materials(set = 'stone') {
 }
 
 const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
-const _sphere = new THREE.Sphere();
 
 /**
  * Every copy of one model, drawn instanced. levels: per detail level the parts ({ geometry, material }); dist: the distance each level
@@ -242,7 +242,7 @@ const _sphere = new THREE.Sphere();
  */
 class Herd {
   constructor(name, levels, dist, attrs = {}) { Object.assign(this, { name, levels, dist, attrs, items: [] }); }
-  add(matrix, center, radius, values = []) { this.items.push({ m: matrix.clone(), c: center, r: radius, v: values, hand: matrix.determinant() < 0 ? 1 : 0 }); }
+  add(matrix, center, radius, values = [], top = radius * 2) { this.items.push({ m: matrix.clone(), c: center, r: radius, top, v: values, hand: matrix.determinant() < 0 ? 1 : 0 }); }
   build(parent) {
     const keys = Object.entries(this.attrs), tmp = new THREE.Matrix4();
     this.hands = [0, 1].map((hand) => {
@@ -274,8 +274,8 @@ class Herd {
       return { items, mats, vals, lv };
     });
   }
-  /** Puts every copy in the level its distance asks for, leaving out the ones beyond `far` or well outside the view. */
-  update(P, frustum, far) {
+  /** Puts every copy in the level its distance asks for, leaving out the ones beyond `far`, or out of the view with their shadows. */
+  update(P, view, far) {
     const sizes = Object.values(this.attrs);
     for (const H of this.hands) {
       if (!H) continue;
@@ -283,8 +283,7 @@ class Herd {
       for (let i = 0; i < H.items.length; i++) {
         const it = H.items[i], d = Math.hypot(it.c.x - P.x, it.c.y - P.y, it.c.z - P.z);
         if (d - it.r > far) continue;
-        _sphere.center.copy(it.c); _sphere.radius = it.r + MARGIN;
-        if (!frustum.intersectsSphere(_sphere)) continue;
+        if (!view.caster(it.c.x, it.c.y, it.c.z, it.r, it.top)) continue;
         const L = H.lv[d < this.dist[1] ? 0 : d < this.dist[2] ? 1 : 2];
         L.list[L.count++] = i;
       }
@@ -298,7 +297,7 @@ class Herd {
           sizes.forEach((size, a) => L.at[a].array.set(H.vals[a].subarray(i * size, i * size + size), j * size));
         }
         L.im.needsUpdate = true; for (const a of L.at) a.needsUpdate = true;
-        for (const m of L.meshes) m.count = L.count;
+        for (const m of L.meshes) { m.count = L.count; showCount(m); }
         L.prev.set(L.list.subarray(0, L.count)); L.prevCount = L.count;
       }
     }
@@ -337,7 +336,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
       uz * sx, 0, -bz * kz, o[1],
       0, 0, 0, 1);
     const [cx, cz] = W(L / 2, D / 2), look = LOOKS[h.look] || LOOKS.cream;
-    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB]);
+    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB], h.H);
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));
     const box = (x0, x1, y0, y1) => {
@@ -366,14 +365,12 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
     list.push([cx, cz, s.y, L, D * sin, h.H, a]);
   }
   for (const herd of Object.values(herds)) herd.build(root);
-  const frustum = new THREE.Frustum(), PM = new THREE.Matrix4(), VI = new THREE.Matrix4(), all = Object.values(herds);
+  const all = Object.values(herds);
   return {
     buildings, list, root, herds,
-    /** Each frame: every copy in its level for this camera. */
+    /** Each frame, once main.js has set the view (viewcull.js) for the camera: every copy in its level for it. */
     update(cam, far = 3000) {
-      cam.updateMatrixWorld();
-      frustum.setFromProjectionMatrix(PM.multiplyMatrices(cam.projectionMatrix, VI.copy(cam.matrixWorld).invert()));
-      for (const herd of all) herd.update(cam.position, frustum, far);
+      for (const herd of all) herd.update(cam.position, view, far);
     },
   };
 }

@@ -282,7 +282,7 @@ export class Car {
     this.tyreU[i] = makeFlattenable(t.mesh.material, t.flip, t.radius);
   }
   /** Where wheel `i` is in the world (into `v`). */
-  wheelAt(i, v) { return this.wheels[i].getWorldPosition(v); }
+  wheelAt(i, v) { if (this.offView) this.place(); return this.wheels[i].getWorldPosition(v); } // (out of view the body is not kept in place: main.js cullCars)
   /** How many of its tyres are flat. */
   get flats() { let n = 0; for (const f of this.flatTo) n += f; return n; }
   /** Distance from (x,z) to the car's outline (≤0 means inside). */
@@ -479,10 +479,17 @@ export class Car {
     return fl;
   }
 
+  /** The body where the car is: on the ground, its height from the four corners, tilted to the slope. */
+  place() {
+    const sp = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), L = sp.len * 0.4, Wd = sp.wid * 0.4;
+    const gF = ground.y(this.x + fx * L, this.z + fz * L), gR = ground.y(this.x - fx * L, this.z - fz * L), gL = ground.y(this.x + fz * Wd, this.z - fx * Wd), gT = ground.y(this.x - fz * Wd, this.z + fx * Wd);
+    this.group.position.set(this.x, (gF + gR + gL + gT) / 4, this.z);
+    this.group.rotation.set(Math.atan2(gR - gF, 2 * L), this.heading, Math.atan2(gL - gT, 2 * Wd), 'YXZ');
+  }
   /**
    * Puts the model where the car is (on the ground, leaning, wheels turning, the driver in his seat...). `seen` false (main.js: out of the
-   * camera's view and not close): only what the game itself reads goes on (the tyres' grip, the wreck's clock, the seat's countdown), and
-   * nothing that is only drawn; the model stays where it was, hidden, until it comes back into view.
+   * camera's view, its shadow too): only what the game itself reads goes on (the tyres' grip, the wreck's clock, the seat's countdown), and
+   * nothing that is only drawn; the model stays where it was, hidden, until it comes back into view (or a shot looks for its tyres: wheelAt).
    */
   syncMesh(dt, seen = true) {
     if (!seen) {
@@ -493,12 +500,7 @@ export class Car {
       return;
     }
     const vF = this.vF;
-    { // sit on the ground: height from the four corners, tilted to the slope
-      const sp = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), L = sp.len * 0.4, Wd = sp.wid * 0.4;
-      const gF = ground.y(this.x + fx * L, this.z + fz * L), gR = ground.y(this.x - fx * L, this.z - fz * L), gL = ground.y(this.x + fz * Wd, this.z - fx * Wd), gT = ground.y(this.x - fz * Wd, this.z + fx * Wd);
-      this.group.position.set(this.x, (gF + gR + gL + gT) / 4, this.z);
-      this.group.rotation.set(Math.atan2(gR - gF, 2 * L), this.heading, Math.atan2(gL - gT, 2 * Wd), 'YXZ');
-    }
+    this.place();
     if (dt > 0) {
       const aLong = (vF - this.prevVF) / dt; this.prevVF = vF;
       const sp = this.spec;

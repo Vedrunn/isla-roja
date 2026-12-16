@@ -18,6 +18,7 @@ import { buildVilla, villaLot } from './villa.js';
 import { Streamer, loadRadius } from './streaming.js';
 import { building03Spec, building03Levels } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
+import { Culled, cullTile } from './viewcull.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
@@ -545,10 +546,14 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
     palm: (e) => [e[0], e[1] - 0.1, e[2], e[3], e[3], e[3], e[4]],
     bush: (e) => [e[0], e[1] - 0.05, e[2], e[3], e[3], e[3], e[4]],
   };
+  // each copy's ball for the culling (viewcull.js): [x, y, z, r, h], from the kind's size (top of the crown, reach of the crown or fronds, +1 m of sway)
+  const SIZE = { tree: [6.6, 2.4], palm: [12.5, 3.8], bush: [1.9, 1.6] };
+  const ball = (kind, e) => { const [x, y, z, sx, sy] = PLACE[kind](e), top = SIZE[kind][0] * sy, r = Math.max(top / 2, SIZE[kind][1] * sx) + 1; return [x, y + top / 2, z, r, top]; };
   const build = (t, lod) => {
-    const g = new THREE.Group();
+    const g = new THREE.Group(); g.userData.sets = [];
     for (const kind of ['tree', 'palm', 'bush']) {
       const list = t[kind]; if (!list.length) continue;
+      const meshes = [];
       for (const [geo, mat, tinted] of sceneryParts(kind, lod)) {
         const m = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach((e, n) => {
@@ -557,8 +562,9 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
           if (tinted) m.setColorAt(n, C.setRGB(0.8 + ((e[4] * 7.13) % 1) * 0.26, 0.86 + ((e[4] * 3.31) % 1) * 0.2, 0.76 + ((e[4] * 5.77) % 1) * 0.22));
         });
         m.castShadow = true; m.receiveShadow = !tinted; m.customDepthMaterial = depthMaterial(mat);
-        m.computeBoundingSphere(); g.add(m);
+        m.computeBoundingSphere(); g.add(m); meshes.push(m);
       }
+      g.userData.sets.push(new Culled(meshes, list.map((e) => ball(kind, e))));
     }
     return g;
   };
@@ -566,6 +572,10 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
   for (const t of tiles.values()) {
     const near = build(t, 0), far = build(t, 1);
     near.visible = false; group.add(near, far);
+    // the tile's ball holds every copy's ball, and throws a shadow as long as the tallest one's (viewcull.js cullTile)
+    let y0 = Infinity, y1 = -Infinity, rh = 0, top = 0;
+    for (const s of near.userData.sets) for (const [x, y, z, r, h] of s.balls) { y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); rh = Math.max(rh, Math.hypot(x - t.cx, z - t.cz) + r); top = Math.max(top, h); }
+    if (y1 > y0) t.ball = [t.cx, (y0 + y1) / 2, t.cz, Math.hypot(rh, (y1 - y0) / 2), top];
     list.push({ t, near, far });
   }
   scene.add(group);
@@ -577,6 +587,9 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
       for (const { t, near, far } of list) {
         const d = Math.hypot(t.cx - p.x, t.cz - p.z) + Math.max(0, p.y - 300) * 0.6;
         near.visible = d < nearD; far.visible = !near.visible && d < farD;
+        // only the copies in view, or whose shadow is (viewcull.js): a tile is 250 m, and drawn whole it is mostly behind or beside the camera
+        const on = near.visible ? near : far.visible ? far : null;
+        if (on && t.ball) cullTile(on.userData.sets, ...t.ball);
       }
     },
   };
