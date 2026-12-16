@@ -15,6 +15,7 @@ import { loadMesh } from './meshbin.js';
 import { WIND } from './foliage.js';
 import { wearTexture } from './surfaces.js';
 import { wettable } from './atmosphere.js';
+import { View } from './viewcull.js';
 
 const LAWN_TILE = 2;                     // metres of lawn one repeat of the baked texture covers
 const NEAR = 8, FAR = 26;                // full clumps out to NEAR m, the light ones out to FAR m
@@ -238,21 +239,11 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
     cells.set(key, c); return c;
   };
   // Only the cells the camera can see are filled: a cell's box (its 4 m square, from its lowest clump to its highest plus the blades) is
-  // tested against the camera's view, widened by VIEW_PAD on every side so that a quick turn does not show bare lawn before the next
-  // rebuild, which a turn of TURN or more brings on at once. Behind the camera, nothing is drawn.
-  const VIEW_PAD = THREE.MathUtils.degToRad(10), TURN = Math.cos(THREE.MathUtils.degToRad(8)), BOX_PAD = 2, BLADE_H = 1.2;
-  const view = new THREE.Frustum(), viewCam = new THREE.PerspectiveCamera(), PV = new THREE.Matrix4(), INV = new THREE.Matrix4(), box = new THREE.Box3(), fwd = new THREE.Vector3(), lastFwd = new THREE.Vector3();
+  // tested against the camera's view, widened 10° on every side (viewcull.js) so that a quick turn does not show bare lawn before the
+  // next rebuild, which a turn of TURN or more brings on at once. Behind the camera, nothing is drawn.
+  const TURN = Math.cos(THREE.MathUtils.degToRad(8)), BOX_PAD = 2, BLADE_H = 1.2;
+  const view = new View(10), box = new THREE.Box3(), fwd = new THREE.Vector3(), lastFwd = new THREE.Vector3();
   let lastFov = 0, lastAspect = 0;
-  /** Sets `view` to the camera's view widened by VIEW_PAD each way; false when the camera is not a perspective one (then nothing is culled). */
-  const setView = (cam) => {
-    if (!cam.isPerspectiveCamera) return false;
-    const v = THREE.MathUtils.degToRad(cam.fov) / 2, h = Math.atan(Math.tan(v) * cam.aspect);
-    const v2 = Math.min(v + VIEW_PAD, 1.45), h2 = Math.min(h + VIEW_PAD, 1.45);
-    viewCam.fov = THREE.MathUtils.radToDeg(v2 * 2); viewCam.aspect = Math.tan(h2) / Math.tan(v2);
-    viewCam.near = 0.05; viewCam.far = far + CELL * 2; viewCam.updateProjectionMatrix();
-    view.setFromProjectionMatrix(PV.multiplyMatrices(viewCam.projectionMatrix, INV.copy(cam.matrixWorld).invert()));
-    return true;
-  };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   let lastX = 1e9, lastZ = 1e9, timer = 0, far = FAR, trT = 0;
   const api = {
@@ -269,11 +260,11 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
       if (Math.hypot(px - lastX, pz - lastZ) > 0.5 || timer <= 0 || fwd.dot(lastFwd) < TURN || cam.fov !== lastFov || cam.aspect !== lastAspect) {
         timer = 0.5; lastX = px; lastZ = pz; lastFwd.copy(fwd); lastFov = cam.fov; lastAspect = cam.aspect;
         for (const row of meshes) for (const m of row) m.count = 0;
-        const R = Math.ceil(far / CELL), cull = setView(cam);
+        const R = Math.ceil(far / CELL); view.set(cam, far + CELL * 2);
         for (let cx = Math.floor(px / CELL) - R; cx <= Math.floor(px / CELL) + R; cx++) for (let cz = Math.floor(pz / CELL) - R; cz <= Math.floor(pz / CELL) + R; cz++) {
           const ccx = (cx + 0.5) * CELL - px, ccz = (cz + 0.5) * CELL - pz; if (ccx * ccx + ccz * ccz > (far + CELL) ** 2) continue;
           const cell = cellOf(cx, cz); if (!cell.length) continue;
-          if (cull && !view.intersectsBox(box.set(V.set(cx * CELL - BOX_PAD, cell.y0 - BOX_PAD, cz * CELL - BOX_PAD), S.set((cx + 1) * CELL + BOX_PAD, cell.y1 + BLADE_H + BOX_PAD, (cz + 1) * CELL + BOX_PAD)))) continue;
+          if (!view.box(box.set(V.set(cx * CELL - BOX_PAD, cell.y0 - BOX_PAD, cz * CELL - BOX_PAD), S.set((cx + 1) * CELL + BOX_PAD, cell.y1 + BLADE_H + BOX_PAD, (cz + 1) * CELL + BOX_PAD)))) continue;
           for (const [x, y, z, kind, ry, sc, keep] of cell) {
             const d = Math.hypot(x - px, z - pz); if (d > far) continue;
             const near = d < NEAR;

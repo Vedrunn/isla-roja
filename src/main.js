@@ -52,6 +52,7 @@ import { Cues } from './cues.js';
 import { warmGunImages } from './gunicons.js';
 import { warmDrivingFist, eyeRise } from './drivearms.js';
 import { progress, finish } from './loading.js';
+import { view, park, unpark } from './viewcull.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -121,7 +122,7 @@ G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbook
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
 G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
-G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx;
+G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx; G.peds.crowd.view = view; G.view = view;
 G.ejected = new Ejected(G); // drivers thrown out of the cars you take
 G.riders = new Riders(G);   // riders who come off their motorbikes (riders.js)
 G.doors = new Doors(G);     // the driver's door swings open and shut (cardoors.js)
@@ -721,7 +722,7 @@ function updatePlay(dt) {
     for (const c of G.cars) c.step(h, grid);
     for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
   }
-  for (const c of G.cars) c.syncMesh(dt);
+  for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
   else if (!car && G.dying?.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on
 
@@ -819,6 +820,23 @@ function carEye(car) {
   car.seat.updateWorldMatrix(true, false);
   return car.seat.localToWorld(_eye);
 }
+
+// ---------------------------------------------------------------- out of view (viewcull.js)
+// Each frame, once the camera is placed: a car out of the (widened) view is taken out of the scene (park: not drawn, no shadow, its ~60
+// parts' matrices not worked out again), and the next frame's syncMesh keeps only what the game reads (car.js). It still drives, collides and is driven
+// as before. Never out of view: the player's car, a car on fire or burnt out (carfire.js puts its flames on the model), and any car within
+// CAR_KEEP m of the camera, whose shadow may fall into the picture. A car coming back into view is put in place before it is drawn.
+const CAR_KEEP = 30;
+function cullCars() {
+  const cx = view.pos.x, cz = view.pos.z;
+  for (const c of G.cars) {
+    const r = c.spec.len * 0.6 + 1;
+    const seen = c.driver === 'player' || c.health <= 0 || !!c._fire || Math.hypot(c.x - cx, c.z - cz) < CAR_KEEP + r || view.sphere(c.x, ground.y(c.x, c.z) + 1, c.z, r);
+    if (seen === !c.offView) continue;
+    c.offView = !seen;
+    if (seen) { unpark(c.group); c.syncMesh(0); } else park(c.group);
+  }
+}
 function startGame(fresh) {
   if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); G.clock.set(START_HOUR); writeSave(); }
   G.susp.reset(); G.wanted.reset();
@@ -911,6 +929,7 @@ function advance(dt) {
     city.grass.update(dt, camera, pushers);
   }
   island.update(camera, dt, scene.fog.far * 1.05, G.state === 'title' ? 12 : 5);
+  view.set(camera); cullCars(); G.peds.crowd.cull(); // what is out of the camera's view is left out (viewcull.js)
   G.gfx.render(dt);
   Input.endFrame();
 }

@@ -15,6 +15,7 @@ import { buildChopper, buildRoadster } from './vehicles.js';
 import { useDoor, cabinView } from './carkit.js';
 import { drivingArms, eyeRise } from './drivearms.js';
 import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
+import { forget } from './viewcull.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
@@ -465,7 +466,32 @@ export class Car {
     if (strength > this.impact) { this.impact = strength; this.impactKind = kind; this.impactWith = other; }
   }
 
-  syncMesh(dt) {
+  /** Tyres going flat (or mended): each eases towards where it is going; sets flatMax (the sound) and tyreK (the grip reads it). */
+  easeFlats(dt) {
+    const fl = this.flat, to = this.flatTo, K = this.tyreK; let mx = 0;
+    for (let i = 0; i < fl.length; i++) {
+      if (fl[i] !== to[i]) fl[i] = Math.abs(to[i] - fl[i]) < 0.004 ? to[i] : fl[i] + (to[i] - fl[i]) * (1 - Math.exp(-7 * Math.max(dt, 0.016)));
+      if (fl[i] > mx) mx = fl[i];
+    }
+    this.flatMax = mx;
+    if (this.spec.bike) { K.r = fl[0]; K.f = fl[1]; K.l = K.rt = 0; }
+    else { K.f = (fl[0] + fl[1]) / 2; K.r = (fl[2] + fl[3]) / 2; K.l = (fl[0] + fl[2]) / 2; K.rt = (fl[1] + fl[3]) / 2; }
+    return fl;
+  }
+
+  /**
+   * Puts the model where the car is (on the ground, leaning, wheels turning, the driver in his seat...). `seen` false (main.js: out of the
+   * camera's view and not close): only what the game itself reads goes on (the tyres' grip, the wreck's clock, the seat's countdown), and
+   * nothing that is only drawn; the model stays where it was, hidden, until it comes back into view.
+   */
+  syncMesh(dt, seen = true) {
+    if (!seen) {
+      this.prevVF = this.vF;   // (no lurch of the body from the speed it gained meanwhile when it is drawn again)
+      this.easeFlats(dt);
+      if (this.wreck) this.wreck.update(dt);
+      if (this.seatHide > 0) this.seatHide -= dt;
+      return;
+    }
     const vF = this.vF;
     { // sit on the ground: height from the four corners, tilted to the slope
       const sp = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), L = sp.len * 0.4, Wd = sp.wid * 0.4;
@@ -490,22 +516,14 @@ export class Car {
       this.spin += (vF * dt) / this.spec.wheelR;
     }
     // tyres going flat: the bottom of the tyre is pressed flat (shader), the hub lets down by the same amount, and that corner of the car settles
-    const fl = this.flat, K = this.tyreK, sink = this.sink ??= { f: 0, r: 0, l: 0, rt: 0, mean: 0 };
+    const fl = this.easeFlats(dt), K = this.tyreK, sink = this.sink ??= { f: 0, r: 0, l: 0, rt: 0, mean: 0 };
     {
-      const to = this.flatTo; let mx = 0;
-      for (let i = 0; i < fl.length; i++) {
-        if (fl[i] !== to[i]) fl[i] = Math.abs(to[i] - fl[i]) < 0.004 ? to[i] : fl[i] + (to[i] - fl[i]) * (1 - Math.exp(-7 * Math.max(dt, 0.016)));
-        if (fl[i] > mx) mx = fl[i];
-      }
-      this.flatMax = mx;
       const R = this.spec.wheelR;
       for (let i = 0; i < fl.length; i++) {
         const u = this.tyreU[i];
         if (u) { u.uTyreK.value = fl[i]; u.uTyreSpin.value = this.spin; }   // (the spin too: the flat spot stays under the wheel as it turns)
         this.squash[i].position.y = this.squash[i].userData.y0 - SINK * R * fl[i];
       }
-      if (this.spec.bike) { K.r = fl[0]; K.f = fl[1]; K.l = K.rt = 0; }
-      else { K.f = (fl[0] + fl[1]) / 2; K.r = (fl[2] + fl[3]) / 2; K.l = (fl[0] + fl[2]) / 2; K.rt = (fl[1] + fl[3]) / 2; }
       sink.f = SINK * R * K.f; sink.r = SINK * R * K.r; sink.l = SINK * R * K.l; sink.rt = SINK * R * K.rt; sink.mean = (sink.f + sink.r) / 2;
     }
     let hop = 0;
@@ -545,7 +563,7 @@ export class Car {
       this.lights[1].material.emissiveIntensity = this.siren ? (on ? 0.2 : 3) : 0;
     }
   }
-  remove(scene) { scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
+  remove(scene) { forget(this.group); scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
 }
 
 /** Circle-vs-circle impulses between two cars. Returns impact strength. */

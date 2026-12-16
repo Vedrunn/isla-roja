@@ -12,6 +12,7 @@ import { setTreeLod, setLeafDensity } from './foliage.js';
 import { PerfMode, LADDER } from './perfmode.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
+import { withParked } from './viewcull.js';
 
 // the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
 if (!new URLSearchParams(location.search).has('nohaze')) attempt(() => installHaze());
@@ -265,12 +266,13 @@ export class Graphics {
   warmShaders() {
     const { r, scene, camera } = this;
     try {
-      this.shadows?.patchAll(scene); // (normally done the first time a material is drawn: shadows.js)
+      withParked(() => this.shadows?.patchAll(scene)); // (normally done the first time a material is drawn: shadows.js)
       // the scene is drawn into the post-processing chain's buffers, not the screen, and three.js builds a slightly different program for each
       // (tone mapping and colour space are done at the end of the chain): build them for the same kind of target
       const prev = r.getRenderTarget();
       if (this.usePost) r.setRenderTarget(this.warmTarget ??= new THREE.WebGLRenderTarget(1, 1));
-      try { r.compileAsync(scene, camera).catch(() => {}); } finally { r.setRenderTarget(prev); }
+      // (with what is parked out of view put back for the while, viewcull.js: its programs are wanted the moment it comes into view)
+      try { withParked(() => r.compileAsync(scene, camera).catch(() => {})); } finally { r.setRenderTarget(prev); }
       warmWrecks(r, scene, camera, this.shadows, this.usePost);
     } catch (e) { console.warn('shaders not built ahead', e); }
   }

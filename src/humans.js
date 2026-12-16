@@ -494,10 +494,15 @@ export function rideDriver(seat, P) {
   seat.userData.pose = { spine: P.spine, chest: P.chest, head: P.head, toe: P.toe ?? 0.12 };      // (how he sits, so the live figure starts from the same pose)
 }
 
-/** Pedestrians: nearby ones are fully animated, distant ones are cheap standing copies. */
+/**
+ * Pedestrians: nearby ones are fully animated, distant ones are cheap standing copies. `view` (viewcull.js, set by main.js): the standing
+ * copies are drawn only inside the camera's view (cull, once the camera is placed), and an animated one out of view and too far off to cast
+ * a shadow is not animated (he goes on walking, his limbs catch up when he is seen again).
+ */
 export class Crowd {
   constructor(scene, count) {
-    this.scene = scene; this.near = []; this.last = [];
+    this.scene = scene; this.near = []; this.last = []; this.view = null;
+    this.farRec = []; this.farN = 0; // the standing copies of this update: { v (variant), m (matrix), x, y, z }
     this.dummy = new THREE.Object3D(); this.eye = new THREE.Vector3();
     this.far = CIVILIANS.map((look) => {
       const m = new THREE.InstancedMesh(bake(look, 'stand', STAND, 3), material(), Math.ceil(count / CIVILIANS.length));
@@ -505,8 +510,8 @@ export class Crowd {
     });
   }
   update(list, dt, px, pz) {
-    const d = this.dummy;
-    for (const m of this.far) m.count = 0;
+    const d = this.dummy, view = this.view;
+    this.farN = 0;
     list.forEach((q, i) => {
       const variant = i % CIVILIANS.length, away = q.b ? Math.hypot(q.x - px, q.z - pz) : Infinity;
       let h = this.near[i];
@@ -530,21 +535,38 @@ export class Crowd {
           q.death = D.start(h, { x: q.x, z: q.z, heading: q.heading, lethal: !!q.dead, lie: q.downT, info, instant: !info || now.t - info.time > 0.6, vx: info?.vx, vz: info?.vz });
         } else if (!q.down && q.death) { q.death.release(); q.death = null; }
         if (q.death) return;
-        h.group.position.set(q.x, ground.y(q.x, q.z), q.z); h.group.rotation.y = q.heading; h.group.scale.setScalar(q.scale || 1);   // (everybody a little taller or shorter than the next)   // (on the terrain: at y 0 he stood inside any hill, and was never seen)
+        const gy = ground.y(q.x, q.z);
+        h.group.position.set(q.x, gy, q.z); h.group.rotation.y = q.heading; h.group.scale.setScalar(q.scale || 1);   // (everybody a little taller or shorter than the next)   // (on the terrain: at y 0 he stood inside any hill, and was never seen)
+        // out of view and past the shadows' reach: not animated (the time is kept, so the walk carries on from where it would be)
+        if (view && away >= 32 && !view.sphere(q.x, gy + 0.9, q.z, 1.3)) { h.skipT = (h.skipT || 0) + dt; return; }
+        const t = dt + Math.min(h.skipT || 0, 0.1); h.skipT = 0;
         // close by, some of them look at you as they pass (a hash of the slot picks who); the feet are fitted to the kerbs within 25 m
         const curious = (i * 0.618) % 1 < 0.6 && away < 7;
         if (curious) this.eye.set(px, footing(px, pz) + 1.6, pz);
-        h.update(dt, { speed: q.down ? 0 : was.speed, down: q.down, look: curious ? this.eye : null, lookW: clamp01((7 - away) / 3), ik: away < 25 });
+        h.update(t, { speed: q.down ? 0 : was.speed, down: q.down, look: curious ? this.eye : null, lookW: clamp01((7 - away) / 3), ik: away < 25 });
         return;
       }
       if (h) { if (q.death) { q.death.release(); q.death = null; } h.group.visible = false; }
       if (away > (this.range || 150)) return;
-      const m = this.far[variant], y = footing(q.x, q.z);
+      const y = footing(q.x, q.z);
       d.scale.setScalar(q.scale || 1);
       if (q.down) { d.position.set(q.x, y + 0.15, q.z); d.rotation.set(-Math.PI / 2, q.heading, 0, 'YXZ'); }
       else { d.position.set(q.x, y + Math.abs(Math.sin(q.phase)) * 0.04, q.z); d.rotation.set(0, q.heading, 0); }
-      d.updateMatrix(); m.setMatrixAt(m.count++, d.matrix);
+      d.updateMatrix();
+      const r = this.farRec[this.farN++] ??= { v: 0, m: new THREE.Matrix4(), x: 0, y: 0, z: 0 };
+      r.v = variant; r.m.copy(d.matrix); r.x = q.x; r.y = y; r.z = q.z;
     });
-    for (const m of this.far) m.instanceMatrix.needsUpdate = true;
+    this.cull();
+  }
+  /** Fills the standing copies' meshes with those in view (all of them with no view); main.js calls it again once the camera is placed. */
+  cull() {
+    const view = this.view;
+    for (const m of this.far) m.count = 0;
+    for (let i = 0; i < this.farN; i++) {
+      const r = this.farRec[i], m = this.far[r.v];
+      if (view && !view.sphere(r.x, r.y + 0.9, r.z, 1.3)) continue;
+      if (m.count < m.instanceMatrix.count) m.setMatrixAt(m.count++, r.m);
+    }
+    for (const m of this.far) { const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; } }
   }
 }
