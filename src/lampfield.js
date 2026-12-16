@@ -103,7 +103,7 @@ export function fillLamps(L, skip, cx, cz, level, on, intensity) {
 }
 
 /**
- * The headlights of the cars that are being driven: `cars` the car list, `skip` the player's own car (it has a real spot light, daynight.js), the camera's x, z, and the
+ * The headlights of the cars that are being driven: `cars` the car list, `skip` a car to leave out (none now: the player's own car is in it, with a real spot light besides, daynight.js), the camera's x, z, and the
  * night's lamp level. The nearest CAR_N of them go into the field: a beam about 35 degrees either way, reaching out ahead of the car.
  */
 const lit = [];
@@ -119,7 +119,7 @@ export function fillCars(cars, skip, cx, cz, on) {
   for (let k = 0; k < CAR_N; k++) {
     if (k >= lit.length) { P[k].w = 0; continue; }
     const c = lit[k][1], fx = Math.sin(c.heading), fz = Math.cos(c.heading), ahead = c.spec.len / 2 - 0.3, bike = !!c.spec.bike;
-    P[k].set(c.x + fx * ahead, c.group.position.y + 0.78, c.z + fz * ahead, (bike ? 520 : 1050) * on);
+    P[k].set(c.x + fx * ahead, c.group.position.y + 0.78, c.z + fz * ahead, (bike ? 520 : 1050) * (c.driver === 'player' ? 1.6 : 1) * on);   // (the player's own a little stronger: it is the one whose road they are watching)
     D[k].set(fx * 0.995, -0.06, fz * 0.995, bike ? 0.9 : 0.82);
   }
 }
