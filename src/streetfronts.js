@@ -4,7 +4,8 @@
 //   corners  every street corner where two streets meet between 60° and 120° (SQUARE) gets a corner building, both its fronts on the
 //            pavements: La Esquina (building01) in one of its paints, now and then El Balcón (building03); mirrored where the second
 //            street turns left, and off square sheared to the corner's angle, so each facade runs along its own street
-//   rows     between them, along every street front where houses stood (and over short gaps between them, BRIDGE): La Fila, El Malecón,
+//   rows     between them, along every street front where houses stood, and on across the bare stretches between them (BRIDGE) and
+//            on to the corner (TO_CORNER); longer bare stretches and whole empty blocks stay open (parks, later projects): La Fila, El Malecón,
 //            La Celeste and Los Arcos end to end with a 4 cm joint (JOINT), each a chord of the street's front line, so on a curve the row turns
 //            building by building and the fronts still meet. A row that runs up to a building at either end (a corner building, or the
 //            row of another street) is stretched or squeezed a little to fill the front exactly; one with a free end (a park, a lot, a
@@ -24,10 +25,16 @@ const SQUARE = 0.87;      // how square two streets must meet for a corner build
 const KMIN = 0.72, KMAX = 1.25;  // how far a row building may be squeezed or stretched along its street to fill a front exactly
 const GROW = 0.3;         // how far a corner building's facade may be drawn out along its street to close a gap too short for a row
 const LONE_GAP = 6.0;      // Los Arcos keeps at least this far from another Los Arcos (m): never next to one
-const BRIDGE = 14;        // a stretch this short where no house stood, between built ones, is built over all the same (m)
+const BRIDGE = 160;       // a stretch this short where no house stood, between built ones, is built over all the same (m)
 const PROBE = 1.0;        // metres between the probes along a street front
 const DEPTHS = [0.35, 2.5, 5, 7.5, 9.5, 11.5, 13.5, 15.6];   // where a probe looks, back from the front (the deepest row is 16 m)
 const EXT = 14;           // a street's ends carried on this far when looking for crossings (a street that stops at another still meets it)
+// where no house stood: a stretch up to BRIDGE long between built ones is built over, and one up to TO_CORNER long between a built one
+// and the cross street (or the water, a slope): the row then runs on to the corner. Longer bare stretches (whole empty blocks, long
+// open sides) stay open, for parks and whatever the city gets later
+const TO_CORNER = 100;
+const SKIRT = 5.5, RISE = 3.0;   // how far the ground under a row building may fall below its floor, and rise behind its front over it (m)
+const KZMIN = 0.62;       // how far a row building may be made shallower (its depth) where its lot is too shallow for it
 const MIX = {             // the share of each row model by quarter
   centro: { building05: 0.38, building02: 0.3, building04: 0.22, building06: 0.14 },
   vedado: { building05: 0.27, building02: 0.36, building04: 0.27, building06: 0.12 },
@@ -54,7 +61,7 @@ const rowPaint = (id, [x, z]) => {
 export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWALK, Y0, zoneAt, spec03, seed = 1972 }) {
   const t0 = performance.now();
   let rs = seed; const R = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
-  const out = [], anchors = [], balcones = [], st = { corners: 0, balcon: 0, rows: 0, dropped: 0, gaps: 0, swapped: 0, grown: 0, shrunk: 0, k: [] };
+  const out = [], anchors = [], balcones = [], st = { corners: 0, balcon: 0, rows: 0, dropped: 0, shallow: 0, gaps: 0, swapped: 0, grown: 0, shrunk: 0, k: [] };
   const g = SIDEWALK + 0.05;   // a front's distance from its road's edge
 
   // ---- where the houses stood: their footprints widened by 3 m (bit 1: a row may stand here) and by 9 m (bit 2: a corner may)
@@ -336,12 +343,13 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
     };
     const K = Math.floor(len / PROBE) + 1, code = new Int8Array(K);
     for (let k = 0; k < K; k++) code[k] = probe(k * PROBE);
-    // a short stretch where no house stood, between built ones (or a hero building), is built over: the row carries on across it
+    // a stretch where no house stood, between built ones (or hero buildings), is built over: the row carries on across it; and one
+    // between a built one and the cross street (or the water, a slope), so the row runs on to the corner. Long bare ones stay open
     for (let k = 0; k < K; k++) {
       if (code[k] !== 4) continue;
       let e = k; while (e + 1 < K && code[e + 1] === 4) e++;
-      const ok = (c) => c === 0 || c === 2;
-      if (k > 0 && e + 1 < K && (e - k + 1) * PROBE <= BRIDGE && ok(code[k - 1]) && ok(code[e + 1]) && (code[k - 1] === 0 || code[e + 1] === 0)) code.fill(0, k, e + 1);
+      const ok = (c) => c === 0 || c === 2, n = (e - k + 1) * PROBE, ca = k > 0 ? code[k - 1] : -1, cb = e + 1 < K ? code[e + 1] : -1;
+      if ((ok(ca) && ok(cb) && n <= BRIDGE) || (((ok(ca) && cb === 1) || (ca === 1 && ok(cb))) && n <= TO_CORNER)) code.fill(0, k, e + 1);
       k = e;
     }
     // where a run of free probes ends against a hero building, the exact edge (to 3 cm)
@@ -370,8 +378,10 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
       let e = k; while (e + 1 < K && code[e + 1] === 0) e++;
       let sa = k * PROBE, sb = e * PROBE;
       const softA = k > 0 && code[k - 1] === 2, softB = e + 1 < K && code[e + 1] === 2, endA = k === 0, endB = e === K - 1;
-      if (softA) sa = edge(sa, sa - PROBE) + 0.02;
-      if (softB) sb = edge(sb, sb + PROBE) - 0.02;
+      // an end at the cross street (or the water, a slope) is held there too: the row runs right up to the corner, no lot left bare
+      const roadA = k > 0 && code[k - 1] === 1, roadB = e + 1 < K && code[e + 1] === 1;
+      if (softA || roadA) sa = edge(sa, sa - PROBE) + (softA ? 0.02 : 0);
+      if (softB || roadB) sb = edge(sb, sb + PROBE) - (softB ? 0.02 : 0);
       k = e;
       // an end against a hero building (or at the street's end) takes up a building's end there that runs along this front
       const pa = at(sa), pb = at(sb), A = softA || endA ? anchorNear(pa, tan(sa)) : null, B = softB || endB ? anchorNear(pb, tan(sb)) : null;
@@ -379,7 +389,7 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
       if (A) { pA = [A.p[0] + A.dir[0] * JOINT, A.p[1] + A.dir[1] * JOINT]; sa = proj(pA, sa); }
       if (B) { pB = [B.p[0] + B.dir[0] * JOINT, B.p[1] + B.dir[1] * JOINT]; sb = proj(pB, sb); }
       // an end against a hero building is held as well: the row runs right up to it
-      const fixA = !!A || softA, fixB = !!B || softB;
+      const fixA = !!A || softA || roadA, fixB = !!B || softB || roadB;
       if (sb - sa < MINROW) {
         const r = close(A, B, sa, sb, softA, softB);
         if (!r && fixA && fixB) st.gaps++;
@@ -449,7 +459,7 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
       // each where it stands: its lot clear (its back may share another row's back), level enough; the floor at the pavement's height.
       // Where the building drawn for a place does not fit it (too deep for the lot, or the ground too steep), another of the three may
       const made = [];
-      let prevY = null;
+      let prevY = null, steep = false; const lone0 = lone.length;
       for (const b of bl) {
         const cx = b.q[0] - b.p[0], cz = b.q[1] - b.p[1], cl = Math.hypot(cx, cz), d = [cx / cl, cz / cl], nb = nrm(d);
         const flipFrame = d[1] * nb[0] - d[0] * nb[1] < 0;      // placement's b is (u.z, -u.x): run the frame from the far end if need be
@@ -457,33 +467,50 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
         const W = (x, y) => [corner[0] + u[0] * x + bb[0] * y, corner[1] + u[1] * x + bb[1] * y];
         // (at an end held against a building, the two side walls are a degree or two off parallel: their backs may overlap a little)
         const heldEnd = (x, t) => { const xs = flipFrame ? cl - x : x; return t.lot && ((b.first && xs < 4) || (b.last && xs > cl - 4)); };
-        const fits = (id) => {
-          const h0 = MODELS[id], k = cl / h0.LA; if (k < KMIN - 0.02 || k > KMAX + 0.02) return null;
-          let lo = Infinity, hi = -Infinity;
-          for (let ix = 0; ix <= 8; ix++) for (const y of [0.3, 3, 6, h0.LB * CORE - 0.3, h0.LB * CORE + 0.3, h0.LB - 0.3]) {
+        // (its depth: the model's, or where the lot is too shallow for that, made shallower down to KZMIN of it)
+        const fits = (id, kz) => {
+          const h0 = MODELS[id], k = cl / h0.LA, D = h0.LB * kz; if (k < KMIN - 0.02 || k > KMAX + 0.02) return null;
+          // on a slope: the floor goes at the front's highest ground, the 6 m foundation skirt hides ground up to SKIRT below it, and
+          // ground rising behind may stand up to RISE over it (inside the back rooms, out of sight)
+          let lo = Infinity, hi = -Infinity, yF = -Infinity;
+          for (let ix = 0; ix <= 6; ix++) yF = Math.max(yF, hAt(...W((cl * ix) / 6, 0)));
+          for (let ix = 0; ix <= 8; ix++) for (const y of [0.3, 3, 6, D * CORE - 0.3, D * CORE + 0.3, D - 0.3]) {
             const x = 0.3 + ((cl - 0.6) * ix) / 8, [wx, wz] = W(x, y), hh = hAt(wx, wz);
             if (hh < 1.2 || clear(wx, wz) < SIDEWALK - 0.6) return null;
-            const t = taken(wx, wz, y > h0.LB * CORE); if (t && !heldEnd(x, t)) return null;
+            const t = taken(wx, wz, y > D * CORE); if (t && !heldEnd(x, t)) return null;
             lo = Math.min(lo, hh); hi = Math.max(hi, hh);
           }
-          return hi - lo > h0.flat + 1.5 ? null : k;
+          if (lo < yF - SKIRT || hi > yF + RISE) { tooSteep = true; return null; }
+          return k;
         };
-        let id = b.id, k = nearLone(id, W, cl, MODELS[id].LB) ? null : fits(id);
-        if (k === null) {
-          for (const alt of ROWS.filter((i) => i !== b.id).sort((p, q) => Math.abs(cl / MODELS[p].LA - 1) - Math.abs(cl / MODELS[q].LA - 1)))
-            if (!nearLone(alt, W, cl, MODELS[alt].LB) && (k = fits(alt)) !== null) { id = alt; st.swapped++; break; }
+        const alts = [b.id, ...ROWS.filter((i) => i !== b.id).sort((p, q) => Math.abs(cl / MODELS[p].LA - 1) - Math.abs(cl / MODELS[q].LA - 1))];
+        let id = b.id, k = null, kz = 1, tooSteep = false;
+        for (const z of [1, 0.81, KZMIN]) {
+          for (const alt of alts) if (!nearLone(alt, W, cl, MODELS[alt].LB * z) && (k = fits(alt, z)) !== null) { id = alt; kz = z; break; }
+          if (k !== null) break;
         }
-        if (k === null) { st.dropped++; prevY = null; continue; }
+        if (k === null) { if (tooSteep) steep = true; st.dropped++; prevY = null; continue; }
+        if (id !== b.id) st.swapped++;
+        if (kz < 1) st.shallow++;
         let y = -Infinity;
         for (let ix = 0; ix <= 6; ix++) y = Math.max(y, hAt(...W((cl * ix) / 6, 0)));
         y += Y0;
         if (prevY !== null && Math.abs(y - prevY) < 0.6) y = prevY;   // on nearly level ground the row keeps one floor height
         prevY = y;
-        made.push(siteOf({ ...MODELS[id], id, k, flip: R() < 0.5 }, corner, u, bb, y, CORE, rowPaint(id, corner)));
-        if (ALONE.has(id)) lone.push({ id, o: corner, u, b: bb, L: cl, D: MODELS[id].LB });
-        st.k.push(k);
+        made.push(siteOf({ ...MODELS[id], id, k, ...(kz < 1 ? { kz } : {}), flip: R() < 0.5 }, corner, u, bb, y, CORE, rowPaint(id, corner)));
+        if (ALONE.has(id)) lone.push({ id, o: corner, u, b: bb, L: cl, D: MODELS[id].LB * kz });
+      }
+      // a building left out on a slope: the stretch is split in two (both halves held there) and filled with shorter buildings, each
+      // on its own floor level, where the halves still take a building each
+      if (steep && depth < 4 && sB - sA >= 2 * MINROW + JOINT + 0.2) {
+        const sM = (sA + sB) / 2;
+        lone.length = lone0;
+        fill(sA, pA, fixA, sM, at(sM), true, softA, false, depth + 1, relax);
+        fill(sM + JOINT, at(sM + JOINT), true, sB, pB, fixB, false, softB, depth + 1, relax);
+        return;
       }
       for (const s of made) {
+        st.k.push(s.hero.k);
         addSite(s); out.push(s); st.rows++;
         anchors.push({ p: s.W(0, 0), dir: [-s.u[0], -s.u[1]], s, face: 0, end: 0 }, { p: s.W(s.lot.L, 0), dir: s.u, s, face: 0, end: 1 });
       }
@@ -491,12 +518,13 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
   }
   const order = lines.map((_, i) => i).filter((i) => !lines[i].bridge && lines[i].pts.length > 2)
     .sort((a, b) => (lines[a].kind !== 'main') - (lines[b].kind !== 'main') || lines[b].pts.length - lines[a].pts.length);
-  for (const li of order) for (const sd of [1, -1]) front(lines[li], sd);
+  // twice: a stretch left open on the first round (its ends free then) may since have buildings on both sides, so it is filled now
+  for (let pass = 0; pass < 2; pass++) for (const li of order) for (const sd of [1, -1]) front(lines[li], sd);
 
   const ks = st.k.sort((a, b) => a - b), q = (f) => (ks.length ? ks[Math.floor(f * (ks.length - 1))].toFixed(3) : '-');
   const count = out.reduce((m, s) => ({ ...m, [s.hero.id]: (m[s.hero.id] || 0) + 1 }), {});
   console.info(`streetfronts: ${st.corners} corner buildings (${st.balcon} El Balcón) in ${(tc - t0).toFixed(0)} ms, ${st.rows} row buildings in ${(performance.now() - tc).toFixed(0)} ms;`,
-    count, `stretch min ${q(0)} · 5% ${q(0.05)} · median ${q(0.5)} · 95% ${q(0.95)} · max ${q(1)}; ${st.swapped} swapped for another to fit, ${st.dropped} left out (lot taken or too steep), ${st.grown} drawn out to close a gap and ${st.shrunk} drawn in to make room for a row, ${st.gaps} gaps too short to fill`);
+    count, `stretch min ${q(0)} · 5% ${q(0.05)} · median ${q(0.5)} · 95% ${q(0.95)} · max ${q(1)}; ${st.swapped} swapped for another to fit, ${st.shallow} made shallower, ${st.dropped} left out (lot taken or too steep), ${st.grown} drawn out to close a gap and ${st.shrunk} drawn in to make room for a row, ${st.gaps} gaps too short to fill`);
   for (const s of out) delete s.W;
   return { sites: out, balcones };
 }
