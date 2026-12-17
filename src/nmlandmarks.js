@@ -83,8 +83,10 @@ export function buildLandmarks(scene, grid, lines, spots) {
   // ---- El Morro: the stepped fortress on its point and the lighthouse
   // (the lighthouse is the Blender model in lighthouse.js, stood on its own ground where the fortress's old tower was)
   if (spots.morro) {
-    const at = place(...spots.morro, 0.5, (m) => {
-      m.box(56, 10, 40, 0, -3.5, 0, '#b59f7a', 0, true); m.box(40, 5, 28, 0, 6.5, 0, '#a99971', 0, true); m.box(30, 3, 4, 0, 6.5, -22, '#b59f7a');
+    // (a block buried in the headland gets no collision: walkers' contacts ignore height, so it would be an invisible wall on the hill)
+    const at = place(...spots.morro, 0.5, (m, a) => {
+      const out = (h, px, py, pz) => a.y + py + h > ground.y(a.x + px * Math.cos(0.5) + pz * Math.sin(0.5), a.z - px * Math.sin(0.5) + pz * Math.cos(0.5)) + 0.5;
+      m.box(56, 10, 40, 0, -3.5, 0, '#b59f7a', 0, out(10, 0, -3.5, 0)); m.box(40, 5, 28, 0, 6.5, 0, '#a99971', 0, out(5, 0, 6.5, 0)); m.box(30, 3, 4, 0, 6.5, -22, '#b59f7a');
       for (const [x, z] of [[-28, -20], [28, -20], [-28, 20], [28, 20]]) { m.box(8, 12, 8, x, -3.5, z, '#b3a27a', Math.PI / 4); m.box(9, 1, 9, x, 8.5, z, '#a99971', Math.PI / 4); }
     }, { r: 34, d: 26 });
     const [mx, mz] = at ? [at.x, at.z] : spots.morro;

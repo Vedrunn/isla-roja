@@ -17,7 +17,7 @@ const FAR = 320;
 export const LIGHTHOUSE = {    // (as tools/lighthouse/lighthouse.py builds it)
   R: 8.9,          // the plinth's skirt (the footprint)
   SKIRT: 12,       // how far the skirt reaches under the plinth's top
-  TOWER: 7.0,      // the base drum's radius, for the collision
+  TOWER: 6.9,      // the base drum's radius (to its cornice), for the collision
   TOP: 65,         // the lightning rod's tip over the plinth
   LENS: 55.5,      // the lamp's height over the plinth
 };
@@ -123,8 +123,8 @@ function beamMesh() {
     fragmentShader: `
       uniform float uI; varying float vT; varying vec3 vN; varying vec3 vV;
       void main() {
-        float edge = abs( dot( normalize( vN ), normalize( vV ) ) );   // bright down the middle of the shaft, soft at its sides
-        float a = uI * pow( edge, 3.6 ) * pow( 1.0 - vT, 2.2 ) * smoothstep( 0.0, 0.012, vT ) * ( 1.0 + 1.5 * exp( -vT * 40.0 ) );
+        float edge = min( abs( dot( normalize( vN ), normalize( vV ) ) ), 1.0 );   // bright down the middle of the shaft, soft at its sides
+        float a = uI * pow( edge, 3.6 ) * pow( clamp( 1.0 - vT, 0.0, 1.0 ), 2.2 ) * smoothstep( 0.0, 0.012, vT ) * ( 1.0 + 1.5 * exp( -vT * 40.0 ) );
         gl_FragColor = vec4( vec3( 1.0, 0.86, 0.62 ) * a, 1.0 );
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
@@ -173,7 +173,9 @@ export function addLighthouse(scene, grid, x, z) {
     const b = (k / 36) * Math.PI * 2, h = ground.y(x + Math.sin(b) * (LIGHTHOUSE.R + 1.5), z + Math.cos(b) * (LIGHTHOUSE.R + 1.5));
     if (h > top) { top = h; door = b; }
   }
-  grid.add({ cx: x, cz: z, hx: LIGHTHOUSE.TOWER, hz: LIGHTHOUSE.TOWER, a: 0, h: y + LIGHTHOUSE.TOP });
+  // the base drum's collision, an octagon round it: four strips across it, 45 degrees apart, each as wide as one face (one square's
+  // corners would stick out 3 m, and two crossed squares make a star)
+  for (let i = 0; i < 4; i++) grid.add({ cx: x, cz: z, hx: LIGHTHOUSE.TOWER, hz: LIGHTHOUSE.TOWER * Math.tan(Math.PI / 8), a: i * Math.PI / 4, h: y + LIGHTHOUSE.TOP });
 
   const root = new THREE.Group();
   root.name = 'lighthouse';
@@ -183,13 +185,22 @@ export function addLighthouse(scene, grid, x, z) {
   beam.position.set(0, lensY, 0); flare.position.set(0, lensY, 0);
   root.add(beam, flare);
   const dir = new THREE.Vector3(), to = new THREE.Vector3(), lensW = new THREE.Vector3(x, y + lensY, z);
-  beam.onBeforeRender = (renderer, sc, camera) => {
+  // (pow() of a negative number is NaN, which draws black: 1 - vT dips a hair below 0 at the cone's far rim, 900 m out, and drew a
+  // thin dark ring that swept round the sky, so it is clamped.) While the beam is dark, and in any pass that draws it with another
+  // material, the beam and the flare are shrunk to nothing (three.js takes the model-view matrix from matrixWorld after onBeforeRender).
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+  flare.onBeforeRender = (renderer, sc, camera, geo, material) => {
+    if (material !== flare.material || flare.material.opacity < 0.002) flare.matrixWorld.copy(ZERO); else flare.updateMatrixWorld();
+  };
+  beam.onBeforeRender = (renderer, sc, camera, geo, material) => {
+    if (material !== beam.material) { beam.matrixWorld.copy(ZERO); return; }
     const n = NIGHT.value;
     const b = ((performance.now() / 1000) / BEAM.TURN) * Math.PI * 2;      // the bearing the beam points to
     beam.rotation.y = b - Math.PI / 2;                                    // (+x of the beam onto (sin b, cos b))
     const s = maskAt(mask, b);
     beam.material.uniforms.uI.value = 0.75 * n * s;
     beam.updateMatrixWorld();
+    if (n * s < 0.002) beam.matrixWorld.copy(ZERO);
     dir.set(Math.sin(b), 0, Math.cos(b));
     to.copy(camera.position).sub(lensW);
     const d = to.length(); to.divideScalar(d || 1);
