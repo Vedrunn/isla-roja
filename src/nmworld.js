@@ -12,6 +12,7 @@ import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
 import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT } from './nmroads.js';
 import { WALK_Y } from './sidewalks.js';
 import { buildLandmarks } from './nmlandmarks.js';
+import { bayBridgeBulbs } from './baybridge.js';
 import { loadHeroBuildings, buildHeroes } from './herobuildings.js';
 import { planStreetFronts } from './streetfronts.js';
 import { buildVilla, villaLot } from './villa.js';
@@ -144,8 +145,9 @@ export function buildWorld(scene, grid, data) {
       for (let i = 0; i < d.pts.length - 1; i++) {
         const [ax, az] = d.pts[i], [bx, bz] = d.pts[i + 1], ex = bx - ax, ez = bz - az, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), t = Math.max(0, Math.min(1, t0));
         // (a bridge has no round cap beyond its ends: the half circle of deck height past each end stood up to 0.8 m off the sloping approach, a step across the road)
-        if (d.road && (t0 < 0 || t0 > 1)) continue;
-        if (Math.hypot(ax + ex * t - x, az + ez * t - z) < d.hw + 0.4) return d.hs[i] + (d.hs[i + 1] - d.hs[i]) * t + 0.02;
+        if ((d.road || d.cut) && (t0 < 0 || t0 > 1)) continue;
+        const off = Math.hypot(ax + ex * t - x, az + ez * t - z);
+        if (off < d.hw + 0.4 && !(off < d.lo)) return d.hs[i] + (d.hs[i + 1] - d.hs[i]) * t + 0.02;   // (lo: a sidewalks' deck, from the kerbs out)
       }
     }
     return null;
@@ -207,6 +209,9 @@ export function buildWorld(scene, grid, data) {
     best.kind = kind; addSite(best); return best;
   }
   for (const r of cap.sites) addSite(r);   // the Capitolio's block, the Gran Teatro, the Parque Central, the Fuente de la India: nothing else goes there
+  // the bay bridge's structure (baybridge.js: sidewalks and balustrade out to 14.6 m, the obelisks to 17 m): no street front leans on it
+  { const s0 = bridge.s0 - 2, s1 = BR.L - bridge.s1 + 2, sm = (s0 + s1) / 2;
+    addSite({ kind: 'bridge', cx: BR.A[0] + BR.ux * sm, cz: BR.A[1] + BR.uz * sm, hw: (s1 - s0) / 2, hd: 17.5, c: BR.ux, s: -BR.uz }); }
   const hospital = findSite('hospital', SITES.hospital, 25, 29, 5, 520);
   const shop = findSite('gunshop', SITES.gunshop, 9, 8, 1.6);
   const safe = findSite('safehouse', SITES.safe, 6, 5.5, 1.6);
@@ -373,7 +378,8 @@ export function buildWorld(scene, grid, data) {
   const sunDir = new V3(-0.55, 0.35, 0.45).normalize();
 
   // ---- after dark: a halo round every lantern and a pool of light on the ground under it
-  const streetLamps = roads.lamps;
+  const streetLamps = roads.lamps, nStreet = streetLamps.bulbs.length;
+  if (spots.bridge) streetLamps.bulbs.push(...bayBridgeBulbs(spots.bridge));   // the bay bridge's globes light the deck like street lamps (no lamp model of the game's own)
   let lampGlow = (v) => streetLamps.setNight(v);
   if (streetLamps.bulbs.length) {
     const gc = document.createElement('canvas'); gc.width = gc.height = 128;
@@ -413,7 +419,7 @@ export function buildWorld(scene, grid, data) {
     blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
-    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
+    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : 1), grass: grassArea,
     pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);

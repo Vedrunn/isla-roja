@@ -635,14 +635,7 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) 
       }
       pl.along();   // limits, bends, schools, no parking, the boards at the edge of a quarter
     }
-    // the bridge: a lamp every 44 m along its parapets (alternate sides), from where its structure begins to where it ends
-    if (l.bridge && l.s0 !== undefined) {
-      let side = 1;
-      for (let d = l.s0 + 12; d < s[n - 1] - l.s1 - 10; d += 44, side = -side) {
-        const i = Math.min(n - 1, Math.round(d / STEP)), off = hw + 1.2, x = pts[i][0] + nrm[i][0] * off * side, z = pts[i][1] + nrm[i][1] * off * side;
-        lampList.push([x, z, Math.atan2(-nrm[i][0] * side, -nrm[i][1] * side), l.yAt(x, z) + 0.02]);
-      }
-    }
+    // (the bay bridge has no street lamps: its own globe lamps are on its model, and light the deck at night: baybridge.js)
     // lamps: along the main roads, every ~40 m on alternate sides, on the pavement just off the kerb
     if (l.kind === 'main' && !l.bridge) {
       let next = 20, side = 1;
