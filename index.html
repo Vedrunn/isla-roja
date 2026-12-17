@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Playball&family=Special+Elite&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="assets/menu/keyart.webp" fetchpriority="high">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
@@ -151,19 +152,49 @@
     </div>
   </div>
 
-  <!-- Loading: on screen from the first paint, until the world is built (loading.js) -->
-  <div id="loading" class="screen">
-    <div class="load-box">
-      <div class="star">★</div>
-      <h1 class="logo-h1">ISLA ROJA</h1>
-      <h2 class="logo-h2">HAVANA · 1970</h2>
-      <div class="loadbar" id="load-bar"><div class="lit" id="load-lit"></div></div>
-      <div id="load-pct">0%</div>
-      <div id="load-text">LOADING…</div>
-      <div id="load-tip"></div>
+  <!-- Loading: on screen from the first paint, until the world is built (loading.js). The opening (intro.js): a star fades in; a key makes
+       it five, and the five become the title, an old radio comes on, and the title and the main menu's key art come in together over a bad television signal
+       that locks in; alive with CSS alone (transform and opacity only, so it keeps moving while the city is being built and the page is busy) -->
+  <div id="loading" class="screen ld" role="status" aria-label="Loading Isla Roja">
+    <div class="ld-plate">
+      <div class="ld-shake">
+        <div class="ld-art">
+          <img class="ld-img" src="assets/menu/keyart.webp" alt="" fetchpriority="high">
+          <img class="ld-patch ld-nobeam" src="assets/menu/keyart_nobeam.png" alt="">
+          <img class="ld-patch ld-notitle" src="assets/menu/keyart_notitle.png" alt="">
+          <div class="ld-sig"></div>
+          <i class="ld-fog ld-fog1"></i><i class="ld-fog ld-fog2"></i>
+          <i class="ld-siren ld-red ld-sa"></i><i class="ld-siren ld-blue ld-sa"></i><i class="ld-siren ld-red ld-sb"></i><i class="ld-siren ld-blue ld-sb"></i>
+          <i class="ld-shot ld-s1"></i><i class="ld-shot ld-s2"></i><i class="ld-shot ld-s3"></i><i class="ld-shot ld-s4"></i>
+          <i class="ld-beam"></i><i class="ld-lamp"></i>
+        </div>
+      </div>
+      <i class="ld-black"></i>
+    </div>
+    <canvas class="ld-snow" width="480" height="270"></canvas><i class="ld-scan"></i><i class="ld-hum"></i><i class="ld-band"></i>
+    <i class="ld-drop ld-drop1"></i><i class="ld-drop ld-drop2"></i><i class="ld-drop ld-drop3"></i><i class="ld-drop ld-drop4"></i><i class="ld-drop ld-drop5"></i>
+    <i class="ld-tint"></i><i class="ld-tube"></i>
+    <div class="ld-starbox" aria-hidden="true">
+      <i class="ld-glow"></i><i class="ld-glint"></i><i class="ld-glint ld-glint2"></i>
+      <svg class="ld-star" viewBox="0 0 100 100"><defs><linearGradient id="ld-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6dc"/><stop offset=".55" stop-color="#f3e5c4"/><stop offset="1" stop-color="#d9b47a"/></linearGradient></defs><path id="ld-starpath" fill="url(#ld-gold)" d="M50 3 61.2 37.6H97.6L68.2 59 79.4 93.6 50 72.2 20.6 93.6 31.8 59 2.4 37.6H38.8Z"/></svg>
+      <i class="ld-five ld-five1" style="--sx:-202;--sy:-330;--dx:-1"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-five ld-five2" style="--sx:292;--sy:-380;--dx:1"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-five ld-five3" style="--sx:-434;--sy:-390;--dx:-2"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-five ld-five4" style="--sx:304;--sy:-330;--dx:2"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-streak"></i>
+    </div>
+    <i class="ld-flash"></i><i class="ld-lockflash"></i>
+    <i class="ld-edge ld-edge-r"></i><i class="ld-edge ld-edge-b"></i>
+    <i class="ld-vig"></i><i class="ld-grain"></i><i class="ld-scratch"></i><i class="ld-flicker"></i>
+    <div class="ld-hud">
+      <div class="ld-status"><i class="ld-spin"></i><span id="load-text">LOADING</span></div>
+      <div class="ld-num"><span id="load-pct">0</span><small>%</small></div>
+      <div class="ld-bar"><i id="load-lit"></i></div>
+      <p id="load-tip"></p>
     </div>
   </div>
 
+  <script type="module" src="src/intro.js"></script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

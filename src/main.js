@@ -943,6 +943,7 @@ setState('title');
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };
-await finish(); // the loading screen fades away
+G.title.hold(true); // the loading screen is up over the menu: the menu takes no keys and keeps its title back until it has gone
+await finish({ onStart: () => G.title?.unlockSound(true), onGone: () => G.title?.hold(false) });
 warmGunImages(); // the weapons' 3D pictures, drawn one by one on the title screen (gunicons.js)
 setTimeout(warmDrivingFist, 1200); // the hand that grips the steering wheel in first person: modelled now, while the title is up (drivearms.js)

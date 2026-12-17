@@ -63,7 +63,7 @@ export class TitleMenu {
 
   // ---------------------------------------------------------------- choices
   choose(what, el) {
-    if (this.sub === 'leaving') return;
+    if (this.sub === 'leaving' || this.gated) return;
     switch (what) {
       case 'play': this.audio.ui('select'); this.go(false); break;
       case 'new':
@@ -95,6 +95,7 @@ export class TitleMenu {
     this.sub = 'leaving'; this.root.dataset.sub = 'leaving';
     this.unlockSound();
     this.audio.stop(1.1);
+    window.__intro?.musicOff(1.1);
     this.scene.fadeTo = 0; this.scene.fadeRate = 1.2;
     this.root.classList.add('t-out');
     setTimeout(() => {
@@ -123,7 +124,7 @@ export class TitleMenu {
   }
   /** The keys that belong to the panels (main.js asks first). True: used. */
   keys(I) {
-    if (this.sub === 'leaving') return true;
+    if (this.sub === 'leaving' || this.gated) return true;
     if (this.sub === 'settings') {
       if (I.menu('back')) { this.choose('back'); return true; }
       const row = this.root.querySelector('.trow.nav');
@@ -186,12 +187,34 @@ export class TitleMenu {
     $('t-confirm-what').textContent = has ? `Operation ${s.done} of 8 and $${Number(s.pesos).toLocaleString('en-US')} saved toward the passage will be lost.` : '';
   }
 
+  /** While the loading screen is over the menu: no keys, and the title not shown yet; then the title comes in, like a projector starting. */
+  hold(on) {
+    this.gated = on;
+    this.root.classList.toggle('t-hold', on);
+    if (!on) this.root.classList.add('t-reveal');
+  }
+
   // ---------------------------------------------------------------- sound
-  unlockSound() {
+  unlockSound(now = false) {
+    // the opening (intro.js) started this soundscape already, at its key: take it over as it is, once the menu is up (`now`)
+    const I = window.__intro;
+    if (I?.menuAudio && !I.adopted) { if (this.gated && !now) return; this.adoptIntro(I); return; }
     if (this.audio.on || this.mutedByUser || this.sub === 'leaving') return;
     this.g.sound.init();
     if (!this.g.sound.ctx) return; // (?mute: a silent test run)
     this.audio.start().then(() => this.soundUi());
+    this.soundUi();
+  }
+  adoptIntro(I) {
+    I.adopted = true;
+    const S = this.g.sound, m = I.menuAudio;
+    S.init(); if (!S.ctx) return;
+    m.sound = S; I.gameOut = S.out;                                   // from now on through the game's mixer (volume, K, background mute)
+    if (m.master) { try { m.master.disconnect(); } catch { /* not yet */ } m.master.connect(S.out); }
+    I.toGame(S.out);                                                  // the music too, quieter under the menu
+    m.setLevels(store.get('menuAmb') / 100, store.get('menuFx') / 100);
+    this.audio = m;
+    I.fadeOut(5);                                                     // the loading screen's own gunfire fades out
     this.soundUi();
   }
   toggleSound() {
