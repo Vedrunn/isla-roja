@@ -53,6 +53,8 @@ const INDIA = { x0: PRADO_X + PRADO_W / 2 + SIDEWALK + 1.5, x1: PRADO_X + PRADO_
 // the traced roads the changes are made to, known by their first point (pixels of the drawing): nothing is changed if they differ
 const SIG = { 10: [977, 558], 234: [896, 558], 238: [849, 501], 317: [885, 497], 418: [916, 518], 492: [850, 398], 668: [892, 521], 670: [850, 500] };
 let BEDS = [];        // the new streets (world points, half width): levelGrounds levels their beds
+/** A street laid where the traced ground was not levelled for it (nmstreets.js): its bed is levelled too. `pts`: world points, `hw`: half width. */
+export const addBed = (pts, hw) => BEDS.push({ pts, hw });
 const segDist = (x, z, ax, az, bx, bz) => { const ex = bx - ax, ez = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))); return Math.hypot(ax + ex * t - x, az + ez * t - z); };
 const polyDist = (P, x, z) => { let d = Infinity; for (let i = 1; i < P.length; i++) d = Math.min(d, segDist(x, z, P[i - 1][0], P[i - 1][1], P[i][0], P[i][1])); return d; };
 const pxLen = (r) => { let s = 0; for (let i = 1; i < r.pts.length; i++) s += Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]); return s; };

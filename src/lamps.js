@@ -11,6 +11,7 @@ import { loadRadius } from './streaming.js';
 import * as THREE from 'three';
 import { loadMesh } from './meshbin.js';
 import { SHADOW } from './shadows.js';
+import { postPose, startFall, shudder, swinging, fall } from './postphysics.js';   // (what a post does when it is hit: shared with the road signs)
 
 const HI_N = 6, HI_RANGE = 30, TILE = 160, FAR_TILE = 200; // full models near; light copies; very light copies for tiles further than FAR_TILE m
 /** A car hitting a lamp faster than this (m/s, into it) knocks it over. */
@@ -46,7 +47,7 @@ function materials() {
   return (mats = [iron, glass, bulb]);
 }
 
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Qy = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), AX = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+const M = new THREE.Matrix4(), V = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), C = new THREE.Color();
 const VIEW = new THREE.Frustum(), PV = new THREE.Matrix4(), BALL = new THREE.Sphere();
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -88,13 +89,7 @@ export function buildLamps(scene, list, collide) {
   hi.push(hiShadow);
   for (const m of hi) { for (let k = 0; k < HI_N; k++) m.setMatrixAt(k, ZERO); m.frustumCulled = false; }
 
-  const matrixOf = (L) => {
-    let ang = Math.hypot(L.tx, L.tz), dx = L.tx, dz = L.tz;
-    if (L.fall) { ang = L.fall.a; dx = L.fall.dx; dz = L.fall.dz; }
-    Qy.setFromAxisAngle(Y, L.ry);
-    if (ang > 1e-5) { const l = Math.hypot(dx, dz) || 1; Q.setFromAxisAngle(AX.set(dz / l, 0, -dx / l), ang).multiply(Qy); } else Q.copy(Qy);
-    return M.compose(V.set(L.x, L.y, L.z), Q, S);
-  };
+  const matrixOf = (L) => postPose(L, M);
   const write = (L) => {
     const mx = matrixOf(L), c = C.setRGB(L.glow, L.glow, L.glow);
     if (L.hi >= 0) { hiShadow.setMatrixAt(L.hi, mx); hiShadow.instanceMatrix.needsUpdate = true; } // (the drawn full models: showHi, every frame)
@@ -127,8 +122,7 @@ export function buildLamps(scene, list, collide) {
       const l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
       const s = api.sound, near = s ? Math.max(0, 1 - camDist(L) / 60) : 0;
       if (speed > LAMP_DOWN) { // knocked over: it pivots on its foot and falls the way it was pushed
-        L.fall = { dx: ux, dz: uz, a: Math.max(0.02, Math.hypot(L.tx, L.tz)), w: speed * 0.06, bounced: 0 };
-        L.tx = L.tz = L.vx = L.vz = 0; L.broken = true; L.flick = null; setGlow(L, 0);
+        startFall(L, ux, uz, speed * 0.06); L.broken = true; L.flick = null; setGlow(L, 0);
         L.box.cx = L.box.cz = 1e7; // nothing stands there any more
         if (s && near > 0) s.lampCrash?.(near, true);
         sparks(L, 14);
@@ -167,16 +161,12 @@ export function buildLamps(scene, list, collide) {
       for (const L of active) {
         let moved = false;
         if (L.fall) { // a rod pivoting on its foot: angular acceleration (3g / 2h) sin a; it lands short of flat (the lantern takes the blow)
-          const F = L.fall, rest = Math.PI / 2 - 0.035;
-          F.w += 3.8 * Math.sin(F.a) * dt; F.a += F.w * dt;
-          if (F.a >= rest) { F.a = rest; if (F.w > 0.6 && F.bounced < 2) { F.w *= -0.22; F.bounced++; if (F.bounced === 1) { const s = api.sound, near = Math.max(0, 1 - camDist(L) / 60); if (s && near > 0) s.lampCrash?.(near, true); sparks(L, 20); } } else { F.w = 0; } }
+          const ev = fall(L, dt, 3.8);
+          if (ev === 'bounce') { const s = api.sound, near = Math.max(0, 1 - camDist(L) / 60); if (s && near > 0) s.lampCrash?.(near, true); sparks(L, 20); }
           moved = true;
-          if (F.w === 0 && F.a >= rest) active.delete(L);
-        } else if (L.vx || L.vz || L.tx || L.tz) { // the shudder: a stiff, lightly damped spring (about 1.4 swings a second)
-          const w = 9, z = 0.1, h = Math.min(dt, 0.05) / 2;
-          for (let k = 0; k < 2; k++) { L.vx += (-w * w * L.tx - 2 * z * w * L.vx) * h; L.vz += (-w * w * L.tz - 2 * z * w * L.vz) * h; L.tx += L.vx * h; L.tz += L.vz * h; }
-          const a = Math.hypot(L.tx, L.tz); if (a > 0.12) { L.tx *= 0.12 / a; L.tz *= 0.12 / a; }
-          if (a < 0.0004 && Math.hypot(L.vx, L.vz) < 0.002) { L.tx = L.tz = L.vx = L.vz = 0; }
+          if (ev === 'rest') active.delete(L);
+        } else if (swinging(L)) { // the shudder: a stiff, lightly damped spring (about 1.4 swings a second)
+          shudder(L, dt);
           moved = true;
         }
         if (L.flick) {

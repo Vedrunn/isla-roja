@@ -18,6 +18,7 @@ import { buildVilla, villaLot } from './villa.js';
 import { Streamer, loadRadius } from './streaming.js';
 import { building03Spec, building03Levels } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
+import { tidyRoads } from './nmstreets.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
@@ -109,7 +110,7 @@ export function buildWorld(scene, grid, data) {
   // ---- the road lines (game metres, resampled every 3 m), and the bridge across the gap at the head of the bay
   const BR = bridgeFrame(hAt);
   const lines = [];
-  for (const r of capitolioRoads(data.roads, data.houses)) {   // (the streets round the Capitolio as in Havana: nmcapitolio.js)
+  for (const r of tidyRoads(capitolioRoads(data.roads, data.houses))) {   // (the streets round the Capitolio as in Havana: nmcapitolio.js; the avenue at La Víbora straightened: nmstreets.js)
     // a road that runs under the bridge's deck (the traced one that starts beneath it, on the far shore) is cut there: it is not on the bridge, and
     // a car that came to the end of it would be set on the deck, 4 m up, by the ground's height (and the street graph joined it to the bridge)
     for (const raw of cutUnderBridge(r.pts.map(([px, py]) => PX(px, py)), BR)) lines.push({ kind: r.kind, hw: (r.w || ROAD_WIDTH[r.kind]) / 2, raw, pts: resample(raw, STEP), name: r.name });
@@ -250,10 +251,19 @@ export function buildWorld(scene, grid, data) {
   // no pavement or lamp on the game's own sites (a building's lot starts at the back of the pavement, so the paving runs up to its front)
   const keepOff = (x, z) => inPlace(x, z, 1);
   for (const l of lines) l.keepOff = keepOff;
-  const roads = buildRoads(scene, hAt, lines, collide, (x, z) => zoneOf(x / SCALE + GW / 2, z / SCALE + GH / 2));   // (the paving's look goes by quarter)
+  // (the streets are named before the roads are built: the signs at the junctions carry the names)
+  nameLines(lines);
+  const spots = landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta);   // (where the airport is: the signs on the ways to it)
+  const quarterAt = (x, z) => zoneOf(x / SCALE + GW / 2, z / SCALE + GH / 2);
+  // how built-up a place is (0 open country .. 1 the old town): the houses and street fronts in the 300 m square round it. The road signs go by it.
+  const crowd = new Map(), CELL = 100, ck = (i, j) => i * 65536 + j;
+  for (const [x, z] of [...heroSites.map((q) => [q.cx, q.cz]), ...data.houses]) { const k = ck(Math.floor(x / CELL), Math.floor(z / CELL)); crowd.set(k, (crowd.get(k) || 0) + 1); }
+  const density = (x, z) => { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); let n = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += crowd.get(ck(i + a, j + b)) || 0; return Math.min(1, n / 60); };
+  const solid = (x, z, m = 0.45) => inSite(x, z, m) || [[m, 0], [-m, 0], [0, m], [0, -m]].some(([a, b]) => !!grid.pointIn(x + a, z + b));   // (inside a building or one of the game's sites)
+  const signEnv = { zoneAt: quarterAt, density, solid, districtAt, hospital, parks: [...parks, plaza], airport: spots.airport };
+  const roads = buildRoads(scene, hAt, lines, collide, quarterAt, signEnv);   // (the paving's look goes by quarter)
 
   // ---- the landmarks
-  const spots = landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta);
   spots.bridge = { A: bridge.raw[0], B: bridge.raw[1], y0: bridge.y0, y1: bridge.y1, hw: bridge.hw, s0: bridge.s0, s1: bridge.s1 };
   spots.plaza = plazaAt;
   const lm = buildLandmarks(scene, grid, lines, spots);
@@ -403,12 +413,13 @@ export function buildWorld(scene, grid, data) {
     blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
-    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
+    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
     pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       streamer.update(cam, loadRadius());
       streetLamps.update(dt, cam);
+      roads.signs.update(dt, cam);
       trees.update(dt, cam);
       sky.position.copy(cam.position);
       sunDisc.position.copy(cam.position).addScaledVector(sunDir, 900); sunDisc.lookAt(cam.position);
@@ -726,18 +737,20 @@ function makeGraph(lines) {
   return g;
 }
 
-/** Names for the longest roads: the main roads first, then the side streets. */
-function nameStreets(lines) {
+/** Names for the longest roads: the main roads first, then the side streets (before the roads are built: the signs carry them). */
+function nameLines(lines) {
   const len = (l) => { let s = 0; for (let i = 1; i < l.raw.length; i++) s += Math.hypot(l.raw[i][0] - l.raw[i - 1][0], l.raw[i][1] - l.raw[i - 1][1]); return s; };
   const taken = new Set();   // the streets named already (the Capitolio's: nmcapitolio.js) keep their names, and nobody else gets them
-  for (const l of lines) if (l.name) { l.seg.name = l.name; taken.add(l.name); }
+  for (const l of lines) if (l.name) taken.add(l.name);
   for (const [kind, all, min] of [['main', MAIN_NAMES, 200], ['side', SIDE_NAMES, 140]]) {
     const names = all.filter((n) => !taken.has(n));
     const L = lines.filter((l) => l.kind === kind && !l.bridge && !l.name).map((l) => [l, len(l)]).filter(([, n]) => n >= min).sort((p, q) => q[1] - p[1]);
-    L.slice(0, names.length).forEach(([l], i) => { l.name = names[i]; l.seg.name = names[i]; });
+    L.slice(0, names.length).forEach(([l], i) => { l.name = names[i]; });
   }
-  const b = lines.find((l) => l.bridge); if (b) { b.name = 'PUENTE DE LA BAHÍA'; b.seg.name = b.name; }
+  const b = lines.find((l) => l.bridge); if (b) b.name = 'PUENTE DE LA BAHÍA';
 }
+/** The street graph's segments carry their line's name. */
+function nameStreets(lines) { for (const l of lines) if (l.name) l.seg.name = l.name; }
 
 /** The nearest point on a street to (x, z), with the street's heading there. */
 function snapPoint(graph, x, z) {
