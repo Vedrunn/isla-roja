@@ -67,7 +67,8 @@ export class Sound {
   init() {
     if (location.search.includes('mute')) return; // silent test runs
     if (this.ctx) { this.ctx.resume(); return; }
-    const C = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    // (the opening, intro.js, may have made one already, at its key: the same one, so its sound carries on into the game's mixer)
+    const C = (this.ctx = window.__intro?.ctx || new (window.AudioContext || window.webkitAudioContext)());
     // the mix: four category buses (the settings' volume sliders) ─► the master gain (volume, K's mute, the background mute)
     //          ─► a compressor (the dynamic range setting) ─► the last gain (its make-up gain and the mono fold-down) ─► the speakers
     this.out = C.createGain(); this.comp = C.createDynamicsCompressor(); this.fin = C.createGain();

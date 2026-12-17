@@ -7,7 +7,8 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231b130c'/%3E%3Cpath d='M32 8l7.4 15 16.6 2.4-12 11.7 2.8 16.5L32 45.8 17.2 53.6 20 37.1 8 25.4 24.6 23z' fill='%23d9a441'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Special+Elite&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Playball&family=Special+Elite&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="assets/menu/keyart.webp" fetchpriority="high">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
@@ -58,26 +59,39 @@
   </div>
 
   <!-- Screens -->
-  <div id="title" class="screen">
-    <div class="poster">
-      <div class="star">★</div>
-      <h1 class="logo-h1">ISLA ROJA</h1>
-      <h2 class="logo-h2">HAVANA · 1970</h2>
-      <div class="rule"></div>
-      <p class="tag">Calvin Hale is officially dead. He has one week to stay unnoticed,
-        earn his passage out, and decide who he is willing to betray to get it.</p>
-      <div class="menu">
-        <button class="mbtn" id="btn-play" data-go="play"><i class="mk"></i><span>PLAY</span><kbd>ENTER</kbd></button>
-        <button class="mbtn" id="btn-new" data-go="new"><i class="mk"></i><span>NEW GAME</span><kbd>N</kbd></button>
-        <button class="mbtn" data-go="settings"><i class="mk"></i><span>SETTINGS</span><kbd>S</kbd></button>
-      </div>
-      <div id="save-info"></div>
-      <div class="controls">
-        <span><b>W A S D</b> drive / walk</span><span><b>SPACE</b> jump / handbrake</span><span><b>CTRL</b> crouch</span><span><b>TAB</b> weapons</span><span><b>MOUSE</b> aim / shoot, also while driving</span>
-        <span><b>F</b> enter / exit car</span><span><b>E / Q</b> shift up / down · shops</span><span><b>ENTER</b> start mission</span><span><b>SHIFT</b> run</span>
-        <span><b>CLICK</b> mouse look</span><span><b>C</b> camera</span><span><b>M</b> map</span><span><b>R</b> reload / reset car</span><span><b>K</b> mute</span><span><b>ESC</b> pause</span>
+  <!-- The main menu, over the living title scene (src/title/): the title at the bottom left, the menu on the right. -->
+  <div id="title" class="screen" data-sub="main">
+    <div class="t-veil"></div>
+    <!-- the title, set over the picture where its painted one was (menu.js places it on the picture): an old film print -->
+    <div class="t-film" id="t-film" aria-hidden="true">
+      <i class="t-film-print"></i>
+      <div class="t-lock">
+        <span class="t-script">Isla Roja</span>
+        <span class="t-alpha">ALPHA</span>
+        <span class="t-place">HAVANA · 1970</span>
       </div>
     </div>
+    <header class="t-sr"><h1>ISLA ROJA</h1><p>ALPHA · HAVANA · 1970</p></header>
+    <nav class="t-menu" id="t-main" aria-label="Main menu">
+      <button class="mbtn tbtn" id="btn-play" data-t="play"><span class="t-l">PLAY</span><small id="save-info"></small></button>
+      <button class="mbtn tbtn" id="btn-new" data-t="new"><span class="t-l">NEW GAME</span></button>
+      <button class="mbtn tbtn" data-t="settings"><span class="t-l">SETTINGS</span></button>
+    </nav>
+    <section class="t-menu t-panel t-gone" id="t-settings" aria-label="Settings" inert>
+      <h2 class="t-head">SETTINGS</h2>
+      <div class="t-rows"></div>
+    </section>
+    <section class="t-confirm t-gone" id="t-confirm" aria-label="Start a new game" inert>
+      <div class="t-band">
+        <h2>START A NEW GAME?</h2>
+        <p id="t-confirm-what"></p>
+        <div class="t-choice">
+          <button class="mbtn tbtn" data-t="confirm"><span class="t-l">START OVER</span></button>
+          <button class="mbtn tbtn" data-t="cancel"><span class="t-l">CANCEL</span></button>
+        </div>
+      </div>
+    </section>
+    <button id="t-sound" class="t-sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="w1" d="M16 9.2a4 4 0 0 1 0 5.6"/><path class="w2" d="M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="x" d="M16.5 9.5l5 5m0-5l-5 5"/></svg><span>SOUND OFF</span></button>
   </div>
 
   <div id="brief" class="screen hidden">
@@ -138,19 +152,49 @@
     </div>
   </div>
 
-  <!-- Loading: on screen from the first paint, until the world is built (loading.js) -->
-  <div id="loading" class="screen">
-    <div class="load-box">
-      <div class="star">★</div>
-      <h1 class="logo-h1">ISLA ROJA</h1>
-      <h2 class="logo-h2">HAVANA · 1970</h2>
-      <div class="loadbar" id="load-bar"><div class="lit" id="load-lit"></div></div>
-      <div id="load-pct">0%</div>
-      <div id="load-text">LOADING…</div>
-      <div id="load-tip"></div>
+  <!-- Loading: on screen from the first paint, until the world is built (loading.js). The opening (intro.js): a star fades in; a key makes
+       it five, and the five become the title, an old radio comes on, and the title and the main menu's key art come in together over a bad television signal
+       that locks in; alive with CSS alone (transform and opacity only, so it keeps moving while the city is being built and the page is busy) -->
+  <div id="loading" class="screen ld" role="status" aria-label="Loading Isla Roja">
+    <div class="ld-plate">
+      <div class="ld-shake">
+        <div class="ld-art">
+          <img class="ld-img" src="assets/menu/keyart.webp" alt="" fetchpriority="high">
+          <img class="ld-patch ld-nobeam" src="assets/menu/keyart_nobeam.png" alt="">
+          <img class="ld-patch ld-notitle" src="assets/menu/keyart_notitle.png" alt="">
+          <div class="ld-sig"></div>
+          <i class="ld-fog ld-fog1"></i><i class="ld-fog ld-fog2"></i>
+          <i class="ld-siren ld-red ld-sa"></i><i class="ld-siren ld-blue ld-sa"></i><i class="ld-siren ld-red ld-sb"></i><i class="ld-siren ld-blue ld-sb"></i>
+          <i class="ld-shot ld-s1"></i><i class="ld-shot ld-s2"></i><i class="ld-shot ld-s3"></i><i class="ld-shot ld-s4"></i>
+          <i class="ld-beam"></i><i class="ld-lamp"></i>
+        </div>
+      </div>
+      <i class="ld-black"></i>
+    </div>
+    <canvas class="ld-snow" width="480" height="270"></canvas><i class="ld-scan"></i><i class="ld-hum"></i><i class="ld-band"></i>
+    <i class="ld-drop ld-drop1"></i><i class="ld-drop ld-drop2"></i><i class="ld-drop ld-drop3"></i><i class="ld-drop ld-drop4"></i><i class="ld-drop ld-drop5"></i>
+    <i class="ld-tint"></i><i class="ld-tube"></i>
+    <div class="ld-starbox" aria-hidden="true">
+      <i class="ld-glow"></i><i class="ld-glint"></i><i class="ld-glint ld-glint2"></i>
+      <svg class="ld-star" viewBox="0 0 100 100"><defs><linearGradient id="ld-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6dc"/><stop offset=".55" stop-color="#f3e5c4"/><stop offset="1" stop-color="#d9b47a"/></linearGradient></defs><path id="ld-starpath" fill="url(#ld-gold)" d="M50 3 61.2 37.6H97.6L68.2 59 79.4 93.6 50 72.2 20.6 93.6 31.8 59 2.4 37.6H38.8Z"/></svg>
+      <i class="ld-five ld-five1" style="--sx:-202;--sy:-330;--dx:-1"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-five ld-five2" style="--sx:292;--sy:-380;--dx:1"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-five ld-five3" style="--sx:-434;--sy:-390;--dx:-2"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-five ld-five4" style="--sx:304;--sy:-330;--dx:2"><i class="ld-fglow"></i><svg viewBox="0 0 100 100"><use href="#ld-starpath"/></svg></i>
+      <i class="ld-streak"></i>
+    </div>
+    <i class="ld-flash"></i><i class="ld-lockflash"></i>
+    <i class="ld-edge ld-edge-r"></i><i class="ld-edge ld-edge-b"></i>
+    <i class="ld-vig"></i><i class="ld-grain"></i><i class="ld-scratch"></i><i class="ld-flicker"></i>
+    <div class="ld-hud">
+      <div class="ld-status"><i class="ld-spin"></i><span id="load-text">LOADING</span></div>
+      <div class="ld-num"><span id="load-pct">0</span><small>%</small></div>
+      <div class="ld-bar"><i id="load-lit"></i></div>
+      <p id="load-tip"></p>
     </div>
   </div>
 
+  <script type="module" src="src/intro.js"></script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

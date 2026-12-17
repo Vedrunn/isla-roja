@@ -1,0 +1,4 @@
+{
+  "about": "Recordings for the main menu's soundscape (src/title/audio.js). List a file under its layer once it is in this folder; a layer with no file is synthesized. See README.md.",
+  "layers": {}
+}

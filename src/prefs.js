@@ -156,6 +156,8 @@ export const SETTINGS = [
   { id: 'volAmbience', tab: 'audio', group: 'VOLUME', label: 'City & sirens', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The murmur of the city, humming and flickering street lamps, police sirens.' },
   { id: 'volDialogue', tab: 'audio', group: 'VOLUME', label: 'Dialogue', type: 'slider', def: 75, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Spoken lines, the radio squelch and morse. At OFF the lines are shown as subtitles only. V cycles it in the game.' },
   { id: 'volUI', tab: 'audio', group: 'VOLUME', label: 'Interface & alerts', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Wanted-star chimes, hit markers, the heartbeat at low health, the shop till, the route chime.' },
+  { id: 'menuAmb', tab: 'audio', group: 'MAIN MENU', label: 'Menu ambience', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The evening behind the main menu: the sea breeze and the leaves, the surf far below, the hum of the city, the crickets after dark, the sirens crossing Havana.' },
+  { id: 'menuFx', tab: 'audio', group: 'MAIN MENU', label: 'Menu effects', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The helicopter over the hill, the blasts in the city, and the menu\'s own sounds.' },
   { id: 'dynRange', tab: 'audio', group: 'OUTPUT', label: 'Dynamic range', type: 'choice', def: 'wide',
     options: [['wide', 'WIDE (CINEMATIC)'], ['standard', 'STANDARD'], ['night', 'NIGHT MODE']],
     desc: 'Wide keeps the full punch of gunfire against quiet streets. Standard evens the loud and the quiet out for TV speakers. Night mode squeezes everything into a narrow band, for playing quietly.' },
@@ -212,6 +214,8 @@ export const SETTINGS = [
   { id: 'screenFx', tab: 'camera', group: 'VISUAL EXPERIENCE', label: 'Damage screen effects', type: 'slider', def: 100, min: 0, max: 100, step: 10, fmt: off0(), also: ['access', 'interface'], desc: 'Blood on the lens, the red flash when hit and the red pulse at the edges at low health.' },
 
   // ---------------------------------------------------------------- INTERFACE
+  { id: 'menuCycle', tab: 'interface', group: 'MAIN MENU', label: 'Main menu day & night', type: 'choice', def: 8, options: [[4, '4 MIN'], [8, '8 MIN'], [12, '12 MIN'], [20, '20 MIN']],
+    desc: 'How long the evening behind the main menu takes to go from the sunset into the night and back to the sunset again.' },
   { id: 'hudShow', tab: 'interface', group: 'HUD', label: 'Show HUD', type: 'toggle', def: true, desc: 'The whole heads-up display. Turn it off for screenshots or a cinematic run.' },
   { id: 'hudScale', tab: 'interface', group: 'HUD', label: 'HUD size', type: 'slider', def: 100, min: 70, max: 150, step: 5, fmt: pct, also: ['access'], desc: 'The clock, the minimap, the panels and the speedometer, on top of the screen\'s own size.' },
   { id: 'hudOpacity', tab: 'interface', group: 'HUD', label: 'HUD opacity', type: 'slider', def: 100, min: 30, max: 100, step: 5, fmt: pct, desc: 'How see-through the HUD is.' },

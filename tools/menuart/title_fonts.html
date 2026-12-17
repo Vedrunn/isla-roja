@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Isla Roja — title lettering, 10 options</title>
+<!-- All ten use free Google Fonts (SIL Open Font License): fine to bake into the key art and ship with the game. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Alfa+Slab+One&family=Bodoni+Moda:ital,wght@0,500;0,800;1,500&family=Caprasimo&family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700&family=Fraunces:ital,wght@0,600;1,900&family=Limelight&family=Monoton&family=Oswald:wght@400;600&family=Playfair+Display+SC:wght@400;700&family=Playfair+Display:ital,wght@0,700;1,900&family=Poiret+One&family=Shrikhand&family=Yellowtail&display=block" rel="stylesheet">
+<style>
+  :root { --bg: #0c0f17; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #07080c; color: #d8cfbf; font: 14px/1.45 Oswald, system-ui, sans-serif; padding: 28px; }
+  h1 { font: 600 15px Oswald, sans-serif; letter-spacing: .3em; color: #c9a45a; margin-bottom: 4px; }
+  .lead { color: #8d8576; margin-bottom: 22px; max-width: 900px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 1000px), 1fr)); gap: 18px; max-width: 2060px; }
+  .card { border: 1px solid #1f1c18; border-radius: 6px; overflow: hidden; background: #0b0b0d; }
+  .stage {
+    position: relative; height: 270px; padding: 34px 40px 0; overflow: hidden;
+    /* the night ground under the title in the key art: dark blue-black, a little warm glow of fires to the right, grain */
+    background:
+      radial-gradient(120px 40px at 92% 22%, rgba(190, 70, 20, .35), transparent 70%),
+      radial-gradient(90px 30px at 88% 88%, rgba(170, 60, 15, .3), transparent 70%),
+      radial-gradient(140% 120% at 30% 30%, #151a26 0%, #0d1019 55%, #07080c 100%);
+  }
+  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .22; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  .meta { padding: 12px 16px 14px; border-top: 1px solid #1f1c18; }
+  .meta b { font: 600 13px Oswald, sans-serif; letter-spacing: .18em; color: #e2c27a; }
+  .meta i { font-style: normal; color: #7d766a; margin-left: 8px; }
+  .meta p { color: #a59d8f; margin-top: 4px; }
+  .t, .a, .h { display: block; white-space: nowrap; }
+  .t, .a { width: max-content; }
+  /* the lockup: ALPHA centred under the title (the script tags hang off its right end) */
+  .lock { display: inline-flex; flex-direction: column; align-items: flex-start; position: relative; z-index: 1; }
+  .lock .a { align-self: center; margin-left: 0 !important; }
+  .o2 .lock .a, .o9 .lock .a { align-self: flex-end; margin-right: -24px; }
+
+  /* the gold of the current title, shared by most options */
+  .gold { background: linear-gradient(180deg, #fff4c4 0%, #f6cf68 28%, #c9871f 52%, #f3d27a 70%, #9a5c14 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 0 #3b1f06) drop-shadow(0 8px 16px rgba(0,0,0,.65)); }
+  .rule { display: flex; align-items: center; gap: 18px; }
+  .rule::before, .rule::after { content: ""; height: 2px; width: 90px; background: linear-gradient(90deg, transparent, #c9912f, transparent); }
+  .h { margin-top: 10px; color: #8c8a86; letter-spacing: .42em; font-size: 15px; }
+
+  /* 1 — FAMIGLIA: a high-contrast Bodoni, wide, gold leaf */
+  .o1 .t { font: 800 96px/1 'Bodoni Moda', serif; letter-spacing: .08em; }
+  .o1 .a { font: italic 500 30px 'Bodoni Moda', serif; letter-spacing: .5em; margin: 6px 0 0 120px; }
+  .o1 .h { font-family: 'Bodoni Moda', serif; }
+
+  /* 2 — CINE '72: fat display serif over a brush script, the way the crime pictures were billed */
+  .o2 .t { font: 400 104px/1 'Abril Fatface', serif; letter-spacing: .02em; }
+  .o2 .a { font: 400 58px/1 Yellowtail, cursive; margin: -18px 0 0 300px; transform: rotate(-6deg); color: #e8c46d;
+    text-shadow: 0 3px 0 #4a2306, 0 0 18px rgba(255, 170, 60, .35); }
+  .o2 .h { font-family: 'Abril Fatface', serif; margin-top: 2px; }
+
+  /* 3 — GRINDHOUSE: a fat 70s italic in cream, stacked in red like a drive-in poster */
+  .o3 .t { font: 400 96px/1 Shrikhand, cursive; color: #f4e2bf; letter-spacing: .01em;
+    text-shadow: 1px 1px 0 #d4471f, 2px 2px 0 #d4471f, 3px 3px 0 #c2391a, 4px 4px 0 #b02f15, 5px 5px 0 #9b2612, 6px 6px 0 #861f0f, 7px 7px 0 #3a0d05, 10px 12px 18px rgba(0,0,0,.7); }
+  .o3 .a { font: 400 34px Shrikhand, cursive; color: #f1a43a; letter-spacing: .3em; margin: 10px 0 0 240px; text-shadow: 3px 3px 0 #5a1608; }
+  .o3 .h { font-family: Oswald, sans-serif; color: #b6a68a; }
+
+  /* 4 — TROPICANA: art-deco lettering of a Havana casino front */
+  .o4 .t { font: 400 98px/1 Limelight, serif; letter-spacing: .06em; }
+  .o4 .a { font: 400 34px 'Poiret One', sans-serif; letter-spacing: .7em; color: #e8c879; margin: 8px 0 0 130px; }
+  .o4 .h { font-family: 'Poiret One', sans-serif; font-weight: 700; color: #9a958c; }
+
+  /* 5 — COOPER '74: soft, heavy 70s serif, warm gold with a dark outline */
+  .o5 .t { font: 400 100px/1 Caprasimo, serif; -webkit-text-stroke: 2px #3d1d06; }
+  .o5 .a { font: 400 34px Caprasimo, serif; letter-spacing: .4em; margin: 8px 0 0 160px; }
+  .o5 .h { font-family: Fraunces, serif; font-weight: 600; }
+
+  /* 6 — VELVET: a soft-serif heavy italic, the 70s paperback crime novel */
+  .o6 .t { font: italic 900 104px/1 Fraunces, serif; letter-spacing: -.01em; }
+  .o6 .a { font: italic 900 34px Fraunces, serif; letter-spacing: .35em; margin: 6px 0 0 170px; }
+  .o6 .h { font-family: Fraunces, serif; font-style: italic; }
+
+  /* 7 — CHROME: a Didone italic in chrome with a blood-red underscore */
+  .o7 .t { font: italic 900 100px/1 'Playfair Display', serif;
+    background: linear-gradient(180deg, #ffffff 0%, #cfd6df 30%, #5f6a78 52%, #e6ebf1 66%, #7a8594 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 0 #10141b) drop-shadow(0 8px 16px rgba(0,0,0,.7)); }
+  .o7 .a { font: 700 26px 'Playfair Display SC', serif; letter-spacing: .6em; color: #e7e2da; margin: 12px 0 0 120px;
+    border-top: 4px solid #a3161a; display: inline-block; padding-top: 6px; }
+  .o7 .h { font-family: 'Playfair Display SC', serif; }
+
+  /* 8 — EXTRA EDITION: a heavy inked slab, the evening-paper headline; ALPHA as a red rubber stamp */
+  .o8 .t { font: 400 96px/1 'Alfa Slab One', serif; color: #e9dfc8; letter-spacing: .02em;
+    text-shadow: 0 0 1px #e9dfc8, 3px 4px 0 #1a1410, 0 10px 18px rgba(0,0,0,.6); }
+  .o8 .a { font: 400 28px 'Alfa Slab One', serif; letter-spacing: .4em; color: #c4231c; border: 4px solid #c4231c; padding: 2px 6px 2px 16px;
+    display: inline-block; margin: 14px 0 0 200px; transform: rotate(-4deg); opacity: .9; }
+  .o8 .h { font-family: Oswald, sans-serif; color: #9c9384; margin-top: 4px; }
+
+  /* 9 — MALECÓN NEON: a lined 70s neon sign in red, the script in cool blue */
+  .o9 .t { font: 400 84px/1.05 Monoton, cursive; color: #ffd3c6; letter-spacing: .04em;
+    text-shadow: 0 0 4px #ff6a4d, 0 0 12px #ff2a1f, 0 0 26px #e0160f, 0 0 48px rgba(224, 22, 15, .7); }
+  .o9 .a { font: 400 54px/1 Yellowtail, cursive; color: #dff3ff; margin: -6px 0 0 330px; transform: rotate(-5deg);
+    text-shadow: 0 0 4px #7fd4ff, 0 0 14px #2aa8ff, 0 0 30px #1474e0; }
+  .o9 .h { font-family: Oswald, sans-serif; color: #7f8aa0; }
+
+  /* 10 — SINDICATO: engraved classical capitals in gold, cut into the stone */
+  .o10 .t { font: 900 84px/1.05 'Cinzel Decorative', serif; letter-spacing: .06em; }
+  .o10 .a { font: 700 28px Cinzel, serif; letter-spacing: .7em; color: #e5c374; margin: 10px 0 0 150px; }
+  .o10 .h { font-family: Cinzel, serif; }
+</style>
+</head>
+<body>
+<h1>ISLA ROJA — TITLE LETTERING</h1>
+<p class="lead">Ten 1970s-crime treatments for the key art's title, on the same night-blue ground as the menu. All use free fonts (SIL Open Font License), so whichever you pick can be painted into the picture and shipped.</p>
+<div class="grid">
+
+<div class="card o1"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a rule gold">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>1 · FAMIGLIA</b><i>Bodoni Moda</i><p>High-contrast Bodoni in gold leaf: the old-money, family-business look of the classic mob films.</p></div></div>
+
+<div class="card o2"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a">Alpha</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>2 · CINE '72</b><i>Abril Fatface + Yellowtail</i><p>A fat display serif with a brush-script tag, the way 70s crime pictures were billed on the marquee.</p></div></div>
+
+<div class="card o3"><div class="stage"><div class="lock">
+  <span class="t">Isla Roja</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>3 · GRINDHOUSE</b><i>Shrikhand</i><p>Cream italic with a stacked red extrusion, the drive-in exploitation poster.</p></div></div>
+
+<div class="card o4"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>4 · TROPICANA</b><i>Limelight + Poiret One</i><p>Art-deco casino lettering: Havana nightclubs, mob money, the last good years.</p></div></div>
+
+<div class="card o5"><div class="stage"><div class="lock">
+  <span class="t gold">Isla Roja</span>
+  <span class="a gold">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>5 · COOPER '74</b><i>Caprasimo + Fraunces</i><p>Soft, heavy 70s serif with a dark outline: warm, nostalgic, record-sleeve.</p></div></div>
+
+<div class="card o6"><div class="stage"><div class="lock">
+  <span class="t gold">Isla Roja</span>
+  <span class="a rule gold">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>6 · VELVET</b><i>Fraunces Black Italic</i><p>The pulp paperback crime novel: a heavy, slightly wonky soft-serif italic.</p></div></div>
+
+<div class="card o7"><div class="stage"><div class="lock">
+  <span class="t">Isla Roja</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>7 · CHROME</b><i>Playfair Display Black Italic</i><p>A Didone italic in chrome over a blood-red underscore: Cadillac badges and gun-metal.</p></div></div>
+
+<div class="card o8"><div class="stage"><div class="lock">
+  <span class="t">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>8 · EXTRA EDITION</b><i>Alfa Slab One</i><p>A heavy inked slab like an evening-paper headline, with ALPHA as a red rubber stamp.</p></div></div>
+
+<div class="card o9"><div class="stage"><div class="lock">
+  <span class="t">ISLA ROJA</span>
+  <span class="a">Alpha</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>9 · MALECÓN NEON</b><i>Monoton + Yellowtail</i><p>A lined 70s neon sign in red, the script in cool blue: the strip after midnight.</p></div></div>
+
+<div class="card o10"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a rule">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>10 · SINDICATO</b><i>Cinzel Decorative + Cinzel</i><p>Engraved classical capitals in gold: the Old-World syndicate, cut in stone.</p></div></div>
+
+</div>
+</body>
+</html>
