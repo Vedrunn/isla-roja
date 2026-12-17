@@ -102,7 +102,7 @@ export class Aircraft {
     h.blob.position.set(h.x, Math.max(under, 0) + 0.06, h.z); h.blob.scale.setScalar(clamp(1 - (h.y - under) / 140, 0.4, 1));
     h.blob.visible = h.mode !== 'wreck';
     spinRotors(h, dt, h.rpm);
-    if (h.disc) h.disc.material.opacity = 0.16 * h.rpm * h.rpm;   // (the blur of the rotor: the blades themselves cannot be followed at this speed)
+    if (h.disc) h.disc.material.opacity = 0.1 * h.rpm * h.rpm;   // (the blur of the rotor: the blades themselves cannot be followed at this speed)
   }
 
   update(dt, P) {

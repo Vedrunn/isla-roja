@@ -74,7 +74,30 @@ export function loadVehicleModels() {
       if (m.transparent) m.depthWrite = false;
     }
     MODELS[name] = gltf.scene; INFO[name] = info;
+    if (name === 'cheyenne') MODELS.cheyenne_police = await variant(name, info, { paint: '#ecebe3', belly: '#2a5aa8' }, /^(army|flash|flash_arrow|roundel|missile|missile_nose|pod|pod_nose|pylon|chin_gun|chin_gun_collar|chin_turret)\d*$/);
   })).then(() => true).catch((e) => { console.warn('vehicles:', e); for (const k of Object.keys(MODELS)) delete MODELS[k]; return false; }));
+}
+
+/**
+ * A copy of a loaded model in other paint: the materials named in `tints` get their own copy in the new colour (and the same texture again), the nodes whose names match `hide` are not drawn.
+ * (The police helicopter is the Cheyenne in white and blue, without the army's lettering, the roundels, the missiles and the guns.)
+ */
+async function variant(name, info, tints, hide) {
+  const scene = MODELS[name].clone(true), own = new Map();
+  const mine = (m) => {
+    if (!tints[m.name]) return m;
+    if (!own.has(m)) {
+      const c = m.clone(); c.color.set(tints[m.name]); const d = info.materials?.[m.name];
+      if (d) loadTexture(d.tex, d.mode === 'albedo').then((t) => texturize(c, t, d.scale, d.mode, d.strength));
+      own.set(m, c);
+    }
+    return own.get(m);
+  };
+  scene.traverse((o) => {
+    if (hide.test(o.name)) o.visible = false;
+    if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(mine) : mine(o.material);
+  });
+  return scene;
 }
 
 export const haveVehicle = (name) => !!MODELS[name];
@@ -145,13 +168,13 @@ class TrackBelt {
 
 const TANK_R = { road: 0.38, idler: 0.33, sprocket: 0.35, roller: 0.105 };
 
-/** A vehicle from the model files: { group, body, wheels, pivots, lights } in the shape car.js builds its own. kind: 'tank' | 'jeep'. */
+/** A vehicle from the model files: { group, body, wheels, pivots, lights } in the shape car.js builds its own. kind: 'tank' (the AMX-30), anything else (the M715). */
 export function buildVehicle(kind, spec) {
   const src = MODELS[kind === 'tank' ? 'amx30' : 'm715']; if (!src) return null;
   const group = new THREE.Group(), body = new THREE.Group(); group.add(body);
   const root = src.clone(true); body.add(root);
   const wheels = [], pivots = [];
-  if (kind === 'jeep') {
+  if (kind !== 'tank') {
     // [front left, front right, rear left, rear right]: the game's +x is the driver's (left) side, which is the model's -X (the right-hand side is the model's +X)
     for (const n of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
       const w = lift(body, root.getObjectByName(n));
@@ -180,10 +203,10 @@ export function buildVehicle(kind, spec) {
   return { group, body, wheels, pivots, lights: [] };
 }
 
-/** The Cheyenne for response.js buildHeli / aircraft.js: { group, rotor, tail, tailAxis, gear }. `scale`: the model is full size (16.6 m); the group's origin is under the
+/** The Cheyenne for response.js buildHeli / aircraft.js: { group, rotor, tail, tailAxis, gear }. `police`: white and blue, unarmed. `scale`: the model is full size (16.6 m); the group's origin is under the
  *  rotor mast with the wheels' bottom `skid` metres below it. */
-export function buildCheyenne(scale = 0.74, skid = 1.55) {
-  const src = MODELS.cheyenne; if (!src) return null;
+export function buildCheyenne(scale = 0.74, skid = 1.55, police = false) {
+  const src = police ? MODELS.cheyenne_police : MODELS.cheyenne; if (!src) return null;
   const g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
   const root = src.clone(true); inner.add(root);
   const rotor = lift(inner, root.getObjectByName('rotor')), prop = lift(inner, root.getObjectByName('prop'));   // (while `inner` is still at full size and in place: lift() reads world matrices)

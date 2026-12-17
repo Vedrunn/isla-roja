@@ -40,12 +40,8 @@ export const MODELS = {
              colors: [['#565c42', '#565c42']] },
   bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
              colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
-  truck:   { label: 'CARGO TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 350, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 24, wheelR: 0.48, brake: 6, latMax: 5, grip: 5.5, cda: 5,
-             colors: [['#596037', '#7a7650'], ['#4b5d6b', '#8c8a78'], ['#7a3b2a', '#8c8a78']] },
   police:  { label: 'PATROL SEDAN', len: 5.4, wid: 2.0, mass: 1650, torque: 330, redline: 4900, ratios: [2.94, 1.68, 1.0], top: 44, wheelR: 0.36, wheelbase: 3.0, brake: 9, latMax: 9, grip: 8.5, cda: 1.1,
              colors: [['#f1efe8', '#1f4f9a']] },
-  armytruck: { label: 'ARMY TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 380, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 25, wheelR: 0.48, brake: 6.5, latMax: 5.5, grip: 5.5, cda: 5,
-             colors: [['#4a5a2c', '#5b6b36']] },
   tank:    { label: 'AMX-30 TANK', len: 6.6, wid: 3.1, mass: 36000, torque: 2800, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 17, wheelR: 0.38, wheelbase: 4.0, brake: 9, latMax: 6, grip: 12, cda: 6,
              tracked: true, slipRpm: 900, pivot: 0.95, track: 1.255, yawResp: 3.2,
              colors: [['#58693a', '#2e3f25']] },
@@ -60,6 +56,9 @@ for (const [key, s] of Object.entries(MODELS)) {
   if (s.muscle || /muscle/i.test(`${key} ${s.label}`)) { if (s.ratios.length !== 6) s.ratios = SIX; }
   else if (s.ratios.length < 5) s.ratios = s.ratios[0] > 3.2 ? FIVE_SHORT : FIVE;
 }
+// The trucks are the Kaiser M715 too (the army's, and the cargo truck): the same body and the same numbers as the jeep, so they are as big as the model.
+MODELS.armytruck = { ...MODELS.jeep, label: 'ARMY TRUCK', colors: [['#4a5a2c', '#5b6b36']] };
+MODELS.truck = { ...MODELS.jeep, label: 'CARGO TRUCK', colors: [['#596037', '#7a7650']] };
 for (const s of Object.values(MODELS)) {
   s.idle = 800;
   s.reverse = s.ratios[0] * 1.1;
@@ -208,8 +207,9 @@ const DOORS = {
   police: { x0: 0.5, zf: 0.92, zr: -0.3, y0: 0.4, top: 1.45, max: 1.2 },   // (the patrol car is the '57 sedan: cruiser.js)
 };
 
+const BLENDER = new Set(['tank', 'jeep', 'armytruck', 'truck']);   // (the tank is the AMX-30; the jeep and both trucks are the M715)
 function buildMesh(model, s, c1, c2) {
-  if ((model === 'tank' || model === 'jeep') && haveVehicle(model === 'tank' ? 'amx30' : 'm715')) { const v = buildVehicle(model, s); if (v) return v; }   // the Blender models (vehmodels.js)
+  if (BLENDER.has(model) && haveVehicle(model === 'tank' ? 'amx30' : 'm715')) { const v = buildVehicle(model, s); if (v) return v; }   // the Blender models (vehmodels.js)
   if (DETAILED[model]) { useDoor(DOORS[model] || null); return DETAILED[model](c1, c2); }
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);

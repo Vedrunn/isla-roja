@@ -30,9 +30,9 @@ const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks
 const mats = {};
 const M = (color, o = {}) => { const k = color + JSON.stringify(o); return (mats[k] ??= new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.2, ...o })); };
 
-/** A helicopter: white and blue for the police, olive drab for the army (`paint` {body, trim}: another livery, for the ones at the airport). */
+/** A helicopter (the Cheyenne; the box-built one below only if the model file did not load): white and blue for the police, olive drab for the army (`paint`: the ones at the airport). */
 export function buildHeli(army, paint = null) {
-  if (army || paint) { const c = buildCheyenne(); if (c) return c; }   // the AH-56 Cheyenne from Blender (vehmodels.js): the army's gunship and the ones at the airport; the police keep the civilian helicopter
+  { const c = buildCheyenne(undefined, undefined, !army && !paint); if (c) return c; }   // the AH-56 Cheyenne from Blender (vehmodels.js): olive for the army's gunship and the ones at the airport, white and blue for the police
   const g = new THREE.Group();
   const body = paint?.body ?? (army ? '#4a5a2c' : '#f1efe8'), trim = paint?.trim ?? (army ? '#394622' : '#1f4f9a'), dark = '#1c1f22';
   const glass = M('#1b2a33', { roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.85 });
@@ -170,7 +170,7 @@ export class Response {
     h.t += dt;
     if (h.hp < (h.army ? GUNSHIP_HP : HELI_HP) * 0.45 && h.mode !== 'wreck' && Math.random() < dt * 8) this.puff(h.x, h.y, h.z - 1, '#2a2623', 1.2, 1.6, 2); // trailing smoke when badly hit
     spinRotors(h, dt, h.mode === 'wreck' ? 0.33 : 1);
-    if (h.disc) h.disc.material.opacity = h.mode === 'wreck' ? 0.04 : 0.16;
+    if (h.disc) h.disc.material.opacity = h.mode === 'wreck' ? 0.03 : 0.1;
     if (h.mode === 'wreck') {
       h.vy -= 14 * dt; h.y += h.vy * dt; h.x += h.vx * dt * 0.3; h.z += h.vz * dt * 0.3; h.heading += h.spin * dt;
       this.puff(h.x, h.y, h.z, '#1c1a18', 1.8, 2.4, 3);
