@@ -54,15 +54,35 @@ streaks, damp, peeled paint; `TEXONLY=1` writes just those). The id is `building
 `export05.py` writes `building05.irb`, `_far`, `_box`; it uses La Fila's stucco textures. The vertex alpha is 1 for the cream wall,
 0 for the trim (celeste mouldings, white carvings, oxblood pedestals keep their colours).
 
+## Building 06 "Los Arcos"
+
+After the user's photo of an old two-storey shop house in bare golden sandstone: `building06.py` (16.8 m front, 12 m deep, 11.5 m to
+the ridge). Five round arches on the ground floor with radial voussoirs and carved keystones, moulded imposts, jamb stones, flat pilasters
+with carved panels, a plinth course; joinery with radial fanlights; two furnished 1970 shops seen
+through clear glass (a bodega and a watchmaker-jeweller with an inner arch and a workshop, both richly dressed and lit by their own lamps); a string course, small barred windows in stone
+surrounds, a cornice on block modillions all round, a low hipped roof of canal tiles; iron cramps, an old bicycle on hooks, a wall lantern,
+an enamel street plate, a wire. x runs left to right as seen from the street; the facade frame runs u = L - x.
+
+`textures06.py` makes its own texture set: `ashlar` (coursed walling, 4 m tile: each block its own shade, worn arrises, pits, faint
+tooling, flaked patches, lime joints) and `dressed` (the same stone without joints, 2 m tile) for the stones modelled one by one.
+`materials06.py` maps them in Blender the way the game does (one axis plane per face). `render06.py` renders to `out06`.
+`export06.py` writes `building06.irb`, `_far`, `_box` (about 84k, 22k and 2k triangles) and uses three more game materials:
+6 clear shop glass, 7 dressed stone and 8 the lit shops. For 8 it bakes the shops' light into the vertex colours: the lamps that
+`building06.LAMPS` lists (soft shadow rays to each) and the daylight and street light through the openings (rays that leave the
+building), the shop faces split to 0.5 m first so the light has vertices to show on; stored as sqrt(colour / NORM), the game squares it
+and shows it as the shop's own light (`SHOP_LIGHT`). `render06.py` with `ENGINE=CYCLES LAMPW=380 FILLW=8` renders the shop interiors.
+Run `textures06.py -- <out> 1024` for the game's maps (the ashlar at 2K, the dressed stone at 1K).
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;
 groups (u32 first index, u32 index count, u32 material); u16 positions quantised to the bbox (metres, y up; padded to 4 bytes);
-i8 normals (xyz, pad); i16 uvs (/1024); u8 colours (rgb: linear tint x baked ambient occlusion; a: on the stone 1 for the plain wall
+i8 normals (xyz, pad); i16 uvs (/1024); u8 colours (rgb: linear tint x baked ambient occlusion, or on material 8 sqrt of the baked light; a: on the stone 1 for the plain wall
 fields and 0 for the trim, so each copy can be painted its own colours; how brightly the room is lit at night,
 for the interior and the stained glass, else 1); u32 indices.
 
-Materials: 0 stone (textured), 1 wood, 2 iron, 3 glass, 4 stained glass, 5 interior.
+Materials: 0 stone (textured), 1 wood, 2 iron, 3 glass, 4 stained glass, 5 interior; Los Arcos adds 6 clear shop glass and 7 dressed stone
+(its texture set's jointless map).
 The building's frame: facade A runs along +x from the corner, facade B along -z, the building stands in x > 0, z < 0.
 
 The generated wall sheets are not all wound the same way, so the game draws these materials double-sided and the ambient occlusion is
