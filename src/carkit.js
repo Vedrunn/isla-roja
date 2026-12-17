@@ -2,6 +2,7 @@
 // police lamps and a driver. Each car module supplies only data.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LIVERIES } from './livery.js';
 
 const FAR = 28; // metres from the camera where the simpler model takes over
 const IMAGE_KEYS = ['plate', 'taxi', 'flag', 'policia', 'pnr', 'polplate']; // draw groups 10+
@@ -175,7 +176,7 @@ export function cabinView(car, on) {
 
 /** A copy of a material that is drawn from both sides: the inside of an open door is painted too. */
 function both(material) {
-  if (!twoSided.has(material)) { const m = material.clone(); m.side = THREE.DoubleSide; twoSided.set(material, m); twins.push([material, m]); }
+  if (!twoSided.has(material)) { const m = material.clone(); m.side = THREE.DoubleSide; m.onBeforeCompile = material.onBeforeCompile; m.customProgramCacheKey = material.customProgramCacheKey; twoSided.set(material, m); twins.push([material, m]); }   // (a livery's shader goes with the copy)
   return twoSided.get(material);
 }
 /** Splits a convex polygon (vertices are flat arrays: position first) by the plane coordinate[axis] = value into [at or below, above]. */
@@ -295,16 +296,20 @@ const farMaterial = () => {
   }
   return farMat;
 };
-function farShape(data, c1, c2) {
+function farShape(data, c1, c2, livery = null) {
   let byPaint = farGeos.get(data);
   if (!byPaint) farGeos.set(data, (byPaint = new Map()));
-  return cache(byPaint, c1 + '|' + c2, () => {
-    const out = [], paintRGB = [new THREE.Color(c1), new THREE.Color(c2)];
+  return cache(byPaint, c1 + '|' + c2 + '|' + livery, () => {
+    const out = [], paintRGB = [new THREE.Color(c1), new THREE.Color(c2)], lv = livery ? LIVERIES[livery] : null;
     const add = ({ group, geo }, matrix) => {
       if (KEPT_APART(group)) return;
       const n = geo.attributes.position.count, col = new Float32Array(n * 3), g = new THREE.BufferGeometry();
       if (group < 2) for (let i = 0; i < n; i++) paintRGB[group].toArray(col, i * 3);
       else { col.set(geo.attributes.color.array); if (group === 4) for (let i = 0; i < col.length; i++) col[i] *= 0.2; }
+      if (group === 0 && lv) {   // (the far model has the livery's white in its vertex colours)
+        const P = geo.attributes.position, N = geo.attributes.normal, w = new THREE.Color();
+        for (let i = 0; i < n; i++) { const hex = lv.far(P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i)); if (hex) w.set(hex).toArray(col, i * 3); }
+      }
       g.setAttribute('position', geo.attributes.position.clone()); g.setAttribute('normal', geo.attributes.normal.clone());
       g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(Array.from(geo.index.array));
       if (matrix) g.applyMatrix4(matrix);
@@ -325,14 +330,15 @@ class CarLOD extends THREE.LOD {
 }
 
 /** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }. */
-export function makeCar(data, c1, c2) {
+export function makeCar(data, c1, c2, o = null) {
   c1 = vintage(c1); c2 = vintage(c2);
   const [matte, chrome, glass, head, tail] = shared();
   const number = data.randomPlate ? plate((Math.random() * 24) | 0) : null;
   const spec = doorHint; doorHint = null;
   let door = null;
-  const materialFor = (group) => {
-    if (group === 0) return paint(c1);
+  const lv = o?.livery ? LIVERIES[o.livery] : null;   // a paint scheme painted on the body (livery.js)
+  const materialFor = (group, off) => {
+    if (group === 0) return lv ? cache(paints, `${o.livery}|${c1}|${off || 0}`, () => { const m = lv.paint(paint(c1), off); reflective.add(m); return m; }) : paint(c1);
     if (group === 1) return paint(c2);
     if (group === 10 && number) return number;
     if (group >= 10) return picture(data.images[IMAGE_KEYS[group - 10]]);
@@ -359,14 +365,14 @@ export function makeCar(data, c1, c2) {
     const { door: panel, xh } = cutOut;
     // the door: hinged at its front edge, swinging outwards (negative turn about the vertical axis)
     const pivot = new THREE.Group(); pivot.position.set(xh, 0, cut.zf); g.add(pivot);
-    for (const part of panel) add(pivot, part, both(materialFor(part.group)));
+    for (const part of panel) add(pivot, part, both(materialFor(part.group, [xh, 0, cut.zf])));   // (the door's meshes are in its own frame: the hinge is where it starts)
     // (no stand-in cabin behind the hole: through it you see the car's own seats, dashboard and far door card, like in the real thing. The brown box that
     // used to be drawn there showed up through every window.)
     door = { pivot, max: cut.max, angle: 0, vel: 0, target: 0, hold: 0, x: xh, z: cut.zf, len: cut.zf - cut.zr, y0: cut.y0, top: cut.top };
     return g;
   };
   // past FAR the car is one merged mesh (wheels included) plus its lamps and pictures: ~4 draws instead of ~20
-  const lod = new CarLOD(), far = new THREE.Group(), whole = new THREE.Mesh(farShape(data, c1, c2), farMaterial());
+  const lod = new CarLOD(), far = new THREE.Group(), whole = new THREE.Mesh(farShape(data, c1, c2, o?.livery), farMaterial());
   whole.castShadow = true; far.add(whole);
   for (const part of unpack(data.palette, data.far)) if (KEPT_APART(part.group)) far.add(new THREE.Mesh(part.geo, materialFor(part.group)));
   lod.addLevel(meshes(data.body, spec, wheelAt), 0); lod.addLevel(far, FAR, 0.08);

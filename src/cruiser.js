@@ -6,7 +6,9 @@ import { buildSedan } from './classics.js';
 
 const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), side = new THREE.Vector3(-1, 0, 0), from = new THREE.Vector3();
 const std = (o) => new THREE.MeshStandardMaterial(o);
-let measured = null, lettering = null, glowMap = null;
+let measured = null, glowMap = null;
+const lettering = {};   // the door lettering, by livery (see lettersTexture)
+const _hsl = {};
 
 /** First hit of a ray (from a point, in a direction) on the car's close-up body: the distance, or null. */
 function hit(root, origin, dir) {
@@ -28,16 +30,17 @@ function measure(car) {
   return measured;
 }
 
-/** "POLICÍA" in blue block letters with a white edge, so it reads on the white of the door and on its blue band alike. */
-function lettersTexture() {
-  if (lettering) return lettering;
+/** "POLICÍA" in block letters with an edge in the other tone, so it reads on its door: blue on white for the white and blue car, white on black for the all black one (the black and white one is painted: livery.js). */
+function lettersTexture(kind) {
+  if (lettering[kind]) return lettering[kind];
+  const [fill, edge] = { blue: ['#17358a', '#f4f1e8'], white: ['#f1eee4', '#0e0f11'] }[kind];
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
   g.font = '700 92px Oswald, "Arial Narrow", Arial, sans-serif';
-  g.lineWidth = 15; g.strokeStyle = '#f4f1e8'; g.strokeText('POLICÍA', 256, 68, 480);
-  g.fillStyle = '#17358a'; g.fillText('POLICÍA', 256, 68, 480);
+  g.lineWidth = 15; g.strokeStyle = edge; g.strokeText('POLICÍA', 256, 68, 480);
+  g.fillStyle = fill; g.fillText('POLICÍA', 256, 68, 480);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return (lettering = t);
+  return (lettering[kind] = t);
 }
 
 /** A soft round glow for the lamps (additive, so it brightens whatever is behind it). */
@@ -51,7 +54,8 @@ function glowTexture() {
 }
 
 export function buildCruiser(c1, c2) {
-  const car = buildSedan(c1, c2), { roof, skin } = measure(car), body = car.body;
+  const blackCar = new THREE.Color(c1).getHSL(_hsl).l < 0.3, blackWhite = blackCar && new THREE.Color(c2).getHSL(_hsl).l > 0.6;   // (a black car, or a black and white one with white doors)
+  const car = buildSedan(c1, c2, blackWhite ? { livery: 'blackwhite' } : undefined), { roof, skin } = measure(car), body = car.body;   // (the black and white car is painted on the body: livery.js)
 
   // ---- the light bar
   const bar = new THREE.Group(); bar.position.set(0, roof, -0.12); body.add(bar);
@@ -72,14 +76,30 @@ export function buildCruiser(c1, c2) {
   });
   car.lights = lights;
 
-  // ---- POLICÍA on the doors (the driver's door carries it as it swings open)
-  const mat = std({ map: lettersTexture(), transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
-  const W = 0.78, H = 0.195, yc = 0.64, plane = () => new THREE.PlaneGeometry(W, H);
   const near = body.children[0].levels[0].object;
-  const right = new THREE.Mesh(plane().rotateY(-Math.PI / 2), mat); right.position.set(-(skin + 0.008), yc, -0.5); near.add(right);   // the passenger's side
-  if (car.door) {
-    const left = new THREE.Mesh(plane().rotateY(Math.PI / 2), mat), pv = car.door.pivot;
-    left.position.set(skin + 0.008 - pv.position.x, yc, -0.45 - pv.position.z); pv.add(left);   // the door's own frame: out from the hinge, back along it
-  } else { const left = new THREE.Mesh(plane().rotateY(Math.PI / 2), mat); left.position.set(skin + 0.008, yc, -0.45); near.add(left); }
+  if (!blackWhite) {
+    // ---- POLICÍA on the doors (the driver's door carries it as it swings open)
+    const mat = std({ map: lettersTexture(blackCar ? 'white' : 'blue'), transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
+    const W = 0.78, H = 0.195, yc = 0.64, plane = () => new THREE.PlaneGeometry(W, H);
+    const right = new THREE.Mesh(plane().rotateY(-Math.PI / 2), mat); right.position.set(-(skin + 0.008), yc, -0.5); near.add(right);   // the passenger's side
+    if (car.door) {
+      const left = new THREE.Mesh(plane().rotateY(Math.PI / 2), mat), pv = car.door.pivot;
+      left.position.set(skin + 0.008 - pv.position.x, yc, -0.45 - pv.position.z); pv.add(left);   // the door's own frame: out from the hinge, back along it
+    } else { const left = new THREE.Mesh(plane().rotateY(Math.PI / 2), mat); left.position.set(skin + 0.008, yc, -0.45); near.add(left); }
+  } else {
+    // ---- the black and white car has the doors, roof, badge and lettering painted on (livery.js), and a cruiser's gear: a push bar on the front bumper, a spotlight on the driver's pillar
+    const steel = std({ color: '#0f1012', roughness: 0.38, metalness: 0.75 }), shine = std({ color: '#d4d7db', roughness: 0.2, metalness: 0.95 });
+    const add = (parent, geo, material, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; parent.add(m); return m; };
+    const tube = (r, len) => new THREE.CylinderGeometry(r, r, len, 10);
+    const pb = new THREE.Group(); body.add(pb);
+    add(pb, tube(0.028, 1.08).rotateZ(Math.PI / 2), steel, 0, 0.66, 2.9);                                  // the bar across
+    add(pb, tube(0.028, 1.08).rotateZ(Math.PI / 2), steel, 0, 0.5, 2.9);                                   // and a second one under it
+    for (const x of [0.54, -0.54]) { add(pb, tube(0.03, 0.2), steel, x, 0.58, 2.9); add(pb, tube(0.024, 0.2).rotateX(Math.PI / 2), steel, x, 0.58, 2.8); }   // the uprights, and the arms back to the bumper
+    add(pb, tube(0.024, 0.16), steel, 0, 0.58, 2.9);
+    const spot = new THREE.Group(); spot.position.set(0.8, 1.13, 0.62); spot.rotation.set(0, 0.12, 0); body.add(spot);
+    add(spot, tube(0.055, 0.17).rotateX(Math.PI / 2), shine, 0, 0, 0.06);                                  // the housing
+    add(spot, new THREE.CircleGeometry(0.048, 16).rotateY(0), std({ color: '#fff6d8', emissive: '#fff1c0', emissiveIntensity: 0.5, roughness: 0.2 }), 0, 0, 0.146);   // the lens
+    add(spot, tube(0.014, 0.12).rotateZ(Math.PI / 2), shine, -0.05, -0.02, -0.02);                         // the handle back to the pillar
+  }
   return car;
 }

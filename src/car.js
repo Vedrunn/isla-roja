@@ -42,7 +42,7 @@ export const MODELS = {
   bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
              colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
   police:  { label: 'PATROL SEDAN', len: 5.4, wid: 2.0, mass: 1650, torque: 330, redline: 4900, ratios: [2.94, 1.68, 1.0], top: 44, wheelR: 0.36, wheelbase: 3.0, brake: 9, latMax: 9, grip: 8.5, cda: 1.1,
-             colors: [['#f1efe8', '#1f4f9a']] },
+             colors: [['#f1efe8', '#1f4f9a'], ['#16171a', '#16171a'], ['#16171a', '#f1efe8']] },   // white and blue, all black, black and white (a patrol car gets one of them)
   tank:    { label: 'AMX-30 TANK', len: 6.6, wid: 3.1, mass: 36000, torque: 2800, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 17, wheelR: 0.38, wheelbase: 4.0, brake: 9, latMax: 6, grip: 12, cda: 6,
              tracked: true, slipRpm: 900, pivot: 0.95, track: 1.255, yawResp: 3.2,
              colors: [['#58693a', '#2e3f25']] },
