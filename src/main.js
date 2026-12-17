@@ -12,6 +12,8 @@ import { loadStoneTextures } from './stone.js';
 import { loadLampAssets } from './lamps.js';
 import { loadVillaAssets } from './villa.js';
 import { loadBuilding03 } from './building03.js';
+import { loadVehicleModels } from './vehmodels.js';
+import { TankGun } from './tankfire.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
 import { loadGunAssets } from './gunmodels.js';
 import { ground } from './ground.js';
@@ -86,7 +88,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadCapitolio()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
+const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadCapitolio(), loadVehicleModels()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
 await progress(0.3, 'Drawing the streets of Havana');
 const havana = buildWorld(scene, grid, mapData); // ground, sea, roads, houses, landmarks, the street graph and the places the missions go (nmworld.js)
 const { city, island, graph } = havana;
@@ -134,6 +136,7 @@ for (const b of city.blocks) if (b.kind === 'park' || b.kind === 'plaza') HIDEOU
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);
 G.response = new Response(G);
+G.tank = new TankGun(G, camera);   // the AMX-30's 105 mm gun: left click while you drive one (tankfire.js)
 G.aircraft = new Aircraft(G, city.helipads);   // the three helicopters on the airport's pads, which the player can fly (aircraft.js)
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
@@ -151,6 +154,9 @@ G.cars.push(G.playerCar);
 for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], ['cabrio', 22, ['#c8102e', '#f4ecdc']]]) {
   G.cars.push(new Car(scene, { x: SAFEHOUSE.carX - Math.sin(SAFEHOUSE.carH) * back, z: SAFEHOUSE.carZ - Math.cos(SAFEHOUSE.carH) * back, heading: SAFEHOUSE.carH, model, colors }));
 }
+
+// The army's vehicles on the airport apron beside the helicopter pads: a tank and a Kaiser Jeep, yours to take (F)
+for (const v of city.airportVehicles || []) { const c = new Car(scene, { x: v.x, z: v.z, heading: v.heading, model: v.model }); c.owned = true; G.cars.push(c); }
 
 function loadSave() { try { const s = { done: 0, pesos: 0, cash: START_CASH, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; s.cash = Math.round(s.cash) || 0; return s; } catch { return { done: 0, pesos: 0, cash: START_CASH }; } }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch { /* private window: play on without saving */ } }
@@ -245,6 +251,7 @@ G.putInCar = (x, z, h) => {
 };
 G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
+  G.tank?.clear();
   clearArea(x, z);
   G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
   const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
@@ -596,7 +603,7 @@ function sitDown(car, swap) {
   G.fx.startup?.(car);
   car.slumped = false; car.abandoned = false; car.driverHp = 100;
   if (car.seat) car.seat.children[0].rotation.x = 0;
-  car.owned = true; car.driver = 'player'; car.steerMul = 1; car.auto = gearbox(car); car.gear = 1; p.inCar = car; p.walk = null; p.sync(); car.syncMesh(0);
+  car.owned = true; car.driver = 'player'; car.steerMul = 1; car.auto = car.spec.tracked || gearbox(car); car.gear = 1; p.inCar = car; p.walk = null; p.sync(); car.syncMesh(0);
   Input.unlatch('sprint'); Input.unlatch('aim');
   G.hud.toast(car.spec.label, car.auto ? 'Automatic' : `Manual: ${kn('shiftUp')} shift up · ${kn('shiftDown')} shift down · ${kn('brake')} brake / reverse`);
   if (swap) G.wanted.swap(car);
@@ -680,7 +687,7 @@ function resetCar(c) {
 
 let recycleT = 0;
 function updatePlay(dt) {
-  const p = G.player, heli = G.aircraft.pilot, I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
+  const p = G.player; let heli = G.aircraft.pilot; const I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
   if (Input.hit('pause')) return setState('pause');
   if (G.dying) { G.dying.t += dt; if (!G.dying.thrown && store.get('deathSlow')) dt *= 0.45; } // the last seconds go by in slow motion
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
@@ -690,7 +697,7 @@ function updatePlay(dt) {
   if (Input.hit('camera')) G.settings.toggleCamera();
   if (Input.hit('mute')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', '', false, true);
   if (Input.hit('fps')) G.settings.cyclePerf();
-  if (I.hit('interact') || (heli && Input.hit('interact'))) toggleCar();
+  if (I.hit('interact') || (heli && Input.hit('interact'))) { toggleCar(); heli = G.aircraft.pilot; }   // (got into a helicopter, or out of one: the rest of this frame is already about the new state, so the camera does not take a frame to be on foot)
   if (I.hit('resetCar') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
   if (p.inCar && !p.inCar.auto) { // each car comes with its own gearbox (or the one the gearbox setting gives every car)
     const why = I.hit('shiftUp') ? p.inCar.shiftUp() : I.hit('shiftDown') ? p.inCar.shiftDown() : null;
@@ -736,6 +743,7 @@ function updatePlay(dt) {
   G.copInfo = G.police.update(dt, G, P);
   G.cheats.update();   // (God Mode keeps health and ammunition full)
   G.combat.update(dt, P);
+  G.tank.update(dt, I);
   G.ejected.update(dt, P);
   G.doors.update(dt);
   G.deaths.update(dt); G.riders.update(dt, P); G.fx.update(dt); G.carfire.update(dt);
@@ -803,7 +811,7 @@ function updatePlay(dt) {
   p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {
     fp: first, eye: first && car ? carEye(car) : null,
-    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 12 : 0,
+    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 18 : 0,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : heli ? false : G.combat.armed, zoom: heli ? false : G.combat.zoom,
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);

@@ -9,6 +9,7 @@ import { now } from './deaths.js';
 import { burnOut } from './wreck.js';
 import { BURN_TIME } from './carfire.js';
 import { blastTrees } from './foliage.js';
+import { buildCheyenne } from './vehmodels.js';
 
 const _top = [];
 /** The highest thing within `r` m of (x, z): the ground (eight samples round it) or the top of a solid building. Helicopters keep above this, so none flies into a hill or a roof. */
@@ -31,6 +32,7 @@ const M = (color, o = {}) => { const k = color + JSON.stringify(o); return (mats
 
 /** A helicopter: white and blue for the police, olive drab for the army (`paint` {body, trim}: another livery, for the ones at the airport). */
 export function buildHeli(army, paint = null) {
+  if (army || paint) { const c = buildCheyenne(); if (c) return c; }   // the AH-56 Cheyenne from Blender (vehmodels.js): the army's gunship and the ones at the airport; the police keep the civilian helicopter
   const g = new THREE.Group();
   const body = paint?.body ?? (army ? '#4a5a2c' : '#f1efe8'), trim = paint?.trim ?? (army ? '#394622' : '#1f4f9a'), dark = '#1c1f22';
   const glass = M('#1b2a33', { roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.85 });
@@ -54,6 +56,13 @@ export function buildHeli(army, paint = null) {
   }
   g.traverse((o) => { o.frustumCulled = false; });
   return { group: g, rotor, tail };
+}
+
+/** Turns the main rotor and the tail rotor / propeller of a helicopter `speed` (0..1) of full speed. A rotor of four blades looks like it turns backwards (or stands still) once a frame
+ *  moves it by 45 degrees or more, which a slow frame does at full speed: the turn per frame is held under 30 degrees, which keeps it going round the right way at any frame rate. */
+export function spinRotors(h, dt, speed) {
+  h.rotor.rotation.y += Math.min(dt * 42 * speed, 0.5);
+  h.tail.rotation[h.tailAxis || 'x'] += Math.min(dt * 50 * speed, 0.5);
 }
 
 export class Response {
@@ -160,7 +169,8 @@ export class Response {
     const g = this.g;
     h.t += dt;
     if (h.hp < (h.army ? GUNSHIP_HP : HELI_HP) * 0.45 && h.mode !== 'wreck' && Math.random() < dt * 8) this.puff(h.x, h.y, h.z - 1, '#2a2623', 1.2, 1.6, 2); // trailing smoke when badly hit
-    h.rotor.rotation.y += dt * (h.mode === 'wreck' ? 14 : 42); h.tail.rotation.x += dt * 50;
+    spinRotors(h, dt, h.mode === 'wreck' ? 0.33 : 1);
+    if (h.disc) h.disc.material.opacity = h.mode === 'wreck' ? 0.04 : 0.16;
     if (h.mode === 'wreck') {
       h.vy -= 14 * dt; h.y += h.vy * dt; h.x += h.vx * dt * 0.3; h.z += h.vz * dt * 0.3; h.heading += h.spin * dt;
       this.puff(h.x, h.y, h.z, '#1c1a18', 1.8, 2.4, 3);

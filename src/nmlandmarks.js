@@ -76,7 +76,7 @@ export function buildLandmarks(scene, grid, lines, spots) {
     const at = { x, z, y }; placed.push(at); return at;
   };
   const ring = (n, r, f) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; f(Math.cos(a) * r, Math.sin(a) * r, a, i); } };
-  const decks = [], helipads = [];   // helipads: where the three helicopters of the airport stand (aircraft.js flies them)
+  const decks = [], helipads = [], airportVehicles = [];   // helipads: where the three helicopters of the airport stand (aircraft.js flies them)
 
   // ---- El Morro: the stepped fortress on its point and the lighthouse
   if (spots.morro) place(...spots.morro, 0.5, (m) => {
@@ -149,6 +149,11 @@ export function buildLandmarks(scene, grid, lines, spots) {
         m.box(1.2, 0.3, 6.4, px - 1.9, 0.02, pz, 'yellow'); m.box(1.2, 0.3, 6.4, px + 1.9, 0.02, pz, 'yellow'); m.box(4.6, 0.3, 1.2, px, 0.02, pz, 'yellow');
         const wx = at.x + px * Math.cos(ry) + pz * Math.sin(ry), wz = at.z - px * Math.sin(ry) + pz * Math.cos(ry);
         helipads.push({ x: wx, z: wz, y: ground.y(wx, wz) + 0.26, heading: ry + Math.PI / 2 });
+      }
+      // the army's vehicles on the same strip of the apron, beside the pads: an AMX-30 tank and a Kaiser Jeep M715 to take (src/main.js parks them)
+      for (const [px, model] of [[150, 'tank'], [192, 'jeep']]) {
+        const pz = Z(az + 24), wx = at.x + px * Math.cos(ry) + pz * Math.sin(ry), wz = at.z - px * Math.sin(ry) + pz * Math.cos(ry);
+        airportVehicles.push({ model, x: wx, z: wz, heading: ry + Math.PI / 2 });
       }
       m.free = false;
     }, { exact: true, clip: true, r: L / 2, d: W / 2 });
@@ -229,5 +234,5 @@ export function buildLandmarks(scene, grid, lines, spots) {
     decks.push({ line: true, A, B, y0, y1, hw: hw + 1, x0: Math.min(A[0], B[0]) - hw - 2, x1: Math.max(A[0], B[0]) + hw + 2, z0: Math.min(A[1], B[1]) - hw - 2, z1: Math.max(A[1], B[1]) + hw + 2, pts: [A, B], hs: [y0, y1],
       span: [[A[0] + ex * T0, A[1] + ez * T0], [A[0] + ex * T1, A[1] + ez * T1]] });
   }
-  return { decks, placed, helipads };
+  return { decks, placed, helipads, airportVehicles };
 }

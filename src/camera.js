@@ -45,7 +45,7 @@ export class CameraRig {
   get far() { return store.get('camFar') === true; }
   get first() { return store.get('camFar') === 'first'; }
   snap(t) {
-    this.yaw = t.heading; this.pitch = 0; this.idle = 9; this.cur = t.inCar ? 7 : 4.5; this.mode = -1; this.since = 9; this.ramp = 1;
+    this.yaw = t.heading; this.pitch = 0; this.idle = 9; this.cur = t.inCar ? (t.cur ?? 7) : 4.5; this.mode = -1; this.since = 9; this.ramp = 1;
     this.dPos.set(0, 0, 0); this.dLook.set(0, 0, 0); this.vPos.set(0, 0, 0); this.vLook.set(0, 0, 0);
   }
   /** Armed on foot: look over the right shoulder, straight down the line of fire. */

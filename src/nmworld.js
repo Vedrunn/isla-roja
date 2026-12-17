@@ -404,7 +404,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => streetLamps.level(i), grass: grassArea,
-    pois: [], helipads: lm.helipads, sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
+    pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       streamer.update(cam, loadRadius());

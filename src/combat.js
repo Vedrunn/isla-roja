@@ -194,13 +194,13 @@ export class Combat {
       }
     }
     const aim = I.held(car ? 'vehAim' : 'aim'), fire = I.raw(car ? 'vehFire' : 'fire') || I.hit(car ? 'vehFire' : 'fire');
-    if (car && !this.wheelOpen && (aim || fire) && !CAR_GUNS.has(this.weapon.id)) this.drawCarGun();
+    if (car && !car.spec.tracked && !this.wheelOpen && (aim || fire) && !CAR_GUNS.has(this.weapon.id)) this.drawCarGun();   // (a tank has its own gun: tankfire.js)
     const ready = this.armed && !this.wheelOpen && this.usable();
     this.zoom = ready && aim;
     this.aimT -= dt;
     if (ready && (aim || fire)) this.aimT = 1.2;
     p.aiming = !car && this.armed && this.aimT > 0;
-    this.driveBy = !!car && ready && aim; // out of a car or off a bike you can only shoot aiming down the sights (driveby.js shows him leaning out)
+    this.driveBy = !!car && !car.spec.tracked && ready && aim; // out of a car or off a bike you can only shoot aiming down the sights (driveby.js shows him leaning out)
     this.scopeFov = !car && this.zoom && this.weapon.id === 'sniper' && this.reloadT <= 0 ? SCOPE[this.scopeStep] : 0;
     return this.wheelOpen && store.get('wheelSlow') ? 0.2 : 1;
   }
@@ -274,7 +274,7 @@ export class Combat {
       if (w.auto ? I.raw(f) : I.hit(f)) { if (w.clip) this.fire(); else this.swing(); }
     }
     this.hintT = Math.max(0, (this.hintT || 0) - dt);
-    if (car && !this.driveBy && !this.wheelOpen && I.hit('vehFire') && this.hintT <= 0) { // (a click without aiming does nothing: say why, now and then)
+    if (car && !car.spec.tracked && !this.driveBy && !this.wheelOpen && I.hit('vehFire') && this.hintT <= 0) { // (a click without aiming does nothing: say why, now and then)
       const b = Input.binding('vehAim'), key = keyName(Input.padActive && b?.pad ? b.pad : b?.keys[0]);
       this.hintT = 8; this.g.hud.toast('AIM TO SHOOT', `Hold ${key} to lean out and aim`, true);
     }

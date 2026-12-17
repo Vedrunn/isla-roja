@@ -1,0 +1,46 @@
+{
+ "materials": {
+  "paint": {
+   "tex": "paint",
+   "scale": 2.5,
+   "mode": "mul",
+   "strength": 1.0
+  },
+  "canvas": {
+   "tex": "canvas",
+   "scale": 0.6,
+   "mode": "mul",
+   "strength": 1.0
+  },
+  "wood": {
+   "tex": "wood",
+   "scale": 1.2,
+   "mode": "mul",
+   "strength": 0.95
+  },
+  "rubber": {
+   "tex": "rubber",
+   "scale": 0.6,
+   "mode": "mul",
+   "strength": 1.0
+  },
+  "steel": {
+   "tex": "metal",
+   "scale": 1.0,
+   "mode": "mul",
+   "strength": 1.0
+  },
+  "dark": {
+   "tex": "metal",
+   "scale": 1.0,
+   "mode": "mul",
+   "strength": 0.7
+  },
+  "interior": {
+   "tex": "canvas",
+   "scale": 0.6,
+   "mode": "mul",
+   "strength": 1.0
+  }
+ }
+}

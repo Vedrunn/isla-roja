@@ -15,6 +15,7 @@ import { buildChopper, buildRoadster } from './vehicles.js';
 import { useDoor, cabinView } from './carkit.js';
 import { drivingArms, eyeRise } from './drivearms.js';
 import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
+import { buildVehicle, haveVehicle, setVehicleGlow } from './vehmodels.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
@@ -35,8 +36,8 @@ export const MODELS = {
              colors: [['#e6d36a', '#e6d36a'], ['#7db3c9', '#7db3c9'], ['#d0473b', '#d0473b'], ['#f0ece0', '#f0ece0']] },
   pickup:  { label: 'PICKUP', len: 5.0, wid: 2.0, mass: 1750, torque: 320, redline: 4200, ratios: [2.9, 1.7, 1.0], top: 37, wheelR: 0.38, brake: 8, latMax: 8, grip: 7.5, cda: 1.3,
              colors: [['#6e8f5a', '#6e8f5a'], ['#a8442c', '#a8442c'], ['#4f6f8f', '#4f6f8f'], ['#d8c9a3', '#d8c9a3']] },
-  jeep:    { label: 'JEEP', len: 3.9, wid: 1.8, mass: 1500, torque: 200, redline: 4000, ratios: [3.1, 1.8, 1.0], top: 28, wheelR: 0.4, brake: 8, latMax: 7.5, grip: 7.5, cda: 1.4,
-             colors: [['#5b6136', '#5b6136'], ['#6b6b4f', '#6b6b4f']] },
+  jeep:    { label: 'KAISER M715', len: 5.45, wid: 2.1, mass: 2600, torque: 300, redline: 4200, ratios: [3.4, 1.9, 1.0], top: 31, wheelR: 0.5, wheelbase: 3.38, brake: 8, latMax: 7, grip: 7.5, cda: 1.8, lampY: 1.15,
+             colors: [['#565c42', '#565c42']] },
   bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
              colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
   truck:   { label: 'CARGO TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 350, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 24, wheelR: 0.48, brake: 6, latMax: 5, grip: 5.5, cda: 5,
@@ -45,8 +46,9 @@ export const MODELS = {
              colors: [['#f1efe8', '#1f4f9a']] },
   armytruck: { label: 'ARMY TRUCK', len: 7.2, wid: 2.4, mass: 6500, torque: 380, redline: 3000, ratios: [5.2, 2.9, 1.7, 1.0], top: 25, wheelR: 0.48, brake: 6.5, latMax: 5.5, grip: 5.5, cda: 5,
              colors: [['#4a5a2c', '#5b6b36']] },
-  tank:    { label: 'TANK', len: 6.6, wid: 3.2, mass: 30000, torque: 2400, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 16, wheelR: 0.55, wheelbase: 4.0, brake: 7, latMax: 4.5, grip: 9, cda: 6,
-             colors: [['#4a5a2c', '#394622']] },
+  tank:    { label: 'AMX-30 TANK', len: 6.6, wid: 3.1, mass: 36000, torque: 2800, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 17, wheelR: 0.38, wheelbase: 4.0, brake: 9, latMax: 6, grip: 12, cda: 6,
+             tracked: true, slipRpm: 900, pivot: 0.95, track: 1.255, yawResp: 3.2,
+             colors: [['#58693a', '#2e3f25']] },
   chopper: { label: 'CHOPPER', bike: true, len: 2.5, wid: 0.8, mass: 330, torque: 110, redline: 6500, ratios: [3.2, 2.1, 1.5, 1.0], top: 38, wheelR: 0.36, wheelbase: 1.9, brake: 9, latMax: 11, grip: 9, cda: 0.5, yawResp: 8, steerRate: 1.15, steerLow: 0.62, steerHigh: 0.06,
              colors: [['#8c1010', '#ffd23a']] },
   roadster: { label: 'ROADSTER', bike: true, len: 2.2, wid: 0.8, mass: 280, torque: 95, redline: 6800, ratios: [3.2, 2.1, 1.5, 1.0], top: 42, wheelR: 0.34, wheelbase: 1.62, brake: 9, latMax: 11, grip: 9, cda: 0.45, yawResp: 9, steerRate: 1.2, steerLow: 0.6, steerHigh: 0.07,
@@ -95,6 +97,7 @@ function halos() {
 }
 /** After dark the simple cars' headlights and tail lamps glow brighter. k is 0 by day, 1 at night. */
 export function setCarGlow(k) {
+  setVehicleGlow(k);
   { const h = halos(); h.head.opacity = 0.7 * k; h.tail.opacity = 0.5 * k; h.head.visible = h.tail.visible = k > 0.02; }
   for (const [key, m] of mats) { // the lamps are the materials made by lightsFB() below
     if (key.startsWith('#fff6d0')) m.emissiveIntensity = 0.7 + 2.3 * k; else if (key.startsWith('#9e1b1b')) m.emissiveIntensity = 0.5 + 1.0 * k;
@@ -206,6 +209,7 @@ const DOORS = {
 };
 
 function buildMesh(model, s, c1, c2) {
+  if ((model === 'tank' || model === 'jeep') && haveVehicle(model === 'tank' ? 'amx30' : 'm715')) { const v = buildVehicle(model, s); if (v) return v; }   // the Blender models (vehmodels.js)
   if (DETAILED[model]) { useDoor(DOORS[model] || null); return DETAILED[model](c1, c2); }
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
@@ -253,7 +257,7 @@ export class Car {
     // the head and tail lamps' halos (shown at night, on a car that has a driver: update())
     this.halo = [];
     if (!s.tank) {
-      const H = halos(), bike = !!s.bike, hx = bike ? [0] : [-s.wid * 0.34, s.wid * 0.34], hy = bike ? 0.95 : s.len > 6 ? 1.0 : 0.78, hz = s.len / 2 + 0.1;
+      const H = halos(), bike = !!s.bike, hx = bike ? [0] : [-s.wid * 0.34, s.wid * 0.34], hy = bike ? 0.95 : s.lampY ?? (s.len > 6 ? 1.0 : 0.78), hz = s.len / 2 + 0.1;
       for (const x of hx) {
         const a = new THREE.Sprite(H.head), b = new THREE.Sprite(H.tail);
         a.position.set(x, hy, hz); a.scale.setScalar(bike ? 0.9 : 1.15); b.position.set(x, hy + 0.04, -hz); b.scale.setScalar(bike ? 0.45 : 0.6);
@@ -277,7 +281,7 @@ export class Car {
     if (this.tyreU[i] || this.spec.tank) return;
     const t = findTyre(this.wheels[i]);
     if (!t) return;
-    t.mesh.material = t.mesh.material.clone();
+    const src = t.mesh.material; t.mesh.material = src.clone(); t.mesh.material.onBeforeCompile = src.onBeforeCompile; t.mesh.material.customProgramCacheKey = src.customProgramCacheKey;   // (the clone keeps the surface texture)
     this.tyreU[i] = makeFlattenable(t.mesh.material, t.flip, t.radius);
   }
   /** Where wheel `i` is in the world (into `v`). */
@@ -360,7 +364,7 @@ export class Car {
     } else {
       const wheelRpm = (Math.abs(vF) / s.wheelR) * drive * (30 / Math.PI);
       const clutchSlip = wheelRpm < 1100;
-      this.rpm = clutchSlip ? damp(this.rpm, Math.max(wheelRpm, s.idle + thr * 1500), 10, dt) : wheelRpm;
+      this.rpm = clutchSlip ? damp(this.rpm, Math.max(wheelRpm, s.idle + thr * (s.slipRpm ?? 1500)), 10, dt) : wheelRpm;
       let t = thr * (1 - 0.22 * (this.tyreK.f + this.tyreK.r)); // a flat tyre will not put the power down
       this.limiter = this.rpm >= s.redline;
       if (this.limiter || this.shiftT > 0) t = 0;
@@ -410,6 +414,7 @@ export class Car {
     const lo = s.steerLow ?? P.maxSteerLow, hi = s.steerHigh ?? P.maxSteerHigh;
     this.steerAngle = this.steer * (lo + (hi - lo) * sf) * this.steerMul * (1 - 0.3 * K.f); // a flat front tyre barely answers the wheel
     let yawT = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
+    if (s.tracked) yawT = this.steer * s.pivot * (1 - 0.45 * sf) * (vF < -0.5 ? -1 : 1);   // tracks: it turns about its middle, standing still or moving (the faster, the wider the turn)
     if (s.bike) { // a bike turns by leaning: full lock asks for ~40 degrees of lean at walking pace, less and less as it gets faster
       const g = 9.81, leanCap = 0.72 - 0.2 * sf, yawLean = (vF >= 0 ? 1 : -1) * this.steer * this.steerMul * ((g * Math.tan(leanCap)) / Math.max(sp, 2.5));
       yawT = Math.abs(yawT) < Math.abs(yawLean) ? yawT : yawLean;
@@ -488,6 +493,7 @@ export class Car {
         this.pitch = damp(this.pitch, clamp(-aLong * (sp.pitchK ?? 0.006), -0.06 - (sp.pitchK ?? 0) * 3, 0.06 + (sp.pitchK ?? 0) * 3), 7, dt);
       }
       this.spin += (vF * dt) / this.spec.wheelR;
+      if (sp.tracked) this.spinYaw = (this.spinYaw || 0) + (this.yaw * dt * sp.track) / sp.wheelR;   // (the outer track runs faster than the inner one)
     }
     // tyres going flat: the bottom of the tyre is pressed flat (shader), the hub lets down by the same amount, and that corner of the car settles
     const fl = this.flat, K = this.tyreK, sink = this.sink ??= { f: 0, r: 0, l: 0, rt: 0, mean: 0 };
@@ -526,7 +532,12 @@ export class Car {
     // (peek: Calvin himself is leaning out, see driveby.js)
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004) && !(this.fpv && this.driver === 'player'); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     if (!this.spec.bike && this.model !== 'taxi' && this.model !== 'cabrio') cabinView(this, !!this.fpv && this.driver === 'player');   // (first person in a closed car: its roof is painted inside; the taxi and the convertible have none)
-    for (const w of this.wheels) w.rotation.x = this.spin;
+    if (this.spec.tracked) {
+      for (const w of this.wheels) w.rotation.x = (this.spin - (w.userData.side || 0) * (this.spinYaw || 0)) * (w.userData.spinK ?? 1);
+      const tr = this.body.userData.tracks;   // the belts run with the wheels (the model's right-hand track is the game's -x side)
+      if (tr) { const R = this.spec.wheelR, sy = this.spinYaw || 0, dr = (this.spin + sy) * R, dl = (this.spin - sy) * R; if (Math.abs(dr - tr.dr) > 0.002 || Math.abs(dl - tr.dl) > 0.002) tr.run(dr, dl); }
+    }
+    else for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.helm) {
       this.helm.turn(-this.steerAngle * 4);   // (the steering wheel turns about 4 times as far as the tyres, to the left when they do)
