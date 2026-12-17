@@ -124,7 +124,7 @@ function beamMesh() {
       uniform float uI; varying float vT; varying vec3 vN; varying vec3 vV;
       void main() {
         float edge = min( abs( dot( normalize( vN ), normalize( vV ) ) ), 1.0 );   // bright down the middle of the shaft, soft at its sides
-        float a = uI * pow( edge, 3.6 ) * pow( clamp( 1.0 - vT, 0.0, 1.0 ), 2.2 ) * smoothstep( 0.0, 0.012, vT ) * ( 1.0 + 1.5 * exp( -vT * 40.0 ) );
+        float a = uI * pow( edge, 1.6 ) * pow( clamp( 1.0 - vT, 0.0, 1.0 ), 2.8 ) * smoothstep( 0.0, 0.012, vT ) * ( 1.0 + 0.8 * exp( -vT * 40.0 ) ); // a soft haze of light, thin enough to see the night through
         gl_FragColor = vec4( vec3( 1.0, 0.86, 0.62 ) * a, 1.0 );
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
@@ -198,7 +198,7 @@ export function addLighthouse(scene, grid, x, z) {
     const b = ((performance.now() / 1000) / BEAM.TURN) * Math.PI * 2;      // the bearing the beam points to
     beam.rotation.y = b - Math.PI / 2;                                    // (+x of the beam onto (sin b, cos b))
     const s = maskAt(mask, b);
-    beam.material.uniforms.uI.value = 0.75 * n * s;
+    beam.material.uniforms.uI.value = 0.1 * n * s;
     beam.updateMatrixWorld();
     if (n * s < 0.002) beam.matrixWorld.copy(ZERO);
     dir.set(Math.sin(b), 0, Math.cos(b));
