@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ground } from './ground.js';
 import { AIRPORTS } from './nmdata.js';
 import { addBayBridge, bayBridgeCollision } from './baybridge.js';
+import { addLighthouse } from './lighthouse.js';
 
 const COL = { stone: '#b9ad94', sand: '#e3d9bd', white: '#f1eee6', cream: '#eadfbf', yellow: '#e2c25f', red: '#c8102e', brick: '#a0523a', tile: '#b3593b',
   green: '#4f7a3a', dark: '#3a3a38', blue: '#2f6fa0', grey: '#9a9a94', wood: '#7a5a38', brown: '#6b4a2e', asphalt: '#3e3e3b', taxi: '#4b4b47',
@@ -80,11 +81,15 @@ export function buildLandmarks(scene, grid, lines, spots) {
   const decks = [], helipads = [], airportVehicles = [];   // helipads: where the three helicopters of the airport stand (aircraft.js flies them)
 
   // ---- El Morro: the stepped fortress on its point and the lighthouse
-  if (spots.morro) place(...spots.morro, 0.5, (m) => {
-    m.box(56, 10, 40, 0, -3.5, 0, '#b59f7a', 0, true); m.box(40, 5, 28, 0, 6.5, 0, '#a99971', 0, true); m.box(30, 3, 4, 0, 6.5, -22, '#b59f7a');
-    for (const [x, z] of [[-28, -20], [28, -20], [-28, 20], [28, 20]]) { m.box(8, 12, 8, x, -3.5, z, '#b3a27a', Math.PI / 4); m.box(9, 1, 9, x, 8.5, z, '#a99971', Math.PI / 4); }
-    m.cyl(2.2, 2.8, 24, 14, 11.5, 0, '#e9e1cf', 12, false, true); m.cyl(2.4, 2.4, 3, 14, 35.5, 0, '#2b2b2b', 12); m.cone(2.6, 2, 14, 38.5, 0, '#8a3d2a', 12, 0);
-  }, { r: 34, d: 26 });
+  // (the lighthouse is the Blender model in lighthouse.js, stood on its own ground where the fortress's old tower was)
+  if (spots.morro) {
+    const at = place(...spots.morro, 0.5, (m) => {
+      m.box(56, 10, 40, 0, -3.5, 0, '#b59f7a', 0, true); m.box(40, 5, 28, 0, 6.5, 0, '#a99971', 0, true); m.box(30, 3, 4, 0, 6.5, -22, '#b59f7a');
+      for (const [x, z] of [[-28, -20], [28, -20], [-28, 20], [28, 20]]) { m.box(8, 12, 8, x, -3.5, z, '#b3a27a', Math.PI / 4); m.box(9, 1, 9, x, 8.5, z, '#a99971', Math.PI / 4); }
+    }, { r: 34, d: 26 });
+    const [mx, mz] = at ? [at.x, at.z] : spots.morro;
+    addLighthouse(scene, grid, mx + 14 * Math.cos(0.5), mz - 14 * Math.sin(0.5));
+  }
 
   // ---- the radio mast on the top of Monte Verde: red and white, a hut at its foot
   if (spots.radio) place(...spots.radio, 0.3, (m) => {
