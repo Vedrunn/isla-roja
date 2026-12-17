@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Isla Roja — title lettering, options 11–20</title>
+<!-- All ten use free Google Fonts (SIL Open Font License): fine to bake into the key art and ship with the game. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One+SC&family=Diplomata+SC&family=Faster+One&family=Gravitas+One&family=Monsieur+La+Doulaise&family=Mr+Dafoe&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Oswald:wght@400;600&family=Rozha+One&family=Six+Caps&family=Special+Elite&family=Stardos+Stencil:wght@400;700&family=Ultra&family=UnifrakturMaguntia&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #07080c; color: #d8cfbf; font: 14px/1.45 Oswald, system-ui, sans-serif; padding: 28px; }
+  h1 { font: 600 15px Oswald, sans-serif; letter-spacing: .3em; color: #c9a45a; margin-bottom: 4px; }
+  .lead { color: #8d8576; margin-bottom: 22px; max-width: 900px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 1000px), 1fr)); gap: 18px; max-width: 2060px; }
+  .card { border: 1px solid #1f1c18; border-radius: 6px; overflow: hidden; background: #0b0b0d; }
+  .stage {
+    position: relative; height: 270px; padding: 34px 40px 0; overflow: hidden;
+    /* the night ground under the title in the key art: dark blue-black, a little warm glow of fires to the right, grain */
+    background:
+      radial-gradient(120px 40px at 92% 22%, rgba(190, 70, 20, .35), transparent 70%),
+      radial-gradient(90px 30px at 88% 88%, rgba(170, 60, 15, .3), transparent 70%),
+      radial-gradient(140% 120% at 30% 30%, #151a26 0%, #0d1019 55%, #07080c 100%);
+  }
+  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .22; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  .meta { padding: 12px 16px 14px; border-top: 1px solid #1f1c18; }
+  .meta b { font: 600 13px Oswald, sans-serif; letter-spacing: .18em; color: #e2c27a; }
+  .meta i { font-style: normal; color: #7d766a; margin-left: 8px; }
+  .meta p { color: #a59d8f; margin-top: 4px; }
+  .t, .a, .h { display: block; white-space: nowrap; }
+  .t, .a { width: max-content; }
+  /* the lockup: ALPHA centred under the title (the script tags hang off its right end) */
+  .lock { display: inline-flex; flex-direction: column; align-items: flex-start; position: relative; z-index: 1; }
+  .lock .a { align-self: center; }
+  .gold { background: linear-gradient(180deg, #fff4c4 0%, #f6cf68 28%, #c9871f 52%, #f3d27a 70%, #9a5c14 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 0 #3b1f06) drop-shadow(0 8px 16px rgba(0,0,0,.65)); }
+  .rule { display: flex; align-items: center; gap: 18px; }
+  .rule::before, .rule::after { content: ""; height: 2px; width: 90px; background: linear-gradient(90deg, transparent, #c9912f, transparent); }
+  .h { margin-top: 10px; color: #8c8a86; letter-spacing: .42em; font-size: 15px; }
+
+  /* 11 — BILLETE: wide engraved capitals of an old peso note, inside a banknote frame */
+  .o11 .lock { border: 2px solid #8c6a2c; outline: 1px solid #5d4519; outline-offset: 5px; padding: 18px 30px 14px; border-radius: 3px;
+    background: repeating-linear-gradient(135deg, rgba(201,145,47,.07) 0 2px, transparent 2px 7px), repeating-linear-gradient(45deg, rgba(201,145,47,.05) 0 2px, transparent 2px 9px); }
+  .o11 .t { font: 400 58px/1.1 'Diplomata SC', serif; letter-spacing: .02em; }
+  .o11 .a { font: 700 24px 'Old Standard TT', serif; letter-spacing: .6em; color: #e4c27b; margin-top: 6px; }
+  .o11 .h { font-family: 'Old Standard TT', serif; font-style: italic; color: #a08f6e; margin-top: 4px; align-self: center; letter-spacing: .3em; }
+
+  /* 12 — CONTRABANDO: stencilled on a smuggler's crate, in off-white; ALPHA in red */
+  .o12 .t { font: 700 104px/1 'Stardos Stencil', sans-serif; color: #e8dcc0; letter-spacing: .05em;
+    text-shadow: 0 0 2px rgba(232, 220, 192, .7), 0 0 10px rgba(232, 220, 192, .12), 4px 6px 0 rgba(0,0,0,.45); }
+  .o12 .a { font: 700 40px 'Stardos Stencil', sans-serif; color: #c9361f; letter-spacing: .5em; margin-top: 4px; text-shadow: 0 0 2px rgba(201, 54, 31, .7); }
+  .o12 .h { font-family: 'Stardos Stencil', sans-serif; color: #9c927f; }
+
+  /* 13 — EXPEDIENTE: the police file on him, typed; ALPHA stamped across it */
+  .o13 .t { font: 400 92px/1 'Special Elite', monospace; color: #ece3cf; letter-spacing: .06em; text-shadow: 0 0 1px #ece3cf, 3px 4px 0 rgba(0,0,0,.55); }
+  .o13 .a { font: 400 30px 'Special Elite', monospace; color: #d02a20; letter-spacing: .45em; border: 3px double #d02a20; padding: 2px 4px 2px 18px;
+    margin-top: 12px; transform: rotate(-3deg); opacity: .88; }
+  .o13 .h { font-family: 'Special Elite', monospace; color: #a39a88; }
+
+  /* 14 — LA GAZZETTA: an Old-World newspaper masthead in blackletter, gold */
+  .o14 .t { font: 400 108px/1 UnifrakturMaguntia, serif; letter-spacing: .01em; }
+  .o14 .a { font: 700 24px 'Old Standard TT', serif; letter-spacing: .7em; color: #e1c072; margin-top: 4px; }
+  .o14 .h { font-family: 'Old Standard TT', serif; font-style: italic; letter-spacing: .3em; }
+
+  /* 15 — PERSECUCIÓN: speed-lined italics in the stripes of a 70s car-chase show */
+  .o15 .t { font: 400 96px/1 'Faster One', cursive; letter-spacing: .02em;
+    background: linear-gradient(180deg, #ffe27a 0 30%, #ff9b2f 30% 52%, #e9461d 52% 74%, #8f1d14 74% 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(4px 5px 0 #1c0a06) drop-shadow(0 8px 16px rgba(0,0,0,.6)); }
+  .o15 .a { font: italic 600 30px Oswald, sans-serif; color: #ffcf5c; letter-spacing: .6em; margin-top: 8px; transform: skewX(-12deg); }
+  .o15 .h { font-family: Oswald, sans-serif; font-style: italic; color: #a1958a; }
+
+  /* 16 — GRAVITAS: a fat Didone in gold, a fine calligraphic Alpha beneath */
+  .o16 .t { font: 400 92px/1 'Gravitas One', serif; letter-spacing: .03em; }
+  .o16 .a { font: 400 70px/1 'Monsieur La Doulaise', cursive; color: #efd08a; margin-top: -8px; text-shadow: 0 2px 0 #3b1f06, 0 0 16px rgba(255, 190, 90, .25); }
+  .o16 .h { font-family: 'Old Standard TT', serif; letter-spacing: .5em; margin-top: 0; }
+
+  /* 17 — CANAL 6: heavy 70s caps traced in three stripes of colour, like a TV crime show's opening */
+  .o17 .t { font: 400 92px/1 'Bowlby One SC', sans-serif; color: #f5e6c4; letter-spacing: .03em;
+    text-shadow: 0 0 0 #f5e6c4, 3px 3px 0 #0d1019, 6px 6px 0 #f2a33a, 9px 9px 0 #0d1019, 12px 12px 0 #e2541f, 15px 15px 0 #0d1019, 18px 18px 0 #8e2316; }
+  .o17 .a { font: 400 30px 'Bowlby One SC', sans-serif; color: #f2a33a; letter-spacing: .5em; margin-top: 22px; }
+  .o17 .h { font-family: Oswald, sans-serif; color: #9b9183; }
+
+  /* 18 — PINCEL: a hand-brushed title in red, like the poster of a 70s action picture */
+  .o18 .t { font: 400 124px/1 'Mr Dafoe', cursive; color: #e23a26; transform: rotate(-4deg); margin-left: 10px; word-spacing: .22em;
+    text-shadow: 0 0 1px #ff6a4a, 3px 4px 0 #2b0805, 0 10px 22px rgba(0,0,0,.7); }
+  .o18 .a { font: 400 46px/1 'Six Caps', sans-serif; color: #efe4cc; letter-spacing: .9em; margin-top: 6px; }
+  .o18 .h { font-family: 'Six Caps', sans-serif; font-size: 22px; letter-spacing: .6em; color: #a2998a; }
+
+  /* 19 — EL GOLPE: the fat slab of a 70s heist picture, gold, with a hard drop */
+  .o19 .t { font: 400 90px/1 Ultra, serif; letter-spacing: .02em; filter: drop-shadow(5px 5px 0 #2a1404) drop-shadow(0 10px 18px rgba(0,0,0,.6)); }
+  .o19 .a { font: 400 28px Ultra, serif; letter-spacing: .5em; color: #e8c46d; margin-top: 8px; }
+  .o19 .h { font-family: Oswald, sans-serif; }
+
+  /* 20 — HABANO: a cigar band: gold capitals on deep red, gold borders */
+  .o20 .lock { background: linear-gradient(180deg, #6e0d0d, #9b1815 45%, #6a0b0b); padding: 10px 46px 12px; border-radius: 4px;
+    box-shadow: inset 0 0 0 3px #c99434, inset 0 0 0 6px #6e0d0d, inset 0 0 0 7px #e3bd62, 0 12px 26px rgba(0,0,0,.6); }
+  .o20 .t { font: 400 84px/1.1 'Rozha One', serif; letter-spacing: .06em; }
+  .o20 .a { font: 700 20px 'Old Standard TT', serif; letter-spacing: .8em; color: #f0d48a; margin-top: 0; }
+  .o20 .h { font-family: 'Old Standard TT', serif; color: #d9b46a; font-size: 13px; align-self: center; margin-top: 2px; }
+</style>
+</head>
+<body>
+<h1>ISLA ROJA — TITLE LETTERING · 11–20</h1>
+<p class="lead">Ten more 1970s-crime treatments, on the same night-blue ground as the menu. All use free fonts (SIL Open Font License), so whichever you pick can be painted into the picture and shipped.</p>
+<div class="grid">
+
+<div class="card o11"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">Havana · 1970</span>
+</div></div><div class="meta"><b>11 · BILLETE</b><i>Diplomata SC + Old Standard TT</i><p>Wide engraved capitals of an old peso note, inside a banknote frame: money, counterfeit and clean.</p></div></div>
+
+<div class="card o12"><div class="stage"><div class="lock">
+  <span class="t">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>12 · CONTRABANDO</b><i>Stardos Stencil</i><p>Stencilled on a smuggler's crate of rum and guns: off-white paint, ALPHA in red.</p></div></div>
+
+<div class="card o13"><div class="stage"><div class="lock">
+  <span class="t">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>13 · EXPEDIENTE</b><i>Special Elite</i><p>The police file, typed on a worn typewriter, with ALPHA stamped across it.</p></div></div>
+
+<div class="card o14"><div class="stage"><div class="lock">
+  <span class="t gold">Isla Roja</span>
+  <span class="a">ALPHA</span>
+  <span class="h">Havana · 1970</span>
+</div></div><div class="meta"><b>14 · LA GAZZETTA</b><i>UnifrakturMaguntia + Old Standard TT</i><p>An Old-World newspaper masthead in gold blackletter: the paper that reported the killings.</p></div></div>
+
+<div class="card o15"><div class="stage"><div class="lock">
+  <span class="t">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>15 · PERSECUCIÓN</b><i>Faster One</i><p>Speed-lined italics in sunset stripes, like the opening titles of a 70s car-chase show.</p></div></div>
+
+<div class="card o16"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a">Alpha</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>16 · GRAVITAS</b><i>Gravitas One + Monsieur La Doulaise</i><p>A fat Didone in gold with a fine calligraphic signature beneath: the don's own letterhead.</p></div></div>
+
+<div class="card o17"><div class="stage"><div class="lock">
+  <span class="t">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>17 · CANAL 6</b><i>Bowlby One SC</i><p>Heavy caps trailed by three stripes of colour, like a 70s TV crime show's opening card.</p></div></div>
+
+<div class="card o18"><div class="stage"><div class="lock">
+  <span class="t">Isla Roja</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>18 · PINCEL</b><i>Mr Dafoe + Six Caps</i><p>A hand-brushed title in red over tall condensed caps: the poster of a 70s action picture.</p></div></div>
+
+<div class="card o19"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a rule">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>19 · EL GOLPE</b><i>Ultra</i><p>The fat slab of a 70s heist picture, in gold with a hard drop shadow.</p></div></div>
+
+<div class="card o20"><div class="stage"><div class="lock">
+  <span class="t gold">ISLA ROJA</span>
+  <span class="a">ALPHA</span>
+  <span class="h">HAVANA · 1970</span>
+</div></div><div class="meta"><b>20 · HABANO</b><i>Rozha One + Old Standard TT</i><p>A Havana cigar band: gold capitals on deep red between gold borders.</p></div></div>
+
+</div>
+</body>
+</html>

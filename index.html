@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231b130c'/%3E%3Cpath d='M32 8l7.4 15 16.6 2.4-12 11.7 2.8 16.5L32 45.8 17.2 53.6 20 37.1 8 25.4 24.6 23z' fill='%23d9a441'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Special+Elite&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Playball&family=Special+Elite&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
@@ -58,26 +58,39 @@
   </div>
 
   <!-- Screens -->
-  <div id="title" class="screen">
-    <div class="poster">
-      <div class="star">★</div>
-      <h1 class="logo-h1">ISLA ROJA</h1>
-      <h2 class="logo-h2">HAVANA · 1970</h2>
-      <div class="rule"></div>
-      <p class="tag">Calvin Hale is officially dead. He has one week to stay unnoticed,
-        earn his passage out, and decide who he is willing to betray to get it.</p>
-      <div class="menu">
-        <button class="mbtn" id="btn-play" data-go="play"><i class="mk"></i><span>PLAY</span><kbd>ENTER</kbd></button>
-        <button class="mbtn" id="btn-new" data-go="new"><i class="mk"></i><span>NEW GAME</span><kbd>N</kbd></button>
-        <button class="mbtn" data-go="settings"><i class="mk"></i><span>SETTINGS</span><kbd>S</kbd></button>
-      </div>
-      <div id="save-info"></div>
-      <div class="controls">
-        <span><b>W A S D</b> drive / walk</span><span><b>SPACE</b> jump / handbrake</span><span><b>CTRL</b> crouch</span><span><b>TAB</b> weapons</span><span><b>MOUSE</b> aim / shoot, also while driving</span>
-        <span><b>F</b> enter / exit car</span><span><b>E / Q</b> shift up / down · shops</span><span><b>ENTER</b> start mission</span><span><b>SHIFT</b> run</span>
-        <span><b>CLICK</b> mouse look</span><span><b>C</b> camera</span><span><b>M</b> map</span><span><b>R</b> reload / reset car</span><span><b>K</b> mute</span><span><b>ESC</b> pause</span>
+  <!-- The main menu, over the living title scene (src/title/): the title at the bottom left, the menu on the right. -->
+  <div id="title" class="screen" data-sub="main">
+    <div class="t-veil"></div>
+    <!-- the title, set over the picture where its painted one was (menu.js places it on the picture): an old film print -->
+    <div class="t-film" id="t-film" aria-hidden="true">
+      <i class="t-film-print"></i>
+      <div class="t-lock">
+        <span class="t-script">Isla Roja</span>
+        <span class="t-alpha">ALPHA</span>
+        <span class="t-place">HAVANA · 1970</span>
       </div>
     </div>
+    <header class="t-sr"><h1>ISLA ROJA</h1><p>ALPHA · HAVANA · 1970</p></header>
+    <nav class="t-menu" id="t-main" aria-label="Main menu">
+      <button class="mbtn tbtn" id="btn-play" data-t="play"><span class="t-l">PLAY</span><small id="save-info"></small></button>
+      <button class="mbtn tbtn" id="btn-new" data-t="new"><span class="t-l">NEW GAME</span></button>
+      <button class="mbtn tbtn" data-t="settings"><span class="t-l">SETTINGS</span></button>
+    </nav>
+    <section class="t-menu t-panel t-gone" id="t-settings" aria-label="Settings" inert>
+      <h2 class="t-head">SETTINGS</h2>
+      <div class="t-rows"></div>
+    </section>
+    <section class="t-confirm t-gone" id="t-confirm" aria-label="Start a new game" inert>
+      <div class="t-band">
+        <h2>START A NEW GAME?</h2>
+        <p id="t-confirm-what"></p>
+        <div class="t-choice">
+          <button class="mbtn tbtn" data-t="confirm"><span class="t-l">START OVER</span></button>
+          <button class="mbtn tbtn" data-t="cancel"><span class="t-l">CANCEL</span></button>
+        </div>
+      </div>
+    </section>
+    <button id="t-sound" class="t-sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="w1" d="M16 9.2a4 4 0 0 1 0 5.6"/><path class="w2" d="M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="x" d="M16.5 9.5l5 5m0-5l-5 5"/></svg><span>SOUND OFF</span></button>
   </div>
 
   <div id="brief" class="screen hidden">

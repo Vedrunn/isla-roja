@@ -55,6 +55,7 @@ import { Cues } from './cues.js';
 import { warmGunImages } from './gunicons.js';
 import { warmDrivingFist, eyeRise } from './drivearms.js';
 import { progress, finish } from './loading.js';
+import { TitleMenu } from './title/menu.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -879,12 +880,13 @@ function advance(dt) {
   const I = Input;
   I.poll(); // the gamepad, and the toggled actions
   switch (G.state) {
-    case 'title':
-      titleCam(dt);
+    case 'title': // (the living title scene and its panels: title/menu.js)
+      if (G.title.keys(I)) break;
       if (menuNav('title')) break;
-      if (I.menu('ok') || I.menu('start')) playGame(false);
-      else if (I.pressed('KeyN')) playGame(true);
-      else if (I.pressed('KeyS')) G.openSettings('title');
+      if (G.title.sub !== 'main') break;
+      if (I.menu('ok') || I.menu('start')) G.title.choose('play');
+      else if (I.pressed('KeyN')) G.title.choose('new');
+      else if (I.pressed('KeyS')) G.title.choose('settings');
       break;
     case 'play': updatePlay(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
@@ -896,8 +898,7 @@ function advance(dt) {
       else if (I.pressed('KeyN')) deleteSave();
       break;
     case 'settings':
-      if (G.settingsBack === 'title') titleCam(dt); // the city keeps turning behind the main menu
-      G.menu.update(I);
+      G.menu.update(I); // (opened from the main menu, the title scene goes on behind it: below)
       break;
     case 'bigmap':
       G.hud.mapKeys(I);
@@ -910,8 +911,17 @@ function advance(dt) {
     case 'result': if (I.menu('ok')) afterResult(false); else if (I.pressed('KeyR') || I.pressed('Pad3')) afterResult(true); break;
     case 'ending': if (I.menu('ok')) setState('play'); break;
   }
-  const P = G.playerPos();
   G.comms.update(dt);
+  // The main menu (and the full settings screen opened from it) shows the title scene, not the city: draw that and nothing else.
+  if (G.title?.active && (G.state === 'title' || (G.state === 'settings' && G.settingsBack === 'title'))) {
+    if (!G.title.warmed) { // once, under the loading screen: one frame of the city, so its shaders are built before PLAY
+      G.title.warmed = true; titleCam(0); G.clock.update(0, G.playerPos()); G.gfx.light(G.playerPos()); city.update(0, camera); G.gfx.render(0);
+    }
+    G.title.frame(dt);
+    Input.endFrame();
+    return;
+  }
+  const P = G.playerPos();
   G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
@@ -926,8 +936,8 @@ function advance(dt) {
   G.gfx.render(dt);
   Input.endFrame();
 }
-$('save-info').textContent = G.save.done ? `Saved game: operation ${G.save.done}/8 · $${G.save.pesos}` : '';
-$('btn-play').querySelector('span').textContent = G.save.done ? 'CONTINUE' : 'PLAY';
+await progress(0.97, 'The sun goes down over Havana');
+G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 setState('title');
 requestAnimationFrame(frame);
