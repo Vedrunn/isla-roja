@@ -4,13 +4,13 @@
 //   corners  every street corner where two streets meet between 60° and 120° (SQUARE) gets a corner building, both its fronts on the
 //            pavements: La Esquina (building01) in one of its paints, now and then El Balcón (building03); mirrored where the second
 //            street turns left, and off square sheared to the corner's angle, so each facade runs along its own street
-//   rows     between them, along every street front where houses stood (and over short gaps between them, BRIDGE): La Fila, El Malecón
-//            and La Celeste end to end with a 4 cm joint (JOINT), each a chord of the street's front line, so on a curve the row turns
+//   rows     between them, along every street front where houses stood (and over short gaps between them, BRIDGE): La Fila, El Malecón,
+//            La Celeste and Los Arcos end to end with a 4 cm joint (JOINT), each a chord of the street's front line, so on a curve the row turns
 //            building by building and the fronts still meet. A row that runs up to a building at either end (a corner building, or the
 //            row of another street) is stretched or squeezed a little to fill the front exactly; one with a free end (a park, a lot, a
 //            slope too steep, the end of the built-up stretch) stops at its last whole building. A gap too short for any row building is
-//            closed by drawing out the buildings at its ends (GROW). Where a building does not fit its place another of the three may.
-//            The mix of the three goes by quarter (more of La Celeste in Centro, of El Malecón by the port); each is mirrored end to end
+//            closed by drawing out the buildings at its ends (GROW). Where a building does not fit its place another may.
+//            The mix of the four goes by quarter (more of La Celeste in Centro, of El Malecón by the port); each is mirrored end to end
 //            at random
 //   backs    two rows back to back in one block may share the backs of their lots (behind CORE of their depth), never their fronts
 // Returns the sites in nmworld.js's form (cx, cz, hw, hd, c, s; kind 'hero') with the building (hero: the model with its look, flip and
@@ -23,15 +23,16 @@ const SQUARE = 0.87;      // how square two streets must meet for a corner build
                           // it is sheared to the corner's angle, each facade along its own street
 const KMIN = 0.72, KMAX = 1.25;  // how far a row building may be squeezed or stretched along its street to fill a front exactly
 const GROW = 0.3;         // how far a corner building's facade may be drawn out along its street to close a gap too short for a row
+const LONE_GAP = 6.0;      // Los Arcos keeps at least this far from another Los Arcos (m): never next to one
 const BRIDGE = 14;        // a stretch this short where no house stood, between built ones, is built over all the same (m)
 const PROBE = 1.0;        // metres between the probes along a street front
 const DEPTHS = [0.35, 2.5, 5, 7.5, 9.5, 11.5, 13.5, 15.6];   // where a probe looks, back from the front (the deepest row is 16 m)
 const EXT = 14;           // a street's ends carried on this far when looking for crossings (a street that stops at another still meets it)
 const MIX = {             // the share of each row model by quarter
-  centro: { building05: 0.42, building02: 0.33, building04: 0.25 },
-  vedado: { building05: 0.3, building02: 0.4, building04: 0.3 },
-  town: { building05: 0.2, building02: 0.4, building04: 0.4 },
-  industrial: { building05: 0.1, building02: 0.3, building04: 0.6 },
+  centro: { building05: 0.38, building02: 0.3, building04: 0.22, building06: 0.14 },
+  vedado: { building05: 0.27, building02: 0.36, building04: 0.27, building06: 0.12 },
+  town: { building05: 0.18, building02: 0.34, building04: 0.34, building06: 0.18 },
+  industrial: { building05: 0.1, building02: 0.26, building04: 0.5, building06: 0.2 },
 };
 const BALCON_SHARE = 0.2, BALCON_APART = 150;   // El Balcón on about one corner in five, never two within this many metres
 const PAINTS = Object.keys(LOOKS);
@@ -39,7 +40,7 @@ const PAINTS = Object.keys(LOOKS);
 // Havana's pastels, chosen by where the building stands (no random draw: the layout is the same with or without paint)
 const ROW_PAINTS = ['cream', 'cream', 'cream', 'rosa', 'ocre', 'celeste', 'verde', 'limon', 'salmon'];
 const rowPaint = (id, [x, z]) => {
-  if (id === 'building05') return 'cream';
+  if (id === 'building05' || id === 'building06') return 'cream';   // Los Arcos is bare stone
   const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
   return ROW_PAINTS[Math.floor((h - Math.floor(h)) * ROW_PAINTS.length)];
 };
@@ -225,9 +226,23 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
   const tc = performance.now();
 
   // ================================================================ the rows
+  // Los Arcos never stands next to another Los Arcos (side by side, back to back or across a narrow gap): only by other buildings
+  const ALONE = new Set(['building06']), lone = [];
+  const nearLone = (id, W, L, D) => {
+    if (!ALONE.has(id)) return false;
+    for (let i = 0; i <= 12; i++) for (const [x, y] of [[(L * i) / 12, 0], [(L * i) / 12, D], [0, (D * i) / 12], [L, (D * i) / 12]]) {
+      const [px, pz] = W(x, y);
+      for (const o of lone) {
+        if (o.id !== id) continue;
+        const ex = px - o.o[0], ez = pz - o.o[1], a = ex * o.u[0] + ez * o.u[1], b = ex * o.b[0] + ez * o.b[1];
+        if (a > -LONE_GAP && a < o.L + LONE_GAP && b > -LONE_GAP && b < o.D + LONE_GAP) return true;
+      }
+    }
+    return false;
+  };
   const pick = (zone, prev) => {
     const w = MIX[zone] || MIX.town; let tot = 0;
-    const e = ROWS.map((id) => { const v = w[id] * (id === prev ? 0.35 : 1); tot += v; return [id, v]; });
+    const e = ROWS.map((id) => { const v = w[id] * (id === prev ? (ALONE.has(id) ? 0 : 0.35) : 1); tot += v; return [id, v]; });
     let r = R() * tot; for (const [id, v] of e) if ((r -= v) <= 0) return id;
     return e[e.length - 1][0];
   };
@@ -453,10 +468,10 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
           }
           return hi - lo > h0.flat + 1.5 ? null : k;
         };
-        let id = b.id, k = fits(id);
+        let id = b.id, k = nearLone(id, W, cl, MODELS[id].LB) ? null : fits(id);
         if (k === null) {
           for (const alt of ROWS.filter((i) => i !== b.id).sort((p, q) => Math.abs(cl / MODELS[p].LA - 1) - Math.abs(cl / MODELS[q].LA - 1)))
-            if ((k = fits(alt)) !== null) { id = alt; st.swapped++; break; }
+            if (!nearLone(alt, W, cl, MODELS[alt].LB) && (k = fits(alt)) !== null) { id = alt; st.swapped++; break; }
         }
         if (k === null) { st.dropped++; prevY = null; continue; }
         let y = -Infinity;
@@ -465,6 +480,7 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
         if (prevY !== null && Math.abs(y - prevY) < 0.6) y = prevY;   // on nearly level ground the row keeps one floor height
         prevY = y;
         made.push(siteOf({ ...MODELS[id], id, k, flip: R() < 0.5 }, corner, u, bb, y, CORE, rowPaint(id, corner)));
+        if (ALONE.has(id)) lone.push({ id, o: corner, u, b: bb, L: cl, D: MODELS[id].LB });
         st.k.push(k);
       }
       for (const s of made) {
