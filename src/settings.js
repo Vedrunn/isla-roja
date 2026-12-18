@@ -16,7 +16,7 @@ const LOOK = new Set(['gamma', 'contrast', 'saturation', 'chromatic', 'grain', '
 const MOUSE = new Set(['mouseSens', 'mouseX', 'mouseY', 'invertX', 'invertY', 'mouseSmooth', 'padOn', 'padSens', 'padInvertY', 'padDead', 'rumble']);
 const CLASSES = { // setting → [class on <html>, set when the value is...]
   hudShow: ['hud-off', false], hudSusp: ['no-susp', false], hudObj: ['no-obj', false], hudPrompts: ['no-prompts', false], hudSpeedo: ['no-speedo', false],
-  miniShow: ['no-mini', false], gps: ['no-gps', false], hitmarker: ['no-hitmark', false], highContrast: ['hc', true], reduceFlash: ['calm', true], subNames: ['no-speaker', false],
+  miniShow: ['no-mini', false], gps: ['no-gps', false], hitmarker: ['no-hitmark', false], highContrast: ['hc', true], reduceFlash: ['calm', true],
 };
 const XHAIR = { cream: '#efe3c6', white: '#ffffff', green: '#5dff7a', yellow: '#ffe14d', cyan: '#4de8ff', magenta: '#ff5ce1' };
 
@@ -61,14 +61,10 @@ export class Settings {
     if (DEF[id]?.gfx || id === 'gfxPreset') { if (!init) this.gfxSoon(); return; }
     switch (id) {
       case 'volMaster': S.setVolume(v / 100); break;
-      case 'volDialogue': G.comms?.voice.setLevel(v / 100); break;
       case 'dynRange': S.setRange(v); break;
       case 'audioOut': S.setMono(v === 'mono'); break;
       case 'audioDevice': S.setSink(v); break;
       case 'bgMute': S.bgMute = v; if (S.ctx) S.applyGain(); break;
-      case 'subtitles': G.comms?.setSubs(v); break;
-      case 'subSize': this.root.style.setProperty('--sub-k', String(v / 100)); break;
-      case 'subBg': this.root.style.setProperty('--sub-bg', String(v / 100)); this.root.classList.toggle('sub-clear', v < 25); break;
       case 'brightness': if (G.clock) G.clock.setExposure(G.clock.cur.exp); break;
       case 'renderScale': case 'dynRes': if (!init) G.gfx?.setResolution(); break;
       case 'displayMode': case 'monitor': this.applyDisplay(); break;

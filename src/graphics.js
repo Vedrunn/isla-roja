@@ -55,7 +55,7 @@ const HELP = [
   ['ON FOOT', [[['forward', 'left', 'back', 'right'], 'move / drive', 'wasd'], [['sprint'], 'run'], [['jump', 'handbrake'], 'jump · handbrake'], [['crouch'], 'crouch']]],
   ['COMBAT', [[['aim', 'fire'], 'aim · shoot'], [['wheel'], 'weapons (1-7)'], [['reload'], 'reload · reset car']]],
   ['DRIVING', [[['interact'], 'get in / out of a car'], [['shiftUp', 'shiftDown'], 'gears']]],
-  ['MAP & SOUND', [[['map'], 'city map'], [['camera'], 'camera distance'], [['mute'], 'mute'], [['subtitles'], 'subtitles on / off'], [['voice'], 'voice volume'], [['fps'], 'performance overlay']]],
+  ['MAP & SOUND', [[['map'], 'city map'], [['camera'], 'camera distance'], [['mute'], 'mute'], [['fps'], 'performance overlay']]],
 ];
 /** A mouse button as a small mouse with that button lit (left, middle or right), else null. */
 const MOUSE = { Mouse0: 'l', Mouse1: 'm', Mouse2: 'r' };

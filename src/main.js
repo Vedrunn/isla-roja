@@ -48,7 +48,6 @@ import { Hideouts, HIDEOUTS } from './hideouts.js';
 import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
 import { Navigator } from './route.js';
-import { Comms } from './comms.js';
 import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsmenu.js';
 import { Cues } from './cues.js';
@@ -142,7 +141,6 @@ G.tank = new TankGun(G, camera);   // the AMX-30's 105 mm gun: left click while 
 G.aircraft = new Aircraft(G, city.helipads);   // the three helicopters on the airport's pads, which the player can fly (aircraft.js)
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
-G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
 G.cues = new Cues(G);         // the visual sound cues (accessibility)
 G.settings = new Settings(G); // every setting, pushed into the system it belongs to (settings.js; the values are kept by prefs.js)
 G.menu = new SettingsMenu(G); // the settings screen (settingsmenu.js)
@@ -362,7 +360,6 @@ G.missionEnded = (m, win, reason) => {
     $('res-keys').innerHTML = m ? '<b>R</b> RETRY &nbsp; <b>ENTER</b> CONTINUE' : '<b>ENTER</b> CONTINUE';
   }
   setState('result');
-  G.comms.missionEnded(m, win, reason);
 };
 
 function arrested(reason = 'arrest') {
@@ -771,7 +768,7 @@ function updatePlay(dt) {
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
-  for (const hit of hits) if (hit.car === car) { G.comms.bark('hit', hit.ped); report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
+  for (const hit of hits) if (hit.car === car) { report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
   if (car && car.impact > 4) {
     const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15); Input.rumble(Math.min(1, s / 12), Math.min(1, s / 18), 120 + s * 15);
     G.missions.onImpact(car, s);
@@ -928,7 +925,6 @@ function advance(dt) {
     case 'result': if (I.menu('ok')) afterResult(false); else if (I.pressed('KeyR') || I.pressed('Pad3')) afterResult(true); break;
     case 'ending': if (I.menu('ok')) setState('play'); break;
   }
-  G.comms.update(dt);
   // The main menu (and the full settings screen opened from it) shows the title scene, not the city: draw that and nothing else.
   if (G.title?.active && (G.state === 'title' || (G.state === 'settings' && G.settingsBack === 'title'))) {
     if (!G.title.warmed) { // once, under the loading screen: one frame of the city, so its shaders are built before PLAY

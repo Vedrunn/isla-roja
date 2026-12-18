@@ -144,11 +144,10 @@ export const SETTINGS = [
     label: 'Ray tracing, screen-space global illumination, DLSS / FSR 2 / XeSS upscaling, HDR output, exclusive fullscreen, V-Sync off and refresh-rate choice need native graphics APIs a browser does not give a page (WebGL 2), so they are not offered. Render resolution with Sharpening is the upscaling the game has.' },
 
   // ---------------------------------------------------------------- AUDIO
-  { id: 'volMaster', tab: 'audio', group: 'VOLUME', label: 'Master volume', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Everything the game plays, voices included. K mutes it all in the game.' },
+  { id: 'volMaster', tab: 'audio', group: 'VOLUME', label: 'Master volume', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Everything the game plays. K mutes it all in the game.' },
   { id: 'volVehicles', tab: 'audio', group: 'VOLUME', label: 'Vehicles', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Engines, tyres skidding, crashes, flat tyres, car doors, the helicopter\'s rotor.' },
   { id: 'volWeapons', tab: 'audio', group: 'VOLUME', label: 'Weapons & combat', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Gunshots and their echo down the street, reloads, casings, punches, bodies falling.' },
   { id: 'volAmbience', tab: 'audio', group: 'VOLUME', label: 'City & sirens', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The murmur of the city, humming and flickering street lamps, police sirens.' },
-  { id: 'volDialogue', tab: 'audio', group: 'VOLUME', label: 'Dialogue', type: 'slider', def: 75, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Spoken lines, the radio squelch and morse. At OFF the lines are shown as subtitles only. V cycles it in the game.' },
   { id: 'volUI', tab: 'audio', group: 'VOLUME', label: 'Interface & alerts', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Wanted-star chimes, hit markers, the heartbeat at low health, the shop till, the route chime.' },
   { id: 'menuAmb', tab: 'audio', group: 'MAIN MENU', label: 'Menu ambience', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The evening behind the main menu: the sea breeze and the leaves, the surf far below, the hum of the city, the crickets after dark, the sirens crossing Havana.' },
   { id: 'menuFx', tab: 'audio', group: 'MAIN MENU', label: 'Menu effects', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The helicopter over the hill, the blasts in the city, and the menu\'s own sounds.' },
@@ -160,10 +159,6 @@ export const SETTINGS = [
   { id: 'audioDevice', tab: 'audio', group: 'OUTPUT', label: 'Output device', type: 'choice', def: 'default', needs: 'sink', dynamic: 'devices', options: [['default', 'SYSTEM DEFAULT']],
     desc: 'Where the game\'s sound goes. The device list needs the browser\'s permission to name your devices.' },
   { id: 'bgMute', tab: 'audio', group: 'OUTPUT', label: 'Mute in background', type: 'toggle', def: true, desc: 'Silences the game while its tab or window is not in front.' },
-  { id: 'subtitles', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Subtitles', type: 'toggle', def: true, also: ['access', 'interface'], desc: 'Shows every spoken line at the bottom of the screen as it is typed out. J in the game.' },
-  { id: 'subSize', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Subtitle size', type: 'choice', def: 100, also: ['access'], options: [[85, 'SMALL'], [100, 'MEDIUM'], [125, 'LARGE'], [150, 'EXTRA LARGE'], [180, 'HUGE']], desc: 'The size of the subtitle text.' },
-  { id: 'subBg', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Subtitle background', type: 'slider', def: 97, min: 0, max: 100, step: 5, fmt: off0(), also: ['access'], desc: 'How solid the card behind the subtitles is. At 0% the text gets an outline instead.' },
-  { id: 'subNames', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Speaker names', type: 'toggle', def: true, also: ['access'], desc: 'Shows who is speaking above each line, in their colour.' },
 
   // ---------------------------------------------------------------- CONTROLS
   { id: 'mouseSens', tab: 'controls', group: 'MOUSE', label: 'Mouse sensitivity', type: 'slider', def: 1, min: 0.1, max: 3, step: 0.05, fmt: mult, desc: 'How far the camera turns for a movement of the mouse.' },
@@ -230,7 +225,7 @@ export const SETTINGS = [
   { id: 'perf', tab: 'interface', group: 'PERFORMANCE', label: 'Performance overlay', type: 'choice', def: 'off', also: ['display'], options: [['off', 'OFF'], ['fps', 'FPS'], ['detailed', 'DETAILED']], desc: 'Frame rate, or frame rate with frame time, draw calls, triangles, resolution and active effects. F3 in the game.' },
 
   // ---------------------------------------------------------------- ACCESSIBILITY
-  { id: 'uiScale', tab: 'access', group: 'VISION', label: 'Menu & text size', type: 'slider', def: 100, min: 80, max: 150, step: 5, fmt: pct, desc: 'The size of the menus, subtitles, prompts and notifications.' },
+  { id: 'uiScale', tab: 'access', group: 'VISION', label: 'Menu & text size', type: 'slider', def: 100, min: 80, max: 150, step: 5, fmt: pct, desc: 'The size of the menus, prompts and notifications.' },
   { id: 'highContrast', tab: 'access', group: 'VISION', label: 'High-contrast interface', type: 'toggle', def: false, desc: 'Solid dark backgrounds and bright text for the HUD, prompts, notifications and menus.' },
   { id: 'colorblind', tab: 'access', group: 'VISION', label: 'Colour-blind mode', type: 'choice', def: 'off', needs: 'post',
     options: [['off', 'OFF'], ['protan', 'PROTANOPIA (RED)'], ['deutan', 'DEUTERANOPIA (GREEN)'], ['tritan', 'TRITANOPIA (BLUE)']],
@@ -277,7 +272,7 @@ export const LAYOUTS = {
   wasd: { label: 'WASD (DEFAULT)', map: {} },
   esdf: { label: 'ESDF', map: { forward: ['KeyE', 'ArrowUp'], back: ['KeyD', 'ArrowDown'], left: ['KeyS', 'ArrowLeft'], right: ['KeyF', 'ArrowRight'],
     accelerate: ['KeyE', 'ArrowUp'], brake: ['KeyD', 'ArrowDown'], steerLeft: ['KeyS', 'ArrowLeft'], steerRight: ['KeyF', 'ArrowRight'],
-    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], voice: ['KeyB'], map: ['KeyM'] } },
+    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], map: ['KeyM'] } },
   arrows: { label: 'ARROWS + RIGHT HAND', map: { forward: ['ArrowUp', null], back: ['ArrowDown', null], left: ['ArrowLeft', null], right: ['ArrowRight', null],
     accelerate: ['ArrowUp', null], brake: ['ArrowDown', null], steerLeft: ['ArrowLeft', null], steerRight: ['ArrowRight', null],
     sprint: ['ShiftRight', null], jump: ['Numpad0', null], crouch: ['ControlRight', null], handbrake: ['Numpad0', null], wheelie: ['ControlRight', null],
@@ -373,8 +368,6 @@ class Store {
     const gfx = get('islaRoja.gfx'); if (gfx) v.gfxPreset = gfx;
     const evs = get('islaRoja.ev'); if (evs !== null && evs !== '') v.brightness = Number(evs);
     if (get('islaRoja.dynres') === '0') v.dynRes = false;
-    const voice = get('islaRoja.voice'); if (voice !== null && voice !== '') v.volDialogue = [0, 40, 75, 100][Number(voice)];
-    if (get('islaRoja.subs') === '0') v.subtitles = false;
     return v;
   }
 

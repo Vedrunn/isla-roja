@@ -318,21 +318,16 @@ html.hc .sm-lab, html.hc .sm-info p, html.hc .sm-ctl button, html.hc .sm-tab, ht
 html.hc .sm-row.cur::before { background: #333; border-left-color: #ff0; }
 
 /* ---- what the interface settings change (settings.js sets these classes and variables on <html>) ---- */
-html.hud-off #hud > :not(#lowhp):not(#bloodfx):not(#cues):not(#comms):not(#crosshair):not(#scope) { visibility: hidden !important; }
+html.hud-off #hud > :not(#lowhp):not(#bloodfx):not(#cues):not(#crosshair):not(#scope) { visibility: hidden !important; }
 html.no-susp #suspicion, html.no-susp #heat { display: none !important; }
 html.no-obj #mission-card { display: none !important; }
 html.no-prompts #prompt { display: none !important; }
 html.no-speedo #gauge { display: none !important; }
 html.no-mini #minimap-wrap, html.no-mini #district, html.no-mini #route-info { display: none !important; }
 html.no-gps #route-info { display: none !important; }
-html.no-speaker #comms .cm-head { display: none !important; }
 html.hud-dim #hud > :not(#lowhp):not(#bloodfx):not(#scope) { filter: opacity(var(--hud-a, 1)); }
 #toasts, #prompt { zoom: var(--menu-k, 1); }
 .screen > :not(#settings .sm):not(canvas):not(.map-frame) { zoom: var(--menu-k, 1); }
-#comms .cm-txt { font-size: calc(15px * var(--sub-k, 1)) !important; }
-#comms { background: rgba(233,220,185, var(--sub-bg, .97)) !important; }
-html.sub-clear #comms { box-shadow: none !important; border-color: transparent !important; }
-html.sub-clear #comms .cm-txt { color: #fff !important; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000 !important; }
 html #crosshair { border-color: var(--xh, rgba(239,227,198,.85)); transform: scale(var(--xh-k, 1)); }
 html #crosshair::after { background: var(--xh, var(--cream)); }
 html #crosshair.hit { border-color: var(--red); transform: scale(calc(1.35 * var(--xh-k, 1))); }

@@ -94,7 +94,6 @@ export class Officers {
     if (info) o.hitInfo = info;
     o.hp -= amount;
     if (o.hp <= 0 && o.mode !== 'down') this.knockDown(o);
-    else if (o.mode !== 'down') this.g.comms?.bark('cover', o); // wounded and still standing: he shouts for cover
   }
   knockDown(o) {
     o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25);
@@ -136,7 +135,7 @@ export class Officers {
       const sight = !hidden && d < 55 && lineOfSight(g.grid, o.x, o.z, P.x, P.z);
       const facing = Math.cos(angleWrap(Math.atan2(dx, dz) - o.heading));
       if (sight && (this.alert ? d < 45 : d < 8 || (d < 28 && facing > 0.4))) seeing++;
-      if (this.alert && d < 85) { if (o.mode !== 'chase' && sight) g.comms?.bark('spot', o); o.mode = 'chase'; }
+      if (this.alert && d < 85) { o.mode = 'chase'; }
       else if (!this.alert && o.mode === 'chase') o.mode = o.b ? 'patrol' : 'leave';
 
       let speed = 0, tx = o.x, tz = o.z;
