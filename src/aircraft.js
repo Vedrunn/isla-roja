@@ -7,7 +7,7 @@ import { ground } from './ground.js';
 import { circleContacts } from './world.js';
 import { clamp, damp, dist } from './util.js';
 import { Input, keyName } from './input.js';
-import { buildHeli, topAt } from './response.js';
+import { buildHeli, topAt, spinRotors } from './response.js';
 
 const SKID = 1.55;                // from the group's origin down to the skids
 const MAX_UP = 320;               // m over the ground
@@ -55,7 +55,7 @@ export class Aircraft {
     this.pilot = h; h.mode = 'landed'; h.t = 0; h.yawRate = 0;
     p.walk = null; p.speed = 0; p.mesh.visible = false; p.x = h.x; p.z = h.z;
     g.driveby?.release?.(); g.combat.reset?.();
-    g.rig.snap({ heading: h.heading, inCar: true });
+    g.rig.snap({ heading: h.heading, inCar: true, cur: 19 });   // (the camera starts out at its flying distance, not close behind the tail with the rotor sweeping across it)
     g.hud.toast('HELICOPTER', `${kn('accelerate')} ${kn('brake')} fly · ${kn('steerLeft')} ${kn('steerRight')} turn · ${kn('handbrake')} climb · ${kn('wheelie')} descend · ${kn('interact')} land and get out`, false, true);
   }
 
@@ -101,7 +101,8 @@ export class Aircraft {
     h.group.rotation.set(h.mode === 'wreck' ? 0.3 : h.pitch, h.heading, h.mode === 'wreck' ? 0.4 : h.roll, 'YXZ');
     h.blob.position.set(h.x, Math.max(under, 0) + 0.06, h.z); h.blob.scale.setScalar(clamp(1 - (h.y - under) / 140, 0.4, 1));
     h.blob.visible = h.mode !== 'wreck';
-    h.rotor.rotation.y += dt * 42 * h.rpm; h.tail.rotation.x += dt * 50 * h.rpm;
+    spinRotors(h, dt, h.rpm);
+    if (h.disc) h.disc.material.opacity = 0.1 * h.rpm * h.rpm;   // (the blur of the rotor: the blades themselves cannot be followed at this speed)
   }
 
   update(dt, P) {

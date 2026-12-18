@@ -209,7 +209,6 @@ export class Ejected {
       phase: Math.random() * 6, speed: 0, away: Math.atan2(x - P.x, z - P.z) + (Math.random() - 0.5) * 0.8, cur: vec({ y: HIP, k: 1 }, STAND), dvx: 0, dvz: 0,
     };
     this.list.push(e);
-    this.g.comms?.bark('flee', e);
     this.apply(e, 0, e.cur);
     return e;
   }
@@ -250,7 +249,7 @@ export class Ejected {
         if (e.attached) this.follow(e);
         e.track.sample(e.t, e.cur);
         if (e.attached && e.t >= e.tRel) { e.attached = false; e.dvx = car.vx * 0.6; e.dvz = car.vz * 0.6; }
-        if (!e.grabbed && e.t >= GRAB * e.sc) { e.grabbed = true; g.sound.punch?.(false); if (!e.dead && !e.cop && !e.solo) g.comms?.bark('hit', e); }
+        if (!e.grabbed && e.t >= GRAB * e.sc) { e.grabbed = true; g.sound.punch?.(false); }
         if (!e.landed && e.t >= e.tLand) { e.landed = true; g.sound.punch?.(true); }
         if (e.t >= e.track.end) { e.state = 'lie'; e.t = 0; e.lieV = Float32Array.from(e.cur); }
       } else if (e.state === 'lie') {
@@ -267,7 +266,7 @@ export class Ejected {
             e.gone = true;
           } else {
             e.state = 'run'; e.t = 0; e.speed = 0; e.bx = e.x; e.bz = e.z; e.hd = e.heading; e.attached = false;
-            g.comms?.bark('flee', e); e.away = Math.atan2(e.x - P.x, e.z - P.z) + (Math.random() - 0.5) * 0.8;
+            e.away = Math.atan2(e.x - P.x, e.z - P.z) + (Math.random() - 0.5) * 0.8;
           }
         }
       } else if (e.state === 'run') {

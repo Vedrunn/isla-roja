@@ -53,6 +53,7 @@ export class DriveBy {
     const p = this.g.player, car = this.lastCar;
     this.on = false; this.t = this.k = 0;
     if (car) car.peek = 0;
+    p.human.seated = false;
     const h = p.human.group; h.scale.set(1, 1, 1); h.rotation.set(0, p.heading, 0); // the on-foot code takes over placing him
   }
 
@@ -80,6 +81,7 @@ export class DriveBy {
 
     const human = p.human, b = human.bones, bike = !!car.spec.bike, base = bike ? (car.seat.userData.pose ? bikeBase(car.seat) : BIKE) : CAR;
     if (!this.on) { this.on = true; this.rel = angleWrap(rig.yaw - car.heading); this.yTrim = this.pTrim = 0; human.setLevel(0); }
+    human.seated = true; // (one hand on the wheel or a grip, the other round the gun: a hero's fingers close on both)
     car.peek = this.k;
     const hands = this.wheel(human, b); // (before he is posed: it poses him once to find the wheel)
     const w = human.w; w.aim = 0; w.hold = 0; w.long = 0; w.fight = 0; w.air = 0; w.down = 0; // (the weapon rig reads these to place the left hand: it stays on the wheel)

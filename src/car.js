@@ -4,6 +4,7 @@ import { DRIVE } from './config.js';
 import { circleContacts } from './world.js';
 import { hitTree } from './foliage.js';
 import { LAMP_HITS, LAMP_DOWN } from './lamps.js';
+import { SIGN_HITS, SIGN_DOWN } from './roadsigns.js';
 import { ground } from './ground.js';
 import { clamp, damp } from './util.js';
 import { seatDriver } from './humans.js';
@@ -18,6 +19,7 @@ import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
 import { forget } from './viewcull.js';
 import { HANDLING, HANDLING_FOR, SURFACES } from './handling.js';
 import * as VP from './vehphys.js';
+import { buildVehicle, haveVehicle, setVehicleGlow } from './vehmodels.js';
 
 // ---------------------------------------------------------------- models
 // Body size, wheel radius, the redline (the rev counter and the engine note) and the paint. How each one drives: handling.js.
@@ -38,22 +40,25 @@ export const MODELS = {
              colors: [['#e6d36a', '#e6d36a'], ['#7db3c9', '#7db3c9'], ['#d0473b', '#d0473b'], ['#f0ece0', '#f0ece0']] },
   pickup:  { label: 'PICKUP', len: 5.0, wid: 2.0, redline: 4200, wheelR: 0.38,
              colors: [['#6e8f5a', '#6e8f5a'], ['#a8442c', '#a8442c'], ['#4f6f8f', '#4f6f8f'], ['#d8c9a3', '#d8c9a3']] },
-  jeep:    { label: 'JEEP', len: 3.9, wid: 1.8, redline: 4000, wheelR: 0.4,
-             colors: [['#5b6136', '#5b6136'], ['#6b6b4f', '#6b6b4f']] },
+  jeep:    { label: 'KAISER M715', len: 5.45, wid: 2.1, redline: 4200, wheelR: 0.5, wheelbase: 3.38, lampY: 1.15,
+             colors: [['#565c42', '#565c42']] },
   bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, redline: 2800, wheelR: 0.5,
              colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
-  truck:   { label: 'CARGO TRUCK', len: 7.2, wid: 2.4, redline: 3000, wheelR: 0.48,
-             colors: [['#596037', '#7a7650'], ['#4b5d6b', '#8c8a78'], ['#7a3b2a', '#8c8a78']] },
   police:  { label: 'PATROL SEDAN', len: 5.4, wid: 2.0, redline: 4900, wheelR: 0.36, wheelbase: 3.0,
-             colors: [['#f1efe8', '#1f4f9a']] },
-  armytruck: { label: 'ARMY TRUCK', len: 7.2, wid: 2.4, redline: 3000, wheelR: 0.48,
-             colors: [['#4a5a2c', '#5b6b36']] },
-  tank:    { label: 'TANK', len: 6.6, wid: 3.2, redline: 2400, wheelR: 0.55, wheelbase: 4.0,
-             colors: [['#4a5a2c', '#394622']] },
+             colors: [['#f1efe8', '#1f4f9a'], ['#16171a', '#16171a'], ['#16171a', '#f1efe8']] },   // white and blue, all black, black and white (a patrol car gets one of them)
+  // the AMX-30 runs on tracks: it turns about its middle (vehphys.js), `pivot` its turn rate at full lock (rad/s), `trackHalf` (m) how far
+  // each track is from the middle (the belts run at different speeds in a turn)
+  tank:    { label: 'AMX-30 TANK', len: 6.6, wid: 3.1, redline: 2400, wheelR: 0.38, wheelbase: 4.0,
+             tracked: true, pivot: 0.95, trackHalf: 1.255,
+             colors: [['#58693a', '#2e3f25']] },
   chopper: { label: 'CHOPPER', bike: true, len: 2.5, wid: 0.8, redline: 6500, wheelR: 0.36, wheelbase: 1.9, steerRate: 1.15,
              colors: [['#8c1010', '#ffd23a']] },
   roadster: { label: 'ROADSTER', bike: true, len: 2.2, wid: 0.8, redline: 6800, wheelR: 0.34, wheelbase: 1.62, steerRate: 1.2,
              colors: [['#2a6db0', '#f0eadb'], ['#b0201a', '#f0eadb'], ['#2f6a4a', '#e8e2cf'], ['#17181a', '#d8d3c4']] },};
+// The trucks are the Kaiser M715 too (the army's, and the cargo truck): the jeep's body, so they are as big as the model (each drives on its
+// own handling line).
+MODELS.armytruck = { ...MODELS.jeep, label: 'ARMY TRUCK', colors: [['#4a5a2c', '#5b6b36']] };
+MODELS.truck = { ...MODELS.jeep, label: 'CARGO TRUCK', colors: [['#596037', '#7a7650']] };
 // Gears, power, grip and weight are the handling line's (handling.js HANDLING_FOR): `ratios` here is only its gear count, for the rev counter.
 for (const [key, s] of Object.entries(MODELS)) {
   const h = HANDLING[HANDLING_FOR[key]];
@@ -93,6 +98,7 @@ function halos() {
 }
 /** After dark the simple cars' headlights and tail lamps glow brighter. k is 0 by day, 1 at night. */
 export function setCarGlow(k) {
+  setVehicleGlow(k);
   { const h = halos(); h.head.opacity = 0.7 * k; h.tail.opacity = 0.5 * k; h.head.visible = h.tail.visible = k > 0.02; }
   for (const [key, m] of mats) { // the lamps are the materials made by lightsFB() below
     if (key.startsWith('#fff6d0')) m.emissiveIntensity = 0.7 + 2.3 * k; else if (key.startsWith('#9e1b1b')) m.emissiveIntensity = 0.5 + 1.0 * k;
@@ -203,7 +209,9 @@ const DOORS = {
   police: { x0: 0.5, zf: 0.92, zr: -0.3, y0: 0.4, top: 1.45, max: 1.2 },   // (the patrol car is the '57 sedan: cruiser.js)
 };
 
+const BLENDER = new Set(['tank', 'jeep', 'armytruck', 'truck']);   // (the tank is the AMX-30; the jeep and both trucks are the M715)
 function buildMesh(model, s, c1, c2) {
+  if (BLENDER.has(model) && haveVehicle(model === 'tank' ? 'amx30' : 'm715')) { const v = buildVehicle(model, s); if (v) return v; }   // the Blender models (vehmodels.js)
   if (DETAILED[model]) { useDoor(DOORS[model] || null); return DETAILED[model](c1, c2); }
   const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
@@ -250,7 +258,7 @@ export class Car {
     // the head and tail lamps' halos (shown at night, on a car that has a driver: update())
     this.halo = [];
     if (!s.tank) {
-      const H = halos(), bike = !!s.bike, hx = bike ? [0] : [-s.wid * 0.34, s.wid * 0.34], hy = bike ? 0.95 : s.len > 6 ? 1.0 : 0.78, hz = s.len / 2 + 0.1;
+      const H = halos(), bike = !!s.bike, hx = bike ? [0] : [-s.wid * 0.34, s.wid * 0.34], hy = bike ? 0.95 : s.lampY ?? (s.len > 6 ? 1.0 : 0.78), hz = s.len / 2 + 0.1;
       for (const x of hx) {
         const a = new THREE.Sprite(H.head), b = new THREE.Sprite(H.tail);
         a.position.set(x, hy, hz); a.scale.setScalar(bike ? 0.9 : 1.15); b.position.set(x, hy + 0.04, -hz); b.scale.setScalar(bike ? 0.45 : 0.6);
@@ -275,7 +283,7 @@ export class Car {
     if (this.tyreU[i] || this.spec.tank) return;
     const t = findTyre(this.wheels[i]);
     if (!t) return;
-    t.mesh.material = t.mesh.material.clone();
+    const src = t.mesh.material; t.mesh.material = src.clone(); t.mesh.material.onBeforeCompile = src.onBeforeCompile; t.mesh.material.customProgramCacheKey = src.customProgramCacheKey;   // (the clone keeps the surface texture)
     this.tyreU[i] = makeFlattenable(t.mesh.material, t.flip, t.radius);
   }
   /** Where wheel `i` is in the world (into `v`). */
@@ -340,7 +348,7 @@ export class Car {
 
   collideStatic(grid) {
     const s = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), e = DRIVE.restitution;
-    let worst = 0, tree = null, treeV = 0, lamp = null, lampV = 0;
+    let worst = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
     for (const off of s.offs) {
       const ox = fx * off, oz = fz * off;
       for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts)) {
@@ -351,6 +359,8 @@ export class Car {
         if (c.box.tree && -vn > treeV) { tree = c; treeV = -vn; }
         if (c.box.lamp !== undefined && -vn > lampV) { lamp = c; lampV = -vn; }
         if (c.box.lamp !== undefined && -vn > LAMP_DOWN) { this.vx *= 0.82; this.vz *= 0.82; worst = Math.max(worst, -vn * 0.45); continue; } // it gives way: the car ploughs on, slowed
+        if (c.box.sign !== undefined && -vn > signV) { sign = c; signV = -vn; }
+        if (c.box.sign !== undefined && -vn > SIGN_DOWN) { this.vx *= 0.93; this.vz *= 0.93; worst = Math.max(worst, -vn * 0.25); continue; } // a road sign goes over the same way, with less to stop the car
         const pn = oz * c.nx - ox * c.nz;
         const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
         this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
@@ -363,6 +373,7 @@ export class Car {
     if (worst > 3) this.hit(worst, 'wall', null);
     if (tree) hitTree(tree.box.cx, tree.box.cz, -tree.nx, -tree.nz, treeV); // the tree swings away from the car and sheds leaves
     if (lamp) LAMP_HITS.hit?.(lamp.box.lamp, -lamp.nx, -lamp.nz, lampV); // the lamp shudders, or goes down if it was hard (lamps.js)
+    if (sign) SIGN_HITS.hit?.(sign.box.sign, -sign.nx, -sign.nz, signV);  // the sign bends, or goes down if it was hard (roadsigns.js)
   }
 
   hit(strength, kind, other) {
@@ -428,6 +439,7 @@ export class Car {
         const T = this.telemetry; this.roll = T.rollAngle; this.pitch = T.pitchAngle;
       }
       this.spin += (vF * dt) / this.spec.wheelR;
+      if (sp.tracked) this.spinYaw = (this.spinYaw || 0) + (this.yaw * dt * sp.trackHalf) / sp.wheelR;   // (the outer track runs faster than the inner one)
     }
     // tyres going flat: the bottom of the tyre is pressed flat (shader), the hub lets down by the same amount, and that corner of the car settles
     const fl = this.easeFlats(dt), K = this.tyreK, sink = this.sink ??= { f: 0, r: 0, l: 0, rt: 0, mean: 0 };
@@ -458,7 +470,12 @@ export class Car {
     // (peek: Calvin himself is leaning out, see driveby.js)
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004) && !(this.fpv && this.driver === 'player'); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     if (!this.spec.bike && this.model !== 'taxi' && this.model !== 'cabrio') cabinView(this, !!this.fpv && this.driver === 'player');   // (first person in a closed car: its roof is painted inside; the taxi and the convertible have none)
-    for (const w of this.wheels) w.rotation.x = this.spin;
+    if (this.spec.tracked) {
+      for (const w of this.wheels) w.rotation.x = (this.spin - (w.userData.side || 0) * (this.spinYaw || 0)) * (w.userData.spinK ?? 1);
+      const tr = this.body.userData.tracks;   // the belts run with the wheels (the model's right-hand track is the game's -x side)
+      if (tr) { const R = this.spec.wheelR, sy = this.spinYaw || 0, dr = (this.spin + sy) * R, dl = (this.spin - sy) * R; if (Math.abs(dr - tr.dr) > 0.002 || Math.abs(dl - tr.dl) > 0.002) tr.run(dr, dl); }
+    }
+    else for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.helm) {
       this.helm.turn(-this.steerAngle * 4);   // (the steering wheel turns about 4 times as far as the tyres, to the left when they do)

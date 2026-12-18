@@ -12,6 +12,9 @@ import { loadStoneTextures } from './stone.js';
 import { loadLampAssets } from './lamps.js';
 import { loadVillaAssets } from './villa.js';
 import { loadBuilding03 } from './building03.js';
+import { loadQuinta } from './quinta.js';
+import { loadVehicleModels } from './vehmodels.js';
+import { TankGun } from './tankfire.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
 import { loadGunAssets } from './gunmodels.js';
 import { ground } from './ground.js';
@@ -26,6 +29,7 @@ import { Sound } from './audio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN, clamp, angleWrap } from './util.js';
 import { Combat } from './combat.js';
+import { Cheats } from './cheats.js';
 import { Ejected } from './ejected.js';
 import { Riders } from './riders.js';
 import { DriveBy } from './driveby.js';
@@ -45,7 +49,6 @@ import { Hideouts, HIDEOUTS } from './hideouts.js';
 import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
 import { Navigator } from './route.js';
-import { Comms } from './comms.js';
 import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsmenu.js';
 import { Cues } from './cues.js';
@@ -56,6 +59,7 @@ import { view, park, unpark, showIf } from './viewcull.js';
 import { FIXED_DT, RENDER } from './vehphys.js';
 import { surfaceProbe } from './roadsurface.js';
 import { DriveDebug } from './drivedebug.js';
+import { TitleMenu } from './title/menu.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'islaRoja.v1';
@@ -89,7 +93,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadCapitolio()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
+const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadQuinta(), loadCapitolio(), loadVehicleModels()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
 await progress(0.3, 'Drawing the streets of Havana');
 const havana = buildWorld(scene, grid, mapData); // ground, sea, roads, houses, landmarks, the street graph and the places the missions go (nmworld.js)
 const { city, island, graph } = havana;
@@ -112,17 +116,19 @@ G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.pins = new Pins(G);     // and their pins (and El Capitolio's), on the maps and floating over the places themselves (pins.js)
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
-G.peds = new Pedestrians(scene, city.walks, grid, CROWD[store.get('crowdQ')] ?? 70); // people on the sidewalks of every Havana district (as many as the crowd density setting asks: it takes a restart)
+G.peds = new Pedestrians(scene, city.walks, grid, CROWD.medium); // people on the sidewalks of every Havana district (crowd density is no setting: always Medium)
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
 G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
 G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
+G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
 surface.sidewalks = city.sidewalks;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
+city.signs.sound = G.sound; city.signs.fx = G.fx;           // a road sign's ring when it is hit and its clatter when it goes over, with sparks (roadsigns.js)
 G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
 G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx; G.peds.crowd.view = view; G.view = view;
@@ -136,13 +142,13 @@ for (const b of city.blocks) if (b.kind === 'park' || b.kind === 'plaza') HIDEOU
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);
 G.response = new Response(G);
+G.tank = new TankGun(G, camera);   // the AMX-30's 105 mm gun: left click while you drive one (tankfire.js)
 G.aircraft = new Aircraft(G, city.helipads);   // the three helicopters on the airport's pads, which the player can fly (aircraft.js)
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 // what each car drives on (roadsurface.js), and the driving debug overlay (F4)
 G.surfaceAt = surfaceProbe({ roadIdx: havana.roadIdx, sidewalks: city.sidewalks, wetness: () => G.gfx.weather?.wet ?? 0 });
 G.driveDebug = new DriveDebug();
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
-G.comms = new Comms(G, camera); // dialogue: subtitles, police scanner, mission radio, barks and their voices (lines.js)
 G.cues = new Cues(G);         // the visual sound cues (accessibility)
 G.settings = new Settings(G); // every setting, pushed into the system it belongs to (settings.js; the values are kept by prefs.js)
 G.menu = new SettingsMenu(G); // the settings screen (settingsmenu.js)
@@ -156,6 +162,9 @@ G.cars.push(G.playerCar);
 for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], ['cabrio', 22, ['#c8102e', '#f4ecdc']]]) {
   G.cars.push(new Car(scene, { x: SAFEHOUSE.carX - Math.sin(SAFEHOUSE.carH) * back, z: SAFEHOUSE.carZ - Math.cos(SAFEHOUSE.carH) * back, heading: SAFEHOUSE.carH, model, colors }));
 }
+
+// The army's vehicles on the airport apron beside the helicopter pads: a tank and a Kaiser Jeep, yours to take (F)
+for (const v of city.airportVehicles || []) { const c = new Car(scene, { x: v.x, z: v.z, heading: v.heading, model: v.model }); c.owned = true; G.cars.push(c); }
 
 function loadSave() { try { const s = { done: 0, pesos: 0, cash: START_CASH, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; s.cash = Math.round(s.cash) || 0; return s; } catch { return { done: 0, pesos: 0, cash: START_CASH }; } }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch { /* private window: play on without saving */ } }
@@ -251,6 +260,7 @@ G.putInCar = (x, z, h) => {
 };
 G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
+  G.tank?.clear();
   clearArea(x, z);
   G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
   const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
@@ -261,6 +271,7 @@ function clearArea(x, z) { G.player.walk = null; if (G.dying?.board) endDying();
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
 function setState(s) {
+  if (s === 'pause' && G.state === 'play') G.menu?.sfx('select'); // (the pause menu sounds like the main menu: settingsmenu.js sfx)
   G.state = s;
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop', 'settings']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
@@ -268,8 +279,19 @@ function setState(s) {
 }
 G.setState = setState;
 /** The settings screen opens from the main menu or the pause menu and goes back to whichever it came from. */
-G.openSettings = (back) => { G.settingsBack = back; setState('settings'); G.menu.open(); };
-G.closeSettings = () => { G.menu.close(); setState(G.settingsBack || 'pause'); };
+G.openSettings = (back) => { clearTimeout(G.settingsOutT); G.settingsBack = back; setState('settings'); G.menu.open(); };
+/** Back to where it came from once the screen has faded out (a quarter of a second); the main menu's type fades back in over its scene. */
+G.closeSettings = () => {
+  if (!G.menu.isOpen) return;
+  G.menu.close();
+  const back = G.settingsBack || 'pause';
+  clearTimeout(G.settingsOutT);
+  G.settingsOutT = setTimeout(() => {
+    if (G.state !== 'settings') return;
+    setState(back);
+    if (back === 'title') { const t = $('title'); t.classList.remove('t-return'); void t.offsetWidth; t.classList.add('t-return'); setTimeout(() => t.classList.remove('t-return'), 900); }
+  }, G.menu.outMs);
+};
 /**
  * Capture the mouse (with raw input, if it is on and the browser has it; a browser that refuses the option gets a plain lock). The browser
  * will not hand the mouse back at once after the player has left it with Esc (and Esc itself is no click or key press that may ask for it), so
@@ -297,7 +319,10 @@ G.lockMouse = () => {
 G.releaseMouse = () => { if (document.pointerLockElement) { lockPageExit = true; document.exitPointerLock?.(); } };
 /** Which gearbox a car gets: its own, or the one the gearbox setting forces. */
 function gearbox(c) { const t = store.get('transmission'); return t === 'auto' ? true : t === 'manual' ? false : !c.manualBox; }
-function resume() { setState('play'); G.lockMouse(); }
+function resume() { if (G.state === 'pause') G.menu?.sfx('back'); setState('play'); G.lockMouse(); }
+// the pause menu's buttons: the main menu's hover, once for each button the mouse comes to
+{ let over = null; $('pause').addEventListener('pointerover', (e) => { const b = e.target.closest('.mbtn'); if (b && b !== over) G.menu?.sfx('hover'); over = b; }); }
+G.resume = resume;
 function deleteSave() { localStorage.removeItem(SAVE_KEY); location.reload(); }
 function playGame(fresh) { G.sound.init(); startGame(fresh); }
 // the menu buttons (main menu, pause menu, settings); the same things the keys do
@@ -344,7 +369,6 @@ G.missionEnded = (m, win, reason) => {
     $('res-keys').innerHTML = m ? '<b>R</b> RETRY &nbsp; <b>ENTER</b> CONTINUE' : '<b>ENTER</b> CONTINUE';
   }
   setState('result');
-  G.comms.missionEnded(m, win, reason);
 };
 
 function arrested(reason = 'arrest') {
@@ -601,7 +625,7 @@ function sitDown(car, swap) {
   G.fx.startup?.(car);
   car.slumped = false; car.abandoned = false; car.driverHp = 100;
   if (car.seat) car.seat.children[0].rotation.x = 0;
-  car.owned = true; car.driver = 'player'; car.steerMul = 1; car.auto = gearbox(car); car.gear = 1; p.inCar = car; p.walk = null; p.sync(); car.syncMesh(0);
+  car.owned = true; car.driver = 'player'; car.steerMul = 1; car.auto = car.spec.tracked || gearbox(car); car.gear = 1; p.inCar = car; p.walk = null; p.sync(); car.syncMesh(0);
   Input.unlatch('sprint'); Input.unlatch('aim');
   G.hud.toast(car.spec.label, car.auto ? 'Automatic' : `Manual: ${kn('shiftUp')} shift up · ${kn('shiftDown')} shift down · ${kn('brake')} brake / reverse`);
   if (swap) G.wanted.swap(car);
@@ -686,7 +710,7 @@ function resetCar(c) {
 let recycleT = 0;
 let physOwed = 0; // simulated time not yet run by the fixed physics tick
 function updatePlay(dt) {
-  const p = G.player, heli = G.aircraft.pilot, I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
+  const p = G.player; let heli = G.aircraft.pilot; const I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
   if (Input.hit('pause')) return setState('pause');
   if (G.dying) { G.dying.t += dt; if (!G.dying.thrown && store.get('deathSlow')) dt *= 0.45; } // the last seconds go by in slow motion
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
@@ -697,7 +721,7 @@ function updatePlay(dt) {
   if (Input.hit('mute')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', '', false, true);
   if (Input.hit('fps')) G.settings.cyclePerf();
   if (Input.pressed('F4')) G.hud.toast(G.driveDebug.toggle() ? 'DRIVE DEBUG ON' : 'DRIVE DEBUG OFF', '', false, true); // (dev: the handling solver's numbers)
-  if (I.hit('interact') || (heli && Input.hit('interact'))) toggleCar();
+  if (I.hit('interact') || (heli && Input.hit('interact'))) { toggleCar(); heli = G.aircraft.pilot; }   // (got into a helicopter, or out of one: the rest of this frame is already about the new state, so the camera does not take a frame to be on foot)
   if (I.hit('resetCar') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
   if (p.inCar && !p.inCar.auto) { // each car comes with its own gearbox (or the one the gearbox setting gives every car)
     const why = I.hit('shiftUp') ? p.inCar.shiftUp() : I.hit('shiftDown') ? p.inCar.shiftDown() : null;
@@ -747,7 +771,9 @@ function updatePlay(dt) {
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
   G.hidden = !G.aircraft.pilot && G.hideouts.check(P);   // (nobody hides in the air)
   G.copInfo = G.police.update(dt, G, P);
+  G.cheats.update();   // (God Mode keeps health and ammunition full)
   G.combat.update(dt, P);
+  G.tank.update(dt, I);
   G.ejected.update(dt, P);
   G.doors.update(dt);
   G.deaths.update(dt); G.riders.update(dt, P); G.fx.update(dt); G.carfire.update(dt);
@@ -759,7 +785,7 @@ function updatePlay(dt) {
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
 
-  for (const hit of hits) if (hit.car === car) { G.comms.bark('hit', hit.ped); report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
+  for (const hit of hits) if (hit.car === car) { report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
   if (car && car.impact > 4) {
     const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15); Input.rumble(Math.min(1, s / 12), Math.min(1, s / 18), 120 + s * 15);
     G.missions.onImpact(car, s);
@@ -815,7 +841,7 @@ function updatePlay(dt) {
   p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {
     fp: first, eye: first && car ? carEye(car) : null,
-    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 12 : 0,
+    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 18 : 0,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : heli ? false : G.combat.armed, zoom: heli ? false : G.combat.zoom,
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);
@@ -907,25 +933,27 @@ function advance(dt) {
   const I = Input;
   I.poll(); // the gamepad, and the toggled actions
   switch (G.state) {
-    case 'title':
-      titleCam(dt);
+    case 'title': // (the living title scene and its panels: title/menu.js)
+      if (G.title.keys(I)) break;
       if (menuNav('title')) break;
-      if (I.menu('ok') || I.menu('start')) playGame(false);
-      else if (I.pressed('KeyN')) playGame(true);
-      else if (I.pressed('KeyS')) G.openSettings('title');
+      if (G.title.sub !== 'main') break;
+      if (I.menu('ok') || I.menu('start')) G.title.choose('play');
+      else if (I.pressed('KeyN')) G.title.choose('new');
+      else if (I.pressed('KeyS')) G.title.choose('settings');
       break;
     case 'play': updatePlay(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
-    case 'pause':
+    case 'pause': {
       if (menuNav('pause')) break;
+      const nav = $('pause').querySelector('.nav'); if (nav !== G.pauseNav) { G.pauseNav = nav; if (nav) G.menu.sfx('hover'); } // (the keyboard / controller highlight)
       G.gfx.menuKeys(I);
       if (I.hit('pause') || I.menu('back') || I.menu('start')) resume();
       else if (I.pressed('KeyS')) G.openSettings('pause');
       else if (I.pressed('KeyN')) deleteSave();
       break;
+    }
     case 'settings':
-      if (G.settingsBack === 'title') titleCam(dt); // the city keeps turning behind the main menu
-      G.menu.update(I);
+      G.menu.update(I); // (opened from the main menu, the title scene goes on behind it: below)
       break;
     case 'bigmap':
       G.hud.mapKeys(I);
@@ -938,8 +966,16 @@ function advance(dt) {
     case 'result': if (I.menu('ok')) afterResult(false); else if (I.pressed('KeyR') || I.pressed('Pad3')) afterResult(true); break;
     case 'ending': if (I.menu('ok')) setState('play'); break;
   }
+  // The main menu (and the full settings screen opened from it) shows the title scene, not the city: draw that and nothing else.
+  if (G.title?.active && (G.state === 'title' || (G.state === 'settings' && G.settingsBack === 'title'))) {
+    if (!G.title.warmed) { // once, under the loading screen: one frame of the city, so its shaders are built before PLAY
+      G.title.warmed = true; titleCam(0); G.clock.update(0, G.playerPos()); G.gfx.light(G.playerPos()); city.update(0, camera); G.gfx.render(0);
+    }
+    G.title.frame(dt);
+    Input.endFrame();
+    return;
+  }
   const P = G.playerPos();
-  G.comms.update(dt);
   G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
@@ -957,13 +993,14 @@ function advance(dt) {
   G.gfx.render(dt);
   Input.endFrame();
 }
-$('save-info').textContent = G.save.done ? `Saved game: operation ${G.save.done}/8 · $${G.save.pesos}` : '';
-$('btn-play').querySelector('span').textContent = G.save.done ? 'CONTINUE' : 'PLAY';
+await progress(0.97, 'The sun goes down over Havana');
+G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 setState('title');
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };
-await finish(); // the loading screen fades away
+G.title.hold(true); // the loading screen is up over the menu: the menu takes no keys and keeps its title back until it has gone
+await finish({ onStart: () => G.title?.unlockSound(true), onGone: () => G.title?.hold(false) });
 warmGunImages(); // the weapons' 3D pictures, drawn one by one on the title screen (gunicons.js)
 setTimeout(warmDrivingFist, 1200); // the hand that grips the steering wheel in first person: modelled now, while the title is up (drivearms.js)

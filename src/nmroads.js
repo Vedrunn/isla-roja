@@ -8,6 +8,8 @@ import { asphaltMaterial, buildPaintStrips } from './roads.js';
 import { buildLamps } from './lamps.js';
 import { splitChildren } from './streaming.js';
 import { buildSigns } from './roadsigns.js';
+import { createPlanner } from './signplan.js';
+import { Grid } from './world.js';
 import { sidewalkMaterial, kerbMaterial, WALK_Y, KERB_Y, KERB_W } from './sidewalks.js';
 
 export const ROAD_WIDTH = { main: 19, side: 13 };   // (newmap/tools/world.py ROAD_HALF_M: the bake levels the ground for these)
@@ -378,12 +380,14 @@ function pavingMeshes(hAt, lines, idx, zoneAt = null) {
 
 /**
  * Lay the roads. `lines`: [{kind, hw, pts (resampled every STEP m), yAt?(x, z) for a bridge deck, bridge?}]; `hAt` the ground;
- * `collide(x0, z0, x1, z1, h)` makes a lamp post solid. Returns { group, walks, boxes, lamps, idx }.
+ * `collide(x0, z0, x1, z1, h)` makes a lamp post solid; `env` is what the road signs are chosen by (signplan.js: the quarters, how built-up a place is, the game's sites).
+ * Returns { group, walks, boxes, lamps, signs, idx }.
  */
-export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
+export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) {
   const idx = roadIndex(lines);
   const pos = [], road = [], dir = [], ind = [];
-  const strips = [], lampList = [], signList = [];
+  const strips = [], lampList = [], zebraStat = { now: 0 }; let joinCount = 0;
+  const planner = createPlanner({ zoneAt: zoneAt || (() => 'town'), density: () => 0.5, solid: () => false, districtAt: () => '', parks: [], hAt, ...env }, lines);   // (the signs: signplan.js)
   const lampCells = new Map(), cellOf = (x, z) => Math.floor(x / 16) * 100003 + Math.floor(z / 16);
   const lampNear = (x, z, r) => {   // is there a lamp within r (<= 16) m of (x, z)?
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = lampCells.get(cellOf(x + i * 16, z + j * 16)); if (c) for (const q of c) if (Math.hypot(q[0] - x, q[1] - z) < r) return true; }
@@ -392,20 +396,91 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   const addLamp = (x, z, ry, y) => { lampList.push([x, z, ry, y]); const k = cellOf(x, z); (lampCells.get(k) || lampCells.set(k, []).get(k)).push([x, z]); };
   // the widest road (and its kind) whose carriageway comes within `reach` of the point, other than line li: what a junction here is made of
   const touching = (li, x, z, reach) => {
-    let hw = 0, kind = null;
-    idx.eachOther(li, x, z, (lj, i) => { const o = lines[lj], p = o.pts; if (o.hw > hw && segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= reach + o.hw) { hw = o.hw; kind = o.bridge ? 'bridge' : o.kind; } });
-    return { hw, kind };
+    let hw = 0, kind = null, other;
+    idx.eachOther(li, x, z, (lj, i) => { const o = lines[lj], p = o.pts; if (o.hw > hw && segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= reach + o.hw) { hw = o.hw; kind = o.bridge ? 'bridge' : o.kind; other = lj; } });
+    return { hw, kind, other };
   };
   const vert = (x, y, z, lat, hw, k, d) => { pos.push(x, y, z); road.push(lat, hw, k); dir.push(d[0], d[1]); return pos.length / 3 - 1; };
   const YELLOW = '#e8b828', WHITE = '#efeee8';
+  // What a road's end runs into. The traced network is untidy: a street is often in pieces that meet end to end (a few metres apart, with scraps of a few metres between
+  // them), or drawn twice. A junction is a place where three or more DIFFERENT ways meet; the end of a road that meets one other way (or only scraps) is a 'join': the street just
+  // goes on, with no stop line, no sign and no break in the paint. (Scraps: pieces shorter than STUB metres. The same way: roads within 25 degrees of one another.)
+  const STUB = 15, lenOf = new Map();
+  const lineLen = (lj) => { let v = lenOf.get(lj); if (v === undefined) { const p = lines[lj].pts; v = 0; for (let i = 1; i < p.length; i++) v += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); lenOf.set(lj, v); } return v; };
+  // Where three or more roads end at one node, the two that are most nearly one straight road go on through (no sign, no line for them) and the other waits.
+  // Worked out once for the whole node, so that every road that ends there agrees (each looking only at its own neighbours gave a stop to all three arms of a fork).
+  const endThrough = new Map(), endGrid = new Map(), EK = (x, z) => Math.floor(x / 6) * 65536 + Math.floor(z / 6);
+  const endsNear = (x, z, r) => { const out = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of endGrid.get(EK(x + a * 6, z + b * 6)) || []) if (Math.hypot(o.x - x, o.z - z) < r) out.push(o); return out; };
+  {
+    const ends = [], grid = endGrid, K = EK;
+    lines.forEach((l, li) => {
+      const P = l.pts, n = P.length; if (n < 2 || l.bridge) return;
+      for (const which of [0, 1]) {
+        const e = which ? n - 1 : 0, k = which ? Math.max(0, e - 4) : Math.min(n - 1, 4), dx = P[k][0] - P[e][0], dz = P[k][1] - P[e][1], L = Math.hypot(dx, dz) || 1;
+        const q = { id: li * 2 + which, x: P[e][0], z: P[e][1], dx: dx / L, dz: dz / L }; ends.push(q); const key = K(q.x, q.z); (grid.get(key) || grid.set(key, []).get(key)).push(q);
+      }
+    });
+    const done = new Set();
+    for (const q of ends) {
+      if (done.has(q.id)) continue;
+      const group = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of grid.get(K(q.x + a * 6, q.z + b * 6)) || []) if (Math.hypot(o.x - q.x, o.z - q.z) < 4.5 && lineLen(Math.floor(o.id / 2)) >= STUB) group.push(o);
+      for (const o of group) done.add(o.id);
+      if (group.length < 2) continue;
+      let bi = -1, bj = -1, bd = group.length < 3 ? -0.8 : -0.7;   // (two pieces of one road meeting end to end are the same road; of three or more, the straightest pair is)
+      for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) { const d = group[i].dx * group[j].dx + group[i].dz * group[j].dz; if (d < bd) { bd = d; bi = i; bj = j; } }
+      if (bi >= 0) { endThrough.set(group[bi].id, true); endThrough.set(group[bj].id, true); }
+    }
+  }
+  const endKind = (li, which) => {
+    const P = lines[li].pts, n = P.length, e = which ? n - 1 : 0, [x, z] = P[e], k = which ? Math.max(0, e - 4) : Math.min(n - 1, 4);
+    const arms = [[P[k][0] - x, P[k][1] - z]];   // (the way this road goes from its end)
+    const near = new Map();
+    idx.eachOther(li, x, z, (lj, i) => {
+      const p = lines[lj].pts, a = p[i - 1], b = p[i], ex = b[0] - a[0], ez = b[1] - a[1], t0 = ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1), t = Math.max(0, Math.min(1, t0));
+      const d = Math.hypot(a[0] + ex * t - x, a[1] + ez * t - z), c = near.get(lj);
+      if (!c || d < c.d) near.set(lj, { d, i, t0 });
+    });
+    const ids = [];
+    for (const [lj, c] of near) {
+      const o = lines[lj]; if (c.d > 1.5 + o.hw) continue;
+      ids.push(lj);
+      if (lineLen(lj) < STUB) continue;
+      const q = o.pts, m = q.length, a = q[c.i - 1], b = q[c.i];
+      if (c.i === 1 && c.t0 <= 0.001) arms.push([q[Math.min(m - 1, 4)][0] - q[0][0], q[Math.min(m - 1, 4)][1] - q[0][1]]);                       // it begins here
+      else if (c.i === m - 1 && c.t0 >= 0.999) arms.push([q[Math.max(0, m - 5)][0] - q[m - 1][0], q[Math.max(0, m - 5)][1] - q[m - 1][1]]);   // it ends here
+      else arms.push([b[0] - a[0], b[1] - a[1]], [a[0] - b[0], a[1] - b[1]]);                                                                     // it passes by: two ways
+    }
+    const dirs = [];
+    for (const [dx, dz] of arms) { const l = Math.hypot(dx, dz) || 1; if (!dirs.some(([ux, uz]) => (ux * dx + uz * dz) / l > 0.9)) dirs.push([dx / l, dz / l]); }
+    return { kind: !ids.length ? null : dirs.length >= 3 ? 'junction' : 'join', ids, through: endThrough.get(li * 2 + which) === true };
+  };
+  /** Does another road (not a scrap, not running along this one) cross the carriageway at (x, z), where this road runs (tx, tz)? `skip`: lines to leave out. */
+  const crossAt = (li, x, z, tx, tz, skip) => {
+    let hit = false;
+    idx.eachOther(li, x, z, (lj, k) => {
+      if (hit || (skip && skip.includes(lj)) || lineLen(lj) < STUB) return;
+      const p = lines[lj].pts, a = p[k - 1], b = p[k], ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez) || 1;
+      if (segDist(x, z, a[0], a[1], b[0], b[1]) - lines[lj].hw >= 1) return;
+      if (Math.abs((ex * tx + ez * tz) / el) > 0.9) return;   // (it runs along this road: the same road drawn twice, not a crossing)
+      hit = true;
+    });
+    return hit;
+  };
 
   lines.forEach((l, li) => {
     const { pts, hw } = l, n = pts.length;
     if (n < 2) return;
     const nrm = [];
-    const endsMeet = [idx.widestTouching(li, ...pts[0], 1.5) > 0, idx.widestTouching(li, ...pts[n - 1], 1.5) > 0];
+    const ek = [endKind(li, 0), endKind(li, 1)], endsMeet = ek.map((e) => e.kind === 'junction');
+    joinCount += ek.filter((e) => e.kind === 'join').length;
     const s = [0]; for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    const crossing = pts.map(([x, z]) => idx.onOther(li, x, z) < 1);
+    const crossing = pts.map(([x, z], i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      // (near an end where this road simply goes on as another, that other road is not crossing it)
+      const skip = ek[0].kind === 'join' && s[i] < 24 ? ek[0].ids : ek[1].kind === 'join' && s[n - 1] - s[i] < 24 ? ek[1].ids : null;
+      return crossAt(li, x, z, (b[0] - a[0]) / tl, (b[1] - a[1]) / tl, skip);
+    });
     const toJunction = pts.map((_, i) => {
       let d = Math.min(endsMeet[0] ? s[i] : Infinity, endsMeet[1] ? s[n - 1] - s[i] : Infinity);
       for (let j = Math.max(0, i - 8); j < Math.min(n, i + 9); j++) if (crossing[j]) d = Math.min(d, Math.abs(s[j] - s[i]));
@@ -469,7 +544,7 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
     // junction approaches: where this road ends on another, or another ends on it or crosses it, each way in has its stop line (and sign) or its zebra crossing
     if (!l.bridge) {
       const total = s[n - 1], ev = [];
-      for (const [e, i] of [[-1, 0], [1, n - 1]]) if (endsMeet[e > 0 ? 1 : 0]) ev.push({ s: s[i], end: e, ...touching(li, pts[i][0], pts[i][1], 1.5) });
+      for (const [e, i] of [[-1, 0], [1, n - 1]]) if (endsMeet[e > 0 ? 1 : 0]) ev.push({ s: s[i], end: e, through: ek[e > 0 ? 1 : 0].through, ...touching(li, pts[i][0], pts[i][1], 1.5) });
       for (let i = 0; i < n; ) {
         if (!crossing[i]) { i++; continue; }
         let j = i; while (j + 1 < n && crossing[j + 1]) j++;
@@ -483,17 +558,28 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
         return { x: pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t, z: pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t, nx, nz };
       };
       const clearOf = (sv, skip, m = 3) => ev.every((e) => e === skip || Math.abs(e.s - sv) > Math.max(e.hw, 6.5) + m);   // (not at another junction)
-      // a sign on the right-hand verge of the way travelled (dir: +1 with the line's own direction, -1 against it), facing the drivers who come up to it
-      const post = (c, dir, kind) => {
-        const px = c.x + c.nx * (hw + 1.0) * dir, pz = c.z + c.nz * (hw + 1.0) * dir;
-        if (l.keepOff?.(px, pz) || idx.onOther(li, px, pz) < 0.8 || hAt(px, pz) < 1) return;
-        signList.push({ x: px, z: pz, y: hAt(px, pz) + LIFT.main + WALK_Y - 0.02, nx: -dir * c.nz, nz: dir * c.nx, kind });
+      // a junction at a sharp angle (a fork, a skewed crossing) is no place for a crossing or a stop line across the road: the usual spot lies inside the other road
+      const tangentNear = (lj, x, z) => {
+        const p = lines[lj].pts; let best = 1e18, bi = 1;
+        for (let i = 1; i < p.length; i++) { const d = (p[i][0] - x) ** 2 + (p[i][1] - z) ** 2; if (d < best) { best = d; bi = i; } }
+        const a = p[Math.max(0, bi - 1)], b = p[Math.min(p.length - 1, bi + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
       };
+      for (const e of ev) if (e.other !== undefined) {
+        const c = spot(e.s), [ox, oz] = tangentNear(e.other, c.x, c.z);
+        e.acute = Math.abs(c.nz * ox - c.nx * oz) > 0.72;
+        e.tee = e.end === 0 && endsNear(c.x, c.z, 14).filter((q) => Math.floor(q.id / 2) !== li && !endThrough.get(q.id)).length === 1;   // (one other road ends on this one, and is not half of a road that goes on: this is the road that goes on)
+      }
+      // is the strip across this road at sv (`w` metres to each side of its middle) clear of every other road's carriageway, with a little to spare?
+      const clearStrip = (sv, w) => { const c = spot(sv); for (let o = -w; o <= w + 0.01; o += 1.5) if (idx.onOther(li, c.x + c.nx * o, c.z + c.nz * o) < 0.6) return false; return true; };
+      const pl = planner.line({ li, l, pts, s, nrm, hw, total, toJunction });   // (what signs this line gets, signplan.js)
+      // Every way in to a junction: who gives way, and where the crossing and the stop line go. The place is found from the road itself, not from a distance:
+      // the first stretch of the way in that lies wholly clear of the other roads (a junction at a slant, or a fork, has its mouth further out than a square one).
+      const arms = [];
       for (const e of ev) {
         const ho = Math.max(e.hw, 6.5);
         for (const dir of [1, -1]) {
           if ((e.end === -1 && dir === 1) || (e.end === 1 && dir === -1)) continue;   // (the end of a road is only approached going towards it)
-          const cs = e.s - dir * (ho + 2.4), ss = e.s - dir * (ho + 5.2);
           { // a lamp on the right-hand verge a few metres before the junction (it lights the crossing and the corner)
             const ls = e.s - dir * (ho + 9);
             if (ls > 4 && ls < total - 4 && clearOf(ls, e, 2)) {
@@ -501,38 +587,55 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
               if (!(l.keepOff?.(x, z) || idx.onOther(li, x, z) < 2 || hAt(x, z) < 1 || lampNear(x, z, 16))) addLamp(x, z, Math.atan2(-c.nx * dir, -c.nz * dir), (l.yAt ? l.yAt(x, z) : hAt(x, z) + LIFT.main + WALK_Y) - 0.02);
             }
           }
-          if (ss < 3 || ss > total - 3 || !clearOf(ss, e) || !clearOf(cs, e, 1.5)) continue;
-          // a zebra crossing on the main roads, its bars along the traffic, across the whole carriageway
-          if (l.kind === 'main' && hw >= 9) for (let o = -(hw - 1); o <= hw - 0.9; o += 1.2) {
-            const a = spot(cs - 1.5), b = spot(cs + 1.5), P = (q) => { const x = q.x + q.nx * o, z = q.z + q.nz * o; return [x, on(x, z) + PAINT, z]; };
-            strips.push({ pts: [P(a), P(b)], width: 0.5, color: WHITE });
+          const c0 = spot(e.s), dn = env.density ? env.density(c0.x, c0.z) : 0.5, zn = zoneAt ? zoneAt(c0.x, c0.z) : null, built = dn > 0.3 || zn === 'centro' || zn === 'vedado';
+          // a zebra crossing: on every way in along the avenues, and on a street that meets an avenue in the built-up quarters
+          const wantZebra = (l.kind === 'main' && hw >= 9) || (l.kind === 'side' && hw >= 5.5 && e.kind === 'main' && built);
+          const w = hw - 0.3, len = wantZebra ? 4.2 : 1.6;
+          let d = -1;
+          for (let t = Math.max(2.5, e.hw * 0.9); t <= 36; t += 0.5) {
+            const a0 = e.s - dir * t, a1 = e.s - dir * (t + len);
+            if (a0 < 3 || a0 > total - 3 || a1 < 3 || a1 > total - 3) break;
+            if (clearStrip(a0, w) && clearStrip(e.s - dir * (t + len / 2), w) && clearStrip(a1, w)) { d = t; break; }
           }
-          // the road that ends on another gives way: a stop line across its right-hand lane and the sign beside it; so does a side road across a main road
-          if (e.end !== 0 || (l.kind === 'side' && (e.kind === 'main' || e.kind === 'bridge'))) {
-            const c = spot(ss), P = (o) => { const x = c.x + c.nx * o * dir, z = c.z + c.nz * o * dir; return [x, on(x, z) + PAINT, z]; };
-            strips.push({ pts: [P(0.3), P(hw - 0.5)], width: 0.55, color: WHITE });
-            post(c, dir, 'stop');
-          }
+          arms.push({ e, dir, ho, d, w, give: pl.giveWay(e, dir), zebra: wantZebra && d >= 0 && d < 30, paint: true, cs: e.s - dir * (d + 2.1) });
         }
       }
-      // speed limits: the first sign on the way out of each junction (or soon after a road starts in the open), then every 340 m
-      const limit = l.kind === 'main' ? 50 : 30, every = l.kind === 'main' ? 340 : 420;
-      if (total > (l.kind === 'main' ? 90 : 160)) for (const dir of [1, -1]) {
-        const startEv = ev.find((e) => e.end === -dir), first = startEv ? Math.max(startEv.hw, 6.5) + 17 : 14;
-        for (let d = first; d < total - 30; d += every) {
-          const sv = dir > 0 ? d : total - d;
-          if (clearOf(sv, null, 9)) post(spot(sv), dir, limit);
+      // two crossings on one stretch between two junctions are one: in the middle, if the middle is clear (a crossing at each end, a few metres apart, was what the traced
+      // junctions at La Víbora got), else the one that was first
+      const zs = arms.filter((a) => a.zebra);
+      for (let i = 0; i < zs.length; i++) for (let j = i + 1; j < zs.length; j++) {
+        const a = zs[i], b = zs[j];
+        if (!a.zebra || !b.zebra || !a.paint || !b.paint || a.e === b.e || Math.abs(a.cs - b.cs) > 20) continue;
+        const m = (a.cs + b.cs) / 2, wide = Math.max(a.w, b.w);
+        if (clearStrip(m - 1.5, wide) && clearStrip(m, wide) && clearStrip(m + 1.5, wide)) { a.cs = b.cs = m; b.paint = false; } else { b.zebra = false; b.paint = false; }
+      }
+      for (const a of arms) {
+        const { e, dir, give, w } = a;
+        let cs = a.cs, ss, line = true;
+        if (a.zebra) ss = cs - dir * 2.9;                                  // (the stop line stands before the crossing)
+        else if (a.d >= 0) ss = e.s - dir * (a.d + 1.2);
+        else { ss = e.s - dir * (a.ho + 2.0); line = false; }
+        if (ss < 3 || ss > total - 3) continue;
+        if (give && line && !clearStrip(ss, w)) line = false;
+        // a zebra crossing, its bars along the traffic, across the whole carriageway
+        if (a.zebra && a.paint) {
+          zebraStat.now++;
+          for (let o = -(a.w - 0.7); o <= a.w - 0.6; o += 1.2) {
+            const p0 = spot(cs - 1.5), p1 = spot(cs + 1.5), P = (q) => { const x = q.x + q.nx * o, z = q.z + q.nz * o; return [x, on(x, z) + PAINT, z]; };
+            strips.push({ pts: [P(p0), P(p1)], width: 0.5, color: WHITE });
+          }
         }
+        // the road that gives way has its stop line across its right-hand lane (a STOP) or a row of dashes (a yield), and its sign beside it (signplan.js decides which)
+        if (give && line) {
+          const c = spot(ss), P = (o) => { const x = c.x + c.nx * o * dir, z = c.z + c.nz * o * dir; return [x, on(x, z) + PAINT, z]; };
+          if (give === 'stop') strips.push({ pts: [P(0.3), P(hw - 0.5)], width: 0.55, color: WHITE });
+          else for (let o = 0.4; o < hw - 0.9; o += 1.2) strips.push({ pts: [P(o), P(o + 0.6)], width: 0.4, color: WHITE });
+        }
+        pl.approach(e, dir, give, { cs: a.zebra ? cs : e.s - dir * (a.ho + 2.4), ss, ho: a.d >= 0 ? a.d + (a.zebra ? 3.6 : 0) : a.ho, zebra: a.zebra });
       }
+      pl.along();   // limits, bends, schools, no parking, the boards at the edge of a quarter
     }
-    // the bridge: a lamp every 44 m along its parapets (alternate sides), from where its structure begins to where it ends
-    if (l.bridge && l.s0 !== undefined) {
-      let side = 1;
-      for (let d = l.s0 + 12; d < s[n - 1] - l.s1 - 10; d += 44, side = -side) {
-        const i = Math.min(n - 1, Math.round(d / STEP)), off = hw + 1.2, x = pts[i][0] + nrm[i][0] * off * side, z = pts[i][1] + nrm[i][1] * off * side;
-        lampList.push([x, z, Math.atan2(-nrm[i][0] * side, -nrm[i][1] * side), l.yAt(x, z) + 0.02]);
-      }
-    }
+    // (the bay bridge has no street lamps: its own globe lamps are on its model, and light the deck at night: baybridge.js)
     // lamps: along the main roads, every ~40 m on alternate sides, on the pavement just off the kerb
     if (l.kind === 'main' && !l.bridge) {
       let next = 20, side = 1;
@@ -569,11 +672,17 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null) {
   mesh.receiveShadow = true; mesh.name = 'asphalt';
   group.add(mesh, ...side.meshes);
   buildPaintStrips(group, strips);
-  for (const sg of signList) collide(sg.x - 0.1, sg.z - 0.1, sg.x + 0.1, sg.z + 0.1, 2.4, true);
-  group.add(...buildSigns(signList));
-  console.info(`nmroads: ${signList.filter((q) => q.kind === 'stop').length} stop signs, ${signList.filter((q) => q.kind !== 'stop').length} speed limits, ${lampList.length} street lamps`);
+  // the signs: every candidate checked against the carriageways, the buildings, the slope, the lamps and each other, then built
+  const paved = new Grid(16); for (const b of side.boxes) paved.add({ ...b, h: 0, small: true });
+  const planned = planner.finish({ paved, idx, lampNear, groundY: (x, z, onPavement) => (onPavement ? hAt(x, z) + LIFT.main + WALK_Y - 0.02 : hAt(x, z) - 0.02) });
+  const signs = buildSigns(scene, planned, collide);
+  const c = signs.counts;
+  console.info(`nmroads: zebra crossings ${zebraStat.now}`);
+  console.info(`nmroads: ${Math.round(joinCount / 2)} street joins (not junctions), ${planned.length} road signs, ${lampList.length} street lamps`);
+  console.info(`nmroads: signs by kind`, Object.entries(c).map(([k, n]) => `${k} ${n}`).join(', '), `(${planner.stats.dropped || 0} candidates dropped: no room)`);
+  for (const [q, kinds] of Object.entries(planner.stats)) if (q !== 'dropped') console.info(`nmroads: signs in ${q}:`, Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', '));
   splitChildren(group, 20000, 160);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js)
   scene.add(group);
   const lamps = buildLamps(scene, lampList, collide);
-  return { group, walks: side.walks, boxes: side.boxes, lamps, idx };
+  return { group, walks: side.walks, boxes: side.boxes, lamps, signs, idx };
 }

@@ -103,12 +103,6 @@ export const SETTINGS = [
   { id: 'bloomQ', tab: 'graphics', group: 'QUALITY', label: 'Bloom quality', type: 'choice', gfx: { low: 'off', medium: 'low', high: 'high', ultra: 'high' }, needs: 'post',
     options: [['off', 'OFF'], ['low', 'LOW'], ['high', 'HIGH']],
     desc: 'The glow round lamps, neon and bright glints. Low works at a quarter of the screen\'s pixels, High at the full count.' },
-  { id: 'trafficQ', tab: 'graphics', group: 'WORLD', label: 'Traffic density', type: 'choice', gfx: { low: 'low', medium: 'medium', high: 'high', ultra: 'ultra' },
-    options: [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH'], ['ultra', 'ULTRA'], ['max', 'MAXIMUM']],
-    desc: 'How many cars drive the streets round you. Each one is driven, simulated and drawn, so this weighs on the processor too.', tip: '14 / 24 / 32 / 40 / 50 cars.' },
-  { id: 'crowdQ', tab: 'graphics', group: 'WORLD', label: 'Crowd density', type: 'choice', def: 'medium', apply: 'restart',
-    options: [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']],
-    desc: 'How many people walk the pavements of Havana.', tip: '40 / 70 / 100 pedestrians. The crowd is built when the game loads, so this needs a restart.' },
   { id: 'treeLodQ', tab: 'graphics', group: 'WORLD', label: 'Tree detail distance', type: 'choice', gfx: { low: 'normal', medium: 'normal', high: 'normal', ultra: 'normal' },
     options: [['close', 'CLOSE'], ['normal', 'NORMAL'], ['far', 'FAR']],
     desc: 'How far from you a tree keeps its full trunk and limbs. Beyond it the same tree is drawn with a lighter trunk (fewer sides and rings: the same shape, from the same seed), in the picture and in the shadows. Leaves and crowns are the same at any distance.',
@@ -150,12 +144,13 @@ export const SETTINGS = [
     label: 'Ray tracing, screen-space global illumination, DLSS / FSR 2 / XeSS upscaling, HDR output, exclusive fullscreen, V-Sync off and refresh-rate choice need native graphics APIs a browser does not give a page (WebGL 2), so they are not offered. Render resolution with Sharpening is the upscaling the game has.' },
 
   // ---------------------------------------------------------------- AUDIO
-  { id: 'volMaster', tab: 'audio', group: 'VOLUME', label: 'Master volume', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Everything the game plays, voices included. K mutes it all in the game.' },
+  { id: 'volMaster', tab: 'audio', group: 'VOLUME', label: 'Master volume', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Everything the game plays. K mutes it all in the game.' },
   { id: 'volVehicles', tab: 'audio', group: 'VOLUME', label: 'Vehicles', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Engines, tyres skidding, crashes, flat tyres, car doors, the helicopter\'s rotor.' },
   { id: 'volWeapons', tab: 'audio', group: 'VOLUME', label: 'Weapons & combat', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Gunshots and their echo down the street, reloads, casings, punches, bodies falling.' },
   { id: 'volAmbience', tab: 'audio', group: 'VOLUME', label: 'City & sirens', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The murmur of the city, humming and flickering street lamps, police sirens.' },
-  { id: 'volDialogue', tab: 'audio', group: 'VOLUME', label: 'Dialogue', type: 'slider', def: 75, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Spoken lines, the radio squelch and morse. At OFF the lines are shown as subtitles only. V cycles it in the game.' },
   { id: 'volUI', tab: 'audio', group: 'VOLUME', label: 'Interface & alerts', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Wanted-star chimes, hit markers, the heartbeat at low health, the shop till, the route chime.' },
+  { id: 'menuAmb', tab: 'audio', group: 'MAIN MENU', label: 'Menu ambience', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The evening behind the main menu: the sea breeze and the leaves, the surf far below, the hum of the city, the crickets after dark, the sirens crossing Havana.' },
+  { id: 'menuFx', tab: 'audio', group: 'MAIN MENU', label: 'Menu effects', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The helicopter over the hill, the blasts in the city, and the menu\'s own sounds.' },
   { id: 'dynRange', tab: 'audio', group: 'OUTPUT', label: 'Dynamic range', type: 'choice', def: 'wide',
     options: [['wide', 'WIDE (CINEMATIC)'], ['standard', 'STANDARD'], ['night', 'NIGHT MODE']],
     desc: 'Wide keeps the full punch of gunfire against quiet streets. Standard evens the loud and the quiet out for TV speakers. Night mode squeezes everything into a narrow band, for playing quietly.' },
@@ -164,10 +159,6 @@ export const SETTINGS = [
   { id: 'audioDevice', tab: 'audio', group: 'OUTPUT', label: 'Output device', type: 'choice', def: 'default', needs: 'sink', dynamic: 'devices', options: [['default', 'SYSTEM DEFAULT']],
     desc: 'Where the game\'s sound goes. The device list needs the browser\'s permission to name your devices.' },
   { id: 'bgMute', tab: 'audio', group: 'OUTPUT', label: 'Mute in background', type: 'toggle', def: true, desc: 'Silences the game while its tab or window is not in front.' },
-  { id: 'subtitles', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Subtitles', type: 'toggle', def: true, also: ['access', 'interface'], desc: 'Shows every spoken line at the bottom of the screen as it is typed out. J in the game.' },
-  { id: 'subSize', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Subtitle size', type: 'choice', def: 100, also: ['access'], options: [[85, 'SMALL'], [100, 'MEDIUM'], [125, 'LARGE'], [150, 'EXTRA LARGE'], [180, 'HUGE']], desc: 'The size of the subtitle text.' },
-  { id: 'subBg', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Subtitle background', type: 'slider', def: 97, min: 0, max: 100, step: 5, fmt: off0(), also: ['access'], desc: 'How solid the card behind the subtitles is. At 0% the text gets an outline instead.' },
-  { id: 'subNames', tab: 'audio', group: 'VOICES & SUBTITLES', label: 'Speaker names', type: 'toggle', def: true, also: ['access'], desc: 'Shows who is speaking above each line, in their colour.' },
 
   // ---------------------------------------------------------------- CONTROLS
   { id: 'mouseSens', tab: 'controls', group: 'MOUSE', label: 'Mouse sensitivity', type: 'slider', def: 1, min: 0.1, max: 3, step: 0.05, fmt: mult, desc: 'How far the camera turns for a movement of the mouse.' },
@@ -212,6 +203,8 @@ export const SETTINGS = [
   { id: 'screenFx', tab: 'camera', group: 'VISUAL EXPERIENCE', label: 'Damage screen effects', type: 'slider', def: 100, min: 0, max: 100, step: 10, fmt: off0(), also: ['access', 'interface'], desc: 'Blood on the lens, the red flash when hit and the red pulse at the edges at low health.' },
 
   // ---------------------------------------------------------------- INTERFACE
+  { id: 'menuCycle', tab: 'interface', group: 'MAIN MENU', label: 'Main menu day & night', type: 'choice', def: 8, options: [[4, '4 MIN'], [8, '8 MIN'], [12, '12 MIN'], [20, '20 MIN']],
+    desc: 'How long the evening behind the main menu takes to go from the sunset into the night and back to the sunset again.' },
   { id: 'hudShow', tab: 'interface', group: 'HUD', label: 'Show HUD', type: 'toggle', def: true, desc: 'The whole heads-up display. Turn it off for screenshots or a cinematic run.' },
   { id: 'hudScale', tab: 'interface', group: 'HUD', label: 'HUD size', type: 'slider', def: 100, min: 70, max: 150, step: 5, fmt: pct, also: ['access'], desc: 'The clock, the minimap, the panels and the speedometer, on top of the screen\'s own size.' },
   { id: 'hudOpacity', tab: 'interface', group: 'HUD', label: 'HUD opacity', type: 'slider', def: 100, min: 30, max: 100, step: 5, fmt: pct, desc: 'How see-through the HUD is.' },
@@ -232,7 +225,7 @@ export const SETTINGS = [
   { id: 'perf', tab: 'interface', group: 'PERFORMANCE', label: 'Performance overlay', type: 'choice', def: 'off', also: ['display'], options: [['off', 'OFF'], ['fps', 'FPS'], ['detailed', 'DETAILED']], desc: 'Frame rate, or frame rate with frame time, draw calls, triangles, resolution and active effects. F3 in the game.' },
 
   // ---------------------------------------------------------------- ACCESSIBILITY
-  { id: 'uiScale', tab: 'access', group: 'VISION', label: 'Menu & text size', type: 'slider', def: 100, min: 80, max: 150, step: 5, fmt: pct, desc: 'The size of the menus, subtitles, prompts and notifications.' },
+  { id: 'uiScale', tab: 'access', group: 'VISION', label: 'Menu & text size', type: 'slider', def: 100, min: 80, max: 150, step: 5, fmt: pct, desc: 'The size of the menus, prompts and notifications.' },
   { id: 'highContrast', tab: 'access', group: 'VISION', label: 'High-contrast interface', type: 'toggle', def: false, desc: 'Solid dark backgrounds and bright text for the HUD, prompts, notifications and menus.' },
   { id: 'colorblind', tab: 'access', group: 'VISION', label: 'Colour-blind mode', type: 'choice', def: 'off', needs: 'post',
     options: [['off', 'OFF'], ['protan', 'PROTANOPIA (RED)'], ['deutan', 'DEUTERANOPIA (GREEN)'], ['tritan', 'TRITANOPIA (BLUE)']],
@@ -248,7 +241,7 @@ export const DEF = Object.fromEntries(SETTINGS.map((s) => [s.id, s]));
 
 // How much an option can cost at its most demanding value, 1 (little) to 3 (a lot): a design estimate that the performance tab shows as dots, not a measurement.
 // (The options defined above with a `cost` of their own say so there.)
-for (const [id, c] of Object.entries({ renderScale: 3, aoQ: 2, ssrQ: 2, aaQ: 2, anisoQ: 1, viewDist: 3, grassQ: 2, surfaceQ: 2, bloomQ: 1, trafficQ: 2, crowdQ: 1, motionBlur: 2, dof: 1, sharpen: 1 })) DEF[id].cost = c;
+for (const [id, c] of Object.entries({ renderScale: 3, aoQ: 2, ssrQ: 2, aaQ: 2, anisoQ: 1, viewDist: 3, grassQ: 2, surfaceQ: 2, bloomQ: 1, motionBlur: 2, dof: 1, sharpen: 1 })) DEF[id].cost = c;
 
 /** What the PERFORMANCE tab lists, in order: options of the other tabs that decide how fast the game runs, and the ones that only live there. */
 export const PERF_GROUPS = [
@@ -258,7 +251,7 @@ export const PERF_GROUPS = [
   ['SHADOWS & LIGHTING', ['shadowQ', 'shadowDist', 'shadowRate', 'aoQ', 'ssrQ']],
   ['TEXTURES & MATERIALS', ['anisoQ', 'surfaceQ']],
   ['EFFECTS', ['bloomQ', 'motionBlur', 'dof', 'particleQ']],
-  ['WORLD & DISTANCE', ['viewDist', 'grassQ', 'treeLodQ', 'trafficQ', 'crowdQ']],
+  ['WORLD & DISTANCE', ['viewDist', 'grassQ', 'treeLodQ']],
   ['CPU & MEMORY', ['bgThrottle', 'perf']],
 ];
 const PERF_IDS = new Set(PERF_GROUPS.flatMap(([, ids]) => ids));
@@ -279,7 +272,7 @@ export const LAYOUTS = {
   wasd: { label: 'WASD (DEFAULT)', map: {} },
   esdf: { label: 'ESDF', map: { forward: ['KeyE', 'ArrowUp'], back: ['KeyD', 'ArrowDown'], left: ['KeyS', 'ArrowLeft'], right: ['KeyF', 'ArrowRight'],
     accelerate: ['KeyE', 'ArrowUp'], brake: ['KeyD', 'ArrowDown'], steerLeft: ['KeyS', 'ArrowLeft'], steerRight: ['KeyF', 'ArrowRight'],
-    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], voice: ['KeyB'], map: ['KeyM'] } },
+    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], map: ['KeyM'] } },
   arrows: { label: 'ARROWS + RIGHT HAND', map: { forward: ['ArrowUp', null], back: ['ArrowDown', null], left: ['ArrowLeft', null], right: ['ArrowRight', null],
     accelerate: ['ArrowUp', null], brake: ['ArrowDown', null], steerLeft: ['ArrowLeft', null], steerRight: ['ArrowRight', null],
     sprint: ['ShiftRight', null], jump: ['Numpad0', null], crouch: ['ControlRight', null], handbrake: ['Numpad0', null], wheelie: ['ControlRight', null],
@@ -375,8 +368,6 @@ class Store {
     const gfx = get('islaRoja.gfx'); if (gfx) v.gfxPreset = gfx;
     const evs = get('islaRoja.ev'); if (evs !== null && evs !== '') v.brightness = Number(evs);
     if (get('islaRoja.dynres') === '0') v.dynRes = false;
-    const voice = get('islaRoja.voice'); if (voice !== null && voice !== '') v.volDialogue = [0, 40, 75, 100][Number(voice)];
-    if (get('islaRoja.subs') === '0') v.subtitles = false;
     return v;
   }
 

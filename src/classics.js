@@ -30,4 +30,4 @@ const SEDAN = {
 };
 
 export const buildCoupe = (c1, c2) => makeCar(COUPE, c1, c2);
-export const buildSedan = (c1, c2) => makeCar(SEDAN, c1, c2);
+export const buildSedan = (c1, c2, o) => makeCar(SEDAN, c1, c2, o);

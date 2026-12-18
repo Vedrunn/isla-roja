@@ -54,15 +54,80 @@ streaks, damp, peeled paint; `TEXONLY=1` writes just those). The id is `building
 `export05.py` writes `building05.irb`, `_far`, `_box`; it uses La Fila's stucco textures. The vertex alpha is 1 for the cream wall,
 0 for the trim (celeste mouldings, white carvings, oxblood pedestals keep their colours).
 
+## Building 06 "Los Arcos"
+
+After the user's photo of an old two-storey shop house in bare golden sandstone: `building06.py` (16.8 m front, 12 m deep, 11.5 m to
+the ridge). Five round arches on the ground floor with radial voussoirs and carved keystones, moulded imposts, jamb stones, flat pilasters
+with carved panels, a plinth course; joinery with radial fanlights; two furnished 1970 shops seen
+through clear glass (a bodega and a watchmaker-jeweller with an inner arch and a workshop, both richly dressed and lit by their own lamps); a string course, small barred windows in stone
+surrounds, a cornice on block modillions all round, a low hipped roof of canal tiles; iron cramps, an old bicycle on hooks, a wall lantern,
+an enamel street plate, a wire. x runs left to right as seen from the street; the facade frame runs u = L - x.
+
+`textures06.py` makes its own texture set: `ashlar` (coursed walling, 4 m tile: each block its own shade, worn arrises, pits, faint
+tooling, flaked patches, lime joints) and `dressed` (the same stone without joints, 2 m tile) for the stones modelled one by one.
+`materials06.py` maps them in Blender the way the game does (one axis plane per face). `render06.py` renders to `out06`.
+`export06.py` writes `building06.irb`, `_far`, `_box` (about 84k, 22k and 2k triangles) and uses three more game materials:
+6 clear shop glass, 7 dressed stone and 8 the lit shops. For 8 it bakes the shops' light into the vertex colours: the lamps that
+`building06.LAMPS` lists (soft shadow rays to each) and the daylight and street light through the openings (rays that leave the
+building), the shop faces split to 0.5 m first so the light has vertices to show on; stored as sqrt(colour / NORM), the game squares it
+and shows it as the shop's own light (`SHOP_LIGHT`). `render06.py` with `ENGINE=CYCLES LAMPW=380 FILLW=8` renders the shop interiors.
+Run `textures06.py -- <out> 1024` for the game's maps (the ashlar at 2K, the dressed stone at 1K).
+
+## Building 07 "Calle de Colores"
+
+After the user's photo of a Cuban street of narrow pastel houses: `building07.py` builds a row of five whole houses (29.4 m front, 12 m deep,
+two storeys, the right-hand one three), each its own paint (pink, white, turquoise, yellow, azure; `materials07.HOUSES`). Every house is solid:
+a front with real reveals and a dark room behind each opening, side walls where they show (above a lower neighbour or at the row's ends) and a
+back wall, all with barred or shuttered windows, a flat roof behind a painted parapet (panelled, balustraded, or a curved pediment) with a
+water tank, stair house or aerial. Painted blue / coral dados with a capping moulding, thick painted door and window surrounds, tall double
+doors (`door_style`: bolection panels, glazed over panels behind an iron grille, or vertical planks with studs; iron-fan fanlights, strap
+hinges, pulls, knockers), barred windows, louvred French doors on iron balconies with painted slabs and coloured consoles, laundry and plants.
+It is neglected on purpose (`ruin`): flaked patches showing the older coat and the brick, rain stains, cracks, weeds in the cornices, one
+boarded window and one fallen balustrade.
+
+`textures07.py` writes the game's own plaster (`calle_diff/nor.jpg`: brush mottle, flaked paint, hairline cracks, rain runs) and the joinery's wood
+(`door_diff/nor.jpg`: planks, grain, worn paint; game material 9, repeating every 2 m). `materials07.py` has the Blender materials,
+`render07.py` the preview renders (`SHOTS=front,street,close,aerial,back`), `export07.py` the game files:
+
+    blender -b --factory-startup --python-exit-code 1 --python textures07.py        # -> ../../assets/buildings
+    blender -b --factory-startup --python-exit-code 1 --python export07.py          # -> building07.irb, _far, _box
+    blender -b --factory-startup --python-exit-code 1 --python render07.py          # -> renders/
+
+Vertex alpha on the stucco: 1 for the wall field, 0 for every other paint, so the copies are never repainted (`streetfronts.js rowPaint`).
+The joinery is material 9 (`herobuildings.js materials`): the same vertex-colour scheme as material 1, on the wood map.
+
+## Buildings 10, 11, 12: the ruins
+
+After the user's photo of a crumbling arcaded street front: three single houses made to stand side by side as in the photo, in
+`building10.py`. **Las Columnas** (10, 7.6 m front): two arches on a slender Tuscan column before a 3.2 m portal, arched windows with
+fanlights, a broken balcony, a canopy cornice, a roof hut. **La Baranda** (11, 10.4 m): two big arches on rusticated piers, a stone
+balcony with a lattice balustrade, a window braced with an X of planks, quoins, a broken cornice. **La Derrumbada** (12, 8.8 m): half
+fallen in, its front stepping down in brick columns one brick wide, the floors and roof gone behind it, the party walls painted with
+the ghosts of the rooms, the arch propped with timber shoring, rubble mounds and fallen joists. All 14 m deep.
+
+Fallen render is modelled (`spall`: brick showing through a raised broken edge of plaster), and so are cracks, beams, rubble,
+cables, water tanks and antennas. Patches and cracks are drawn last and kept off every opening and its surround (`OPEN`, filled from
+`wall_cell` / `holed` while the house is built), and off the wall seen through La Derrumbada's arch.
+
+`export10.py` writes `building10`/`11`/`12` `.irb`, `_far`, `_box` (about 25k, 12k and 1.5k triangles each) and `brick_diff.jpg` /
+`brick_nor.jpg` (old brick in running bond, 1.6 m tile; the game's texture set `ruina` uses it as its dressed map, material 7). It
+splits the walls on a grid and bakes ambient occlusion and weathering into the vertex colours: rising damp with a tide line,
+streaks run down from the ledges, patches of older paint, mottle. `render10.py` renders the three side by side (EEVEE). Env: `ONLY=building11`
+for one house, `TEXONLY=1` for the brick maps alone.
+
+In the game (`streetfronts.js`) they and El Malecón are the only houses of the Zona Industrial: they follow one another as in the photo
+(`CHAIN`), take faded paints (`LOOKS` marked `faded`), and the quarter has no corner buildings, so its rows run on to the cross street.
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;
 groups (u32 first index, u32 index count, u32 material); u16 positions quantised to the bbox (metres, y up; padded to 4 bytes);
-i8 normals (xyz, pad); i16 uvs (/1024); u8 colours (rgb: linear tint x baked ambient occlusion; a: on the stone 1 for the plain wall
+i8 normals (xyz, pad); i16 uvs (/1024); u8 colours (rgb: linear tint x baked ambient occlusion, or on material 8 sqrt of the baked light; a: on the stone 1 for the plain wall
 fields and 0 for the trim, so each copy can be painted its own colours; how brightly the room is lit at night,
 for the interior and the stained glass, else 1); u32 indices.
 
-Materials: 0 stone (textured), 1 wood, 2 iron, 3 glass, 4 stained glass, 5 interior.
+Materials: 0 stone (textured), 1 wood, 2 iron, 3 glass, 4 stained glass, 5 interior; Los Arcos adds 6 clear shop glass and 7 dressed stone
+(its texture set's jointless map).
 The building's frame: facade A runs along +x from the corner, facade B along -z, the building stands in x > 0, z < 0.
 
 The generated wall sheets are not all wound the same way, so the game draws these materials double-sided and the ambient occlusion is

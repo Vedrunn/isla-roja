@@ -1,14 +1,15 @@
 // Fire and explosions, from flipbooks simulated and rendered in Blender (tools/carfire/carfire.py: a Mantaflow gas simulation, fire and smoke,
 // rendered side on in EEVEE and packed 8 x 8 into assets/carfire/).
 //
-// A car whose health has run out catches fire and burns for nine seconds before its tank goes up (response.js counts the time with car.burnT,
+// A car whose health has run out catches fire and burns for seven seconds before its tank goes up (response.js counts the time with car.burnT,
 // which this module advances):
-//   0-2 s    smoke pours out from under the bonnet, the first tongues of flame lick out of the engine bay
-//   2-5 s    the engine bay is ablaze, flames come out of the front wheel arches and under the car where the petrol runs
-//   5-9 s    the fire is in the cabin: flames roll out of the windows and over the roof, black smoke goes up in a column
-//   9 s      the tank blows: a fireball the height of a house, a flash that lights the street, burning debris, a wheel bouncing away,
+//   0-1.5 s  smoke pours out from under the bonnet, the first tongues of flame lick out of the engine bay
+//   1.5-4 s  the engine bay is ablaze, flames come out of the front wheel arches and under the car where the petrol runs
+//   4-7 s    the fire is in the cabin: flames roll out of the windows and over the roof, black smoke goes up in a column
+//   7 s      the tank blows: a fireball the height of a house, a flash that lights the street, debris, a burning wheel bouncing away,
 //            sparks, a ring of dust; the car is charred (wreck.js) a moment later, inside the fireball, so the change is never seen
-//   after    the wreck goes on burning hard for ten seconds or so, then the flames die down to nothing over half a minute
+//   after    the wreck goes on burning hard for eight seconds, then the flames die down to nothing over twenty more
+// Flames stay on the car: each one is narrowed so it never reaches past the car's outline as the camera sees it.
 // Every helicopter that crashes and every tank shell uses the same fireball (boom()).
 //
 // Drawing: two instanced batches of quads (the flames stand upright and turn about the vertical to face the camera; the fireballs face it
@@ -26,9 +27,13 @@ const META = { // sprite size in metres, the height of its middle, frame rate: r
 };
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-export const BURN_TIME = 9;      // seconds from catching fire to the blast (response.js)
+export const BURN_TIME = 7;      // seconds from catching fire to the blast (response.js)
+const PACE = BURN_TIME / 9;      // the timings below were laid out for a nine-second fire: scaled to this one
 const CHAR_AT = 0.16;            // the wreck is charred this long into the fireball, when it covers the car
-const AFTER = { hard: 11, out: 42 }; // the wreck burns hard this long after the blast, and is out by this
+const AFTER = { hard: 8, out: 30 }; // the wreck burns hard this long after the blast, and is out by this
+const FLAME_RATE = 1.3;          // the flames' flipbook plays this much faster than it was simulated: livelier, quicker tongues
+const FILL = 0.37;               // half the width of a flame sprite that the fire fills (the rest of the frame is empty)
+const MARGIN = 0.12;             // how far (m) a flame may lick past the car's outline
 
 // ---------------------------------------------------------------------------------------------------- the billboards
 const VERT = /* glsl */ `
@@ -176,7 +181,7 @@ class Sparks {
  */
 function spotsFor(car) {
   const s = car.spec, L = s.len, W = s.wid, out = [];
-  const add = (x, y, z, t0, size, kind) => out.push({ x, y, z, t0, size, kind, phase: Math.random() * 64, rate: rnd(0.85, 1.12), flip: Math.random() < 0.5 ? -1 : 1, seed: Math.random() * TAU });
+  const add = (x, y, z, t0, size, kind) => out.push({ x, y, z, t0: t0 * PACE, size, kind, phase: Math.random() * 64, rate: rnd(0.85, 1.12), flip: Math.random() < 0.5 ? -1 : 1, seed: Math.random() * TAU });
   if (s.bike) {
     add(0, 0.45, 0.1, 0.6, 1.1, 'engine'); add(0, 0.55, -0.4, 2.5, 1.3, 'cabin'); add(0.1, 0.1, 0.3, 4, 0.9, 'under');
     return out;
@@ -269,7 +274,7 @@ export class CarFire {
       const a = rnd(0, TAU), v = rnd(4, 11), up = rnd(5, 13);
       this.bits.push({ kind: 'lump', x: car.x + rnd(-1, 1), y: rnd(0.6, 1.4), z: car.z + rnd(-1, 1), vx: Math.cos(a) * v, vy: up, vz: Math.sin(a) * v,
         rx: rnd(0, TAU), ry: rnd(0, TAU), rz: rnd(0, TAU), wx: rnd(-9, 9), wy: rnd(-9, 9), wz: rnd(-9, 9), s: rnd(0.25, 0.75) * scale, t: 0, life: rnd(30, 45),
-        burn: Math.random() < 0.45 ? rnd(4, 14) : 0, phase: rnd(0, 64), rest: false });
+        burn: 0, phase: rnd(0, 64), rest: false }); // (no flames on the lumps: a big flame over a small dark lump read as fire burning on bare road)
     }
     if (!car.spec.bike && !car.spec.tank) { // a front wheel comes off and bowls away down the road
       const a = car.heading + (Math.random() < 0.5 ? 1 : -1) * rnd(0.6, 1.4), v = rnd(6, 10);
@@ -302,25 +307,34 @@ export class CarFire {
       const fade = after < 0 ? 1 : after < AFTER.hard ? 1 : 1 - smooth(AFTER.hard, AFTER.out, after);
       if (fade <= 0) continue;
       c.group.updateMatrixWorld();
+      // the car's outline as the camera sees it: how far it reaches either side of its middle, across the view (the flames face the camera
+      // and turn about the vertical, so their width lies along this line); no flame is let out past it, so only the car is seen to burn
+      c.group.getWorldPosition(_c);
+      let rx = cam.z - _c.z, rz = -(cam.x - _c.x); const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+      const me = c.group.matrixWorld.elements, hw = c.spec.wid / 2, hl = c.spec.len / 2;
+      const reach = Math.abs(rx * me[0] + rz * me[2]) * hw + Math.abs(rx * me[8] + rz * me[10]) * hl + MARGIN;
       let total = 0;
       for (const s of F.spots) {
         if (t < s.t0) continue;
-        const grow = smooth(s.t0, s.t0 + 1.8, t);                                        // a flame catches small and grows
-        const build = after < 0 ? 0.75 + 0.35 * smooth(4, BURN_TIME, t) : (s.kind === 'cabin' || s.kind === 'boot' ? 1.25 : 0.95); // and the whole fire grows
+        const grow = smooth(s.t0, s.t0 + 1.4, t);                                        // a flame catches small and grows
+        const build = after < 0 ? 0.75 + 0.35 * smooth(4 * PACE, BURN_TIME, t) : (s.kind === 'cabin' || s.kind === 'boot' ? 1.25 : 0.95); // and the whole fire grows
         let size = s.size * grow * build * (after < 0 ? 1 : 0.35 + 0.65 * fade);
         if (after >= 0 && s.kind === 'under') size *= 1 - smooth(0, 12, after);           // the petrol under it burns away first
         if (size < 0.06) continue;
         size *= 1 + 0.08 * Math.sin(this.t * 7.3 + s.seed) + 0.05 * Math.sin(this.t * 13.1 + s.seed * 2);
         _v.set(s.x, s.y, s.z); c.group.localToWorld(_v);
         if (s.kind === 'under') _v.y = surface.y(_v.x, _v.z) + 0.02;
-        const frame = this.t * 24 * s.rate + s.phase, w = size * META.flames.size * 0.95, h = size * META.flames.size;
+        let w = size * META.flames.size * 0.95, h = size * META.flames.size;
+        const room = Math.max(0.12, reach - Math.abs(rx * (_v.x - _c.x) + rz * (_v.z - _c.z))); // from this spot to the car's edge, across the view
+        if (w * FILL > room) { const k = room / (w * FILL); w *= k; h *= Math.sqrt(k); }  // narrowed to fit, and a little shorter
+        const frame = this.t * META.flames.fps * FLAME_RATE * s.rate + s.phase;
         this.flames.add(_v.x, _v.y - 0.18 * size, _v.z, w * s.flip, h, 0.55 * size, frame, 0.75 + 0.35 * grow, Math.min(1, grow * 1.6));
         total += size;
       }
       // before the flames, and under them: smoke pouring out from under the bonnet, grey at first, black as the rubber and the oil catch
       if (fx && after < 0 && Math.abs(dx) < 110 && Math.abs(dz) < 110) {
-        F.hood = (F.hood || 0) + dt * (12 + 12 * smooth(0, 4, t)) * this.density;
-        const e = F.spots[0], black = smooth(0.5, 4, t);
+        F.hood = (F.hood || 0) + dt * (12 + 12 * smooth(0, 4 * PACE, t)) * this.density;
+        const e = F.spots[0], black = smooth(0.5 * PACE, 4 * PACE, t);
         while (F.hood >= 1) {
           F.hood -= 1;
           _v.set(e.x + rnd(-0.5, 0.5), e.y + 0.3, e.z + rnd(-0.3, 0.4)); c.group.localToWorld(_v);
@@ -415,10 +429,10 @@ export class CarFire {
         m4.compose(p3.set(b.x, b.y - sink, b.z), q, s3.setScalar(b.s));
         if (nl < 64) this.lumpMesh.setMatrixAt(nl++, m4);
       }
-      if (b.burn > 0 && b.t < b.burn) { // a burning bit: a small flame that goes out
-        const f = 1 - smooth(b.burn * 0.6, b.burn, b.t), size = (b.kind === 'tyre' ? 0.5 : 0.32 + b.s * 0.35) * f;
-        if (size > 0.05) this.flames.add(b.x, b.y - r * 0.6 - sink, b.z, size * META.flames.size * 0.8, size * META.flames.size, 0.3, this.t * 24 + b.phase, 0.9, 1);
-        if (b.kind === 'tyre') glow.push([b.x, b.y + 0.5, b.z, size * 0.6]);
+      if (b.burn > 0 && b.t < b.burn) { // the wheel burns as it flies and where it lands: a small flame, no wider than the tyre, that goes out
+        const f = 1 - smooth(b.burn * 0.6, b.burn, b.t), size = 0.3 * b.s * f;
+        if (size > 0.05) this.flames.add(b.x, b.y - r * 0.6 - sink, b.z, size * META.flames.size * 0.8, size * META.flames.size, 0.2, this.t * META.flames.fps * FLAME_RATE + b.phase, 0.9, 1);
+        glow.push([b.x, b.y + 0.5, b.z, size * 0.6]);
       }
     }
     this.bits = this.bits.filter((b) => b.t < b.life);

@@ -9,6 +9,7 @@ import { now } from './deaths.js';
 import { burnOut } from './wreck.js';
 import { BURN_TIME } from './carfire.js';
 import { blastTrees } from './foliage.js';
+import { buildCheyenne } from './vehmodels.js';
 
 const _top = [];
 /** The highest thing within `r` m of (x, z): the ground (eight samples round it) or the top of a solid building. Helicopters keep above this, so none flies into a hill or a roof. */
@@ -29,8 +30,9 @@ const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks
 const mats = {};
 const M = (color, o = {}) => { const k = color + JSON.stringify(o); return (mats[k] ??= new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.2, ...o })); };
 
-/** A helicopter: white and blue for the police, olive drab for the army (`paint` {body, trim}: another livery, for the ones at the airport). */
+/** A helicopter (the Cheyenne; the box-built one below only if the model file did not load): white and blue for the police, olive drab for the army (`paint`: the ones at the airport). */
 export function buildHeli(army, paint = null) {
+  { const c = buildCheyenne(undefined, undefined, !army && !paint); if (c) return c; }   // the AH-56 Cheyenne from Blender (vehmodels.js): olive for the army's gunship and the ones at the airport, white and blue for the police
   const g = new THREE.Group();
   const body = paint?.body ?? (army ? '#4a5a2c' : '#f1efe8'), trim = paint?.trim ?? (army ? '#394622' : '#1f4f9a'), dark = '#1c1f22';
   const glass = M('#1b2a33', { roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.85 });
@@ -52,8 +54,14 @@ export function buildHeli(army, paint = null) {
     for (const z of [-0.8, 1.2]) put(new THREE.BoxGeometry(0.06, 0.85, 0.06), M(dark), x * 0.95, -1.1, z);
     if (army) put(new THREE.BoxGeometry(0.28, 0.28, 1.5), M(dark), x * 1.15, -0.45, 1.1);
   }
-  g.traverse((o) => { o.frustumCulled = false; });
   return { group: g, rotor, tail };
+}
+
+/** Turns the main rotor and the tail rotor / propeller of a helicopter `speed` (0..1) of full speed. A rotor of four blades looks like it turns backwards (or stands still) once a frame
+ *  moves it by 45 degrees or more, which a slow frame does at full speed: the turn per frame is held under 30 degrees, which keeps it going round the right way at any frame rate. */
+export function spinRotors(h, dt, speed) {
+  h.rotor.rotation.y += Math.min(dt * 42 * speed, 0.5);
+  h.tail.rotation[h.tailAxis || 'x'] += Math.min(dt * 50 * speed, 0.5);
 }
 
 export class Response {
@@ -160,7 +168,8 @@ export class Response {
     const g = this.g;
     h.t += dt;
     if (h.hp < (h.army ? GUNSHIP_HP : HELI_HP) * 0.45 && h.mode !== 'wreck' && Math.random() < dt * 8) this.puff(h.x, h.y, h.z - 1, '#2a2623', 1.2, 1.6, 2); // trailing smoke when badly hit
-    h.rotor.rotation.y += dt * (h.mode === 'wreck' ? 14 : 42); h.tail.rotation.x += dt * 50;
+    spinRotors(h, dt, h.mode === 'wreck' ? 0.33 : 1);
+    if (h.disc) h.disc.material.opacity = h.mode === 'wreck' ? 0.03 : 0.1;
     if (h.mode === 'wreck') {
       h.vy -= 14 * dt; h.y += h.vy * dt; h.x += h.vx * dt * 0.3; h.z += h.vz * dt * 0.3; h.heading += h.spin * dt;
       this.puff(h.x, h.y, h.z, '#1c1a18', 1.8, 2.4, 3);
@@ -321,7 +330,7 @@ export class Response {
       let n = 0;
       for (const c of g.cars) {
         if (c.health > 0) continue;
-        // a wreck burns for nine seconds (carfire.js shows the fire taking hold, and keeps car.burnT), then its tank blows up: get out of it
+        // a wreck burns for BURN_TIME seconds (carfire.js shows the fire taking hold, and keeps car.burnT), then its tank blows up: get out of it
         if (!c.burned && Math.abs(c.x - P.x) < 120 && Math.abs(c.z - P.z) < 120) {
           if (!g.carfire) c.burnT = (c.burnT || 0) + 0.3;
           if (c === g.player.inCar && !c.warned) { c.warned = true; g.hud.toast('CAR ON FIRE', 'Get out before it blows up (F)', true); }

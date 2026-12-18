@@ -1,6 +1,7 @@
 // On-foot Calvin: camera-relative WASD (the mouse aims the camera), collides with buildings and cars.
 import * as THREE from 'three';
 import { circleContacts } from './world.js';
+import { SIGN_HITS } from './roadsigns.js';
 import { ground } from './ground.js';
 import { angleWrap, damp, clamp } from './util.js';
 import { createHuman } from './humans.js';
@@ -80,7 +81,11 @@ export class Player {
     this.z += Math.cos(dir) * this.speed * dt;
     if (ground.blocked(this.x, this.z)) { this.x = ox; this.z = oz; } // no swimming
     this.moveSign = Math.cos(dir - this.heading) < -0.3 ? -1 : 1; // walking backwards while aiming
-    for (const c of circleContacts(grid, this.x, this.z, 0.35, tmp)) { this.x += c.nx * c.pen; this.z += c.nz * c.pen; }
+    for (const c of circleContacts(grid, this.x, this.z, 0.35, tmp)) {
+      this.x += c.nx * c.pen; this.z += c.nz * c.pen;
+      // walking into a road sign bends it, or knocks it over (roadsigns.js); the push is the way he was going, into it
+      if (c.box.sign !== undefined) { const into = -(Math.sin(dir) * c.nx + Math.cos(dir) * c.nz) * Math.abs(this.speed); if (into > 0.5) SIGN_HITS.hit?.(c.box.sign, -c.nx, -c.nz, into, true); }
+    }
     for (const car of cars) {
       if (Math.abs(car.x - this.x) > car.spec.len || Math.abs(car.z - this.z) > car.spec.len) continue;
       pushOutOfCar(this, car, 0.35);

@@ -18,8 +18,6 @@ export const ACTIONS = [
   { id: 'map', ctx: 'general', label: 'City map', keys: ['KeyM'], pad: 'Pad8' },
   { id: 'camera', ctx: 'general', label: 'Camera distance', keys: ['KeyC'], pad: 'Pad11' },
   { id: 'mute', ctx: 'general', label: 'Mute all sound', keys: ['KeyK'] },
-  { id: 'subtitles', ctx: 'general', label: 'Subtitles on / off', keys: ['KeyJ'] },
-  { id: 'voice', ctx: 'general', label: 'Voice volume', keys: ['KeyV'] },
   { id: 'fps', ctx: 'general', label: 'Performance overlay', keys: ['F3'] },
   // on foot
   { id: 'forward', ctx: 'foot', label: 'Move forward', keys: ['KeyW', 'ArrowUp'], stick: 'ly-' },

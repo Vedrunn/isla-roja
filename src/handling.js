@@ -170,7 +170,7 @@ export function derive(h, body) {
   // the engine always has the power to reach its rated top speed on the flat: top gear's pull is topped up if drag would stop it short
   const want = 1.25 * drag(0.97 * vmax), have = (a1 / ratios[0]) * torqueCurve(0.95);
   const topBoost = Math.max(1, want / Math.max(1e-6, have));
-  return { len, wid, wb, track, lf, lr, cgH, Izz, vmax, n, ratios, vGear, a1, topBoost, bike: !!body.bike,
+  return { len, wid, wb, track, lf, lr, cgH, Izz, vmax, n, ratios, vGear, a1, topBoost, bike: !!body.bike, tracked: !!body.tracked, pivot: body.pivot ?? 0.95,
     peak: (h.fTractionCurveLateral * Math.PI) / 180, lock: (h.fSteeringLock * Math.PI) / 180, mu: h.fTractionCurveMax * K.TRACTION_K, muMin: h.fTractionCurveMin * K.TRACTION_K };
 }
 

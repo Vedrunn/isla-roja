@@ -38,6 +38,11 @@ export const SHADOW_LEVELS = {
 export const SHADOW_DIST = { full: 1, mid: 0.75, near: 0.5 };
 export const RATES = { normal: [2, 3], reduced: [3, 4], minimal: [4, 6] };
 
+// How far from the camera something out of view can still throw a shadow into it: the cascades' reach and a margin for tall buildings and a
+// low sun (0 with the cascades off). herobuildings.js draws its out-of-view copies that close as shadow-only boxes.
+let REACH = 0;
+export const shadowReach = () => REACH;
+
 // The street lamps' point lights (daynight.js: five, reaching 30 m) were lit into every pixel of every lit material, by day too (at zero
 // strength) and far beyond their reach. A light that does not reach a pixel has a colour of exactly zero there, and RE_Direct adds
 // nothing for it; it is skipped instead. Same picture, a sliver of the work. Applied to whichever lights chunk is in use (the stock one,
@@ -61,7 +66,7 @@ export class Shadows {
   constructor(renderer, scene, camera, sun) {
     Object.assign(this, { r: renderer, scene, camera, sun });
     this.csm = null; this.level = null; this.dir = new THREE.Vector3(-0.5, -0.77, -0.38).normalize();
-    this.view = { fov: 0, aspect: 0, near: 0 };
+    this.view = { fov: 0, aspect: 0, near: 0, far: 0 };
     // one set of uniforms shared by every patched shader: updating them here updates them all
     this.U = { cascades: { value: [] }, near: { value: camera.near }, far: { value: 1 } };
     this.patched = new WeakMap(); // material -> the cascade setup it was patched for
@@ -103,6 +108,7 @@ export class Shadows {
     this.level = L;
     if (!L) return;
     const far = L.splits.at(-1);
+    REACH = far + 60;
     this.csm = new CSM({
       camera: this.camera, parent: this.scene, cascades: L.cascades, maxFar: far, mode: 'custom', shadowMapSize: L.size,
       lightDirection: this.dir.clone(), lightIntensity: this.sun.intensity, lightNear: 1, lightFar: LIGHT_FAR, lightMargin: MARGIN,
@@ -121,6 +127,7 @@ export class Shadows {
   }
 
   off() {
+    REACH = 0;
     if (!this.csm) return;
     for (const l of this.csm.lights) l.shadow.dispose();
     this.csm.remove(); this.csm = null; this.key = null;
@@ -214,8 +221,8 @@ export class Shadows {
     if (!csm) return;
     const cam = this.camera, v = this.view;
     let all = false; // every cascade redrawn this frame (the framing or the sun changed)
-    if (cam.fov !== v.fov || cam.aspect !== v.aspect || cam.near !== v.near) { // resize, aiming, the rifle scope
-      v.fov = cam.fov; v.aspect = cam.aspect; v.near = cam.near;
+    if (cam.fov !== v.fov || cam.aspect !== v.aspect || cam.near !== v.near || cam.far !== v.far) { // resize, aiming, the rifle scope, the render distance (the far plane)
+      v.fov = cam.fov; v.aspect = cam.aspect; v.near = cam.near; v.far = cam.far;
       csm.updateFrustums(); this.sizes(); this.uniforms(); all = true;
     }
     if (sunVec) {

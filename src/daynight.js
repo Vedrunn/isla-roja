@@ -4,6 +4,7 @@
 // A game day lasts DAY_MINUTES of real time (change it with ?daylen=minutes, 0 stops the clock; ?time=21:30 sets the start).
 import * as THREE from 'three';
 import { clamp } from './util.js';
+import { ground } from './ground.js';
 import { NIGHT } from './city.js';
 import { setCarGlow } from './car.js';
 import { setKitGlow, useSceneEnv } from './carkit.js';
@@ -36,7 +37,7 @@ for (const s of STOPS) for (const k of COLORS) s[k] = new THREE.Color(s[k]);
 const ENV = { env: 1, hemi: 0.2, hemiNight: 1.05, sun: 1.25 };
 
 const WHITE = new THREE.Color('#fff3d0');
-const LAMP_I = 115;                    // a street lamp's light (candela): a warm pool on the setts and the walls round it
+const LAMP_I = 70;                     // a street lamp's light (candela): a warm pool on the setts and the walls round it
 const BOUNCE = new THREE.Color('#c98f5c'); // sunlight after a bounce off sandstone, tar and ochre paint
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
 
@@ -250,14 +251,15 @@ export class DayNight {
       const cam = this.camera?.position ?? P, skip = new Set(this.lampLights.map((l) => l.userData.lamp));
       fillLamps(this.city.lamps, skip, cam.x, cam.z, level, on ? this.lamps : 0, LAMP_I);
     }
-    // the headlights of every car that is being driven (the nearest few; the player's own has its spot light below)
-    { const cam = this.camera?.position ?? P; fillCars(g.cars, car, cam.x, cam.z, on ? this.lamps : 0); }
-    // the player's car lights the road ahead
+    // the headlights of every car that is being driven, the player's own among them (the nearest few go into the world's shaders)
+    { const cam = this.camera?.position ?? P; fillCars(g.cars, null, cam.x, cam.z, on ? this.lamps : 0); }
+    // and a real spot light from the player's car, which also lights the people and the cars in front of it (the world's own surfaces take theirs from the field above).
+    // (Its height is over the ground under the car: it sat at 0.9 m above sea level, which is inside the hill the streets stand on, so it lit nothing.)
     const h = this.head;
     if (on && car) {
-      const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-      h.position.set(car.x + fx * 1.6, 0.9, car.z + fz * 1.6); h.target.position.set(car.x + fx * 24, 0, car.z + fz * 24);
-      h.intensity = 130 * this.lamps;
+      const fx = Math.sin(car.heading), fz = Math.cos(car.heading), y = car.group.position.y, tx = car.x + fx * 24, tz = car.z + fz * 24;
+      h.position.set(car.x + fx * 1.6, y + 0.9, car.z + fz * 1.6); h.target.position.set(tx, Math.max(ground.y(tx, tz), y - 2), tz);
+      h.intensity = 90 * this.lamps;
     } else h.intensity = 0;
   }
 

@@ -46,6 +46,9 @@ export const SITES = {
   gunshop: [665, 470],      // west Centro
   safe: [935, 470],         // east Centro, by the harbour
   villa: [455, 395],        // Vedado: the villa from the Blender generator (villa.js)
+  // La Quinta (quinta.js): three in the Zona Industrial, among the ruins of its poor streets (the spots in order of preference; the
+  // first three that find a flat lot in the zone, far enough apart, are taken)
+  quintas: [[1478, 320], [1395, 262], [1560, 410], [1420, 360], [1610, 300], [1520, 450], [1450, 230], [1380, 420]],
 };
 // the green refuges (the safehouse is one too): the open plaza in Centro, a Vedado park, a La Víbora park
 export const REFUGES = [['PLAZA CENTRAL', 800, 432], ['PARQUE DE VEDADO', 575, 330], ['PARQUE DE LA VÍBORA', 790, 610]];

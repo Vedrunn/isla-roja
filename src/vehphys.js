@@ -144,13 +144,13 @@ export function stepVehicle(v, input, surface, dt) {
     v.steer += Math.abs(dd) < step ? dd : sgn(dd) * step;
   }
   const fullLock = d.lock * v.steerMul;
-  let delta = v.steer * (fullLock / (1 + speed / K.STEER_FADE)) * (1 - 0.3 * Kf.f) * (1 - 0.55 * (v.wAngle / 0.8));
-  if (vLong > 3) { // on the move the wheels are never turned much past the way the front axle is travelling: the front cannot out-pull the rear
+  let delta = d.tracked ? 0 : v.steer * (fullLock / (1 + speed / K.STEER_FADE)) * (1 - 0.3 * Kf.f) * (1 - 0.55 * (v.wAngle / 0.8));   // (tracks have no wheels to turn: step 6)
+  if (vLong > 3 && !d.tracked) { // on the move the wheels are never turned much past the way the front axle is travelling: the front cannot out-pull the rear
     const thetaF = Math.atan2(vLat + w * d.lf, vLong), cap = d.peak * K.SLIP_CAP, k = smooth(4, 12, speed);
     const capped = delta > 0 ? Math.min(delta, Math.max(0, thetaF + cap)) : Math.max(delta, Math.min(0, thetaF - cap)); // (it only ever takes lock off)
     delta += (capped - delta) * k;
   }
-  if (vLong > 2 && !hb) { // counter-steer assist: past the peak slip angle, the wheels are helped towards the slide
+  if (vLong > 2 && !hb && !d.tracked) { // counter-steer assist: past the peak slip angle, the wheels are helped towards the slide
     const beta = Math.atan2(vLat, Math.max(Math.abs(vLong), 0.5)), past = smooth(d.peak, d.peak * 1.6, Math.abs(v.alphaR));
     const player = v.driver === 'player', into = sgn(v.steer) === sgn(beta) && v.steer !== 0;
     const k = player ? (into ? K.COUNTER_ASSIST : 0) : K.AI_ASSIST;
@@ -243,6 +243,13 @@ export function stepVehicle(v, input, surface, dt) {
     const target = clamp(kin, -yawLean, yawLean) * (1 - 0.55 * wheelie);
     torque += (target - w) * d.Izz * 9 * smooth(1, 4, speed);
   }
+  // tracks (the tank): it turns about its middle, the one track run against the other, standing still or moving; full lock asks for `pivot`
+  // rad/s, a little less the faster it goes (a wider turn), the other way round in reverse. Its yaw is drawn to that (the tyres' own pull
+  // left out: it skids round on its tracks), and the tyres still hold it from sliding sideways.
+  if (d.tracked) {
+    const target = v.steer * d.pivot * (1 - 0.45 * Math.min(1, speed / 32)) * (vLong < -0.5 ? -1 : 1);
+    torque = (target - w) * d.Izz * 3.2;
+  }
   if (Kf.f + Kf.r > 0) {                                                                   // flat tyres: the car sways on its rims and pulls to the flat side
     v.tyreT += dt;
     torque += (Kf.l - Kf.rt) * 0.15 * clamp(speed / 9, 0, 1) * d.Izz;
@@ -264,7 +271,8 @@ export function stepVehicle(v, input, surface, dt) {
   if (hb && Math.abs(vLong) < 2.5) { vLong = slow(vLong, 30 * dt); vLat = slow(vLat, 12 * dt); } // nearly stopped, the handbrake holds it on any hill
   if (!v.driver) { vLong = slow(vLong, 8 * dt); }                                       // nobody at the wheel: it rolls to a stop
   if (thr === 0 && Math.hypot(vLong, vLat) < K.REST_SPEED) {                            // at rest it stays at rest: no creep, not even down a hill
-    const k = Math.exp(-25 * dt), hold = G * K.REST_HOLD * dt; vLong = slow(vLong * k, hold); vLat = slow(vLat * k, hold); v.yaw *= k;
+    const k = Math.exp(-25 * dt), hold = G * K.REST_HOLD * dt; vLong = slow(vLong * k, hold); vLat = slow(vLat * k, hold);
+    if (!(d.tracked && v.steer !== 0)) v.yaw *= k;                                      // (a tank turning on the spot is not at rest)
     if (Math.abs(vLong) < 1e-3 && Math.abs(vLat) < 1e-3) { vLong = 0; vLat = 0; }
     if (Math.abs(v.yaw) < 1e-3) v.yaw = 0;
   }
