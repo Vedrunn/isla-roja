@@ -62,7 +62,9 @@ export function reorganize(ctx) {
     bump(stats.byModel, id); (stats.byQuarter[q] ||= {}); bump(stats.byQuarter[q], id);
     s.quarter = q;
     if (isPreserved(q)) { bump(stats.preserved, q); kept.push(s); continue; }
-    const rule = RULES[q] || RULES.centro, keep = onMain(s.cx, s.cz) ? rule.main : rule.keep;
+    const rule = RULES[q] || RULES.centro;
+    // in the spacious quarters the low buildings stay and the tall ones go first (a spacious quarter is not five-storey blocks in a field); the avenues keep theirs
+    const tall = h.H > 20 ? 0.4 : h.H > 17 ? 0.75 : h.H > 13 ? 1.15 : 1.6, keep = onMain(s.cx, s.cz) ? rule.main : rule.keep < 0.9 ? Math.min(0.95, rule.keep * tall) : rule.keep;
     if (keep < 1 && hash2(s.cx, s.cz, 7) >= keep) {
       removeSite(s); sites.splice(sites.indexOf(s), 1); bump(stats.removed, q); freed.push({ q, x: s.cx, z: s.cz }); continue;
     }

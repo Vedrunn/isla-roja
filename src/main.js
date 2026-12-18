@@ -250,6 +250,16 @@ G.putInCar = (x, z, h) => {
   if (!G.cars.includes(c)) G.cars.push(c);
   c.auto = gearbox(c); G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
 };
+/** The panzer cheat (cheats.js): an AMX-30 8 m ahead of the player, who is put at the wheel (not from a helicopter or while dying). */
+G.giveTank = () => {
+  const p = G.player; if (G.aircraft?.pilot || G.dying) return;
+  const from = p.inCar ? { x: p.inCar.x, z: p.inCar.z, h: p.inCar.heading } : { x: p.x, z: p.z, h: p.heading || 0 };
+  if (p.inCar) { p.inCar.driver = null; p.inCar.throttle = 0; p.inCar.auto = true; p.inCar = null; }
+  const h = from.h, x = from.x + Math.sin(h) * 8, z = from.z + Math.cos(h) * 8;
+  const c = new Car(scene, { x, z, heading: h, model: 'tank' }); c.owned = true; c.health = 100; c.driver = 'player'; G.cars.push(c);
+  p.walk = null; c.auto = gearbox(c); p.inCar = c; p.sync(); G.rig.snap({ heading: h, inCar: true });
+  G.hud.toast('PANZER', 'An AMX-30: aim with the mouse, the triangle is where the shell goes, left click fires', false, true);
+};
 G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
   G.tank?.clear();

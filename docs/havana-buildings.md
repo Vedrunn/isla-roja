@@ -74,12 +74,14 @@ BAKERY, PHARMACY, SUPERMARKET, MARKET, BANK, BODEGA, OFFICE), spread over every 
 
 ## 5. El Morro
 
-`src/morro.js`. An axis runs from the castle up the headland to the plateau; every building gets its own levelled pad (the baked heights are levelled under it, eased
-out over 9 m), clear of roads and of a 62 m circle round the castle (the castle and the lighthouse are not touched). A perimeter of posts and wire runs round the
-whole lot (castle and lighthouse inside), open at the main gate, where a vehicle checkpoint with a red and white barrier stands on a concrete strip to the nearest
-street, with two guard posts; more guard posts at the far corners. Inside: military administration, four barracks, two military garages, two military warehouses,
-a tank park (four AMX-30 tanks), a motor pool (four Kaiser Jeep M715 trucks by the garages), a helipad (a Cheyenne helicopter, flyable), a training ground with
-walls, rails, tyres and targets, a flagpole. Colours: olive, military green, dark green, military grey, concrete, muted beige. No trees inside the fence. **Nothing of the base stands on a street or its pavement**: every pad keeps at least 8 m from the nearest road edge, the checkpoint and guard posts stand inside the gate, the access strip stops at the pavement's outer edge, and the fence leaves a gap wherever it would come within 6 m of a road, so traffic is never in its way.
+`src/morro.js`. The base fills the **whole empty headland**: every dry cell of El Morro's quarter that is at least 11 m from a street and joined to the castle (about
+10.8 ha) is inside the perimeter, which follows that area's real outline (fence posts and wire, simplified from the traced boundary; where it would pass over water or
+within 6 m of a street it is simply not drawn). An axis runs from the castle up the headland to the plateau; every building gets its own levelled pad (the baked
+heights are levelled under it), clear of streets and of a 62 m circle round the castle (the castle and the lighthouse are not touched). Two gates open onto short
+concrete strips that end at the pavement's outer edge, each with a vehicle checkpoint and two guard posts inside it; more guard posts about every 90 m of fence.
+Inside: two military administration buildings, ten barracks, military garages and warehouses, **three tank parks (four AMX-30 tanks each)**, a motor pool (Kaiser Jeep
+M715 trucks at the garages), **three helipads** (Cheyenne helicopters, flyable), two training grounds, a flagpole. Colours: olive, military green, dark green, military grey,
+concrete, muted beige. No trees inside the fence. **Nothing of the base stands on a street or its pavement** (every pad keeps at least 9 m from the nearest road edge).
 
 ## 6. Validation
 
@@ -95,6 +97,12 @@ walls, rails, tyres and targets, a flagpole. Colours: olive, military green, dar
 Text label + post over every placeholder, shop, landmark and military building, built the first time they are asked for and hidden by default (F8 again hides
 them). Colours: orange placeholders, teal shops, red landmarks, green military. `window.__havana` holds the full report (counts by model and quarter, removed,
 repainted, placeholders, Morro layout).
+
+## 7b. Cheat codes added
+
+- `mnmnmn`: flying mode (the nearest helicopter, hovering 30 m up).
+- `panzer`: an AMX-30 appears 8 m ahead and you drive it; a triangular crosshair marks the screen's middle and the 105 mm shell (left click) goes exactly where the
+  camera's ray through the crosshair meets the world (`tankfire.js`).
 
 ## 8. Still missing (no model, no placeholder)
 

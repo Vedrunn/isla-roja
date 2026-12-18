@@ -1,5 +1,5 @@
 // The AMX-30's 105 mm gun, for the player who drives it. While you are in a tank:
-//   the turret turns to follow the camera (so it points where the cross does), LEFT CLICK fires, and the gun takes about three seconds to load again.
+//   a triangular crosshair marks the middle of the screen; the turret turns to follow the camera (so it points where the cross does), LEFT CLICK fires, and the gun takes about three seconds to load again.
 // The shell goes from the muzzle to whatever the camera's ray meets first (a building, the ground, a car), takes its time to get there, and blows up there with the same
 // fireball as the army's tank shells (response.js explode). The gun kicks back, the tank rocks and the camera shakes. It is a crime, of course.
 import * as THREE from 'three';
@@ -8,7 +8,7 @@ import { ground } from './ground.js';
 import { clamp, angleWrap, dist } from './util.js';
 import { Input, keyName } from './input.js';
 
-const RELOAD = 3.0, SPEED = 230, RANGE = 340, TURN = 1.5;       // s, m/s, m, rad/s the turret turns at
+const RELOAD = 3.0, SPEED = 230, RANGE = 340, TURN = 3.2;       // s, m/s, m, rad/s the turret turns at
 const _d = new THREE.Vector3(), _o = new THREE.Vector3();
 
 export class TankGun {
@@ -20,6 +20,15 @@ export class TankGun {
     document.head.append(st);
     this.el = document.createElement('div'); this.el.id = 'cannon'; document.body.append(this.el);
     this.lab = document.createElement('b'); this.txt = document.createElement('span'); this.el.append(this.lab, this.txt); this.lab.textContent = '105 mm';
+    // the crosshair: a triangle over the middle of the screen, where the camera's ray (and so the shell) goes. Gold when the gun is loaded, red while it loads
+    const cs = document.createElement('style');
+    cs.textContent = '#tankcross { position: fixed; left: 50%; top: 50%; width: 46px; height: 46px; margin: -27px 0 0 -23px; z-index: 5; display: none; pointer-events: none; filter: drop-shadow(0 0 2px rgba(0,0,0,.8)); }'
+      + '#tankcross polygon { fill: none; stroke: #f2c14e; stroke-width: 2.6; stroke-linejoin: miter; } #tankcross circle { fill: #f2c14e; }'
+      + '#tankcross.wait polygon { stroke: #ee4a5f; } #tankcross.wait circle { fill: #ee4a5f; }';
+    document.head.append(cs);
+    this.cross = document.createElement('div'); this.cross.id = 'tankcross';
+    this.cross.innerHTML = '<svg width="46" height="46" viewBox="0 0 46 46"><polygon points="23,5 42,39 4,39"/><circle cx="23" cy="27" r="1.9"/></svg>';
+    document.body.append(this.cross);
     this.mat = new THREE.MeshBasicMaterial({ color: '#ffe9a8' });
     this.geo = new THREE.CylinderGeometry(0.07, 0.07, 0.9, 6).rotateX(Math.PI / 2);
   }
@@ -28,7 +37,7 @@ export class TankGun {
   update(dt, I) {
     const g = this.g, car = g.player.inCar, tank = car && car.spec.tracked && car.health > 0 ? car : null;
     this.flyShells(dt);
-    if (!tank) { this.el.style.display = 'none'; this.cur = null; return; }
+    if (!tank) { this.el.style.display = 'none'; this.cross.style.display = 'none'; this.cur = null; return; }
     if (this.cur !== tank) { this.cur = tank; this.t.aim = tank.heading; this.reload = 1.2; g.hud.toast('AMX-30', `${keyName(Input.binding('vehFire')?.keys[0] || 'Mouse0')} fires the 105 mm gun · the turret follows the camera`, false, true); }
     const turret = tank.body.userData.turret, gun = tank.body.userData.gun;
     // the turret follows where the camera looks
@@ -43,6 +52,7 @@ export class TankGun {
     if (I.hit('vehFire') && this.reload <= 0 && !g.dying && !g.combat.wheelOpen) this.fire(tank);
     this.el.style.display = g.state === 'play' ? 'block' : 'none';
     this.el.classList.toggle('wait', this.reload > 0);
+    this.cross.style.display = g.state === 'play' && !g.dying ? 'block' : 'none'; this.cross.classList.toggle('wait', this.reload > 0);
     this.txt.textContent = this.reload > 0 ? `LOADING ${this.reload.toFixed(1)}` : `READY · ${keyName(Input.binding('vehFire')?.keys[0] || 'Mouse0')}`;
   }
 
@@ -97,5 +107,5 @@ export class TankGun {
     if (this.shells.some((s) => s.done)) this.shells = this.shells.filter((s) => !s.done);
   }
 
-  clear() { for (const s of this.shells) this.g.scene.remove(s.mesh); this.shells = []; this.el.style.display = 'none'; this.cur = null; }
+  clear() { for (const s of this.shells) this.g.scene.remove(s.mesh); this.shells = []; this.el.style.display = 'none'; this.cross.style.display = 'none'; this.cur = null; }
 }
