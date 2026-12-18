@@ -310,7 +310,7 @@ function follow(human, skel) {
   skel.update = () => {
     const t = performance.now(), dt = Math.min(0.1, (t - last) / 1000); last = t;
     f.frame = human.frame;
-    f.tick(dt, handsOf(human.w, !!human.seated));
+    f.tick(dt, handsOf(human.w, !!human.seated, human.wheel));
     f.apply();
     update();
   };
@@ -335,7 +335,7 @@ export function createHuman(look = 'calvin', level = 1) {
   const human = {
     group, mesh, look, level, list, w, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
     /** In a seat with the hands on the wheel or the bars (driveby.js): a hero's fingers close on them. */
-    seated: false,
+    seated: false, wheel: null,
     phase: Math.random() * 6.28, time: Math.random() * 20,
     motion: new Motion(),
     /** The clip pose he is in (clips.js), or null: his fingers and jaw follow it. */

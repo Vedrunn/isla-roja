@@ -1,28 +1,39 @@
 // Calvin at the wheel, alive: the Blender clip 'drive' (breathing, the eyes going to the road, the side and the mirror) in the seat of the car he is in, with his
-// hands really on its steering wheel: they go round with it, and past a quarter turn or so they let it slide through and take it again nearer the top. His body
+// hands really closed on the rim of its steering wheel (wheelgrip.js) at about ten and two: they go round with it, and past a quarter turn or so they let it
+// slide through and take it again nearer the top. In first person this same figure is what the player sees of himself. His body
 // answers the car: thrown outwards in a bend, back when it pulls away, forward when it brakes; he looks into the turn, and over his shoulder to reverse. Shot at
 // the wheel, he folds over it. On a motorbike: hands on the grips, feet on the pegs, down over the tank with speed, and a foot on the road when it stands.
 import * as THREE from 'three';
 import { clip, newFrame, copyFrame, mixFrame, poseBones } from './clips.js';
 import { reachHand, reachFoot } from './humans.js';
+import { RIM } from './wheelgrip.js';
 import { angleWrap, clamp } from './util.js';
 import { ground } from './ground.js';
 
 const HIP = 0.96, D = Math.PI / 180, ease = (r, dt) => 1 - Math.exp(-r * dt), sm = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
-// the steering wheel of the car the clip was made in (clips_car.py), from the ground under the seat
-const C0 = new THREE.Vector3(0, 1.014, 0.398), U0 = new THREE.Vector3(0, 0.887, 0.462), N0 = new THREE.Vector3(0, -0.462, 0.887), R0 = 0.193, REST = 24 * D, LEAN = 1.15;
-const POLE_L = new THREE.Vector3(0.75, -1, -0.15), POLE_R = new THREE.Vector3(-0.75, -1, -0.15), GRIP_L = new THREE.Vector3(1, -0.55, -0.35), GRIP_R = new THREE.Vector3(-1, -0.55, -0.35);
+const REST = 38 * D, UP = 1.0, DOWN = 0.7;   // where the hands hold the rim (above nine and three o'clock), and how far up and down the wheel takes them before they slide back (rad)
+const EXTEND = 30 * D, ROLL = [0, 65 * D]; // the wrist is bent back this far against the forearm; how far round the rim that may put the hand (0: straight on from the side, 90: on the near side)
+const POLE_L = new THREE.Vector3(1, -0.35, 0), POLE_R = new THREE.Vector3(-1, -0.35, 0), GRIP_L = new THREE.Vector3(1, -0.55, -0.35), GRIP_R = new THREE.Vector3(-1, -0.55, -0.35);
 const KNEE_L = new THREE.Vector3(0.55, 0.1, 1), KNEE_R = new THREE.Vector3(-0.55, 0.1, 1), KNEE_OUT = new THREE.Vector3(0.6, 0.1, 1);
-const _f = newFrame(), _b = newFrame(), _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _w0 = new THREE.Matrix4(), _r = new THREE.Matrix4(), _v = new THREE.Vector3(), _t = new THREE.Vector3(), _s = new THREE.Vector3();
+const _f = newFrame(), _b = newFrame(), _w = new THREE.Matrix4(), _v = new THREE.Vector3(), _t = new THREE.Vector3(), _s = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _h = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
-let HANDS = null;      // his wrists in the clip: where they are and how they are turned, in the wheel's own frame
+const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _c = new THREE.Vector3(), _rad = new THREE.Vector3(), _tan = new THREE.Vector3(), _dir = new THREE.Vector3(), _back = new THREE.Vector3(), _pole = new THREE.Vector3();
+const _H = new THREE.Matrix4(), _M = new THREE.Matrix4();
+// the hand's own frame on the rim (out of its back, over the rim, along the rim), turned the other way: from the hand bone to the rim
+const HOLD = [1, -1].map((sd) => new THREE.Matrix4().makeBasis(new THREE.Vector3(sd, 0, 0), new THREE.Vector3().fromArray(RIM.reach), new THREE.Vector3().fromArray(RIM.along)).transpose());
+/** Where the elbow comes to be with the shoulder at S and the wrist at T (the same two-bone solve as reachHand). */
+function elbow(S, T, pole, l1, l2, out) {
+  out.subVectors(T, S); const d = clamp(out.length(), 0.05, l1 + l2 - 1e-3); out.normalize();
+  const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  _v.copy(pole).addScaledVector(out, -pole.dot(out)).normalize();
+  return out.multiplyScalar(x).add(S).addScaledVector(_v, h);
+}
 
 export class AtWheel {
   constructor(g) { this.g = g; this.reset(); this.from = newFrame(); this.fromT = 1; this.t = 0; }
   static get ready() { return !!clip('drive'); }
-  get psi0() { return REST; }
-  reset() { this.psi = [REST, Math.PI - REST]; this.car = null; this.out = 0; this.pull = 0; this.look = 0; this.rev = 0; this.foot = 0; this.tuck = 0; this.slump = 0; this.vF = 0; this.hd = 0; }
+  reset() { this.psi = [REST, Math.PI - REST]; this.car = null; this.out = 0; this.pull = 0; this.look = 0; this.rev = 0; this.foot = 0; this.tuck = 0; this.slump = 0; this.fp = 0; this.vF = 0; this.hd = 0; }
   /** He has just got in: go on from the pose he sat down in (a frame in the clip's own space: the ground under the seat). */
   arrive(f) { copyFrame(this.from, f); this.fromT = 0; }
 
@@ -33,7 +44,7 @@ export class AtWheel {
     const yaw = angleWrap(car.heading - this.hd) / dt, a = (car.vF - this.vF) / dt; this.hd = car.heading; this.vF = car.vF;
     const k = ease(5, dt), to = (n, v, r = k) => { this[n] += (v - this[n]) * r; };
     to('out', clamp(yaw * car.vF * 0.016, -0.17, 0.17)); to('pull', clamp(a * 0.012, -0.12, 0.09));
-    to('look', clamp((car.steerAngle || 0) * 0.9, -0.5, 0.5)); to('rev', car.vF < -0.4 && !this.dead ? 1 : 0, ease(6, dt));
+    to('look', clamp((car.steerAngle || 0) * 0.9, -0.5, 0.5)); to('rev', car.vF < -0.4 && !this.dead && !car.fpv ? 1 : 0, ease(6, dt)); to('fp', car.fpv ? 1 : 0, ease(6, dt));
     to('tuck', clamp((Math.abs(car.vF) - 8) / 22, 0, 1), ease(2, dt)); to('foot', Math.abs(car.vF) < 0.7 && !car.wheelie ? 1 : 0, ease(7, dt));
     to('slump', this.dead ? 1 : 0, ease(6, dt));
   }
@@ -49,7 +60,7 @@ export class AtWheel {
     if (this.fromT < 1) human.group.quaternion.slerp(_q.setFromAxisAngle(Y, car.heading), 1 - sm(this.fromT));   // (he got in upright; the car may stand on a slope)
     human.mesh.rotation.x = 0; human.mesh.position.y = 0;
     const w = human.w; w.aim = w.hold = w.long = w.fight = w.air = w.down = w.reload = 0;
-    if (car.spec.bike) { human.frame = null; human.seated = true; this.ride(dt, car, human); } else { human.seated = false; this.drive(dt, car, human); }
+    if (car.spec.bike) { human.frame = human.wheel = null; human.seated = true; this.ride(dt, car, human); } else { human.seated = false; this.drive(dt, car, human); }
     return true;
   }
 
@@ -58,42 +69,59 @@ export class AtWheel {
     c.sample(this.t, _f);
     if (this.fromT < 1) { this.fromT += dt / 0.4; if (this.fromT < 1) mixFrame(_f, this.from, 1 - sm(this.fromT)); }
     poseBones(list, _f, [_f.hips[0] / k0, HIP + (_f.hips[1] - y0) / k0, _f.hips[2] / k0]); human.frame = copyFrame(this.fr ??= newFrame(), _f);
-    if (!HANDS) this.measure(human, c, k0, y0);
-    const { out, pull, look, rev, slump } = this, live = 1 - slump;
-    this.turn(B.Spine, -pull * 0.6 + slump * 0.42, -rev * 0.3, out * 0.5); this.turn(B.Chest, -pull * 0.4 + slump * 0.3, -rev * 0.35, out * 0.5);
+    const { out, pull, look, rev, slump } = this, live = 1 - slump, on = human.wheel = [0, 0];
+    // (in first person he sits back in the seat: his shoulders are behind the eyes and his arms reach forward to the wheel)
+    this.turn(B.Spine, -pull * 0.6 + slump * 0.42 - this.fp * 0.2 * live, -rev * 0.3, out * 0.5); this.turn(B.Chest, -pull * 0.4 + slump * 0.3, -rev * 0.35, out * 0.5);
     this.turn(B.Neck, slump * 0.35, (look * 0.4 - rev * 0.45) * live, -out * 0.3); this.turn(B.Head, slump * 0.35, (look * 0.6 - rev * 0.65) * live + slump * 0.5, -out * 0.5 + slump * 0.2);
     if (car.throttle || car.brake) this.turn(B.RightFoot, clamp((car.throttle || 0) * 0.16, 0, 0.2), 0, 0);
     human.group.updateMatrixWorld(true);
     const helm = car.helm; if (!helm) return;
     helm.pivot.parent.updateWorldMatrix(true, false);
     for (const s of [0, 1]) {
-      // (as drivearms.js has it in first person: past LEAN from rest the hand slides back along the rim)
-      const rest = s ? Math.PI - REST : REST, at = this.psi[s] + helm.angle, over = at > rest + LEAN ? at - rest - LEAN : at < rest - LEAN ? at - rest + LEAN : 0;
+      // (taken too far from rest, the hand slides back along the rim; and with the wheel about straight again it comes back to where it rests)
+      const rest = s ? Math.PI - REST : REST, hi = rest + (s ? DOWN : UP), lo = rest - (s ? UP : DOWN), at = (this.psi[s] += (rest - this.psi[s]) * ease(2.5, dt) * Math.max(0, 1 - Math.abs(helm.angle) / 0.6)) + helm.angle, over = at > hi ? at - hi : at < lo ? at - lo : 0;
       this.psi[s] -= over * ease(9, dt);
-      const k = (s ? 1 - rev : 1) * (1 - slump); if (k < 0.002) continue;
-      this.grasp(car, s, this.psi[s] + helm.angle - rest, _t, _h);
-      const hand = s ? B.RightHand : B.LeftHand;
+      const k = on[s] = (s ? 1 - rev : 1) * (1 - slump) * (this.fromT < 1 ? sm(this.fromT) : 1); if (k < 0.002) continue;
+      const hand = s ? B.RightHand : B.LeftHand, miss = this.grasp(human, car, s, _t, _h);
+      if (miss > 0) { // (far round the wheel: the shoulder comes forward after the hand)
+        this.turn(s ? B.RightShoulder : B.LeftShoulder, 0, (s ? 1 : -1) * Math.min(0.7, miss / 0.13) * k, 0); human.group.updateMatrixWorld(true);
+        this.grasp(human, car, s, _t, _h);
+      }
       reachHand(human, s ? -1 : 1, _t, s ? POLE_R : POLE_L, k);
       hand.parent.updateWorldMatrix(true, false); hand.parent.matrixWorld.decompose(_s, _p, _v);
-      hand.quaternion.slerp(_p.invert().multiply(_h), k); hand.updateMatrixWorld(true);
+      hand.quaternion.slerp(_p.invert().multiply(_h), k);
+      // the hand turns palm up and palm down with the whole forearm, not at the wrist: the forearm takes a share of its twist
+      const fore = hand.parent; _v.copy(hand.position).normalize(); _q.copy(hand.quaternion); const tw = 2 * Math.atan2(_q.x * _v.x + _q.y * _v.y + _q.z * _v.z, _q.w);
+      _q.setFromAxisAngle(_v, angleWrap(tw) * 0.4); fore.quaternion.multiply(_q); hand.quaternion.premultiply(_q.invert()); fore.updateMatrixWorld(true);
     }
     if (rev > 0.01) reachHand(human, -1, _t.set(-0.6, 1.36, -0.1).applyMatrix4(human.group.matrixWorld), GRIP_R, rev * live);      // (an arm over the back of the other seat)
   }
-  /** Where wrist s (0 left, 1 right) holds this car's wheel, turned by `a` from where it rests: the point and the turn of the hand, in the world. */
-  grasp(car, s, a, pos, quat) {
-    const helm = car.helm, h = HANDS[s];
-    _v.copy(h.p); const l = Math.hypot(_v.x, _v.y) || 1, r = 1 + (helm.Rc - R0) / l; _v.x *= r; _v.y *= r;
-    _w.makeBasis(X, helm.u, helm.n).multiply(_r.makeRotationZ(a)).setPosition(helm.pivot.position).premultiply(helm.pivot.parent.matrixWorld);
-    pos.copy(_v).applyMatrix4(_w); _w.decompose(_s, quat, _v); quat.multiply(h.q);
-  }
-  /** His wrists in the clip, from its first frame, in the frame of the clip's own steering wheel. */
-  measure(human, c, k, y0) {
-    const keep = human.list.slice(0, 21).map((b) => b.quaternion.clone()), hips = human.list[0].position.clone(); c.sample(0, _b);
-    poseBones(human.list, _b, [_b.hips[0] / k, HIP, _b.hips[2] / k]); human.group.updateMatrixWorld(true);
-    _w0.makeBasis(X, U0, N0).setPosition(C0).invert(); _m.copy(human.group.matrixWorld).invert();
-    const fig = _r.makeScale(k, k, k).setPosition(0, y0 - HIP * k, 0).clone();      // (the figure's own space to the clip's)
-    HANDS = ['LeftHand', 'RightHand'].map((n) => { const M = new THREE.Matrix4().multiplyMatrices(_m, human.bones[n].matrixWorld).premultiply(fig).premultiply(_w0), p = new THREE.Vector3(), q = new THREE.Quaternion(); M.decompose(p, q, _s); return { p, q }; });
-    keep.forEach((q, i) => human.list[i].quaternion.copy(q)); human.list[0].position.copy(hips);
+  /**
+   * Where wrist s (0 left, 1 right) is when that hand holds this car's wheel: the point and the turn of the hand, in the world. The rim goes through the
+   * closed hand as RIM says; how far the hand is rolled round it follows the forearm, so the wrist stays in an easy bend. Returns how far short the arm falls.
+   */
+  grasp(human, car, s, pos, quat) {
+    const helm = car.helm, a = this.psi[s] + helm.angle, sd = s ? -1 : 1, B = human.bones, size = human.group.scale.x;
+    _w.makeBasis(X, helm.u, helm.n).setPosition(helm.pivot.position).premultiply(helm.pivot.parent.matrixWorld);       // the wheel: x left, y up its face, z away from him
+    _M.copy(_w).invert();
+    const up = s ? B.RightUpperArm : B.LeftUpperArm, fore = s ? B.RightForearm : B.LeftForearm, hand = s ? B.RightHand : B.LeftHand, l1 = fore.position.length() * size, l2 = hand.position.length() * size;
+    _S.setFromMatrixPosition(up.matrixWorld).applyMatrix4(_M);
+    _pole.copy(s ? POLE_R : POLE_L).transformDirection(human.group.matrixWorld).transformDirection(_M);
+    _rad.set(Math.cos(a), Math.sin(a), 0); _tan.set(-sd * Math.sin(a), sd * Math.cos(a), 0);
+    let roll = 0.5;
+    for (let i = 0; i < 4; i++) { // (the forearm's way depends on where the wrist is, and that on the roll: it settles in a few rounds)
+      const cr = Math.cos(roll), sr = Math.sin(roll);
+      _dir.set(0, 0, cr).addScaledVector(_rad, sr); _back.set(0, 0, -sr).addScaledVector(_rad, cr);
+      _H.makeBasis(_back, _dir, _tan).multiply(HOLD[s]);
+      _c.fromArray(RIM.centre).multiplyScalar(size); _c.x *= sd;
+      pos.copy(_rad).multiplyScalar(helm.Rc).sub(_c.applyMatrix4(_H));
+      if (i === 3) break;
+      _E.subVectors(pos, elbow(_S, pos, _pole, l1, l2, _E));
+      roll += (clamp(Math.atan2(_E.dot(_rad), _E.z) + EXTEND, ROLL[0], ROLL[1]) - roll) * 0.8;
+    }
+    const miss = pos.distanceTo(_S) - (l1 + l2) * 0.985;
+    quat.setFromRotationMatrix(_H).premultiply(_q.setFromRotationMatrix(_M.extractRotation(_w))); pos.applyMatrix4(_w);
+    return miss;
   }
 
   /** Getting on or off a bike (clips_bike.py): the clip says when he has hold of a grip or a foot on its peg, the bike says where they are. */

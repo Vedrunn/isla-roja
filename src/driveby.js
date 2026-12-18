@@ -56,7 +56,7 @@ export class DriveBy {
     const p = this.g.player, car = this.lastCar;
     this.on = this.sitting = this.aiming = false; this.t = this.k = 0; this.sitter.reset();
     if (car) car.peek = 0;
-    p.human.seated = false; p.human.frame = null;
+    p.human.seated = false; p.human.frame = p.human.wheel = null;
     const h = p.human.group; h.scale.set(1, 1, 1); h.rotation.set(0, p.heading, 0); // the on-foot code takes over placing him
   }
 
@@ -145,7 +145,8 @@ export class DriveBy {
       const [left, right] = grip ? grip(car.steerAngle).map((a) => new THREE.Vector3().fromArray(a)) : hands;
       const feet = bike && car.seat.userData.feet ? car.seat.userData.feet.map((a) => new THREE.Vector3().fromArray(a)) : [hands[2], hands[3]];
       const live = this.sitting && car.helm ? this.sitter : null;         // (his left hand goes on turning the real wheel)
-      if (live) live.grasp(car, 0, live.psi[0] + car.helm.angle - live.psi0, _a, _hq); else _a.copy(left).applyMatrix4(_g);
+      human.wheel = live ? [1 - rl, 0] : null;
+      if (live) live.grasp(human, car, 0, _a, _hq); else _a.copy(left).applyMatrix4(_g);
       let miss = reachHand(human, 1, _a, POLE_L, 1 - rl);
       if (miss > 0.01 && rl < 0.5) { // out of reach after the turn: the body shifts towards the wheel (a hand never lets go of it in mid-air)
         b.LeftUpperArm.getWorldPosition(_s);

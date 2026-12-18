@@ -25,6 +25,28 @@ async function unpack(r) {
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
+const WATCH_BONE = 34;   // lowerarm02.L (herobones.js)
+/** The case was modelled standing off the strap at its elbow end (8 mm of air, plain to see in first person): lay it along the wrist and bed it into the strap. */
+function seat({ position: p, normal: n }, i, [cx, cy]) {
+  const a = i * 3, b = a + 1, co = Math.cos(0.095), si = Math.sin(0.095), x = p[a] - cx, y = p[b] - cy, u = n[a], v = n[b];
+  p[a] = cx - 0.004 + x * co - y * si; p[b] = cy - 0.0025 + x * si + y * co; n[a] = u * co - v * si; n[b] = u * si + v * co;
+}
+
+/**
+ * A hero's watch is tied to one bone of the forearm, so a bent wrist came through its strap: every point of the strap moves as the skin under it does
+ * instead, and the case, which is stiff, as the skin under its middle. (The belt and its buckle are of the same materials: the watch is what hangs on that bone.)
+ */
+function wearWatch(o, mat, mats) {
+  const id = (name) => mats.findIndex((m) => m.name === name), skin = id('skin'), belt = id('belt'), metal = id('metal'), { position: p, skinIndex: si, skinWeight: sw } = o, strap = [], box = [], under = [];
+  for (let i = 0; i < o.count; i++) if ([0, 1, 2, 3].some((k) => si[i * 4 + k] === WATCH_BONE && sw[i * 4 + k] > 0)) (mat[i] === belt ? strap : mat[i] === metal ? box : mat[i] === skin ? under : []).push(i);
+  if (!under.length) return o;
+  const nearest = (x, y, z) => { let best = 1e9, at = 0; for (const j of under) { const d = (x - p[j * 3]) ** 2 + (y - p[j * 3 + 1]) ** 2 + (z - p[j * 3 + 2]) ** 2; if (d < best) { best = d; at = j; } } return at; };
+  const follow = (i, j) => { for (let k = 0; k < 4; k++) { si[i * 4 + k] = si[j * 4 + k]; sw[i * 4 + k] = sw[j * 4 + k]; } };
+  for (const i of strap) follow(i, nearest(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
+  if (box.length) { const c = [0, 1, 2].map((a) => box.reduce((s, i) => s + p[i * 3 + a], 0) / box.length), j = nearest(...c); for (const i of box) { follow(i, j); seat(o, i, c); } }
+  return o;
+}
+
 function parse(buf) {
   const head = new DataView(buf);
   if (head.getUint32(0, true) !== 0x504f4550) throw new Error('not a PEOP file');   // "PEOP"
@@ -53,7 +75,7 @@ function parse(buf) {
     index.set(i16);
     // (the hands are modelled open: close the fingers so they can hold a gun, or hang relaxed when empty; a hero's finger bones do that)
     const out = { position, normal, color, color2, surf, pat, clip, skinIndex, skinWeight, index, count: n };
-    return json.hero ? out : gripHands(out);
+    return json.hero ? wearWatch(out, m8, mats) : gripHands(out);
   });
   return { json, lods };
 }

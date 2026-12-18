@@ -99,7 +99,7 @@ function smoothMesh(P, idx, iters = 2) {
 
 /** The skin: one mesh with smooth normals, a colour on every vertex and texture coordinates for the skin maps. */
 const skinMade = new Map();
-/** The skin, modelled once per cell size (0.6 s) and handed out as copies: the fists picture and the hands on the steering wheel (drivearms.js) share it. */
+/** The skin, modelled once per cell size (0.6 s) and handed out as copies. */
 function skinGeometry(h = 0.14) {
   if (!skinMade.has(h)) skinMade.set(h, makeSkin(h));
   return skinMade.get(h).clone();

@@ -494,7 +494,7 @@ export class Combat {
       });
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
-    p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at the wheel: only his arms, drivearms.js)
+    p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004 && !p.inCar.helm) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at a steering wheel: his own arms, hands and lap are what the player sees of himself, atwheel.js; without one, nothing)
     // the gun in hand: its moving parts, the left hand and the things that fall
     this.rigs.update(dt, {
       show: (!ride || (out && db.k > 0.004)) && this.armed, id: w.id, index: this.index, clip: this.ammo[this.index].clip,

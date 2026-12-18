@@ -57,7 +57,6 @@ import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsmenu.js';
 import { Cues } from './cues.js';
 import { warmGunImages } from './gunicons.js';
-import { warmDrivingFist, eyeRise } from './drivearms.js';
 import { progress, finish } from './loading.js';
 import { view, park, unpark, showIf } from './viewcull.js';
 import { FIXED_DT, RENDER } from './vehphys.js';
@@ -981,6 +980,7 @@ function updatePlay(dt) {
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : heli ? false : G.combat.armed, zoom: heli ? false : G.combat.zoom,
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);
+  p.human.mesh.material.userData.first.value = first && car && camera.position.distanceToSquared(_eye) < 0.09 ? 1 : 0;   // (once the camera has come to his eyes: peopleshader.js)
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
@@ -991,6 +991,8 @@ function updatePlay(dt) {
 
 // ---------------------------------------------------------------- loop
 const _eye = new THREE.Vector3();
+/** How far the driver's eyes are raised above where the seated figure's head is, so that he sees over the dashboard (m): more in the open cars, which have no roof over him. */
+const eyeRise = (model) => (model === 'taxi' || model === 'cabrio' ? 0.07 : model === 'muscle' ? 0.07 : 0.06) + store.get('eyeCar') / 100;   // (the setting is in cm)
 /** Where the driver's eyes are, in the world: the head of the figure in the seat (car.js: seat.children[0] is the figure, in the car body's frame). */
 function carEye(car) {
   const m = car.seat?.children[0]; if (!m) return null;
@@ -1139,4 +1141,3 @@ G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) adva
 G.title.hold(true); // the loading screen is up over the menu: the menu takes no keys and keeps its title back until it has gone
 await finish({ onStart: () => G.title?.unlockSound(true), onGone: () => G.title?.hold(false) });
 warmGunImages(); // the weapons' 3D pictures, drawn one by one on the title screen (gunicons.js)
-setTimeout(warmDrivingFist, 1200); // the hand that grips the steering wheel in first person: modelled now, while the title is up (drivearms.js)

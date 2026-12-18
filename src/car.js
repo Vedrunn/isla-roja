@@ -14,7 +14,6 @@ import { buildMuscle } from './muscle.js';
 import { buildCruiser } from './cruiser.js';
 import { buildChopper, buildRoadster } from './vehicles.js';
 import { useDoor, cabinView } from './carkit.js';
-import { drivingArms, eyeRise } from './drivearms.js';
 import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
 import { forget } from './viewcull.js';
 import { HANDLING, HANDLING_FOR, SURFACES } from './handling.js';
@@ -477,17 +476,7 @@ export class Car {
     }
     else for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
-    if (this.helm) {
-      this.helm.turn(-this.steerAngle * 4);   // (the steering wheel turns about 4 times as far as the tyres, to the left when they do)
-      if (this.fpv && this.driver === 'player') {   // first person: Calvin's arms, his hands on the rim, turning with it
-        if (!this.arms) {
-          const m = this.seat.children[0]; this.seat.updateMatrix();
-          const rise = eyeRise(this.model); this.arms = drivingArms(this.helm, new THREE.Vector3(m.position.x, m.position.y + 1.6 * (m.scale.y || 1) + rise, m.position.z + 0.08).applyMatrix4(this.seat.matrix), rise);
-          this.body.add(this.arms.root);
-        }
-        this.arms.root.visible = true; this.arms.update(dt);
-      } else if (this.arms) this.arms.root.visible = false;
-    }
+    if (this.helm) this.helm.turn(-this.steerAngle * 4);   // (the steering wheel turns about 4 times as far as the tyres, to the left when they do; Calvin's hands go with it, atwheel.js)
     if (this.lights.length) {
       const on = (performance.now() / 160) % 2 < 1;
       this.lights[0].material.emissiveIntensity = this.siren ? (on ? 3 : 0.2) : 0;

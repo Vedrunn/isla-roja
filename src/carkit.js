@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVERIES } from './livery.js';
+import { RIM } from './wheelgrip.js';
 
 const FAR = 28; // metres from the camera where the simpler model takes over
 const IMAGE_KEYS = ['plate', 'taxi', 'flag', 'policia', 'pnr', 'polplate']; // draw groups 10+
@@ -266,7 +267,22 @@ const WHEELS = {
   '0.38,0.84,0.04': { x: 0.3765, y: 0.9635, z: 0.4585, R: 0.18, tilt: 0.436 },  // the police car
 };
 const TUBE = 0.015;   // the rim's tube: its centre line runs this far inside the outer radius
+const ROUND = 0.02;   // what lies further out than this inside that centre line is the rim
 const wheelCut = new Map();
+/** The rims are modelled with eight to sixteen corners, and the hands that close on them (atwheel.js) need a round one: the rim's triangles give way to a smooth ring of the same colour. */
+function roundRim(geo, w) {
+  const P = geo.attributes.position, I = geo.index.array, Rc = w.R - TUBE, sn = Math.sin(w.tilt), cs = Math.cos(w.tilt), keep = [], gone = new Set();
+  const out = (v) => Math.hypot(P.getX(v), P.getY(v) * cs + P.getZ(v) * sn) > Rc - ROUND;
+  for (let i = 0; i < I.length; i += 3) if (out(I[i]) && out(I[i + 1]) && out(I[i + 2])) gone.add(I[i]).add(I[i + 1]).add(I[i + 2]); else keep.push(I[i], I[i + 1], I[i + 2]);
+  if (gone.size < 24) return geo;
+  const rest = assemble(geo, keep, [], true, null), ring = new THREE.TorusGeometry(Rc, RIM.tube, 12, 72).rotateX(w.tilt), n = ring.attributes.position.count;
+  for (const [name, a] of Object.entries(rest.attributes)) if (name !== 'position' && name !== 'normal') { // (the middle of what the old rim had)
+    const src = geo.attributes[name], mid = new Array(a.itemSize).fill(0); for (const v of gone) for (let k = 0; k < a.itemSize; k++) mid[k] += src.array[v * a.itemSize + k] / gone.size;
+    ring.setAttribute(name, new THREE.BufferAttribute(Float32Array.from({ length: n * a.itemSize }, (_, i) => mid[i % a.itemSize]), a.itemSize));
+  }
+  for (const name of Object.keys(ring.attributes)) if (!rest.attributes[name]) ring.deleteAttribute(name);
+  return mergeGeometries([rest, ring], false);
+}
 /** The parts split into what stays on the body and the wheel (its vertices relative to the hub). */
 function splitWheel(parts, w, key) {
   return cache(wheelCut, key, () => {
@@ -277,7 +293,7 @@ function splitWheel(parts, w, key) {
       for (let i = 0; i < I.length; i += 3) (inside(I[i]) && inside(I[i + 1]) && inside(I[i + 2]) ? inn : out).push(I[i], I[i + 1], I[i + 2]);
       if (!inn.length) { rest.push({ group, geo }); continue; }
       rest.push({ group, geo: assemble(geo, out, [], false, null) });
-      const g = assemble(geo, inn, [], true, [w.x, 0, w.z]); g.translate(0, -w.y, 0); wheel.push({ group, geo: g });
+      const g = assemble(geo, inn, [], true, [w.x, 0, w.z]); g.translate(0, -w.y, 0); wheel.push({ group, geo: roundRim(g, w) });
     }
     return { rest, wheel };
   });

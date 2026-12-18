@@ -8,7 +8,7 @@ import * as THREE from 'three';
 const VERT_DECL = `
 attribute vec3 color2; attribute vec4 surf; attribute vec4 pat; attribute float clip;
 varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind;
-uniform vec4 uSway;`;
+uniform vec4 uSway; uniform float uFirst;`;
 
 // hair and skirts trail the body (anim.js springs uSway per person): long hair from the crown down (the face and a beard stay put),
 // a skirt (surf.w = 4) from the hips to the hem
@@ -21,7 +21,7 @@ const SWAY = `
   }`;
 
 const FRAG_DECL = `
-varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind;
+varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind; uniform float uFirst;
 float hash31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec3 x) {
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -100,31 +100,41 @@ void tailoring(float sw, vec3 p, float inside, inout vec3 col, inout float h) {
 let material = null;
 /**
  * The people material. `own`: a material of one's own (same shader program) for an animated person, whose hair and skirt sway by its
- * userData.sway uniform; without it, the one shared material (frozen and far copies, drivers: no sway).
+ * userData.sway uniform; userData.first is 1 while the player looks out of this person's own eyes at the wheel. Without it, the one shared material (frozen and far copies, drivers: no sway).
  */
 export function peopleMaterial(own = false) {
   if (material && !own) return material;
-  const sway = { value: new THREE.Vector4() };
+  const sway = { value: new THREE.Vector4() }, first = { value: 0 };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
-  m.userData.sway = own ? sway : null;
+  m.userData.sway = own ? sway : null; m.userData.first = own ? first : null;
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uSway = sway;
+    shader.uniforms.uSway = sway; shader.uniforms.uFirst = first;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>' + VERT_DECL)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vC2 = color2; vSurf = surf; vPat = pat; vClip = clip; vBind = position;')
-      .replace('#include <skinning_vertex>', '#include <skinning_vertex>' + SWAY);
+      .replace('#include <skinning_vertex>', '#include <skinning_vertex>' + SWAY)
+      // first person: his arms start nearer to the eye than the camera's near plane, which would cut them open: what is nearer is squeezed, in order, into the first sliver of depth behind the plane
+      .replace('#include <project_vertex>', '#include <project_vertex>\n if (uFirst > 0.5 && gl_Position.w > 0.01) gl_Position.z = max(gl_Position.z, gl_Position.w * (-1.0 + 0.008 * min(gl_Position.w, 0.25)));');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>' + FRAG_DECL)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (vClip > 0.0) discard;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (vClip > 0.0) discard;\n if (uFirst > 0.5 && vBind.y > 1.4 && abs(vBind.x) < 0.14) discard;')   // (first person: the eye is inside his head)
       // colour: primary, mixed with the second by the pattern; a hem line and seam darken what is near a trimmed edge
       .replace('#include <color_fragment>', `
         float pMask = 0.0, pH = 0.0; int pid = int(vPat.x + 0.5);
         cloth(pid, vBind, max(vPat.y, 0.0005), vPat.z, pMask, pH);
+        if (uFirst > 0.5 && pid == 15) { // the skin of his hands, seen from his own eyes: fine lines instead of coarse pores
+          float l1 = abs(vnoise(vBind * vec3(900.0, 620.0, 900.0)) - 0.5), l2 = abs(vnoise(vBind * 420.0 + 5.0) - 0.5);
+          pH = (smoothstep(0.0, 0.25, l1) * 0.6 + smoothstep(0.0, 0.2, l2)) * 0.000011;
+        }
         vec3 baseCol = mix(vColor.rgb, vC2, clamp(pMask * (pid >= 12 ? 1.0 : vPat.w), 0.0, 1.0));
         float inside = -vClip;
         float seam = (1.0 - smoothstep(0.0012, 0.0026, abs(inside - 0.011))) * step(0.0, inside) * step(inside, 0.03);
         baseCol *= (0.78 + 0.22 * smoothstep(0.0, 0.006, inside)) * (1.0 - 0.16 * seam);
         if (vSurf.w > 1.5 && vSurf.w < 3.5) tailoring(vSurf.w, vBind, inside, baseCol, pH);
+        if (uFirst > 0.5 && pid == 15) {
+          float blood = fbm(vBind * 70.0), v = abs(fbm(vBind * vec3(34.0, 15.0, 34.0) + 2.0) - 0.5), vein = (1.0 - smoothstep(0.0, 0.035, v)) * smoothstep(0.98, 0.9, vBind.y);
+          baseCol *= mix(vec3(1.0, 1.08, 1.12), vec3(0.96, 0.93, 0.94), blood) * mix(vec3(1.0), vec3(0.86, 0.94, 0.97), vein * 0.7);
+        }
         if (!gl_FrontFacing) baseCol *= 0.55;
         diffuseColor.rgb *= baseCol;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;')
@@ -143,7 +153,7 @@ export function peopleMaterial(own = false) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += step(0.5, vSurf.w) * step(vSurf.w, 1.5) * diffuseColor.rgb * vec3(0.12, 0.045, 0.03) * (0.5 + 0.5 * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.0));`);
   };
-  m.customProgramCacheKey = () => 'people-v3';
+  m.customProgramCacheKey = () => 'people-v4';
   if (!own) material = m;
   return m;
 }

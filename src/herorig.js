@@ -4,10 +4,12 @@
 //   rules  a share of a driving bone's turn: the spine and the neck bend along their whole length, the shoulder and the hip follow the limb a
 //          little; or a share of its twist about the limb: the forearm rolls with the hand, the shin with the foot
 //   hands  the fingers close round what the hand holds (the right on a pistol grip, the left round a handguard or a magazine), make a fist to
-//          fight, grip the wheel or the bars when he drives, and hang loosely curled when the hand is empty
+//          fight, grip the bars when he rides, close on the rim of the steering wheel when he drives (wheelgrip.js), and hang loosely curled when
+//          the hand is empty
 //   lids   he blinks, and his eyes drift a little
 import * as THREE from 'three';
 import { CALVIN_RIG } from './herobones.js';
+import { WHEEL_JOINTS } from './wheelgrip.js';
 
 /** Looks that have a full skeleton of their own: look -> rig (herobones.js). */
 export const HERO_RIGS = { calvin: CALVIN_RIG };
@@ -31,7 +33,7 @@ export class HeroFollow {
     this.rig = rig; this.bones = bones; this.extra = bones.slice(rig.drivers);
     this.rules = rig.rules.map((r) => ({ ...r, axis: r.axis ? new THREE.Vector3(...r.axis) : null }));
     this.hands = { L: rig.hands.L.map((f) => ({ ...f, ax: new THREE.Vector3(...f.axis) })), R: rig.hands.R.map((f) => ({ ...f, ax: new THREE.Vector3(...f.axis) })) };
-    this.state = { L: [0, 0, 0], R: [0, 0, 0] };   // per hand: grip, fist, how far the fingers are open (0 relaxed curl)
+    this.state = { L: [0, 0, 0], R: [0, 0, 0] };   // per hand: grip, fist, closed on a steering wheel
     this.frame = null;                              // the pose of an animation clip (clips.js), when one is playing: it has every finger joint and the jaw
     this.clipW = 0; this.f = new Float32Array(30); this.jaw = 0; this.jawBone = bones.findIndex((b) => b.name === 'jaw');
     this.blink = 0; this.blinkIn = 1.5 + Math.random() * 3; this.blinkT = -1;
@@ -39,13 +41,13 @@ export class HeroFollow {
   }
 
   /**
-   * Move on the hands and the face (call once per frame from the person's update). want: { L: [grip, fist], R: [grip, fist] }, each 0..1;
-   * a hand that neither grips nor fights hangs loosely curled.
+   * Move on the hands and the face (call once per frame from the person's update). want: { L: [grip, fist, wheel], R: [grip, fist, wheel] }, each 0..1;
+   * a hand that does none of them hangs loosely curled.
    */
   tick(dt, want) {
     for (const s of ['L', 'R']) {
       const st = this.state[s], w = want[s];
-      st[0] = ease(st[0], w[0], 14, dt); st[1] = ease(st[1], this.frame ? 0 : w[1], 16, dt);
+      st[0] = ease(st[0], w[0], 14, dt); st[1] = ease(st[1], this.frame ? 0 : w[1], 16, dt); st[2] = ease(st[2], w[2] || 0, 14, dt);
     }
     const c = this.frame;
     this.clipW = ease(this.clipW, c ? 1 : 0, 14, dt);
@@ -80,7 +82,7 @@ export class HeroFollow {
       q.identity().slerp(_t, r.k);
     }
     for (const s of ['L', 'R']) {
-      const [g, f] = this.state[s], cw = this.clipW, off = s === 'L' ? 0 : 15;
+      const [g, f, h] = this.state[s], cw = this.clipW, off = s === 'L' ? 0 : 15;
       this.hands[s].forEach((fin, n) => {
         for (let j = 0; j < 3; j++) {
           let a = fin.relax[j] + (this.f[off + n * 3 + j] - fin.relax[j]) * cw;
@@ -94,6 +96,7 @@ export class HeroFollow {
         const m = s === 'L' ? 1 : -1; _o.set(OPP[0], OPP[1] * m, OPP[2] * m); const l = _o.length();
         B[this.hands[s][0].bones[0]].quaternion.premultiply(_t.setFromAxisAngle(_o.divideScalar(l), l * o));
       }
+      if (h > 0.001) this.hands[s].forEach((fin, n) => { for (let j = 0; j < 3; j++) B[fin.bones[j]].quaternion.slerp(WHEEL_JOINTS[s][n * 3 + j], h); });
     }
     if (this.jawBone >= 0) B[this.jawBone].quaternion.setFromAxisAngle(X, this.jaw);
     for (const s of ['L', 'R']) {
@@ -106,10 +109,10 @@ export class HeroFollow {
   }
 }
 
-/** What the hands of an animated person do, from its blend weights (humans.js `w`): the right holds the gun, the left supports it. */
-export function handsOf(w, seated = false) {
+/** What the hands of an animated person do, from its blend weights (humans.js `w`): the right holds the gun, the left supports it. `wheel`: how firmly the left and the right hold a steering wheel (atwheel.js). */
+export function handsOf(w, seated = false, wheel = null) {
   const right = Math.max(w.hold, seated ? 1 : 0), left = Math.max(w.hold * w.long, w.aim * w.hold, w.reload, seated ? 1 : 0);
-  return { L: [left, w.fight * (1 - left)], R: [right, w.fight * (1 - right)] };
+  return { L: [left, w.fight * (1 - left), wheel ? wheel[0] : 0], R: [right, w.fight * (1 - right), wheel ? wheel[1] : 0] };
 }
 
 /** The hands on the wheel, the bars or a gun, for a pose that is baked once (seated drivers, riders). */
