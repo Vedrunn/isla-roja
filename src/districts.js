@@ -81,7 +81,8 @@ export const PALETTE = {
 };
 export const COLOURFUL = new Set(['vibora', 'cerro']);
 /** Weathering of a colourful quarter's paint: how far it is faded toward the plain stone (0 bright .. 1 chalky) and how much the dirt darkens it. */
-const WEAR = { vibora: [[0.35, 0, 1.0], [0.4, 0.45, 0.97], [0.25, 0.7, 0.88]], cerro: [[0.25, 0, 1.0], [0.4, 0.5, 0.95], [0.35, 0.75, 0.84]] };
+const WEAR = { vibora: [[0.35, 0.2, 1.0], [0.4, 0.5, 0.98], [0.25, 0.72, 0.9]], cerro: [[0.25, 0.2, 1.0], [0.4, 0.55, 0.96], [0.35, 0.78, 0.86]] };
+const SOFT = 0.68;   // how much of a colourful paint's strength is kept (1 = the full colour): the colours are pastel, not saturated
 
 /** Seeded hash in [0,1) of a point (and a salt): the layout is the same in every game. */
 export const hash2 = (x, z, salt = 0) => { const h = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453; return h - Math.floor(h); };
@@ -96,7 +97,7 @@ export function paintFor(q, x, z, not = null, saltBase = 0) {
   if (!COLOURFUL.has(q)) return { name, look: base, fade: 0 };
   let r = hash2(x, z, saltBase + 9), fade = 0, dark = 1;
   for (const [w, f, d] of WEAR[q]) { if ((r -= w) <= 0) { fade = f; dark = d; break; } fade = f; dark = d; }
-  const mix = (a) => a.map((v) => (1 + (v - 1) * (1 - fade * 0.7)) * dark);
+  const mix = (a) => a.map((v) => (1 + (v - 1) * SOFT * (1 - fade * 0.7)) * dark);
   return { name, look: { wall: mix(base.wall), trim: base.trim, wood: base.wood }, fade };
 }
 

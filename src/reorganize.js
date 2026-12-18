@@ -74,6 +74,8 @@ export function reorganize(ctx) {
       const k = `${Math.floor(s.cx / RC)},${Math.floor(s.cz / RC)}`; (recent.get(k) || recent.set(k, []).get(k)).push({ x: s.cx, z: s.cz, name: pal.name });
     } else if (id === 'building06' && !COLOURFUL.has(q)) {
       h.look = { wall: [1.3, 1.27, 1.2], trim: [1.18, 1.16, 1.12], wood: [1, 1, 1] }; h.paintName = 'pale sandstone'; stats.repainted++;   // the bare golden stone washed paler in the pale quarters
+    } else if (id === 'building07' && COLOURFUL.has(q)) {
+      h.side = [0, 0, 0, 0.3]; h.look = { wall: [1.04, 1.04, 1.04], trim: [1, 1, 1], wood: [1, 1, 1] }; h.paintName = 'softened'; stats.repainted++;   // the Calle de Colores' pastels a little paler
     } else if (id === 'building07' && !COLOURFUL.has(q)) {
       h.side = [0, 0, 0, 0.92]; h.paintName = 'pale'; stats.desaturated++;     // the Calle de Colores houses lose their colours in the pale quarters (herobuildings.js: iSide.w)
       h.look = pal.look; stats.repainted++;
