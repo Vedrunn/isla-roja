@@ -23,6 +23,10 @@ import { building03Spec, building03Levels } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
 import { Culled, cullTile } from './viewcull.js';
 import { tidyRoads } from './nmstreets.js';
+import { quarterAt as quarterOf, hudName, QUARTERS, INVENTORY } from './districts.js';
+import { reorganize } from './reorganize.js';
+import { planMorro, buildFence } from './morro.js';
+import { buildPlaceholders, addKit, installMarkerKey, MARKERS } from './placeholders.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
 const V3 = THREE.Vector3;
@@ -260,13 +264,46 @@ export function buildWorld(scene, grid, data) {
   // buildings alone: La Esquina (and now and then El Balcón) on every square corner, rows of La Fila, El Malecón and La Celeste between
   const fronts = data.heroes ? planStreetFronts({ lines, hAt, houses: data.houses, sitesAt, addSite, SIDEWALK, Y0: LIFT.main + WALK_Y,
     spec03: building03Spec(), zoneAt: (x, z) => zoneOf(x / SCALE + GW / 2, z / SCALE + GH / 2) }) : { sites: [], balcones: [] };
-  const heroSites = fronts.sites, balcones = fronts.balcones;
+  // ---- the district reorganization (reorganize.js): the buildings classified and repainted by quarter, the spacious quarters thinned, their new
+  // buildings (villas, mansions, hotels...) planned; El Capitolio and the Zona Industrial untouched. No building is resized.
+  const reorg = data.heroes ? reorganize({ sites: fronts.sites, removeSite, addSite, inSite, lines, idx, hAt, SIDEWALK }) : { plots: [], extras: [], freed: [], stats: {} };
+  // ---- El Morro's military installation (morro.js): its pads are levelled in the baked heights before anything else reads them, its buildings
+  // are sites nothing else takes (planned after the street fronts, so no front anywhere else changes), and the castle and the lighthouse (nmlandmarks.js) are left exactly as they are
+  const morro = planMorro({ anchor: PX(1125, 405), toward: PX(1085, 455), H, cols, rows, S, X0, Z0, hAt, lines, idx, inSite, addSite });
+  // more copies of the villa (villa.js) in the spacious quarters, on lots the reorganization left open
+  if (lot) for (const [q, n] of [['monteverde', 4], ['miramar', 3], ['vedado', 2]]) {
+    let made = 0;
+    for (const { x: fx, z: fz } of reorg.freed.filter((f) => f.q === q)) {
+      if (made >= n) break;
+      const v = findSite('villa', [(fx - OX) / SCALE, (fz - OZ) / SCALE], lot.hw, lot.hd, 1.2, 60, true);
+      if (!v) continue;
+      if (quarterOf(v.cx, v.cz) !== q || villas.some((o) => Math.hypot(o.cx - v.cx, o.cz - v.cz) < 120)) { removeSite(v); continue; }
+      villas.push(v); made++;
+    }
+  }
+
+  // a signature of what the planner left in the preserved zones (El Capitolio's block, the Zona Industrial, the airport): the same sites, models, stretches,
+  // floors and paints as the street fronts planned them, so it can be compared with the game as it was before the reorganization (docs/havana-buildings.md)
+  const sigOf = (list, [x0, y0, x1, y1]) => {
+    let h = 0, n = 0;
+    for (const s of list) {
+      const px = (s.cx - OX) / SCALE, py = (s.cz - OZ) / SCALE; if (px < x0 || px > x1 || py < y0 || py > y1) continue;
+      n++; const str = [s.hero.id, s.cx.toFixed(2), s.cz.toFixed(2), (s.hero.k || 1).toFixed(3), (s.hero.kz || 1).toFixed(3), s.hero.flip ? 1 : 0, s.y.toFixed(2), typeof s.hero.look === 'string' ? s.hero.look : 'obj'].join('|');
+      for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+    }
+    return n + ':' + h;
+  };
+  const heroSites = fronts.sites, balcones = fronts.balcones.filter((b) => heroSites.includes(b));
   console.info('nmworld: sites', sites.filter((s) => s.kind !== 'hero').map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
   // ---- the buildings (the hero buildings alone: herobuildings.js draws every copy instanced), the roads and their lamps
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
   const heroes = data.heroes ? buildHeroes(scene, grid, heroSites, building03Levels()) : { buildings: [], list: [], update() {} };
   const houses = { buildings: heroes.buildings, list: heroes.list };
+  // the placeholders: the new civil buildings of the quarters and El Morro's installation, merged per 250 m square
+  const ph = buildPlaceholders(scene, grid, [...reorg.plots, ...morro.items]);
+  buildFence(scene, grid, morro, hAt, addKit); addKit(scene, morro.kit, 'morro access');
+  installMarkerKey(scene);
   // no pavement or lamp on the game's own sites (a building's lot starts at the back of the pavement, so the paving runs up to its front)
   const keepOff = (x, z) => inPlace(x, z, 1);
   for (const l of lines) l.keepOff = keepOff;
@@ -340,9 +377,11 @@ export function buildWorld(scene, grid, data) {
   const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a3a78' }));
   deep.position.y = -40; scene.add(deep);
 
+  // inside El Morro's perimeter (morro.js): bare ground, as a base keeps it
+  const inCompound = (x, z) => { const P = morro.fence.poly; let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < ((P[j][0] - P[i][0]) * (z - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
   // ---- open ground (not a road or pavement, a house, a site, the airfield): for the trees and the grass
   const OPEN = openGround(roads, lines, houses.list, inSite, hAt, meta, X0, Z0, cols, rows, S, grid);
-  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap);
+  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, reorg.extras, inCompound);
   const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && OPEN(x, z) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
@@ -440,7 +479,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : 1), grass: grassArea,
-    pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones },
+    pois: [], helipads: [...lm.helipads, ...morro.helipads], airportVehicles: [...lm.airportVehicles, ...morro.vehicles], sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       streamer.update(cam, loadRadius());
@@ -488,11 +527,28 @@ export function buildWorld(scene, grid, data) {
       for (const [t, kp] of WATERS) { const [wx, wz] = K(...kp), d = (wx - x) ** 2 + (wz - z) ** 2; if (d < bd) { bd = d; best = t; } }
       return best;
     }
-    let best = 'LA HABANA', bd = Infinity;
-    for (const d of DISTRICTS) { const e = (d.p[0] - x) ** 2 + (d.p[1] - z) ** 2; if (e < bd) { bd = e; best = d.name; } }
-    return best;
+    return hudName(quarterOf(x, z));   // (districts.js: the quarters' outlines, the same ones the buildings follow)
   }
 
+  // ---- development markers for the places that are not new buildings (F8 / ?labels=1: placeholders.js), and the implementation report
+  const mk = (x, z, text, kind = 'landmark', up = 10) => MARKERS.push({ x, y: hAt(x, z) + up, z, text, kind });
+  mk(spots.morro[0], spots.morro[1], 'CASTILLO DEL MORRO (UNCHANGED)', 'landmark', 14);
+  mk(spots.morro[0] + 14 * Math.cos(0.5), spots.morro[1] - 14 * Math.sin(0.5), 'FARO / LIGHTHOUSE (UNCHANGED)', 'landmark', 70);
+  mk(cap.site.cx, cap.site.cz, 'EL CAPITOLIO (PRESERVED)', 'landmark', 60);
+  if (hospital) mk(hospital.cx, hospital.cz, 'HOSPITAL', 'shop', 14);
+  if (shop) mk(shop.cx, shop.cz, 'GUN SHOP', 'shop', 8);
+  if (safe) mk(safe.cx, safe.cz, 'SAFEHOUSE', 'shop', 9);
+  for (const v of villas) mk(v.cx, v.cz, 'VILLA (CLASSICAL MODEL)', 'landmark', 14);
+  const byQuarter = {};
+  for (const q of QUARTERS) byQuarter[q.id] = { buildings: 0, placeholders: 0 };
+  for (const q of heroSites) { const id = q.quarter || quarterOf(q.cx, q.cz); (byQuarter[id] ||= { buildings: 0, placeholders: 0 }).buildings++; }
+  for (const p of reorg.plots) byQuarter[p.quarter].placeholders++;
+  for (const v of villas) { const id = quarterOf(v.cx, v.cz); (byQuarter[id] ||= { buildings: 0, placeholders: 0 }).villas = ((byQuarter[id].villas) || 0) + 1; }
+  window.__sig = { capitolio: sigOf(heroSites, [830, 350, 990, 570]), industrial: sigOf(heroSites, [1330, 200, 1672, 600]), aeropuerto: sigOf(heroSites, [1010, 20, 1672, 200]) };
+  window.__havana = { reorg: reorg.stats, morro: morro.stats, byQuarter, villas: villas.length, placeholderTriangles: ph.triangles, markers: MARKERS.length, inventory: INVENTORY,
+    sites: heroSites.map((q) => [q.hero.id, Math.round(q.cx), Math.round(q.cz), q.quarter || '', q.hero.paintName || '']),
+    plots: reorg.plots.map((p) => [p.kind, Math.round(p.x), Math.round(p.z), p.quarter]), heroSites: heroSites.length, morroItems: morro.items.map((i) => [i.label, Math.round(i.x), Math.round(i.z)]) };
+  console.info('havana: reorganization', JSON.stringify({ reorg: { ...reorg.stats, byModel: undefined, byQuarter: undefined }, byQuarter, morro: morro.stats.placed, failed: morro.stats.failed }));
   return { city, island, graph, districtAt, lines, roadIdx: idx, sites: city.sites };   // (roadIdx: what the cars drive on, roadsurface.js)
 }
 
@@ -546,7 +602,7 @@ function openGround(roads, lines, houses, inSite, hAt, meta, X0, Z0, cols, rows,
 }
 
 /** Trees, palms and bushes: woods up the hills, palms along the shore and the main roads, a few in the gardens, palms round the parks. Each trunk is solid. */
-function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null) {
+function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null, gardens = [], noTrees = null) {
   const TILE = 250;
   let s = 72; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const tiles = new Map();
@@ -559,7 +615,7 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
   for (let i = 0; i < (W * D) / 80; i++) {
     const x = X0 + rnd() * W, z = Z0 + rnd() * D;
     const y = hAt(x, z), f = free(x, z);
-    if (y < 1.2 || !f || formal?.lawn(x, z)) continue;   // (the Capitolio's lawns are kept: only their own palms)
+    if (y < 1.2 || !f || formal?.lawn(x, z) || noTrees?.(x, z)) continue;   // (no trees inside El Morro's fence)   // (the Capitolio's lawns are kept: only their own palms)
     const r = rnd();
     if (f.shore && r < 0.16) add('palm', x, z, 0.85 + rnd() * 0.35);
     else if (f.roadside && r < 0.07) add('palm', x, z, 0.95 + rnd() * 0.3);
@@ -570,6 +626,8 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
   }
   // the Capitolio's royal palms, in their rows
   if (formal) for (const [x, z, sc] of formal.palms) add('palm', x, z, sc * (0.95 + rnd() * 0.12));
+  // the gardens of the new villas, mansions and hotels (reorganize.js)
+  for (const [kind, x, z, sc] of gardens) if (hAt(x, z) > 1.2) add(kind, x, z, sc);
   // the parks and the plaza: royal palms round the edge
   for (const p of parks) {
     const n = p.kind === 'plaza' ? 12 : 16;

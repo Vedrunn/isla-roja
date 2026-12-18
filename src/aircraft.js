@@ -19,7 +19,7 @@ export class Aircraft {
   constructor(G, pads) {
     this.g = G; this.list = []; this.pilot = null; this.noise = 0;
     const shadow = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.32, depthWrite: false });
-    (pads || []).slice(0, 3).forEach((p, i) => {
+    (pads || []).slice(0, 6).forEach((p, i) => {
       const built = buildHeli(false, LIVERIES[i % LIVERIES.length]);
       const blob = new THREE.Mesh(new THREE.CircleGeometry(5.2, 16).rotateX(-Math.PI / 2), shadow);
       const h = { ...built, blob, x: p.x, z: p.z, y: p.y + SKID, heading: p.heading, vx: 0, vy: 0, vz: 0, pitch: 0, roll: 0, rpm: 0, hp: 100, mode: 'parked', t: 0, home: p, yawRate: 0 };

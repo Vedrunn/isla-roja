@@ -296,6 +296,7 @@ export class CarFire {
 
     // burning cars
     for (const c of g.cars) {
+      if (c.cold) continue;                 // (a wreck burnt out long ago: quinta.js)
       if (c.health > 0) { if (c._fire && !c.burned) { c._fire = null; c.burnT = 0; c.warned = false; } continue; } // (put out: mended at the safehouse)
       const dx = c.x - P.x, dz = c.z - P.z;
       if (Math.abs(dx) > 160 || Math.abs(dz) > 160) continue;

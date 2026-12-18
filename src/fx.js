@@ -291,7 +291,7 @@ export class Fx {
       }
     }
     // a hurt engine smokes under the bonnet, a wrecked one burns
-    if (c.health < 40) {
+    if (c.health < 40 && !c.cold) {      // (a wreck burnt out long ago is cold)
       const bad = 1 - c.health / 40, rate = 6 + bad * 22 + (c.health <= 0 ? 16 : 0);
       f.hot += rate * dt;
       while (f.hot >= 1) {

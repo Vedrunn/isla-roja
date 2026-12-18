@@ -255,6 +255,8 @@ function materials(set = 'stone') {
       `#include <color_fragment>
  float heroA = vColor.a, heroBand = step( 0.25, heroA ) * ( 1.0 - step( 0.75, heroA ) );
  diffuseColor.rgb *= mix( vHeroTrim, vHeroWall, max( step( 0.75, heroA ), heroBand ) );
+ // a model without painted windows (side.y = 0) may carry a paling in side.w: its colours drained toward the wall paint (the Calle de Colores houses in the pale quarters)
+ if ( vHeroSide.y <= 0.0 && vHeroSide.w > 0.0 ) { float lum = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( lum * 1.12 ) * mix( vec3( 1.0 ), vHeroWall, 0.8 ), vHeroSide.w ); }
  if ( heroBand > 0.5 ) { float f = fract( vHeroY / 0.46 ), d = min( f, 1.0 - f ) * 0.46; diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.008, 0.022, d ) ); }
  // the bare walls (the ends of a row, a step between two houses, the back): windows in rows, set by the model (MODELS.side), no two
  // alike: closed louvred shutters, one leaf open on the dark room, or glass; a lintel, a sill and a lighter surround; a few lit at night
@@ -444,7 +446,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
       0, 1, 0, s.y,
       uz * sx, 0, -bz * kz, o[1],
       0, 0, 0, 1);
-    const [cx, cz] = W(L / 2, D / 2), look = LOOKS[h.look] || LOOKS.cream;
+    const [cx, cz] = W(L / 2, D / 2), look = (typeof h.look === 'object' ? h.look : LOOKS[h.look]) || LOOKS.cream;   // (reorganize.js hands a quarter's paint over as an object)
     herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB], h.H);
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));

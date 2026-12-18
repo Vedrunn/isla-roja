@@ -43,6 +43,7 @@ import { Deaths, ridePose, now, drivePose, CAR_OUT_Q, CAR_IN_Q } from './deaths.
 import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
+import { burnOut } from './wreck.js';
 import { Aircraft } from './aircraft.js';
 import { Pins } from './pins.js';
 import { Places, START_CASH } from './places.js';
@@ -166,8 +167,18 @@ for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], [
   G.cars.push(new Car(scene, { x: SAFEHOUSE.carX - Math.sin(SAFEHOUSE.carH) * back, z: SAFEHOUSE.carZ - Math.cos(SAFEHOUSE.carH) * back, heading: SAFEHOUSE.carH, model, colors }));
 }
 
-// The army's vehicles on the airport apron beside the helicopter pads: a tank and a Kaiser Jeep, yours to take (F)
+// The army's vehicles on the airport apron beside the helicopter pads, and in El Morro's tank park and motor pool: tanks and Kaiser Jeeps, yours to take (F)
 for (const v of city.airportVehicles || []) { const c = new Car(scene, { x: v.x, z: v.z, heading: v.heading, model: v.model }); c.owned = true; G.cars.push(c); }
+// In the corner of each Quinta's yard (quinta.js): a pale blue '57 sedan that burned out long ago (wreck.js), charred, on burst tyres, its
+// door hanging open. Cold: no fire, no smoke, no glow (`cold`: fx.js, carfire.js and response.js pass it by).
+for (const q of city.sites?.quintas || []) for (const [x, z, heading] of q.wrecks || []) {
+  const c = new Car(scene, { x, z, heading, model: 'sedan', colors: ['#6f9fd1', '#f1ead8'] });
+  c.health = 0; c.burned = true; c.cold = true;
+  burnOut(c, scene);
+  c.wreck.age = 1e6; c.wreck.ember.value = 0; c.popV = 0; c.popY = 0;   // (no blast to lift it: it has stood here for years)
+  if (c.door) { const d = c.door; d.target = d.max * 0.5; d.hold = Infinity; d.shut = false; G.doors.active.add(c); }
+  G.cars.push(c);
+}
 
 function loadSave() { try { const s = { done: 0, pesos: 0, cash: START_CASH, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; s.cash = Math.round(s.cash) || 0; return s; } catch { return { done: 0, pesos: 0, cash: START_CASH }; } }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch { /* private window: play on without saving */ } }
@@ -260,6 +271,16 @@ G.putInCar = (x, z, h) => {
   const c = playerCar(); c.place(x, z, h); c.health = 100; c.driver = 'player';
   if (!G.cars.includes(c)) G.cars.push(c);
   c.auto = gearbox(c); G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
+};
+/** The okokok cheat (cheats.js): an AMX-30 8 m ahead of the player, who is put at the wheel (not from a helicopter or while dying). */
+G.giveTank = () => {
+  const p = G.player; if (G.aircraft?.pilot || G.dying) return;
+  const from = p.inCar ? { x: p.inCar.x, z: p.inCar.z, h: p.inCar.heading } : { x: p.x, z: p.z, h: p.heading || 0 };
+  if (p.inCar) { p.inCar.driver = null; p.inCar.throttle = 0; p.inCar.auto = true; p.inCar = null; }
+  const h = from.h, x = from.x + Math.sin(h) * 8, z = from.z + Math.cos(h) * 8;
+  const c = new Car(scene, { x, z, heading: h, model: 'tank' }); c.owned = true; c.health = 100; c.driver = 'player'; G.cars.push(c);
+  p.walk = null; c.auto = gearbox(c); p.inCar = c; p.sync(); G.rig.snap({ heading: h, inCar: true });
+  G.hud.toast('TANK', 'An AMX-30: aim with the mouse, move the triangle with the mouse, the shell goes where it points, left click fires', false, true);
 };
 G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
@@ -843,7 +864,8 @@ function updatePlay(dt) {
   G.rig.free = !!document.pointerLockElement || Input.padActive;
   { // the mouse (sensitivity, inversion, smoothing) and the right stick; slower while aiming, by the aiming sensitivity
     const k = G.combat.lookScale, look = I.look(dt), s = k > 0 && k < 1 ? k * G.settings.aimK : k;
-    G.rig.orbit(look.x * s, look.y * s);
+    const [lx, ly] = G.tank ? G.tank.steer(look.x * s, look.y * s) : [look.x * s, look.y * s];   // (in a tank the mouse moves the crosshair first: tankfire.js)
+    G.rig.orbit(lx, ly);
   }
 
   const car = p.inCar;
