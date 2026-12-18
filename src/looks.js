@@ -27,12 +27,14 @@ const SOLDIER = {
 };
 
 export const LOOKS = {
-  // the player: a lean, broad-shouldered man of about thirty in a cream guayabera and a straw hat
+  // the player: a lean, broad-shouldered man in his thirties, side-parted hair, an old stained shirt and vintage dark green flares
+  // (his real model is assets/people/calvin.pbin.b64, on its own 137-bone skeleton: herobones.js; these colours dress the stand-in and the
+  // worker-built fallback: an old, yellowed shirt with the sleeves rolled, dark green flares, brown boots, no hat)
   calvin: {
-    skin: '#c98e66', hair: '#1b120d', style: 'slick', moustache: true, beard: 'shadow', eyes: '#3b2616',
+    skin: '#a87c62', hair: '#1e140e', style: 'slick', beard: 'shadow', eyes: '#3c4a52',
     build: { chest: 1.03, muscle: 0.7, waist: 0.96 }, face: { jaw: 1.06, brow: 1.12, chin: 1.05 },
-    top: guayabera('#f3eddc', '#d6ccb4'), beltOn: false, bottom: { color: '#2e3037', flare: 0.014 }, shoes: '#4a2e1c',
-    hat: { type: 'straw', color: '#e6d3a0', band: '#5a3a24' }, shirt: '#f6f2e6', pants: '#3b3b44', pleats: true,
+    top: { type: 'shirt', color: '#a89a72', neck: 'open', sleeves: 'short', tucked: true }, beltOn: true, bottom: { color: '#22301d', flare: 0.02 },
+    shoes: '#4a2e1c', boots: true, hat: null, shirt: '#a89a72', pants: '#22301d', belt: '#3a2216',
   },
   police0: { ...POLICE, skin: '#b98260', build: { chest: 1.04, muscle: 0.55 }, face: { jaw: 1.05 } },
   police1: { ...POLICE, skin: '#7a4c32', hair: '#15100c', build: { chest: 1.06, belly: 0.5, shoulders: 1.04 }, face: { jaw: 1.1, nose: 1.08, lips: 1.12 } },
