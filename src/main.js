@@ -14,6 +14,7 @@ import { loadVillaAssets } from './villa.js';
 import { loadBuilding03 } from './building03.js';
 import { loadQuinta } from './quinta.js';
 import { loadVehicleModels } from './vehmodels.js';
+import { loadClips } from './clips.js';
 import { TankGun } from './tankfire.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
 import { loadGunAssets } from './gunmodels.js';
@@ -36,7 +37,9 @@ import { DriveBy } from './driveby.js';
 import { Doors } from './cardoors.js';
 import { Fx, surface } from './fx.js';
 import { CarFire } from './carfire.js';
-import { Deaths, now, drivePose, CAR_OUT_Q, CAR_IN_Q } from './deaths.js';
+import { performs, spot } from './calvinacts.js';
+import { clip } from './clips.js';
+import { Deaths, ridePose, now, drivePose, CAR_OUT_Q, CAR_IN_Q } from './deaths.js';
 import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
@@ -93,7 +96,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadQuinta(), loadCapitolio(), loadVehicleModels()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
+const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadQuinta(), loadCapitolio(), loadVehicleModels(), loadClips()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
 await progress(0.3, 'Drawing the streets of Havana');
 const havana = buildWorld(scene, grid, mapData); // ground, sea, roads, houses, landmarks, the street graph and the places the missions go (nmworld.js)
 const { city, island, graph } = havana;
@@ -379,14 +382,15 @@ function arrested(reason = 'arrest') {
 /** Health ran out: he goes down (on foot, in the same death animations as everybody else; in a car he slumps over the wheel), slowly, before WASTED. */
 function startDying() {
   G.aircraft?.crash();   // (dead at the controls: the helicopter falls, the man is on the ground below it)
-  G.driveby.release();
+  if (!(G.player.inCar && G.driveby.sitting && !G.player.inCar.spec.bike)) G.driveby.release();   // (at the wheel of a car he stays where he is, and folds over it)
   const b = G.dying?.board;
   if (b) { // hit while he was getting into or out of a car
     if (G.dying.death?.inCar) backToSeat(b);                              // as good as in the seat: he slumps over the wheel like any driver who is shot
+    else if (G.dying.death?.plan) { G.doors.free(b.car, 0.4); if (b.car.driver === 'held') shoved(b.car); }
     else if (b.kind === 'in' && b.opened && !b.shut) G.doors.open(b.car, 0.4); // otherwise he goes down beside the car, and its door shuts when nobody stands in its swing
   }
   const p = G.player, car = p.inCar, h = G.combat.lastHit || {}, dx = h.dx ?? -Math.sin(p.heading), dz = h.dz ?? -Math.cos(p.heading);
-  p.walk = null; // (he was on his way to a car door: he is not any more)
+  p.walk?.drop?.(); p.walk = null; // (he was on his way to a car door: he is not any more)
   if (G.dying?.thrown) { // he died while he was lying in the road after a crash: he drops back and goes limp
     G.dying.death?.relapse(); G.dying.thrown = false; G.dying.t = 0;
     G.fx.hit(p.x, 0.3, p.z, { x: dx, y: 0.3, z: dz }, 1, false);
@@ -403,7 +407,8 @@ function startDying() {
     return;
   }
   if (car) {
-    const body = car.seat?.children[0]; if (body) body.rotation.x = 0.5;
+    if (G.driveby.sitting) G.driveby.sitter.dead = true;
+    else { const body = car.seat?.children[0]; if (body) body.rotation.x = 0.5; }
     G.fx.hit(car.x, 1.2, car.z, { x: dx, y: 0.1, z: dz }, 1.2, false);
     return;
   }
@@ -413,7 +418,9 @@ function startDying() {
 }
 /** Hit when he is all but in the seat: he is in it (the figure that sits there takes over from the live one) and the usual death at the wheel follows. */
 function backToSeat(b) {
-  const car = b.car;
+  const car = b.car, plan = G.dying.death?.plan;
+  if (plan && b.kind === 'in' && G.dying.death.tc > plan.at('shut', 99)) G.doors.close(car); else G.doors.free(car, 0.4);   // (a door he was pulling shut goes on shutting)
+  if (plan && !car.spec.bike) { G.driveby.sitter.reset(); G.driveby.sitter.arrive(plan.out); G.driveby.sitting = true; }   // (he folds over the wheel from the pose he is in)
   G.player.inCar = car; endDying();
   car.driver = 'player'; car.seatHide = 0; car.slumped = false; car.owned = true; car.throttle = 0;
   if (b.kind === 'in' && b.opened && !b.shut) G.doors.open(car, 0.4);   // (the door he held open shuts; one that was already shutting goes on doing so)
@@ -514,6 +521,7 @@ G.blownOut = (car) => {
 };
 function endDying() {
   G.player.walk = null;
+  if (G.driveby.sitter.dead) { G.driveby.sitter.dead = false; G.driveby.release(); }
   if (!G.dying) return;
   G.dying.death?.release();
   const car = G.player.inCar; if (car?.seat?.children[0]) car.seat.children[0].rotation.x = 0;
@@ -544,16 +552,53 @@ function doorstep(car, at) {
   const lat = d.x + 0.9, fwd = Math.min(seatFwd - 0.3, d.z - d.len * Math.cos(d.max * 1.03) - 0.6);
   return { lat, fwd, X: lat - seatLat, Z: fwd - seatFwd, x: car.x + cs * lat + sn * fwd, z: car.z - sn * lat + cs * fwd };
 }
+/** The same for where one of Calvin's clips has him at a moment (calvinacts.js spot). */
+function clipSpot(car, at, name, when) {
+  const [X, Z, w] = spot(name, when), sn = Math.sin(car.heading), cs = Math.cos(car.heading), x = at.x + cs * X + sn * Z, z = at.z - sn * X + cs * Z;
+  return { X, Z, w, x, z, lat: (x - car.x) * cs - (z - car.z) * sn, fwd: (x - car.x) * sn + (z - car.z) * cs };
+}
 /** Out of a car he has slowed to a walking pace, through the driver's door. False if there is no room to stand beside it. */
 function stepOut(car) {
-  const p = G.player, at = G.ejected.seatAt(car), st = doorstep(car, at);
+  const p = G.player, at = G.ejected.seatAt(car), acted = performs(p.human, 'carExit'), st = acted ? clipSpot(car, at, 'exit', 'end') : doorstep(car, at);
   if (!standable(st.x, st.z, car)) return false;
-  p.human.setLevel(1); drivePose(p.human);
+  p.human.setLevel(acted ? 0 : 1); drivePose(p.human);
   const death = G.deaths.start(p.human, { x: at.x, z: at.z, heading: car.heading, lethal: false, fall: 'carExit', side: -1, hips: at.y, k0: seatScale(car), car, stepX: st.X, stepZ: st.Z, info: { kind: 'step' } });
   car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;
   p.inCar = null; p.mesh.visible = true; p.heading = car.heading; p.x = death.px; p.z = death.pz; p.speed = 0;
   G.dying = { t: 0, thrown: true, death, board: { car, kind: 'out' } };
   return true;
+}
+/** Off a motorbike, to its left. */
+function stepOff(car) {
+  const p = G.player, at = G.ejected.seatAt(car), st = performs(p.human, 'dismount') ? clipSpot(car, at, 'dismount', 'end') : null;
+  if (!st || !standable(st.x, st.z, car)) return false;
+  p.human.setLevel(0); ridePose(p.human);
+  const death = G.deaths.start(p.human, { x: at.x, z: at.z, heading: car.heading, lethal: false, fall: 'dismount', hips: at.y, car, info: { kind: 'step' } });
+  car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;
+  p.inCar = null; p.mesh.visible = true; p.heading = car.heading; p.x = death.px; p.z = death.pz; p.speed = 0;
+  G.dying = { t: 0, thrown: true, death, board: { car, kind: 'out' } };
+  return true;
+}
+/**
+ * Onto a motorbike that stands: to its left side, the rider shoved off first if it has one (he sits there till then: 'held'), and the leg over it.
+ * Returns false if there is no room beside it, or no clip.
+ */
+function climbOn(car, swap, ridden) {
+  const p = G.player, at = G.ejected.seatAt(car), st = performs(p.human, 'mount') ? clipSpot(car, at, 'mount', 'start') : null;
+  if (!st) return false;
+  const out = car.spec.wid / 2 + 0.5 - st.lat; if (out > 0) { st.x += Math.cos(car.heading) * out; st.z -= Math.sin(car.heading) * out; }   // (as near as the bike lets him walk: the clip takes the last step)
+  if (!standable(st.x, st.z, car)) return false;
+  car.driver = ridden ? 'held' : null; car.throttle = 0; car.auto = true; car.gear = 1; if (ridden) car.seatHide = 0;
+  const board = (kind) => { const death = act(car, kind === 'in' ? 'mount' : 'unseat', {}); G.dying = { t: 0, thrown: true, death, board: { car, kind, swap } }; };
+  const go = () => board(ridden ? 'unseat' : 'in');
+  if (dist(p.x, p.z, st.x, st.z) < 0.3) go();
+  else p.walk = { path: routeTo(car, st), i: 0, t: 0, max: 8, done: go, drop: () => { if (ridden) shoved(car); }, fail: () => { if (ridden) shoved(car); sitDown(car, swap); car.seatHide = 0; } };
+  return true;
+}
+/** The rider goes off the far side; the bike stays up. */
+function shoved(car) {
+  G.riders.fall(car, { dead: false, fall: 'rideSide', side: 1, vx: -Math.cos(car.heading) * 1.2, vz: Math.sin(car.heading) * 1.2, lie: 3.2, info: { kind: 'ride', power: 0.6 } });
+  car.downSide = 0;
 }
 /** The way to the doorstep from where he stands: straight, if he is alongside the car on the driver's side, otherwise round the nearer end of it. */
 function routeTo(car, st) {
@@ -580,7 +625,10 @@ function doorSpot(car, at) {
 }
 /** Into a car that stands still: he walks to the door, then climbs in. False if there is no room beside the door (he is in at once). */
 function climbIn(car, swap, ej) {
-  const p = G.player, at = G.ejected.seatAt(car), st = doorSpot(car, at);
+  const p = G.player, at = G.ejected.seatAt(car);
+  if (ej?.act) return pullOut(car, swap, ej);
+  let st = performs(p.human, 'carEnter') ? clipSpot(car, at, 'enter', 'start') : null;
+  if (!st || !standable(st.x, st.z, car)) st = doorSpot(car, at);
   if (!st) return false;
   car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;    // (nobody is at the wheel until he sits down)
   const go = () => beginEnter(car, swap), fail = () => { G.ejected.release(ej); sitDown(car, swap); };
@@ -596,7 +644,54 @@ function climbIn(car, swap, ej) {
   else p.walk = { path: there ? [[st.x, st.z]] : routeTo(car, st), i: 0, t: 0, max: 8, hold, done: go, fail };
   return true;
 }
-function beginEnter(car, swap) {
+/** Which way he gets a driver out of this car: there are three, and the two that drag the man away from it need the room (null: no room for any). */
+const JACKS = { a: ['jackA', 'jack_a', 'vic_a'], b: ['jackB', 'jack_b', 'vic_b'], dead: ['jackDead', 'jack_dead', 'vic_dead'] };
+function chooseJack(car, at, dead) {
+  const fits = (k) => {
+    const c = clip(JACKS[k][1]); let n = 0;
+    for (let t = 0; t <= c.dur; t += 0.35) { const s = clipSpot(car, at, JACKS[k][1], t); if (s.lat > car.spec.wid / 2 + 0.5 && !standable(s.x, s.z, car)) n++; }
+    return n === 0;
+  };
+  if (dead) return fits('dead') ? 'dead' : null;
+  const order = G.jackForce ? [G.jackForce] : Math.random() < 0.5 ? ['a', 'b'] : ['b', 'a'];
+  return order.find(fits) || null;
+}
+/**
+ * The carjack in Calvin's clips: he walks to the door, opens it, and takes hold of the driver (the three ways of JACKS); the driver's half of it runs on the
+ * same clock (ejected.js seize). Then he climbs in, walking back to the door first if he has dragged the man away from it.
+ */
+function pullOut(car, swap, ej) {
+  const p = G.player, at = G.ejected.seatAt(car), how = chooseJack(car, at, ej.dead);
+  if (!how) return false;
+  const [fall, mine, his] = JACKS[how], st = clipSpot(car, at, mine, 'start');
+  car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;
+  const go = () => {
+    const death = act(car, fall, {});
+    G.ejected.seize(ej, his, death);
+    G.dying = { t: 0, thrown: true, death, board: { car, kind: 'jack', swap, how, ej } };
+  };
+  if (dist(p.x, p.z, st.x, st.z) < 0.3) go();
+  else p.walk = { path: routeTo(car, st), i: 0, t: 0, max: 8, done: go, fail: () => { G.ejected.release(ej); sitDown(car, swap); } };
+  return true;
+}
+/** One of Calvin's clips at a car: it is laid down at the driver's seat. */
+function act(car, fall, o) {
+  const p = G.player, at = G.ejected.seatAt(car);
+  p.human.setLevel(0);
+  const death = G.deaths.start(p.human, { x: at.x, z: at.z, heading: car.heading, lethal: false, fall, seatY: at.y, car, info: { kind: 'step' }, ...o });
+  p.speed = 0; p.x = death.px; p.z = death.pz;
+  return death;
+}
+/** The man is out of the car: into it himself. */
+function afterJack(b) {
+  const p = G.player, at = G.ejected.seatAt(b.car), st = clipSpot(b.car, at, 'enter', 'in');
+  endDying(); G.doors.free(b.car, Infinity);
+  const go = () => beginEnter(b.car, b.swap, clip('enter').at('in'));
+  if (dist(p.x, p.z, st.x, st.z) < 0.45) go();
+  else p.walk = { path: [[st.x, st.z]], i: 0, t: 0, max: 5, easy: true, done: go, fail: () => sitDown(b.car, b.swap) };
+}
+function beginEnter(car, swap, from = 0) {
+  if (performs(G.player.human, 'carEnter')) { const death = act(car, 'carEnter', { from }); G.dying = { t: 0, thrown: true, death, board: { car, kind: 'in', swap } }; return; }
   const p = G.player, at = G.ejected.seatAt(car), sn = Math.sin(car.heading), cs = Math.cos(car.heading), dx = p.x - at.x, dz = p.z - at.z;
   p.human.setLevel(1);
   const root = { X: dx * cs - dz * sn, Z: dx * sn + dz * cs, w: angleWrap(p.heading - car.heading) };   // where he stands, from the seat, and which way he faces
@@ -606,7 +701,15 @@ function beginEnter(car, swap) {
 }
 /** The door and the sequence of the climb: the door swings open as his hand reaches it, and shuts behind him as he sits. */
 function boardingStep() {
-  const b = G.dying.board, tc = G.dying.death.tc;
+  const b = G.dying.board, tc = G.dying.death.tc, plan = G.dying.death.plan;
+  if (plan) { // (the door is in his hand: the clip knows how far it is open)
+    if (b.car.door) G.doors.drive(b.car, plan.curve('door', tc) / 1.2);
+    G.ejected.hold(b.ej, plan, tc);
+    if (b.car.spec.bike) {
+      if (b.kind === 'unseat') { if (!b.done && tc >= plan.at('hit')) { b.done = true; shoved(b.car); G.sound.punch?.(true); } } else G.driveby.sitter.board(b.car, G.player.human, plan, tc);
+    }
+    return;
+  }
   if (b.kind === 'out') { if (!b.opened && tc > 0.12 * CAR_OUT_Q) { b.opened = true; G.doors.open(b.car, 0.35); } }  // (it waits while he stands in its way)
   else {
     if (!b.opened && tc > 0.1 * CAR_IN_Q) { b.opened = true; G.doors.open(b.car, Infinity); }
@@ -614,7 +717,8 @@ function boardingStep() {
   }
 }
 function finishEnter() {
-  const b = G.dying.board;
+  const b = G.dying.board, plan = G.dying.death.plan;
+  if (plan) { G.driveby.sitter.reset(); G.driveby.sitter.arrive(plan.out); G.doors.free(b.car, 0.3); }
   G.player.inCar = b.car; endDying();     // (the live figure goes back to full size and is hidden: the seat takes over)
   b.car.seatHide = 0;
   sitDown(b.car, b.swap);
@@ -654,6 +758,7 @@ function toggleCar() {
     if (sp > BAIL_MAX) { G.hud.toast('TOO FAST TO JUMP', 'Slow down below 60 km/h'); return; }
     if (sp > WALK_OUT_MAX && bailOut(c, sp)) return; // 30-60 km/h: jump out of the side and roll
     if (c.door && !c.spec.bike && c.seat && stepOut(c)) return; // below 30 km/h: he gets out the way a man does
+    if (c.spec.bike && sp < 2.5 && stepOff(c)) return;          // the same for a motorbike that stands
     const lx = Math.cos(c.heading), lz = -Math.sin(c.heading), fx = Math.sin(c.heading), fz = Math.cos(c.heading);
     // he steps out behind the open door (the door swings out ahead of him, so he stands a little back from it)
     p.x = c.x + lx * 1.75 - fx * 0.35; p.z = c.z + lz * 1.75 - fz * 0.35;
@@ -671,27 +776,33 @@ function toggleCar() {
   let ej = null;                        // the man who is dragged out of the car, if there is one
   // a car that stands still: he walks to the door, pulls the driver out and climbs in; one that is rolling is jumped into at once (the driver is thrown out as he gets in)
   const walkIn = !!(best.door && !best.spec.bike && best.seat && Math.hypot(best.vx, best.vz) < 3);
+  const climb = !!(best.spec.bike && best.seat && Math.hypot(best.vx, best.vz) < 3);   // (the same for a motorbike)
+  const acted = walkIn && performs(p.human, 'jackA') && !!chooseJack(best, G.ejected.seatAt(best), !(best.driver instanceof AIDriver));
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
     if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
+    if (climb && climbOn(best, swap, true)) {
+      best.owned = true; G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false; return;
+    }
     if (best.spec.bike) { // a rider is hauled off his bike on the side you stand, and lands in the road
       const sx = (p.x - best.x) * Math.cos(best.heading) - (p.z - best.z) * Math.sin(best.heading); // + : you are on its left
       G.riders.fall(best, { dead: false, fall: 'rideSide', side: sx > 0 ? -1 : 1, vx: best.vx * 0.6, vz: best.vz * 0.6, lie: 3.2, info: { kind: 'ride', power: 0.6 } });
     } else {
       // the driver stays in his seat (scared) until you are at the door: then it is yanked open and he is pulled out and thrown into the road
       if (!walkIn) G.doors.open(best, 1.1);
-      ej = G.ejected.eject(best, { wait: walkIn });
+      ej = G.ejected.eject(best, { wait: walkIn, acted: walkIn && acted });
     }
     best.seatHide = 0.9;     // you slide into the seat once he is out of it (a rolling car: he is hauled out over the seat in the first 0.8 s)
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
   } else {
     if (!(walkIn && best.slumped)) G.doors.open(best, best.slumped ? 1.3 : 0.7);
-    if (best.slumped) { ej = G.ejected.eject(best, { dead: true, wait: walkIn }); best.seatHide = 1.15; } // a driver who was shot at the wheel is pulled out too
+    if (best.slumped) { ej = G.ejected.eject(best, { dead: true, wait: walkIn, acted: walkIn && acted }); best.seatHide = 1.15; } // a driver who was shot at the wheel is pulled out too
     else best.seatHide = 0.22;
     if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
   }
   best.owned = true;
   if (walkIn && climbIn(best, swap, ej)) return;
+  if (climb && climbOn(best, swap, false)) { best.seatHide = 0; return; }
   G.ejected.release(ej);     // (no room beside the door, or a car that is rolling: he comes out as the player gets in)
   sitDown(best, swap);
 }
@@ -778,9 +889,12 @@ function updatePlay(dt) {
   G.doors.update(dt);
   G.deaths.update(dt); G.riders.update(dt, P); G.fx.update(dt); G.carfire.update(dt);
   if (G.dying?.board && G.dying.thrown) boardingStep();
+  if (G.dying?.board?.kind === 'in' && G.dying.thrown && G.dying.death.plan && G.dying.death.tc >= G.dying.death.plan.at('control')) finishEnter();   // (both hands on the wheel: the car is his)
   if (G.dying?.thrown && G.dying.death.done) { // he is back on his feet, or at the wheel
     if (G.dying.board?.kind === 'in') finishEnter();
-    else { p.heading = G.dying.death.yaw; endDying(); }
+    else if (G.dying.board?.kind === 'jack') { p.heading = G.dying.death.yaw; p.x = G.dying.death.px; p.z = G.dying.death.pz; afterJack(G.dying.board); }
+    else if (G.dying.board?.kind === 'unseat') { const b = G.dying.board; endDying(); if (!climbOn(b.car, b.swap, false)) { sitDown(b.car, b.swap); b.car.seatHide = 0; } }
+    else { if (G.dying.board) G.doors.free(G.dying.board.car, 0.2); p.heading = G.dying.death.yaw; p.x = G.dying.death.px; p.z = G.dying.death.pz; endDying(); }
   }
   G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
   const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);

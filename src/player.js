@@ -61,7 +61,7 @@ export class Player {
       if (aw.t > aw.max) { this.walk = null; this.speed = 0; aw.fail(); return; } // stuck behind something: give up
       moving = !wait; dir = Math.atan2(tx - this.x, tz - this.z);
       let rest = d; for (let k = aw.i + 1; k < aw.path.length; k++) rest += Math.hypot(aw.path[k][0] - aw.path[k - 1][0], aw.path[k][1] - aw.path[k - 1][1]);
-      run = true;                                                                     // (a jog to the door all the way round the car, not a stroll)
+      run = !aw.easy;                                                                 // (a jog to the door all the way round the car, not a stroll)
       // he turns towards the next point before he sets off (no sliding sideways round a corner), and eases off over the last metres, so he arrives instead of stopping dead
       easeIn = Math.max(0.3, Math.cos(angleWrap(dir - this.heading))) * Math.min(1, 0.2 + rest * 0.5);
       this.aiming = false; this.crouching = false;

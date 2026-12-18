@@ -13,6 +13,8 @@ import { personGeometry, decorate } from './people.js';
 const BASE = { skin: '#c08a62', shirt: '#f2efe6', sleeves: 'short', pants: '#3a3a40', belt: '#2a1c14', shoes: '#241a14', hair: '#2b1b12', style: 'short', hat: null };
 import { LOOKS, CIVILIANS } from './looks.js';
 import { fightPose } from './melee.js';
+import { poseBones } from './clips.js';
+import { CalvinMove } from './calvinmove.js';
 import { now } from './deaths.js';
 import { Motion, footing } from './anim.js';
 import { ground } from './ground.js';
@@ -307,6 +309,7 @@ function follow(human, skel) {
   let last = performance.now();
   skel.update = () => {
     const t = performance.now(), dt = Math.min(0.1, (t - last) / 1000); last = t;
+    f.frame = human.frame;
     f.tick(dt, handsOf(human.w, !!human.seated));
     f.apply();
     update();
@@ -328,12 +331,15 @@ export function createHuman(look = 'calvin', level = 1) {
   mesh.boundingSphere = mesh.geometry.boundingSphere.clone();
   group.add(mesh);
   const w = blank(), pose = RIG.map(() => [0, 0, 0]);   // (the animation poses the 21; a hero's other bones follow them)
+  const clipped = look === 'calvin', add = RIG.map(() => [0, 0, 0]);   // (Calvin moves by his Blender clips, calvinmove.js: the pose worked out here is only for his arms when he holds a gun)
   const human = {
     group, mesh, look, level, list, w, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
     /** In a seat with the hands on the wheel or the bars (driveby.js): a hero's fingers close on them. */
     seated: false,
     phase: Math.random() * 6.28, time: Math.random() * 20,
     motion: new Motion(),
+    /** The clip pose he is in (clips.js), or null: his fingers and jaw follow it. */
+    frame: null, moves: clipped ? new CalvinMove() : null,
     /** Switch to a coarser or finer model (the skeleton stays the same). */
     setLevel(n) { if (n !== this.level) { this.level = n; mesh.geometry = body(look, n); } },
     /**
@@ -353,6 +359,14 @@ export function createHuman(look = 'calvin', level = 1) {
       this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);
       this.time += dt;
       const hips = compose(pose, w, this.phase, this.time, s);
+      if (clipped && CalvinMove.ready) {
+        for (const a of add) a[0] = a[1] = a[2] = 0;
+        const up = this.motion.before(this, dt, s, add), f = (this.frame = this.moves.update(dt, this, s, pose, add));
+        poseBones(list, f); list[0].position.y += up;
+        mesh.rotation.x = 0; mesh.position.y = 0;
+        this.motion.after(this, dt, s);
+        return;
+      }
       const up = this.motion.before(this, dt, s, pose); // lean and look (into `pose`); how high the ground under him is
       list[0].position.y = hips + up;
       for (let i = 0; i < pose.length; i++) list[i].rotation.set(pose[i][0], pose[i][1], pose[i][2]);

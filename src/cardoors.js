@@ -15,11 +15,25 @@ export class Doors {
   open(car, hold = 1) {
     const d = car.door; if (!d) return false;
     if (d.target <= 0 && d.angle < 0.05) this.g.sound.door?.(true);
-    d.target = d.max; d.hold = hold; d.shut = false;
+    d.target = d.max; d.hold = hold; d.shut = false; d.held = false;
     this.active.add(car);
     return true;
   }
-  close(car) { const d = car.door; if (d && d.target > 0) { d.target = 0; d.hold = 0; d.shut = true; this.active.add(car); } }
+  close(car) { const d = car.door, held = d?.held; if (d) d.held = false; if (d && (d.target > 0 || held)) { d.target = 0; d.hold = 0; d.shut = true; this.active.add(car); } }
+  /** Held: the door is exactly `k` open (0..1) this frame, by the hand of the man at it (an animation clip). free() gives it back to its spring. */
+  drive(car, k) {
+    const d = car.door; if (!d) return;
+    const was = d.angle, a = clamp(k, 0, 1) * d.max;
+    if (was < 0.02 && a >= 0.02) this.g.sound.door?.(true);
+    if (was > 0.02 && a <= 0.02) this.g.sound.door?.(false, 0.7);
+    d.angle = a; d.vel = 0; d.target = 0; d.slam = a < 0.05; d.held = true; d.pivot.rotation.y = -a; this.active.add(car);
+  }
+  free(car, hold = 0.4) {
+    const d = car.door; if (!d?.held) return;
+    d.held = false;
+    if (d.angle > 0.25 * d.max) { d.target = d.max; d.hold = hold; d.shut = false; } else { d.target = d.angle > 0.01 ? -0.08 : 0; }
+    this.active.add(car);
+  }
   /** Is the player on foot standing where the open door would swing through (so that it waits for him to step away rather than shut through him)? */
   blocked(car) {
     const P = this.g.player, d = car.door;
@@ -29,13 +43,14 @@ export class Doors {
   }
   /** 0 (shut) .. 1 (wide open) */
   openness(car) { return car.door ? clamp(car.door.angle / car.door.max, 0, 1) : 0; }
-  reset() { for (const c of this.active) if (c.door) { c.door.angle = c.door.vel = c.door.target = 0; c.door.pivot.rotation.y = 0; } this.active.clear(); }
+  reset() { for (const c of this.active) if (c.door) { c.door.angle = c.door.vel = c.door.target = 0; c.door.held = false; c.door.pivot.rotation.y = 0; } this.active.clear(); }
 
   update(dt) {
     dt = Math.min(dt, 0.05);
     for (const car of this.active) {
       const d = car.door;
       if (!d) { this.active.delete(car); continue; }
+      if (d.held) continue;
       if (d.target > 0 && d.angle > d.max * 0.9 && d.hold !== Infinity) {
         d.hold -= dt;
         if (d.hold <= 0) { if (this.blocked(car)) d.hold = 0.1; else { d.target = -0.08; d.shut = true; } } // (it waits while somebody stands in its swing)

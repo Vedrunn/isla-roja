@@ -10,6 +10,8 @@
 // monotone cubic splines, so there are no jumps between poses; the key before a landing is a hard corner, so he arrives with a thump.
 import * as THREE from 'three';
 import { createHuman, reachHand } from './humans.js';
+import { clip, newFrame, copyFrame, mixFrame, poseBones } from './clips.js';
+import { facing, SEAT_Y } from './calvinacts.js';
 import { circleContacts } from './world.js';
 import { ground } from './ground.js';
 import { clamp, dist, angleWrap, lerp } from './util.js';
@@ -172,7 +174,7 @@ export class Ejected {
    * he sits there scared until `arrive()` is called (the player is at the door). Without it he is pulled out at once, as the player jumps into a rolling car.
    * Returns the new figure (or null when the car has no visible driver).
    */
-  eject(car, { dead = false, wait = false } = {}) {
+  eject(car, { dead = false, wait = false, acted = false } = {}) {
     const seat = car.seat, body = seat?.children[0];
     if (!body) return null;
     const look = seat.userData.look || 'civ0', cop = look.startsWith('police');
@@ -187,6 +189,7 @@ export class Ejected {
       lieT: dead ? 26 : (cop ? 1.9 : 2.4) + Math.random() * 0.8, speed: 0, track: null, rise: null, dvx: 0, dvz: 0, grabbed: false,
     };
     if (dead) e.cur = Float32Array.from(this.restVec(e, SLUMP));    // (he was slumped over the wheel already: no sitting up first)
+    if (clip('vic_a') && (acted || !wait)) e.act = { f: newFrame(), seat: newFrame(), vic: clip(dead ? 'vic_dead' : 'vic_a'), by: null };   // (his side of the Blender carjack; see actStep)
     this.list.push(e);
     if (!wait) this.startPull(e);
     this.apply(e, 0, e.cur);
@@ -194,6 +197,8 @@ export class Ejected {
   }
   /** The player is at the door: from here it happens. */
   arrive(e) { if (e && e.state === 'wait') { e.go = true; e.walkIn = true; e.solo = false; } }
+  /** The player has started pulling him out: `clipName` is his half of it, `by` the player's performance (deaths.js), whose clock they share. */
+  seize(e, clipName, by) { if (!e?.act || e.state !== 'wait') return false; e.act.vic = clip(clipName); e.act.by = by; e.walkIn = true; e.solo = false; this.startPull(e); return true; }
   /** The player cannot get to the door (he is stuck): the man is thrown out as he gets in, without a hand on him. */
   release(e) { if (e && e.state === 'wait') { e.go = true; e.solo = true; this.g.doors.open(e.car, 1.1); } }
   /** Still busy getting out of the car (the player waits at the door for this to be over before he climbs in). */
@@ -228,6 +233,7 @@ export class Ejected {
     e.state = 'pull'; e.t = 0; e.grabbed = false; e.landed = false;
     e.track = fallKeys(e.cur, e.y0, e.dead, e.sc);
     e.tRel = REL * e.sc; e.tLand = LAND * e.sc;
+    if (e.act) { if (e.solo) e.t = e.act.vic.at('grab', 1) - 0.05; e.tRel = e.act.vic.at('release'); e.tLand = e.act.vic.at('land'); return; }
     if (e.walkIn) this.g.doors.open(e.car, Infinity);       // yanked open as he reaches in (it stays open until the player has climbed in)
   }
 
@@ -236,6 +242,7 @@ export class Ejected {
     for (const e of this.list) {
       e.t += dt;
       const car = e.car;
+      if (e.act && e.state !== 'run') { this.actStep(e, dt, P); continue; }
       if (e.state === 'wait') {
         this.follow(e);
         // scared to the bone: shrunk back, trembling, hands up; or slumped over the wheel if he is dead
@@ -295,6 +302,76 @@ export class Ejected {
     const cache = (e.restCache ??= new Map());
     if (!cache.has(pose)) cache.set(pose, vec(pose === SLUMP ? { Z: 0.1, y: e.y0 - 0.03, k: 0.95 } : { roll: 0.06, y: e.y0, k: 0.95 }, pose));
     return cache.get(pose);
+  }
+  /**
+   * One frame of a driver who is pulled out in the Blender clips (vic_*): scared in his seat, then his half of the struggle on the player's clock, down on the road,
+   * a moment there, and up again. The clips are laid at the seat as it was when he left it.
+   */
+  actStep(e, dt, P) {
+    const g = this.g, A = e.act, V = A.vic, f = A.f, car = e.car, tLie = V.at('lie', V.dur), up = V.meta.up;
+    let lift = e.y0 - SEAT_Y, t = 0;
+    if (e.state === 'wait') {
+      this.follow(e);
+      if (e.dead) V.sample(0, f); else { clip('vic_scared').sample(e.t, f); const s = clip('drive').sample(0, A.seat); if (e.t < 0.4) mixFrame(f, s, 1 - smooth(e.t / 0.4)); }
+      if (e.go) this.startPull(e); else if (e.t > 14) this.release(e);
+      copyFrame(A.seat, f);
+    } else if (e.state === 'pull') {
+      const by = A.by; if (by) { if (by.gone || by.lethal) A.by = null; else e.t = by.tc + (by.stall > 0 ? 0 : dt); }
+      t = e.t; V.sample(t, f);
+      const t0 = e.solo ? V.at('grab', 1) - 0.05 : 0; if (t - t0 < 0.3) mixFrame(f, A.seat, 1 - smooth((t - t0) / 0.3));
+      if (e.attached) this.follow(e);
+      if (e.attached && t >= e.tRel) { e.attached = false; e.dvx = car.vx * 0.6; e.dvz = car.vz * 0.6; }
+      for (const ev of V.events) if (t >= ev.t && (e.evT ?? t0) < ev.t) this.actEvent(e, ev);
+      e.evT = t;
+      if (t >= tLie) { e.state = 'lie'; e.t = 0; }
+    } else {
+      const rise = e.state === 'rise'; t = rise ? up[0] + e.t : tLie; V.sample(t, f);
+      if (e.state === 'lie') {
+        if (!e.dead && e.t > e.lieT && up) { e.state = 'rise'; e.t = 0; }
+        if (e.dead && e.t > e.lieT) e.gone = true;
+      } else if (t >= Math.min(up[1] || V.dur, V.dur)) return this.actUp(e, P);
+    }
+    if (!e.attached) { // clear of the car he slides on a little; walls stop him
+      const k = Math.exp(-2.6 * dt); e.dvx *= k; e.dvz *= k; e.bx += e.dvx * dt; e.bz += e.dvz * dt;
+      if (e.state !== 'pull') for (const c of circleContacts(g.grid, e.x, e.z, 0.4, tmp)) { const m = Math.min(c.pen, 1.5 * dt); e.bx += c.nx * m; e.bz += c.nz * m; }
+    }
+    if (e.state !== 'wait') lift *= 1 - smooth((t - (e.tRel - 1)) / 1);               // (another car's seat is higher or lower: gone by the time he is out of it)
+    if (e.state === 'lie' || e.state === 'rise') lift = 0;
+    const { h, wrap } = e, cs = Math.cos(e.hd), sn = Math.sin(e.hd), X = f.hips[0], Z = f.hips[2], k = f.k || 1;
+    e.lift = lift; e.x = e.bx + cs * X + sn * Z; e.z = e.bz - sn * X + cs * Z; e.y = f.hips[1] + lift; e.heading = e.hd + facing(f);
+    e.gy = e.gy === undefined ? ground.y(e.x, e.z) : e.gy + (ground.y(e.x, e.z) - e.gy) * (1 - Math.exp(-14 * dt));
+    wrap.position.set(e.bx, e.gy, e.bz); wrap.rotation.set(0, e.hd, 0); wrap.scale.setScalar(k); h.group.position.set(0, 0, 0); h.group.rotation.set(0, 0, 0);
+    poseBones(h.list, f, [X / k, (f.hips[1] + lift) / k, Z / k]);
+    if (!e.dead && e.state === 'lie') { h.bones.Chest.rotation.x += Math.sin(e.t * 4.2) * 0.03; h.bones.Head.rotation.y += Math.sin(e.t * 1.3) * 0.1; }       // breathing, a groan
+    e.down = false;
+  }
+  actEvent(e, ev) {
+    const g = this.g, fx = g.fx, n = ev.e;
+    if (n === 'grab') g.sound.punch?.(false);
+    else if (n === 'hit') { g.sound.punch?.(true); if (g.rig) g.rig.shake = Math.max(g.rig.shake, 0.14); const s = Math.cos(e.car.heading), c = -Math.sin(e.car.heading); fx?.hit(e.x, ground.y(e.x, e.z) + e.y + 0.6, e.z, { x: -s, y: 0.1, z: -c }, 0.35, false); }
+    else if (n === 'land') { g.sound.thud?.(0.7); fx?.dust?.(e.x, e.z); }
+  }
+  /**
+   * The player's hands on him (main.js, once a frame while he is being pulled out): the two clips fit each other exactly, so there is only something to do in a car
+   * whose seat is higher or lower than the one they were made in: while a hand is on him it goes up or down with him.
+   */
+  hold(e, plan, tc) {
+    if (!e?.act || e.state !== 'pull' || Math.abs(e.lift || 0) < 0.015) return;
+    const H = this.g.player.human;
+    for (const [side, s] of [[1, 'L'], [-1, 'R']]) {
+      const k = Math.max(plan.curve('collar' + s, tc), plan.curve('arm' + s, tc)); if (k < 0.01) continue;
+      const hand = H.bones[side > 0 ? 'LeftHand' : 'RightHand']; hand.updateWorldMatrix(true, false);
+      _target.setFromMatrixPosition(hand.matrixWorld); _target.y += e.lift;
+      reachHand(H, side, _target, _pole.set(0.7 * side, -0.8, -0.2), k);
+    }
+  }
+  /** On his feet again: a policeman is an officer from here on, anybody else runs for it. */
+  actUp(e, P) {
+    if (e.cop) { this.g.combat.officers.add(e.x, e.z, { mode: 'chase', look: e.look, heading: e.heading }); e.gone = true; return; }
+    const { h } = e; e.act = null; h.group.position.set(0, -HIP, 0); h.list[0].position.set(0, HIP, 0); h.motion.reset();
+    e.state = 'run'; e.t = 0; e.speed = 0; e.y = HIP; e.bx = e.x; e.bz = e.z; e.hd = e.heading; e.attached = false;
+    e.away = Math.atan2(e.x - P.x, e.z - P.z) + (Math.random() - 0.5) * 0.8;
+    this.apply(e, 0, e.cur);
   }
   /** Still in the car: he goes where the seat goes. */
   follow(e) { const s = this.seatAt(e.car); e.bx = s.x; e.bz = s.z; e.hd = e.car.heading; }

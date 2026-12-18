@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { angleWrap, clamp } from './util.js';
 import { reachHand, reachFoot } from './humans.js';
+import { AtWheel } from './atwheel.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const sm = (u) => { u = clamp(u, 0, 1); return u * u * u * (u * (u * 6 - 15) + 10); }; // smootherstep: no jerk at either end
@@ -25,7 +26,7 @@ const KNEE_L = new THREE.Vector3(0.55, 0.1, 1), KNEE_R = new THREE.Vector3(-0.55
 const bikeBase = (seat) => seat.userData.base ??= { ...BIKE, Spine: [seat.userData.pose.spine, 0, 0], Chest: [seat.userData.pose.chest, 0, 0], Head: [seat.userData.pose.head, 0, 0] };
 
 const _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _g = new THREE.Matrix4(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _a = new THREE.Vector3();
-const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _e = new THREE.Euler();
+const _hq = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _e = new THREE.Euler();
 let WHEEL = null; // the hands of the seated pose, in the figure's own space (the steering wheel of any car, since every car seats the same figure)
 
 export class DriveBy {
@@ -39,10 +40,12 @@ export class DriveBy {
     this.reload = 0;     // blend of the reload pose
     this.yTrim = 0; this.pTrim = 0; // the arm's correction so the barrel points down the line of sight
     this.hand = new THREE.Vector3();
+    this.sitter = new AtWheel(g);                    // Calvin driving (atwheel.js): what he does in the seat while he is not shooting
+    this.sat = Array.from({ length: 21 }, () => new THREE.Quaternion()); this.satHips = new THREE.Vector3();
   }
 
   /** Is Calvin's own figure showing (and the baked one in the seat hidden)? The two swap at the same instant, in the same pose, so there is no pop. */
-  get shown() { return this.on && this.k > 0.004; }
+  get shown() { return this.on && (this.k > 0.004 || this.sitting); }
 
   /** Is the pose complete enough to fire from? */
   get ready() { return this.k > 0.88; }
@@ -51,9 +54,9 @@ export class DriveBy {
   release() {
     if (!this.on && this.k === 0) return;
     const p = this.g.player, car = this.lastCar;
-    this.on = false; this.t = this.k = 0;
+    this.on = this.sitting = this.aiming = false; this.t = this.k = 0; this.sitter.reset();
     if (car) car.peek = 0;
-    p.human.seated = false;
+    p.human.seated = false; p.human.frame = null;
     const h = p.human.group; h.scale.set(1, 1, 1); h.rotation.set(0, p.heading, 0); // the on-foot code takes over placing him
   }
 
@@ -77,12 +80,18 @@ export class DriveBy {
     const rig = g.rig;
     this.t = clamp(this.t + (want ? dt / 0.5 : -dt / 0.38), 0, 1);
     this.k = sm(this.t);
-    if (this.k <= 0) { if (this.on) this.release(); car.peek = 0; return; }
+    this.sitting = !car.spec.tracked && this.sitter.pose(dt, car, p.human);
+    if (this.k <= 0) {
+      this.aiming = false;
+      if (this.sitting) { if (!this.on) p.human.setLevel(0); this.on = true; car.peek = 1; return; }
+      if (this.on) this.release(); car.peek = 0; return;
+    }
+    if (this.sitting) { for (let i = 0; i < 21; i++) this.sat[i].copy(p.human.list[i].quaternion); this.satHips.copy(p.human.list[0].position); p.human.frame = null; }
 
     const human = p.human, b = human.bones, bike = !!car.spec.bike, base = bike ? (car.seat.userData.pose ? bikeBase(car.seat) : BIKE) : CAR;
-    if (!this.on) { this.on = true; this.rel = angleWrap(rig.yaw - car.heading); this.yTrim = this.pTrim = 0; human.setLevel(0); }
+    if (!this.on || !this.aiming) { this.on = this.aiming = true; this.rel = angleWrap(rig.yaw - car.heading); this.yTrim = this.pTrim = 0; human.setLevel(0); }
     human.seated = true; // (one hand on the wheel or a grip, the other round the gun: a hero's fingers close on both)
-    car.peek = this.k;
+    car.peek = this.sitting ? 1 : this.k;
     const hands = this.wheel(human, b); // (before he is posed: it poses him once to find the wheel)
     const w = human.w; w.aim = 0; w.hold = 0; w.long = 0; w.fight = 0; w.air = 0; w.down = 0; // (the weapon rig reads these to place the left hand: it stays on the wheel)
 
@@ -135,7 +144,8 @@ export class DriveBy {
       const grip = bike && car.seat.userData.grip; // (humans.js rideDriver: the real grips of this bike, turned with the bars)
       const [left, right] = grip ? grip(car.steerAngle).map((a) => new THREE.Vector3().fromArray(a)) : hands;
       const feet = bike && car.seat.userData.feet ? car.seat.userData.feet.map((a) => new THREE.Vector3().fromArray(a)) : [hands[2], hands[3]];
-      _a.copy(left).applyMatrix4(_g);
+      const live = this.sitting && car.helm ? this.sitter : null;         // (his left hand goes on turning the real wheel)
+      if (live) live.grasp(car, 0, live.psi[0] + car.helm.angle - live.psi0, _a, _hq); else _a.copy(left).applyMatrix4(_g);
       let miss = reachHand(human, 1, _a, POLE_L, 1 - rl);
       if (miss > 0.01 && rl < 0.5) { // out of reach after the turn: the body shifts towards the wheel (a hand never lets go of it in mid-air)
         b.LeftUpperArm.getWorldPosition(_s);
@@ -143,6 +153,7 @@ export class DriveBy {
         human.group.updateMatrixWorld(true);
         reachHand(human, 1, _a, POLE_L, 1 - rl);
       }
+      if (live && rl < 0.5) { b.LeftHand.parent.updateWorldMatrix(true, false); b.LeftHand.parent.matrixWorld.decompose(_s, _pq, _v); b.LeftHand.quaternion.copy(_pq.invert().multiply(_hq)); }
       if (bike && raise < 0.999) reachHand(human, -1, _s.copy(right).applyMatrix4(_g), POLE_R, 1 - raise);
       // the feet stay on the pedals / pegs however the hips turn and slide
       reachFoot(human, 1, _a.copy(feet[0]).applyMatrix4(_g), KNEE_L, 1);
@@ -153,6 +164,10 @@ export class DriveBy {
       }
     }
 
+    if (this.sitting) { // out of the way he sat, and back into it
+      const e = 1 - sm(this.t / 0.55);
+      if (e > 0) { for (let i = 0; i < 21; i++) human.list[i].quaternion.slerp(this.sat[i], e); human.list[0].position.lerp(this.satHips, e); }
+    }
     // where the gun is, and the correction for next frame: shoulder -> hand against the line of sight
     human.group.updateMatrixWorld(true);
     b.RightHand.getWorldPosition(this.hand);

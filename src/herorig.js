@@ -20,6 +20,8 @@ export function heroBones(rig) {
 }
 
 const _t = new THREE.Quaternion(), _ax = new THREE.Vector3(), _q = new THREE.Quaternion();
+// a closed fist lays the thumb across the fingers: how the thumb's base turns on top of its own bend, as the middle finger closes
+const OPP = [-0.117, -0.26, 0.613], _o = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const ease = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
 
@@ -30,6 +32,8 @@ export class HeroFollow {
     this.rules = rig.rules.map((r) => ({ ...r, axis: r.axis ? new THREE.Vector3(...r.axis) : null }));
     this.hands = { L: rig.hands.L.map((f) => ({ ...f, ax: new THREE.Vector3(...f.axis) })), R: rig.hands.R.map((f) => ({ ...f, ax: new THREE.Vector3(...f.axis) })) };
     this.state = { L: [0, 0, 0], R: [0, 0, 0] };   // per hand: grip, fist, how far the fingers are open (0 relaxed curl)
+    this.frame = null;                              // the pose of an animation clip (clips.js), when one is playing: it has every finger joint and the jaw
+    this.clipW = 0; this.f = new Float32Array(30); this.jaw = 0; this.jawBone = bones.findIndex((b) => b.name === 'jaw');
     this.blink = 0; this.blinkIn = 1.5 + Math.random() * 3; this.blinkT = -1;
     this.eye = [0, 0]; this.eyeTo = [0, 0]; this.eyeIn = 0.5;
   }
@@ -41,8 +45,12 @@ export class HeroFollow {
   tick(dt, want) {
     for (const s of ['L', 'R']) {
       const st = this.state[s], w = want[s];
-      st[0] = ease(st[0], w[0], 14, dt); st[1] = ease(st[1], w[1], 16, dt);
+      st[0] = ease(st[0], w[0], 14, dt); st[1] = ease(st[1], this.frame ? 0 : w[1], 16, dt);
     }
+    const c = this.frame;
+    this.clipW = ease(this.clipW, c ? 1 : 0, 14, dt);
+    if (c) { const k = 1 - Math.exp(-40 * dt); for (let i = 0; i < 30; i++) this.f[i] += (c.f[i] - this.f[i]) * k; }
+    this.jaw = ease(this.jaw, c ? c.jaw : 0, 25, dt);
     // a blink every few seconds: 0.07 s down, 0.11 s up (now and then a double one)
     this.blinkIn -= dt;
     if (this.blinkIn <= 0) { this.blinkT = 0; this.blinkIn = Math.random() < 0.15 ? 0.32 : 2 + Math.random() * 4.5; }
@@ -72,15 +80,22 @@ export class HeroFollow {
       q.identity().slerp(_t, r.k);
     }
     for (const s of ['L', 'R']) {
-      const [g, f] = this.state[s];
-      for (const fin of this.hands[s]) {
+      const [g, f] = this.state[s], cw = this.clipW, off = s === 'L' ? 0 : 15;
+      this.hands[s].forEach((fin, n) => {
         for (let j = 0; j < 3; j++) {
-          let a = fin.relax[j] + (fin.grip[j] - fin.relax[j]) * g;
+          let a = fin.relax[j] + (this.f[off + n * 3 + j] - fin.relax[j]) * cw;
+          a += (fin.grip[j] - a) * g;
           a += (fin.fist[j] - a) * f;
           B[fin.bones[j]].quaternion.setFromAxisAngle(fin.ax, a);
         }
+      });
+      const o = cw * (1 - g) * Math.min(1, Math.max(0, (this.f[off + 6] - 0.95) / 0.45));
+      if (o > 0.001) { // (the thumb over the fist)
+        const m = s === 'L' ? 1 : -1; _o.set(OPP[0], OPP[1] * m, OPP[2] * m); const l = _o.length();
+        B[this.hands[s][0].bones[0]].quaternion.premultiply(_t.setFromAxisAngle(_o.divideScalar(l), l * o));
       }
     }
+    if (this.jawBone >= 0) B[this.jawBone].quaternion.setFromAxisAngle(X, this.jaw);
     for (const s of ['L', 'R']) {
       const l = this.rig.lids[s];
       B[l.upper].quaternion.setFromAxisAngle(X, l.close * this.blink);

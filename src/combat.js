@@ -266,7 +266,7 @@ export class Combat {
   /** Called after the camera has moved, so shots go where the crosshair is. */
   shoot(dt, I) {
     this.cooldown -= dt;
-    if (this.g.dying) { this.drawHUD(dt); return; } // he is dying: deaths.js poses him
+    if (this.g.dying) { if (this.g.player.inCar && this.g.driveby.sitter.dead) { this.g.player.mesh.visible = !this.g.player.inCar.fpv; this.g.driveby.update(dt, false, {}); this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); } else if (this.g.dying.board) this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); this.drawHUD(dt); return; } // he is dying: deaths.js poses him
     const w = this.weapon, car = this.g.player.inCar, db = this.g.driveby;
     // from a vehicle he fires only once he has turned and leaned out aiming down the sights (driveby.js)
     if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
@@ -488,16 +488,16 @@ export class Combat {
       const rig = this.g.rig, cp = Math.cos(rig.pitch), look = (this.lookAt ??= new THREE.Vector3());
       look.set(p.x + Math.sin(rig.yaw) * cp * 20, p.mesh.position.y + 1.6 - Math.sin(rig.pitch) * 20, p.z + Math.cos(rig.yaw) * cp * 20);
       p.human.update(dt, {
-        speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch,
+        speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
         fight: fighting, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
         reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt, twist: this.rigs.rigs[w.id]?.model.userData.twist ?? 1,
       });
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
-    p.mesh.visible = (!ride || out) && !this.scopeFov;
+    p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at the wheel: only his arms, drivearms.js)
     // the gun in hand: its moving parts, the left hand and the things that fall
     this.rigs.update(dt, {
-      show: (!ride || out) && this.armed, id: w.id, index: this.index, clip: this.ammo[this.index].clip,
+      show: (!ride || (out && db.k > 0.004)) && this.armed, id: w.id, index: this.index, clip: this.ammo[this.index].clip,
       reloadU: this.reloadT > 0 ? Math.min(1, 1 - this.reloadT / (this.reloadLen || w.reload)) : -1, reloadEmpty: this.reloadEmpty,
     });
   }
