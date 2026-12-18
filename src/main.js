@@ -258,7 +258,7 @@ G.giveTank = () => {
   const h = from.h, x = from.x + Math.sin(h) * 8, z = from.z + Math.cos(h) * 8;
   const c = new Car(scene, { x, z, heading: h, model: 'tank' }); c.owned = true; c.health = 100; c.driver = 'player'; G.cars.push(c);
   p.walk = null; c.auto = gearbox(c); p.inCar = c; p.sync(); G.rig.snap({ heading: h, inCar: true });
-  G.hud.toast('TANK', 'An AMX-30: aim with the mouse, the triangle is where the shell goes, left click fires', false, true);
+  G.hud.toast('TANK', 'An AMX-30: aim with the mouse, move the triangle with the mouse, the shell goes where it points, left click fires', false, true);
 };
 G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
@@ -732,7 +732,8 @@ function updatePlay(dt) {
   G.rig.free = !!document.pointerLockElement || Input.padActive;
   { // the mouse (sensitivity, inversion, smoothing) and the right stick; slower while aiming, by the aiming sensitivity
     const k = G.combat.lookScale, look = I.look(dt), s = k > 0 && k < 1 ? k * G.settings.aimK : k;
-    G.rig.orbit(look.x * s, look.y * s);
+    const [lx, ly] = G.tank ? G.tank.steer(look.x * s, look.y * s) : [look.x * s, look.y * s];   // (in a tank the mouse moves the crosshair first: tankfire.js)
+    G.rig.orbit(lx, ly);
   }
 
   const car = p.inCar;
