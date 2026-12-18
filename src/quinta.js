@@ -3,12 +3,13 @@
 // pediments, a heavy cornice, an attic with pedestals and a scrolled crest; a one-storey wing with a pale blue door, a two-storey wing
 // fallen to the brick, a grey concrete annex built on in front of it. Its lot is part of the picture: a half-fallen front wall, chain-link
 // on concrete posts, a dirt yard with rubble, oil drums, blocks and an old sedan on blocks, a neighbour's plank shack with a tin roof, a
-// block shed, a water tank, washing on a line, two wooden poles with sagging cables; palms and bushes (the game's own) in the yard.
+// block shed, a water tank, washing on a line, two wooden poles with sagging cables; palms and bushes (the game's own) in the yard, and in
+// its corner one of the game's own cars, long since burnt out (wreck.js; main.js parks it where `s.wrecks` says).
 // Made by the Blender scripts in tools/quinta and baked by tools/quinta/export_quinta.py:
 //   assets/quinta/quinta.bin, _mid.bin, _far.bin   the lot near to far (IRM1, meshbin.js; group 0 opaque, 1 glass, 2 chain-link)
 //   assets/quinta/quinta.jpg       the baked colour (procedural materials with their dirt, under baked occlusion)
 //   assets/quinta/quinta_nor.jpg   the baked relief (brick joints, peeled render, boards, rust) as a tangent-space normal map
-//   assets/quinta/quinta.json      the lot's half-sizes, the solids, the palms, the gate
+//   assets/quinta/quinta.json      the lot's half-sizes, the solids, the decks, the palms, the burnt-out car's place, the gate
 // The lot's frame: metres, y up, its middle at the origin, the street side on +z.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -168,6 +169,8 @@ export function buildQuinta(scene, grid, s, name = 'quinta') {
   }
   const pad = ([x0, z0, x1, z1, y]) => { const [cx, cz] = toW((x0 + x1) / 2, (z0 + z1) / 2); return { pad: true, cx, cz, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, a: s.a, c: s.c, s: s.s, y }; };
   // the decks: the portico and its steps first, the steps from the pavement, then the whole yard (the first pad holding a point gives its height)
+  // the burnt-out car's place in the world: [x, z, heading] (the game's own wreck, parked by main.js once the cars are made)
+  s.wrecks = (meta.wrecks || []).map(([x, z, h]) => [...toW(x, z), h + s.a]);
   const own = (meta.decks || []).map(([x0, z0, x1, z1, h]) => [x0, z0, x1, z1, top + h]);
   return { lod, slab, trees, decks: [...own.map(pad), ...decks.map(pad), pad([-hx, -hz, hx, zWalk, top])] };
 }

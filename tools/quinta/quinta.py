@@ -59,6 +59,7 @@ class Kit:
     def __init__(self):
         self.core, self.near, self.fine, self.far, self.chain = (MB('Q_core'), MB('Q_near'), MB('Q_fine'), MB('Q_far'), MB('Q_chain'))
         self.solids = []          # [x0, y0, x1, y1, top, on map] in this frame
+        self.wrecks = []          # [x, y, rot]: where the game parks its burnt-out car (the nose along -u of the frame rotated by rot)
         self.decks = []           # [x0, y0, x1, y1, height]: ground to walk on above the yard (the portico's floor, its steps)
 
     def all(self):
@@ -354,47 +355,12 @@ def pole(K, x, y, h=8.6, arm=True):
     return [F(u, 0, h - 0.34) for u in (-0.75, -0.25, 0.25, 0.75)]
 
 
-# ---------------------------------------------------------------- the car: a 1960s four-door sedan, stripped, on blocks
-def car(K, x, y, rot, rnd):
+# ---------------------------------------------------------------- the car: the game's own burnt-out wreck (src/wreck.js), parked here by
+# the game (quinta.json `wrecks`: where, and which way its nose points); the model has only a tyre that came off it, lying beside it
+def wreck_spot(K, x, y, rot):
+    K.wrecks.append((x, y, rot))
     F = Frame((x, y, 0), (math.cos(rot), math.sin(rot), 0), (-math.sin(rot), math.cos(rot), 0))
-    lift = 0.12        # on blocks: no wheels
-    L2, W2 = 2.12, 0.82
-    # body: side outline (u along, z up), extruded across
-    side = [(-L2, 0.36), (-L2 + 0.05, 0.62), (-L2 + 0.6, 0.72), (-1.0, 0.78), (-0.55, 1.28), (0.75, 1.3), (1.15, 0.8),
-            (L2 - 0.4, 0.75), (L2, 0.66), (L2 - 0.02, 0.36), (1.6, 0.3), (1.55, 0.52), (1.32, 0.66), (0.92, 0.66), (0.72, 0.5),
-            (0.7, 0.3), (-0.9, 0.3), (-0.92, 0.52), (-1.12, 0.66), (-1.52, 0.66), (-1.72, 0.52), (-1.76, 0.3)]
-    side = [(u, z + lift) for u, z in side]
-    prism(K.core, F, side, -W2, W2, 'car')
-    # glass: windscreen, rear screen and the side windows, just proud of the body
-    for (a, b, c, d) in (((-0.97, 0.83), (-0.58, 1.24), (0.72, 1.26), (1.1, 0.83)),):
-        for w in (W2 + 0.015, -W2 - 0.015):
-            K.core.add([F(u, w, z + lift) for u, z in ((a[0] + 0.08, a[1] + 0.02), (b[0] + 0.05, b[1] - 0.03), (c[0] - 0.05, c[1] - 0.03), (d[0] - 0.08, d[1] + 0.02))], [(0, 1, 2, 3)], 'glass')
-    for u0, u1, za, zb in ((-1.0, -0.56, 0.8, 1.27), (0.74, 1.13, 1.27, 0.8)):
-        du = -0.015 if u0 < 0 else 0.015          # just proud of the sloping body (front screen faces -u, the rear one +u)
-        K.core.add([F(u0 + du, w, za + lift + 0.012) for w in (-W2 + 0.1, W2 - 0.1)] +
-                   [F(u1 + du, w, zb + lift + 0.012) for w in (W2 - 0.1, -W2 + 0.1)], [(0, 1, 2, 3)], 'glass')
-    # chrome bumpers, grille, lamps
-    for u, s in ((-L2 - 0.04, -1), (L2 + 0.03, 1)):
-        box(K.core, F, u - 0.05, u + 0.05, -W2 - 0.04, W2 + 0.04, 0.34 + lift, 0.46 + lift, 'chrome')
-    box(K.near, F, -L2 - 0.012, -L2 + 0.01, -0.55, 0.55, 0.47 + lift, 0.6 + lift, 'chrome')        # the grille (the nose is at -u)
-    for w in (-0.62, 0.62):
-        lathe(K.near, Frame(F(-L2 + 0.01, w, 0.55 + lift), F.N, F.Z, -F.X), [(0, 0), (0.075, 0), (0.07, 0.02), (0, 0.03)], 10, 'chrome', cap=True)
-        box(K.near, F, L2 - 0.01, L2 + 0.012, w - 0.09, w + 0.09, 0.52 + lift, 0.64 + lift, 'lamp_r')
-    # the wheel wells dark, two wheels left on the far side, the rest on blocks
-    for u in (-1.32, 1.12):
-        for w in (-W2 + 0.2, W2 - 0.2):
-            box(K.core, F, u - 0.18, u + 0.18, w - 0.2, w + 0.2, 0.0, 0.3 + lift - 0.02, 'conc_raw')
-    for u in (-1.32,):
-        lathe(K.near, Frame(F(u, -W2 + 0.12, 0.33), F.X, F.Z, F.N), [(0, -0.1), (0.3, -0.1), (0.33, -0.06), (0.33, 0.06), (0.3, 0.1), (0, 0.1)], 14, 'tyre')
-    # a tyre on the ground beside it
-    lathe(K.near, Frame(F(0.2, W2 + 0.9, 0.0), F.X, F.N, F.Z), [(0.18, 0.0), (0.33, 0.0), (0.34, 0.05), (0.34, 0.15), (0.33, 0.2), (0.18, 0.2), (0.18, 0.0)], 14, 'tyre', cap=False)
-    K.solids.append(_box_of(F, -L2 - 0.1, L2 + 0.1, -W2 - 0.05, W2 + 0.05, 1.45))
-
-
-def _box_of(F, u0, u1, w0, w1, h, on_map=0):
-    pts = [F(u, w, 0) for u in (u0, u1) for w in (w0, w1)]
-    xs, ys = [p.x for p in pts], [p.y for p in pts]
-    return [min(xs), min(ys), max(xs), max(ys), h, on_map]
+    lathe(K.near, Frame(F(0.6, 1.0 + 0.75, 0.0), F.X, F.N, F.Z), [(0.18, 0.0), (0.33, 0.0), (0.34, 0.05), (0.34, 0.15), (0.33, 0.2), (0.18, 0.2), (0.18, 0.0)], 14, 'tyre', cap=False)
 
 
 # ---------------------------------------------------------------- the house
@@ -857,8 +823,8 @@ def ground_and_walls(K, rnd):
 
 
 def yard(K, rnd):
-    # the old car parked in the corner on blocks, its tyres gone
-    car(K, 10.6, -8.8, math.pi + 0.06, rnd)
+    # the old car in the corner, long since burnt out (the game's wreck: 5.4 m by 2 m, its nose to -x)
+    wreck_spot(K, 10.6, -8.8, math.pi + 0.06)
     # rubble heaps, oil drums, stacked blocks, a dirt mound, weeds by the walls
     rubble(K.near, 5.6, -7.6, 1.4, rnd, n=34, h=0.55)
     rubble(K.near, -9.0, -8.6, 1.0, rnd, n=20, h=0.4)

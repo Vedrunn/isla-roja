@@ -40,6 +40,7 @@ import { Deaths, now, drivePose, CAR_OUT_Q, CAR_IN_Q } from './deaths.js';
 import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
+import { burnOut } from './wreck.js';
 import { Aircraft } from './aircraft.js';
 import { Pins } from './pins.js';
 import { Places, START_CASH } from './places.js';
@@ -158,6 +159,16 @@ for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], [
 
 // The army's vehicles on the airport apron beside the helicopter pads: a tank and a Kaiser Jeep, yours to take (F)
 for (const v of city.airportVehicles || []) { const c = new Car(scene, { x: v.x, z: v.z, heading: v.heading, model: v.model }); c.owned = true; G.cars.push(c); }
+// In the corner of each Quinta's yard (quinta.js): a pale blue '57 sedan that burned out long ago (wreck.js), charred, on burst tyres, its
+// door hanging open. Cold: no fire, no smoke, no glow (`cold`: fx.js, carfire.js and response.js pass it by).
+for (const q of city.sites?.quintas || []) for (const [x, z, heading] of q.wrecks || []) {
+  const c = new Car(scene, { x, z, heading, model: 'sedan', colors: ['#6f9fd1', '#f1ead8'] });
+  c.health = 0; c.burned = true; c.cold = true;
+  burnOut(c, scene);
+  c.wreck.age = 1e6; c.wreck.ember.value = 0; c.popV = 0; c.popY = 0;   // (no blast to lift it: it has stood here for years)
+  if (c.door) { const d = c.door; d.target = d.max * 0.5; d.hold = Infinity; d.shut = false; G.doors.active.add(c); }
+  G.cars.push(c);
+}
 
 function loadSave() { try { const s = { done: 0, pesos: 0, cash: START_CASH, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; s.cash = Math.round(s.cash) || 0; return s; } catch { return { done: 0, pesos: 0, cash: START_CASH }; } }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch { /* private window: play on without saving */ } }
