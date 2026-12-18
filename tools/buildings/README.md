@@ -73,6 +73,29 @@ building), the shop faces split to 0.5 m first so the light has vertices to show
 and shows it as the shop's own light (`SHOP_LIGHT`). `render06.py` with `ENGINE=CYCLES LAMPW=380 FILLW=8` renders the shop interiors.
 Run `textures06.py -- <out> 1024` for the game's maps (the ashlar at 2K, the dressed stone at 1K).
 
+## Building 07 "Calle de Colores"
+
+After the user's photo of a Cuban street of narrow pastel houses: `building07.py` builds a row of five whole houses (29.4 m front, 12 m deep,
+two storeys, the right-hand one three), each its own paint (pink, white, turquoise, yellow, azure; `materials07.HOUSES`). Every house is solid:
+a front with real reveals and a dark room behind each opening, side walls where they show (above a lower neighbour or at the row's ends) and a
+back wall, all with barred or shuttered windows, a flat roof behind a painted parapet (panelled, balustraded, or a curved pediment) with a
+water tank, stair house or aerial. Painted blue / coral dados with a capping moulding, thick painted door and window surrounds, tall double
+doors (`door_style`: bolection panels, glazed over panels behind an iron grille, or vertical planks with studs; iron-fan fanlights, strap
+hinges, pulls, knockers), barred windows, louvred French doors on iron balconies with painted slabs and coloured consoles, laundry and plants.
+It is neglected on purpose (`ruin`): flaked patches showing the older coat and the brick, rain stains, cracks, weeds in the cornices, one
+boarded window and one fallen balustrade.
+
+`textures07.py` writes the game's own plaster (`calle_diff/nor.jpg`: brush mottle, flaked paint, hairline cracks, rain runs) and the joinery's wood
+(`door_diff/nor.jpg`: planks, grain, worn paint; game material 9, repeating every 2 m). `materials07.py` has the Blender materials,
+`render07.py` the preview renders (`SHOTS=front,street,close,aerial,back`), `export07.py` the game files:
+
+    blender -b --factory-startup --python-exit-code 1 --python textures07.py        # -> ../../assets/buildings
+    blender -b --factory-startup --python-exit-code 1 --python export07.py          # -> building07.irb, _far, _box
+    blender -b --factory-startup --python-exit-code 1 --python render07.py          # -> renders/
+
+Vertex alpha on the stucco: 1 for the wall field, 0 for every other paint, so the copies are never repainted (`streetfronts.js rowPaint`).
+The joinery is material 9 (`herobuildings.js materials`): the same vertex-colour scheme as material 1, on the wood map.
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;

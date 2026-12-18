@@ -51,13 +51,25 @@ export const MODELS = {
   // its own coursed-ashlar texture and the dressed stone of the cut stones (TEXTURES.ashlar). Never repainted: it is bare stone.
   building06: { name: 'Los Arcos', kind: 'row', LA: 16.8, LB: 12.0, H: 11.5, flat: 3.5, tex: 'ashlar',
     boxes: [[0, 16.8, 0, 12]], side: [6.6, 3.6, 2.5, 6.6], tallEnd: 0 },
+  // La Calle de Colores (the user's photo of a Cuban street of narrow pastel houses): five whole houses in a row, each its own paint
+  // (pink, white, turquoise, yellow, azure), blue dados, thick red and blue painted door and window surrounds, tall panelled doors,
+  // barred windows, iron balconies on painted slabs with coloured consoles, flat roofs behind painted parapets; peeled, stained, cracked,
+  // weeds in the cornices, one window boarded up, one balustrade fallen. The walls have their own windows (side [0,0,0,0]: none painted
+  // on by the stucco shader). Never repainted: it keeps the colours it was made in.
+  building07: { name: 'Calle de Colores', kind: 'row', LA: 29.4, LB: 12.0, H: 15.0, flat: 3.5, tex: 'calle',
+    boxes: [[0, 29.4, 0, 12]], side: [0, 0, 0, 0], tallEnd: 1 },
 };
 /** The row models (streetfronts.js lines the streets with these). */
-export const ROWS = ['building02', 'building04', 'building05', 'building06'];
+export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
 const TEXTURES = {
   stone: { diff: 'stone_diff.jpg', nor: 'stone_nor.jpg', mean: 0.803 },     // the user's large_sandstone_blocks scan
   stucco: { diff: 'stucco_diff.jpg', nor: 'stucco_nor.jpg', mean: 0.82 },  // painted lime render, mottled and peeling (generated)
+  // the weathered paint of La Calle de Colores (generated, tools/buildings/textures07.py): brush mottle, flaked paint over the older coat and
+  // the brick, hairline cracks, rain runs
+  calle: { diff: 'calle_diff.jpg', nor: 'calle_nor.jpg', mean: 0.8087,
+    // the joinery (material 9): painted planks, grain and worn paint, repeating every 2 m (tools/buildings/textures07.py make_wood)
+    door: { diff: 'door_diff.jpg', nor: 'door_nor.jpg', mean: 0.7292 } },
   // bare golden sandstone (generated, tools/buildings/textures06.py): coursed ashlar every 4 m, each block its own shade, worn arrises,
   // pits, lime joints; and the same stone with no joints (every 2 m) for the cut stones, drawn by material 7
   ashlar: { diff: 'ashlar_diff.jpg', nor: 'ashlar_nor.jpg', mean:0.5308, dressed: { diff: 'dressed_diff.jpg', nor: 'dressed_nor.jpg', mean:0.6337 } },
@@ -74,7 +86,7 @@ export const LOOKS = {
   limon:  { wall: [1.1, 1.04, 0.52],  trim: [1.05, 1.04, 1.03], wood: [0.25, 1.8, 1.9] },
   salmon: { wall: [1.08, 0.7, 0.56],  trim: [1.04, 1.0, 0.95],  wood: [0.35, 1.5, 1.6] },
 };
-const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06'];
+const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07'];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -144,10 +156,12 @@ export function loadHeroBuildings() {
   const ids = LOAD_IDS, sets = [...new Set(ids.map((id) => MODELS[id].tex))];
   const levels = ids.map((id) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${id}${s}.irb`).then((g) => (MODELS[id].hollow ? hollow(g, MODELS[id].hollow) : g)))));
   const texs = sets.map((k) => { const T = TEXTURES[k], D = T.dressed;
-    return Promise.all([tex(T.diff, true), tex(T.nor, false), ...(D ? [tex(D.diff, true), tex(D.nor, false)] : [])]); });
+    return Promise.all([tex(T.diff, true), tex(T.nor, false), ...(D ? [tex(D.diff, true), tex(D.nor, false)] : []),
+      ...(T.door ? [tex(T.door.diff, true), tex(T.door.nor, false)] : [])]); });
   return (loadHeroBuildings.p = Promise.all([Promise.all(texs), Promise.all(levels)]).then(([tx, lv]) => {
     assets = { tex: Object.fromEntries(sets.map((k, i) => [k, { diff: tx[i][0], nor: tx[i][1], mean: TEXTURES[k].mean,
-      dressed: tx[i][2] ? { diff: tx[i][2], nor: tx[i][3], mean: TEXTURES[k].dressed.mean } : null }])),
+      dressed: TEXTURES[k].dressed ? { diff: tx[i][2], nor: tx[i][3], mean: TEXTURES[k].dressed.mean } : null,
+      door: TEXTURES[k].door ? (([d, n]) => ({ diff: d, nor: n, mean: TEXTURES[k].door.mean }))(TEXTURES[k].dressed ? [tx[i][4], tx[i][5]] : [tx[i][2], tx[i][3]]) : null }])),
       levels: Object.fromEntries(ids.map((id, i) => [id, lv[i]])) };
     return assets;
   }));
@@ -262,7 +276,14 @@ function materials(set = 'stone') {
     dressed = new THREE.MeshStandardMaterial({ map: D.diff, normalMap: D.nor, normalScale: new THREE.Vector2(1.0, 1.0), vertexColors: true,
       color: new THREE.Color(1 / D.mean, 1 / D.mean, 1 / D.mean), roughness: 0.84, metalness: 0 });
   }
-  const M = [stone, shared.wood, shared.iron, shared.glass, shared.stained, shared.interior, shared.shopglass, dressed, shared.lit];
+  // 9: textured joinery (sets with a door map: the doors and shutters of La Calle de Colores); the others never use it
+  let doorwood = shared.wood;
+  if (T.door) {
+    const Dr = T.door, kd = 1 / Dr.mean;
+    doorwood = new THREE.MeshStandardMaterial({ map: Dr.diff, normalMap: Dr.nor, normalScale: new THREE.Vector2(0.8, 0.8), vertexColors: true,
+      color: new THREE.Color(kd, kd, kd), roughness: 0.62, metalness: 0 });
+  }
+  const M = [stone, shared.wood, shared.iron, shared.glass, shared.stained, shared.interior, shared.shopglass, dressed, shared.lit, doorwood];
   // double-sided: the generated wall sheets are not all wound the same way (Blender renders both sides, so it never showed)
   for (const m of M) { m.name = 'hero building'; m.side = THREE.DoubleSide; }
   return (sets[set] = M);

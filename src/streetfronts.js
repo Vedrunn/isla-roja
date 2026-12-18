@@ -36,10 +36,10 @@ const TO_CORNER = 100;
 const SKIRT = 5.5, RISE = 3.0;   // how far the ground under a row building may fall below its floor, and rise behind its front over it (m)
 const KZMIN = 0.62;       // how far a row building may be made shallower (its depth) where its lot is too shallow for it
 const MIX = {             // the share of each row model by quarter
-  centro: { building05: 0.38, building02: 0.3, building04: 0.22, building06: 0.14 },
-  vedado: { building05: 0.27, building02: 0.36, building04: 0.27, building06: 0.12 },
-  town: { building05: 0.18, building02: 0.34, building04: 0.34, building06: 0.18 },
-  industrial: { building05: 0.1, building02: 0.26, building04: 0.5, building06: 0.2 },
+  centro: { building05: 0.3, building02: 0.24, building04: 0.18, building06: 0.12, building07: 0.2 },
+  vedado: { building05: 0.22, building02: 0.28, building04: 0.2, building06: 0.1, building07: 0.25 },
+  town: { building05: 0.12, building02: 0.22, building04: 0.22, building06: 0.14, building07: 0.3 },
+  industrial: { building05: 0.08, building02: 0.2, building04: 0.4, building06: 0.17, building07: 0.15 },
 };
 const BALCON_SHARE = 0.2, BALCON_APART = 150;   // El Balcón on about one corner in five, never two within this many metres
 const PAINTS = Object.keys(LOOKS);
@@ -47,7 +47,7 @@ const PAINTS = Object.keys(LOOKS);
 // Havana's pastels, chosen by where the building stands (no random draw: the layout is the same with or without paint)
 const ROW_PAINTS = ['cream', 'cream', 'cream', 'rosa', 'ocre', 'celeste', 'verde', 'limon', 'salmon'];
 const rowPaint = (id, [x, z]) => {
-  if (id === 'building05' || id === 'building06') return 'cream';   // Los Arcos is bare stone
+  if (id === 'building05' || id === 'building06' || id === 'building07') return 'cream';   // Los Arcos is bare stone; La Calle de Colores keeps its own colours
   const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
   return ROW_PAINTS[Math.floor((h - Math.floor(h)) * ROW_PAINTS.length)];
 };
