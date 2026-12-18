@@ -156,7 +156,7 @@ for (const [model, back, colors] of [['muscle', 11.5, ['#e8601c', '#141414']], [
   G.cars.push(new Car(scene, { x: SAFEHOUSE.carX - Math.sin(SAFEHOUSE.carH) * back, z: SAFEHOUSE.carZ - Math.cos(SAFEHOUSE.carH) * back, heading: SAFEHOUSE.carH, model, colors }));
 }
 
-// The army's vehicles on the airport apron beside the helicopter pads: a tank and a Kaiser Jeep, yours to take (F)
+// The army's vehicles on the airport apron beside the helicopter pads, and in El Morro's tank park and motor pool: tanks and Kaiser Jeeps, yours to take (F)
 for (const v of city.airportVehicles || []) { const c = new Car(scene, { x: v.x, z: v.z, heading: v.heading, model: v.model }); c.owned = true; G.cars.push(c); }
 
 function loadSave() { try { const s = { done: 0, pesos: 0, cash: START_CASH, ...JSON.parse(localStorage.getItem(SAVE_KEY)) }; s.cash = Math.round(s.cash) || 0; return s; } catch { return { done: 0, pesos: 0, cash: START_CASH }; } }
