@@ -25,17 +25,17 @@ export const PRESETS = {
   ultra: {
     name: 'ULTRA PERFORMANCE', tag: 'Very low-end PCs and integrated graphics', base: 'low',
     set: { shadowQ: 'off', shadowDist: 'near', shadowRate: 'minimal', aoQ: 'off', ssrQ: 'off', aaQ: 'smaa', anisoQ: '2', viewDist: 'near', grassQ: 'low', surfaceQ: 'low',
-      bloomQ: 'off', trafficQ: 'low', particleQ: 'low', treeLodQ: 'close', renderScale: 67, dynRes: true, dynTarget: 45, sharpen: 40, motionBlur: 0, dof: false, bgThrottle: true, adaptive: true },
+      bloomQ: 'off', particleQ: 'low', treeLodQ: 'close', renderScale: 67, dynRes: true, dynTarget: 45, sharpen: 40, motionBlur: 0, dof: false, bgThrottle: true, adaptive: true },
   },
   balanced: {
     name: 'BALANCED PERFORMANCE', tag: 'Recommended: most PCs', base: 'medium',
     set: { shadowQ: 'medium', shadowDist: 'mid', shadowRate: 'reduced', aoQ: 'half', ssrQ: 'on', aaQ: 'smaa', anisoQ: '4', viewDist: 'medium', grassQ: 'medium', surfaceQ: 'medium',
-      bloomQ: 'low', trafficQ: 'medium', particleQ: 'medium', treeLodQ: 'normal', renderScale: 83, dynRes: true, dynTarget: 60, sharpen: 20, motionBlur: 0, dof: true, bgThrottle: true, adaptive: true },
+      bloomQ: 'low', particleQ: 'medium', treeLodQ: 'normal', renderScale: 83, dynRes: true, dynTarget: 60, sharpen: 20, motionBlur: 0, dof: true, bgThrottle: true, adaptive: true },
   },
   quality: {
     name: 'QUALITY PERFORMANCE', tag: 'Looks as designed, with the waste removed', base: 'high',
     set: { shadowQ: 'high', shadowDist: 'full', shadowRate: 'normal', aoQ: 'half', ssrQ: 'on', aaQ: 'smaa', anisoQ: '8', viewDist: 'far', grassQ: 'high', surfaceQ: 'high',
-      bloomQ: 'low', trafficQ: 'high', particleQ: 'full', treeLodQ: 'normal', renderScale: 100, dynRes: true, dynTarget: 60, sharpen: 0, motionBlur: 0, dof: true, bgThrottle: true, adaptive: false },
+      bloomQ: 'low', particleQ: 'full', treeLodQ: 'normal', renderScale: 100, dynRes: true, dynTarget: 60, sharpen: 0, motionBlur: 0, dof: true, bgThrottle: true, adaptive: false },
   },
 };
 export const PRESET_IDS = Object.keys(PRESETS);
@@ -47,12 +47,12 @@ export const MANAGED = [...new Set(PRESET_IDS.flatMap((k) => Object.keys(PRESETS
 const ORDER = {
   aoQ: ['full', 'half', 'off'], bloomQ: ['high', 'low', 'off'], particleQ: ['full', 'medium', 'low'], ssrQ: ['on', 'off'], shadowDist: ['full', 'mid', 'near'],
   aaQ: ['msaa8', 'msaa4', 'msaa2', 'smaa'], shadowRate: ['normal', 'reduced', 'minimal'], grassQ: ['max', 'ultra', 'high', 'medium', 'low'],
-  shadowQ: ['ultra', 'high', 'medium', 'low'], surfaceQ: ['ultra', 'high', 'medium', 'low'], trafficQ: ['max', 'ultra', 'high', 'medium', 'low'], viewDist: ['island', 'extreme', 'vfar', 'far', 'medium', 'near'],
+  shadowQ: ['ultra', 'high', 'medium', 'low'], surfaceQ: ['ultra', 'high', 'medium', 'low'], viewDist: ['island', 'extreme', 'vfar', 'far', 'medium', 'near'],
 };
 export const LADDER = [
   ['aoQ', 'half'], ['bloomQ', 'low'], ['particleQ', 'medium'], ['aaQ', 'smaa'], ['shadowRate', 'reduced'], ['ssrQ', 'off'], ['shadowDist', 'mid'], ['aoQ', 'off'],
-  ['grassQ', 'medium'], ['shadowQ', 'medium'], ['surfaceQ', 'medium'], ['trafficQ', 'medium'], ['viewDist', 'medium'], ['particleQ', 'low'],
-  ['shadowDist', 'near'], ['grassQ', 'low'], ['shadowQ', 'low'], ['viewDist', 'near'], ['trafficQ', 'low'],
+  ['grassQ', 'medium'], ['shadowQ', 'medium'], ['surfaceQ', 'medium'], ['viewDist', 'medium'], ['particleQ', 'low'],
+  ['shadowDist', 'near'], ['grassQ', 'low'], ['shadowQ', 'low'], ['viewDist', 'near'],
 ];
 /** `value` or, if that is lower on the option's list, `to`. */
 const lower = (id, value, to) => { const o = ORDER[id], at = o.indexOf(value); return at >= 0 && o.indexOf(to) > at ? to : value; }; // (a value not on the list, such as anti-aliasing OFF, is already below every rung)

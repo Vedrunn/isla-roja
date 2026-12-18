@@ -17,6 +17,31 @@
 const MANIFEST = new URL('../../assets/audio/menu/manifest.json', import.meta.url).href;
 const SPEED_OF_SOUND = 343;
 
+/**
+ * The menu's own sounds, played into `dest`: 'hover' (a soft tick and a high glint), 'select' (a low thump under a bell), 'back' (a lower,
+ * shorter thump) and 'tick' (a dry click, for a value that changes). The main menu plays them through its soundscape (MenuAudio.ui); the
+ * settings screen plays the same ones, through the soundscape when it is up and through the game's UI bus otherwise (settingsmenu.js).
+ */
+export function uiTone(C, dest, kind, noiseBuf) {
+  const t = C.currentTime + 0.005, out = C.createGain(); out.connect(dest);
+  const gain = (v) => { const g = C.createGain(); g.gain.value = v; return g; };
+  const tone = (f0, f1, len, lvl, type = 'sine') => {
+    const o = C.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    const g = gain(0); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.05);
+  };
+  const click = (f, lvl, len = 0.025) => {
+    const n = C.createBufferSource(); n.buffer = noiseBuf; const bp = C.createBiquadFilter(), g = gain(0);
+    bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 2.5;
+    g.gain.setValueAtTime(lvl, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len); n.connect(bp).connect(g).connect(out); n.start(t, Math.random()); n.stop(t + len + 0.02);
+  };
+  if (kind === 'hover') { click(3800, 0.05, 0.02); tone(1760, 1700, 0.09, 0.012); }
+  else if (kind === 'select') { tone(110, 52, 0.35, 0.22); click(2200, 0.08, 0.04); tone(880, 870, 0.9, 0.018); tone(1318, 1310, 0.7, 0.01); }
+  else if (kind === 'back') { tone(92, 60, 0.25, 0.14); click(1600, 0.05, 0.03); }
+  else if (kind === 'tick') { click(5200, 0.035, 0.012); }
+  setTimeout(() => out.disconnect(), 1500);
+}
+
 export class MenuAudio {
   constructor(sound) {
     this.sound = sound; this.on = false; this.levels = { amb: 1, fx: 1 }; this.files = {}; this.buffers = {};
@@ -247,21 +272,7 @@ export class MenuAudio {
   ui(kind) {
     if (!this.on || !this.fx) return;
     if (this.buffers[`ui_${kind}`]) return this.oneShot(`ui_${kind}`, this.fx, 0.7);
-    const C = this.C, t = C.currentTime + 0.005, out = this.gain(1); out.connect(this.fx);
-    const tone = (f0, f1, len, lvl, type = 'sine') => {
-      const o = C.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
-      const g = this.gain(0); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.05);
-    };
-    const click = (f, lvl, len = 0.025) => {
-      const n = C.createBufferSource(); n.buffer = this.noiseBuf; const bp = this.filter('bandpass', f, 2.5), g = this.gain(0);
-      g.gain.setValueAtTime(lvl, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len); n.connect(bp).connect(g).connect(out); n.start(t, Math.random()); n.stop(t + len + 0.02);
-    };
-    if (kind === 'hover') { click(3800, 0.05, 0.02); tone(1760, 1700, 0.09, 0.012); }
-    else if (kind === 'select') { tone(110, 52, 0.35, 0.22); click(2200, 0.08, 0.04); tone(880, 870, 0.9, 0.018); tone(1318, 1310, 0.7, 0.01); }
-    else if (kind === 'back') { tone(92, 60, 0.25, 0.14); click(1600, 0.05, 0.03); }
-    else if (kind === 'tick') { click(5200, 0.035, 0.012); }
-    setTimeout(() => out.disconnect(), 1500);
+    uiTone(this.C, this.fx, kind, this.noiseBuf);
   }
 
   // ---------------------------------------------------------------- every frame

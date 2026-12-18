@@ -103,12 +103,6 @@ export const SETTINGS = [
   { id: 'bloomQ', tab: 'graphics', group: 'QUALITY', label: 'Bloom quality', type: 'choice', gfx: { low: 'off', medium: 'low', high: 'high', ultra: 'high' }, needs: 'post',
     options: [['off', 'OFF'], ['low', 'LOW'], ['high', 'HIGH']],
     desc: 'The glow round lamps, neon and bright glints. Low works at a quarter of the screen\'s pixels, High at the full count.' },
-  { id: 'trafficQ', tab: 'graphics', group: 'WORLD', label: 'Traffic density', type: 'choice', gfx: { low: 'low', medium: 'medium', high: 'high', ultra: 'ultra' },
-    options: [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH'], ['ultra', 'ULTRA'], ['max', 'MAXIMUM']],
-    desc: 'How many cars drive the streets round you. Each one is driven, simulated and drawn, so this weighs on the processor too.', tip: '14 / 24 / 32 / 40 / 50 cars.' },
-  { id: 'crowdQ', tab: 'graphics', group: 'WORLD', label: 'Crowd density', type: 'choice', def: 'medium', apply: 'restart',
-    options: [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']],
-    desc: 'How many people walk the pavements of Havana.', tip: '40 / 70 / 100 pedestrians. The crowd is built when the game loads, so this needs a restart.' },
   { id: 'treeLodQ', tab: 'graphics', group: 'WORLD', label: 'Tree detail distance', type: 'choice', gfx: { low: 'normal', medium: 'normal', high: 'normal', ultra: 'normal' },
     options: [['close', 'CLOSE'], ['normal', 'NORMAL'], ['far', 'FAR']],
     desc: 'How far from you a tree keeps its full trunk and limbs. Beyond it the same tree is drawn with a lighter trunk (fewer sides and rings: the same shape, from the same seed), in the picture and in the shadows. Leaves and crowns are the same at any distance.',
@@ -252,7 +246,7 @@ export const DEF = Object.fromEntries(SETTINGS.map((s) => [s.id, s]));
 
 // How much an option can cost at its most demanding value, 1 (little) to 3 (a lot): a design estimate that the performance tab shows as dots, not a measurement.
 // (The options defined above with a `cost` of their own say so there.)
-for (const [id, c] of Object.entries({ renderScale: 3, aoQ: 2, ssrQ: 2, aaQ: 2, anisoQ: 1, viewDist: 3, grassQ: 2, surfaceQ: 2, bloomQ: 1, trafficQ: 2, crowdQ: 1, motionBlur: 2, dof: 1, sharpen: 1 })) DEF[id].cost = c;
+for (const [id, c] of Object.entries({ renderScale: 3, aoQ: 2, ssrQ: 2, aaQ: 2, anisoQ: 1, viewDist: 3, grassQ: 2, surfaceQ: 2, bloomQ: 1, motionBlur: 2, dof: 1, sharpen: 1 })) DEF[id].cost = c;
 
 /** What the PERFORMANCE tab lists, in order: options of the other tabs that decide how fast the game runs, and the ones that only live there. */
 export const PERF_GROUPS = [
@@ -262,7 +256,7 @@ export const PERF_GROUPS = [
   ['SHADOWS & LIGHTING', ['shadowQ', 'shadowDist', 'shadowRate', 'aoQ', 'ssrQ']],
   ['TEXTURES & MATERIALS', ['anisoQ', 'surfaceQ']],
   ['EFFECTS', ['bloomQ', 'motionBlur', 'dof', 'particleQ']],
-  ['WORLD & DISTANCE', ['viewDist', 'grassQ', 'treeLodQ', 'trafficQ', 'crowdQ']],
+  ['WORLD & DISTANCE', ['viewDist', 'grassQ', 'treeLodQ']],
   ['CPU & MEMORY', ['bgThrottle', 'perf']],
 ];
 const PERF_IDS = new Set(PERF_GROUPS.flatMap(([, ids]) => ids));

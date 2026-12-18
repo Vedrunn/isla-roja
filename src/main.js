@@ -112,7 +112,7 @@ G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.pins = new Pins(G);     // and their pins (and El Capitolio's), on the maps and floating over the places themselves (pins.js)
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
-G.peds = new Pedestrians(scene, city.walks, grid, CROWD[store.get('crowdQ')] ?? 70); // people on the sidewalks of every Havana district (as many as the crowd density setting asks: it takes a restart)
+G.peds = new Pedestrians(scene, city.walks, grid, CROWD.medium); // people on the sidewalks of every Havana district (crowd density is no setting: always Medium)
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
 G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
@@ -263,6 +263,7 @@ function clearArea(x, z) { G.player.walk = null; if (G.dying?.board) endDying();
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
 function setState(s) {
+  if (s === 'pause' && G.state === 'play') G.menu?.sfx('select'); // (the pause menu sounds like the main menu: settingsmenu.js sfx)
   G.state = s;
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop', 'settings']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
@@ -270,8 +271,19 @@ function setState(s) {
 }
 G.setState = setState;
 /** The settings screen opens from the main menu or the pause menu and goes back to whichever it came from. */
-G.openSettings = (back) => { G.settingsBack = back; setState('settings'); G.menu.open(); };
-G.closeSettings = () => { G.menu.close(); setState(G.settingsBack || 'pause'); };
+G.openSettings = (back) => { clearTimeout(G.settingsOutT); G.settingsBack = back; setState('settings'); G.menu.open(); };
+/** Back to where it came from once the screen has faded out (a quarter of a second); the main menu's type fades back in over its scene. */
+G.closeSettings = () => {
+  if (!G.menu.isOpen) return;
+  G.menu.close();
+  const back = G.settingsBack || 'pause';
+  clearTimeout(G.settingsOutT);
+  G.settingsOutT = setTimeout(() => {
+    if (G.state !== 'settings') return;
+    setState(back);
+    if (back === 'title') { const t = $('title'); t.classList.remove('t-return'); void t.offsetWidth; t.classList.add('t-return'); setTimeout(() => t.classList.remove('t-return'), 900); }
+  }, G.menu.outMs);
+};
 /**
  * Capture the mouse (with raw input, if it is on and the browser has it; a browser that refuses the option gets a plain lock). The browser
  * will not hand the mouse back at once after the player has left it with Esc (and Esc itself is no click or key press that may ask for it), so
@@ -299,7 +311,9 @@ G.lockMouse = () => {
 G.releaseMouse = () => { if (document.pointerLockElement) { lockPageExit = true; document.exitPointerLock?.(); } };
 /** Which gearbox a car gets: its own, or the one the gearbox setting forces. */
 function gearbox(c) { const t = store.get('transmission'); return t === 'auto' ? true : t === 'manual' ? false : !c.manualBox; }
-function resume() { setState('play'); G.lockMouse(); }
+function resume() { if (G.state === 'pause') G.menu?.sfx('back'); setState('play'); G.lockMouse(); }
+// the pause menu's buttons: the main menu's hover, once for each button the mouse comes to
+{ let over = null; $('pause').addEventListener('pointerover', (e) => { const b = e.target.closest('.mbtn'); if (b && b !== over) G.menu?.sfx('hover'); over = b; }); }
 G.resume = resume;
 function deleteSave() { localStorage.removeItem(SAVE_KEY); location.reload(); }
 function playGame(fresh) { G.sound.init(); startGame(fresh); }
@@ -890,13 +904,15 @@ function advance(dt) {
       break;
     case 'play': updatePlay(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
-    case 'pause':
+    case 'pause': {
       if (menuNav('pause')) break;
+      const nav = $('pause').querySelector('.nav'); if (nav !== G.pauseNav) { G.pauseNav = nav; if (nav) G.menu.sfx('hover'); } // (the keyboard / controller highlight)
       G.gfx.menuKeys(I);
       if (I.hit('pause') || I.menu('back') || I.menu('start')) resume();
       else if (I.pressed('KeyS')) G.openSettings('pause');
       else if (I.pressed('KeyN')) deleteSave();
       break;
+    }
     case 'settings':
       G.menu.update(I); // (opened from the main menu, the title scene goes on behind it: below)
       break;

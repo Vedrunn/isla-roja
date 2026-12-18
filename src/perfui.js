@@ -71,7 +71,7 @@ export function perfHeader(menu) {
   const cards = PRESET_IDS.map((k) => {
     const P = PRESETS[k], s = P.set, [sp, de] = RANK[k];
     const lines = [`RENDER ${optLabel('renderScale', s.renderScale)} · ${optLabel('dynTarget', s.dynTarget)}`, `SHADOWS ${optLabel('shadowQ', s.shadowQ)}${['off', 'low'].includes(s.shadowQ) ? '' : ` · ${optLabel('shadowDist', s.shadowDist)}`}`,
-      `AO ${optLabel('aoQ', s.aoQ)} · REFLECTIONS ${optLabel('ssrQ', s.ssrQ)}`, `VIEW ${optLabel('viewDist', s.viewDist)} · TRAFFIC ${optLabel('trafficQ', s.trafficQ)}`];
+      `AO ${optLabel('aoQ', s.aoQ)} · REFLECTIONS ${optLabel('ssrQ', s.ssrQ)}`, `VIEW ${optLabel('viewDist', s.viewDist)}`];
     return `<button class="pf-card${k === rec ? ' rec' : ''}" data-p="${k}" tabindex="-1" title="${esc(P.tag)}"><span class="pf-flag">ACTIVE</span><b>${P.name}</b><em>${esc(P.tag)}</em>
       <ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul><div class="pf-rk"><div>SPEED ${pips(sp)}</div><div>DETAIL ${pips(de)}</div></div></button>`;
   }).join('');

@@ -116,13 +116,19 @@
     </div>
   </div>
 
+  <!-- The pause menu: the settings screen's language (settingsmenu.js) over the paused city, blurred; the controls list is filled in by graphics.js -->
   <div id="pause" class="screen hidden">
-    <div class="result-card">
-      <h3>PAUSED</h3>
-      <div class="menu">
-        <button class="mbtn" data-go="resume"><i class="mk"></i><span>RESUME</span><kbd>ESC</kbd></button>
-        <button class="mbtn" data-go="settings"><i class="mk"></i><span>SETTINGS</span><kbd>S</kbd></button>
-        <button class="mbtn danger" data-go="delete"><i class="mk"></i><span>DELETE SAVE</span><kbd>N</kbd></button>
+    <div class="pz">
+      <div class="pz-atmo" aria-hidden="true"><i class="pz-veil"></i><i class="pz-light"></i><i class="pz-grain"></i></div>
+      <div class="pz-frame">
+        <header class="pz-head"><h3 class="pz-title">Paused</h3></header>
+        <nav class="pz-menu" aria-label="Pause menu">
+          <button class="mbtn pzbtn" data-go="resume" style="--i:0"><span>RESUME</span><kbd>ESC</kbd></button>
+          <button class="mbtn pzbtn" data-go="settings" style="--i:1"><span>SETTINGS</span><kbd>S</kbd></button>
+          <button class="mbtn pzbtn danger" data-go="delete" style="--i:2"><span>DELETE SAVE</span><kbd>N</kbd></button>
+        </nav>
+        <aside class="pz-side"></aside>
+        <div class="pz-logo" aria-hidden="true"><span class="pz-script">Isla Roja</span><span class="pz-alpha">ALPHA</span><span class="pz-place">HAVANA · 1970</span></div>
       </div>
     </div>
   </div>

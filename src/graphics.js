@@ -44,19 +44,26 @@ const RES_UP_WAIT = 3000;  // ms of holding the target before trying a step up; 
 
 const CSS = `
 #topright, #minimap-wrap, #route-info, #gauge, #prompt, #toasts { zoom: var(--ui, 1); } /* the mission card and weapon panel sit inside #topright, which scales them */
-#pause .result-card { max-width: min(660px, 94vw); }
 #fps { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 5; white-space: nowrap; font: 12px monospace; color: #9f9; background: rgba(0,0,0,.65); padding: 3px 7px; pointer-events: none; }
 #lookhint { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; font: 600 13px var(--display); letter-spacing: 2px; white-space: nowrap;
   color: var(--parch); background: linear-gradient(90deg, rgba(10,7,4,0), rgba(10,7,4,.55) 20%, rgba(10,7,4,.55) 80%, rgba(10,7,4,0)); padding: 4px 36px; text-shadow: 0 1px 2px #000; pointer-events: none; }
 `;
 
 // the pause card's list of controls: [actions, what they do] (the keys come from the player's bindings)
+/** The pause menu's controls, in groups (the keys are the player's own, from the bindings). */
 const HELP = [
-  [['forward', 'left', 'back', 'right'], 'move / drive'], [['sprint'], 'run'], [['jump', 'handbrake'], 'jump · handbrake'], [['crouch'], 'crouch'],
-  [['interact'], 'get in / out of a car'], [['shiftUp', 'shiftDown'], 'gears'], [['aim', 'fire'], 'aim · shoot'], [['wheel'], 'weapons (1-7)'],
-  [['reload'], 'reload · reset car'], [['camera'], 'camera distance'], [['map'], 'city map'], [['mute'], 'mute'], [['subtitles'], 'subtitles on / off'],
-  [['voice'], 'voice volume'], [['fps'], 'performance overlay'],
+  ['ON FOOT', [[['forward', 'left', 'back', 'right'], 'move / drive', 'wasd'], [['sprint'], 'run'], [['jump', 'handbrake'], 'jump · handbrake'], [['crouch'], 'crouch']]],
+  ['COMBAT', [[['aim', 'fire'], 'aim · shoot'], [['wheel'], 'weapons (1-7)'], [['reload'], 'reload · reset car']]],
+  ['DRIVING', [[['interact'], 'get in / out of a car'], [['shiftUp', 'shiftDown'], 'gears']]],
+  ['MAP & SOUND', [[['map'], 'city map'], [['camera'], 'camera distance'], [['mute'], 'mute'], [['subtitles'], 'subtitles on / off'], [['voice'], 'voice volume'], [['fps'], 'performance overlay']]],
 ];
+/** A mouse button as a small mouse with that button lit (left, middle or right), else null. */
+const MOUSE = { Mouse0: 'l', Mouse1: 'm', Mouse2: 'r' };
+const mouseIcon = (code) => {
+  const b = MOUSE[code]; if (!b) return null;
+  const lit = b === 'l' ? 'M12 2.6C8.3 2.9 6 5.6 6 9.4V11h6z' : b === 'r' ? 'M12 2.6c3.7.3 6 3 6 6.8V11h-6z' : 'M11 4.5h2v5h-2z';
+  return `<svg viewBox="0 0 24 30" aria-hidden="true"><rect x="6" y="2.6" width="12" height="24.8" rx="6" class="mb"/><path d="M6 11h12M12 2.6V11" class="ml"/><path d="${lit}" class="mlit"/></svg>`;
+};
 
 function attempt(fn, fallback = null) { try { return fn(); } catch (e) { console.warn(e); return fallback; } }
 const TITLE_TARGET = new THREE.Vector3(150, 0, -80); // where the main menu's camera looks (main.js titleCam)
@@ -120,7 +127,7 @@ export class Graphics {
     p.grass = GRASS[e('grassQ')] ?? 26;
     p.surface = e('surfaceQ');
     const bl = e('bloomQ'); p.bloom = bl === 'off' ? 0 : (PRESETS[name].bloom || 0.4); p.bloomScale = bl === 'low' ? 0.5 : 1;
-    p.traffic = TRAFFIC[e('trafficQ')] ?? p.traffic;
+    p.traffic = TRAFFIC.medium; // (traffic density is no setting: always Medium)
     p.aniso = e('anisoQ');
     p.shadowDist = e('shadowDist'); p.shadowRate = e('shadowRate');
     p.particles = PARTICLES[e('particleQ')] ?? 1; p.treeLod = TREE_LOD[e('treeLodQ')] ?? 75;
@@ -331,11 +338,17 @@ export class Graphics {
   // ---------------------------------------------------------------- pause card
   /** The controls listed on the pause card, with the player's own keys (made again when a binding changes). */
   buildHelp() {
-    const card = document.querySelector('#pause .result-card'); if (!card) return;
-    let box = document.getElementById('pause-extra');
-    if (!box) { box = Object.assign(document.createElement('div'), { id: 'pause-extra' }); card.append(box); }
-    const keys = (ids) => [...new Set(ids.map((id) => Input.binding(id)?.keys[0]).filter(Boolean))].map(keyName).join(' ');
-    box.innerHTML = `<h4>CONTROLS</h4><div class="help">${HELP.map(([ids, v]) => `<div><b>${keys(ids)}</b>${v}</div>`).join('')}</div>`;
+    const box = document.querySelector('#pause .pz-side'); if (!box) return;
+    const codes = (ids) => [...new Set(ids.map((id) => Input.binding(id)?.keys[0]).filter(Boolean))];
+    const cap = (code) => { const m = mouseIcon(code); return m ? `<kbd class="mouse" title="${keyName(code)}">${m}<span>${MOUSE[code].toUpperCase()}MB</span></kbd>` : `<kbd${keyName(code).length > 1 ? ' class="wide"' : ''}>${keyName(code)}</kbd>`; };
+    let i = 0;
+    const row = ([ids, what, kind]) => {
+      const c = codes(ids);
+      // the four movement keys as the keyboard has them: one above, three below
+      const caps = kind === 'wasd' && c.length === 4 ? `<span class="cluster">${c.map(cap).join('')}</span>` : c.map(cap).join('');
+      return `<div class="pz-k" style="--i:${i++}"><span class="caps">${caps}</span><span class="what">${what}</span></div>`;
+    };
+    box.innerHTML = `<h4>CONTROLS</h4><div class="pz-help">${HELP.map(([group, rows]) => `<section class="pz-grp"><h5>${group}</h5>${rows.map(row).join('')}</section>`).join('')}</div>`;
   }
   /** Keys 1-5 pick a quality while the game is paused. */
   menuKeys(I) {
