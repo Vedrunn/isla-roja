@@ -16,6 +16,8 @@ import { bayBridgeBulbs } from './baybridge.js';
 import { loadHeroBuildings, buildHeroes } from './herobuildings.js';
 import { planStreetFronts } from './streetfronts.js';
 import { buildVilla, villaLot } from './villa.js';
+import { buildQuinta, quintaLot } from './quinta.js';
+import { buildBarrio } from './barrio.js';
 import { Streamer, loadRadius } from './streaming.js';
 import { building03Spec, building03Levels } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
@@ -26,6 +28,7 @@ const V3 = THREE.Vector3;
 const BRIDGE = { A: PX(1085.0, 318.05), B: PX(1258.25, 330.52) };   // the bay bridge, over the head of the bay (pixels of the drawing: newmap/tools/bay.py BRIDGE)
 const TOWN = 0.55;                                    // the densest share of the houses (by the houses in the 150 m square round each) counts as built-up town
 const VILLA_COUNT = 8, VILLA_APART = 260;           // how many villas (the Villa del Vedado and its copies), and how far apart (metres)
+const QUINTAS = 3, QUINTA_APART = 150;               // La Quinta's copies in the Zona Industrial: at least this far apart (metres)
 const CHUNK = 64;                                     // ground samples per side of a ground mesh (about 139 m)
 
 /** The quarter a pixel of the drawing lies in (as newmap/tools/houses.py has them): the port's industrial zone, the old town, Vedado. */
@@ -242,6 +245,16 @@ export function buildWorld(scene, grid, data) {
     }
   }
   const villa = villas[0] || null;
+  // ---- La Quinta (quinta.js): the ruined eclectic villa, three of it in the Zona Industrial, each beside a street on its own lot near its
+  // spot (the street fronts of ruins then close up round them)
+  const quintas = [], qlot = quintaLot();
+  if (qlot) for (const spot of SITES.quintas) {
+    if (quintas.length === QUINTAS) break;
+    const q = findSite('quinta', spot, qlot.hw, qlot.hd, 1.6, 200, true); if (!q) continue;
+    if (quintas.some((o) => Math.hypot(o.cx - q.cx, o.cz - q.cz) < QUINTA_APART) || zoneOf(q.cx / SCALE + GW / 2, q.cz / SCALE + GH / 2) !== 'industrial') { removeSite(q); continue; }
+    quintas.push(q);
+  }
+  if (qlot && quintas.length < QUINTAS) console.warn('nmworld: La Quinta placed', quintas.length, 'of', QUINTAS);
   // ---- the street fronts (streetfronts.js): where the generated houses stood, every street front lined wall to wall with the hero
   // buildings alone: La Esquina (and now and then El Balcón) on every square corner, rows of La Fila, El Malecón and La Celeste between
   const fronts = data.heroes ? planStreetFronts({ lines, hAt, houses: data.houses, sitesAt, addSite, SIDEWALK, Y0: LIFT.main + WALK_Y,
@@ -334,6 +347,9 @@ export function buildWorld(scene, grid, data) {
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
   if (safe) buildSafehouse(scene, grid, safe);
   for (const s of villas) { const v = buildVilla(scene, grid, s); if (v) decks.push(...v.decks); } // each on its terrace, which is ground to stand on
+  for (const s of quintas) { const q = buildQuinta(scene, grid, s); if (q) decks.push(...q.decks); } // each on its levelled yard
+  // the poor quarter's wooden poles and sagging cables along the streets of the Zona Industrial (barrio.js)
+  buildBarrio(scene, { lines, idx, zoneAt: quarterAt, gy, lamps: roads.lamps.bulbs, clear: (x, z) => !solid(x, z, 0.5), grid });
 
   // ---- the street graph
   const graph = makeGraph(lines);
@@ -364,6 +380,7 @@ export function buildWorld(scene, grid, data) {
   for (const [k, text] of Object.entries(ANCHOR_NAMES)) { const a = ANCHORS[k]; if (a) labels.push({ text, x: a[0], z: a[1], kind: 'poi' }); }
   for (const p of [...parks, plaza]) labels.push({ text: p.name, x: p.cx, z: p.cz, kind: 'poi' });
   if (villa) labels.push({ text: 'VILLA DEL VEDADO', x: villa.cx, z: villa.cz, kind: 'poi' });
+  if (quintas[0]) labels.push({ text: 'LA QUINTA', x: quintas[0].cx, z: quintas[0].cz, kind: 'poi' });
   for (const b of capitolio.buildings) labels.push({ text: b.name, x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, kind: 'poi' });
 
   // ---- the sky dome and the sun's disc (the clock moves them; with the photographed sky they stay hidden)
@@ -412,6 +429,8 @@ export function buildWorld(scene, grid, data) {
     if (o.name === 'roads') for (const m of o.children) streamer.add(m);
     else if (o.name === 'villa') streamer.add(o, new THREE.Sphere(o.position.clone(), 70));
     else if (o.name === 'villa terrace') streamer.add(o);
+    else if (o.name === 'quinta') streamer.add(o, new THREE.Sphere(o.position.clone(), 60));
+    else if (o.name === 'quinta ground' || o.name === 'quinta trees') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
     else if (o.name === 'capitolio') streamer.add(o, new THREE.Sphere(new THREE.Vector3(cap.site.cx, 0, cap.site.cz), 280));
   }
 
@@ -420,7 +439,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : 1), grass: grassArea,
-    pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, capitolio, balcones },
+    pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       streamer.update(cam, loadRadius());
