@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ground } from './ground.js';
 import { AIRPORTS } from './nmdata.js';
+import { addBayBridge, bayBridgeCollision } from './baybridge.js';
+import { addLighthouse } from './lighthouse.js';
 
 const COL = { stone: '#b9ad94', sand: '#e3d9bd', white: '#f1eee6', cream: '#eadfbf', yellow: '#e2c25f', red: '#c8102e', brick: '#a0523a', tile: '#b3593b',
   green: '#4f7a3a', dark: '#3a3a38', blue: '#2f6fa0', grey: '#9a9a94', wood: '#7a5a38', brown: '#6b4a2e', asphalt: '#3e3e3b', taxi: '#4b4b47',
@@ -79,11 +81,17 @@ export function buildLandmarks(scene, grid, lines, spots) {
   const decks = [], helipads = [], airportVehicles = [];   // helipads: where the three helicopters of the airport stand (aircraft.js flies them)
 
   // ---- El Morro: the stepped fortress on its point and the lighthouse
-  if (spots.morro) place(...spots.morro, 0.5, (m) => {
-    m.box(56, 10, 40, 0, -3.5, 0, '#b59f7a', 0, true); m.box(40, 5, 28, 0, 6.5, 0, '#a99971', 0, true); m.box(30, 3, 4, 0, 6.5, -22, '#b59f7a');
-    for (const [x, z] of [[-28, -20], [28, -20], [-28, 20], [28, 20]]) { m.box(8, 12, 8, x, -3.5, z, '#b3a27a', Math.PI / 4); m.box(9, 1, 9, x, 8.5, z, '#a99971', Math.PI / 4); }
-    m.cyl(2.2, 2.8, 24, 14, 11.5, 0, '#e9e1cf', 12, false, true); m.cyl(2.4, 2.4, 3, 14, 35.5, 0, '#2b2b2b', 12); m.cone(2.6, 2, 14, 38.5, 0, '#8a3d2a', 12, 0);
-  }, { r: 34, d: 26 });
+  // (the lighthouse is the Blender model in lighthouse.js, stood on its own ground where the fortress's old tower was)
+  if (spots.morro) {
+    // (a block buried in the headland gets no collision: walkers' contacts ignore height, so it would be an invisible wall on the hill)
+    const at = place(...spots.morro, 0.5, (m, a) => {
+      const out = (h, px, py, pz) => a.y + py + h > ground.y(a.x + px * Math.cos(0.5) + pz * Math.sin(0.5), a.z - px * Math.sin(0.5) + pz * Math.cos(0.5)) + 0.5;
+      m.box(56, 10, 40, 0, -3.5, 0, '#b59f7a', 0, out(10, 0, -3.5, 0)); m.box(40, 5, 28, 0, 6.5, 0, '#a99971', 0, out(5, 0, 6.5, 0)); m.box(30, 3, 4, 0, 6.5, -22, '#b59f7a');
+      for (const [x, z] of [[-28, -20], [28, -20], [-28, 20], [28, 20]]) { m.box(8, 12, 8, x, -3.5, z, '#b3a27a', Math.PI / 4); m.box(9, 1, 9, x, 8.5, z, '#a99971', Math.PI / 4); }
+    }, { r: 34, d: 26 });
+    const [mx, mz] = at ? [at.x, at.z] : spots.morro;
+    addLighthouse(scene, grid, mx + 14 * Math.cos(0.5), mz - 14 * Math.sin(0.5));
+  }
 
   // ---- the radio mast on the top of Monte Verde: red and white, a hut at its foot
   if (spots.radio) place(...spots.radio, 0.3, (m) => {
@@ -197,39 +205,16 @@ export function buildLandmarks(scene, grid, lines, spots) {
     if (parts.length) { const m = new THREE.Mesh(mergeGeometries(parts), mat); m.castShadow = m.receiveShadow = true; m.name = 'docks'; scene.add(m); }
   }
 
-  // ---- the bridge over the valley at the head of the bay: a concrete deck on piers, parapets with a post at each end (the asphalt is the road's).
+  // ---- the bridge over the valley at the head of the bay: the Puente de la Bahia, a concrete truss arch (the asphalt is the road's).
   // The structure begins past each end's junction (s0, s1 metres in: nmworld.js looked for where its parapets clear every other road, and built the
   // ground up to the deck there), so no parapet stands across a street.
   if (spots.bridge) {
-    const { A, B, y0, y1, hw } = spots.bridge, ex = B[0] - A[0], ez = B[1] - A[1], L = Math.hypot(ex, ez), ux = ex / L, uz = ez / L, nx = -uz, nz = ux;
-    const parts = [], add = (g, col) => parts.push(tint(g, col)), ang = Math.atan2(ux, uz);
-    const yAt = (t) => y0 + (y1 - y0) * t;
-    const T0 = (spots.bridge.s0 ?? 0) / L, T1 = 1 - (spots.bridge.s1 ?? 0) / L, span = T1 - T0;
-    const n = Math.max(1, Math.ceil((span * L) / 12));
-    for (let i = 0; i < n; i++) { // the deck in pieces, each following the slope from end to end
-      const t0 = T0 + (span * i) / n, t1 = T0 + (span * (i + 1)) / n, tm = (t0 + t1) / 2, x = A[0] + ex * tm, z = A[1] + ez * tm, y = yAt(tm), len = (t1 - t0) * L;
-      add(new THREE.BoxGeometry(hw * 2 + 3, 1.6, len + 0.05).rotateY(ang).translate(x, y - 0.8, z), 'concrete');
-      for (const e of [-1, 1]) add(new THREE.BoxGeometry(0.5, 1.1, len + 0.05).rotateY(ang).translate(x + nx * e * (hw + 1.2), y + 0.5, z + nz * e * (hw + 1.2)), 'concrete');
-    }
-    for (const [t, sg] of [[T0, 1], [T1, -1]]) for (const e of [-1, 1]) { // a post capping each parapet's end
-      const x = A[0] + ex * t + ux * sg * 0.45 + nx * e * (hw + 1.2), z = A[1] + ez * t + uz * sg * 0.45 + nz * e * (hw + 1.2);
-      add(new THREE.BoxGeometry(0.95, 1.5, 0.95).rotateY(ang).translate(x, yAt(t) + 0.75, z), 'concrete');
-      add(new THREE.BoxGeometry(1.15, 0.16, 1.15).rotateY(ang).translate(x, yAt(t) + 1.58, z), 'concrete');
-    }
-    for (let t = T0 + 40 / L; t < T1 - 14 / L; t += 40 / L) { // piers down to the valley floor
-      const x = A[0] + ex * t, z = A[1] + ez * t, top = yAt(t) - 1.6, g = ground.y(x, z) - 1;
-      if (top - g < 1) continue;
-      for (const e of [-1, 1]) add(new THREE.BoxGeometry(2.4, top - g, 2.4).translate(x + nx * e * (hw - 3), g + (top - g) / 2, z + nz * e * (hw - 3)), 'concrete');
-      add(new THREE.BoxGeometry(2, 1.6, hw * 2).rotateY(ang + Math.PI / 2).translate(x, top - 0.8, z), 'concrete');
-      // (no collision box for the piers: the game's collision is flat, so a box under the deck, in the lanes, blocked the cars crossing on top of it; nothing can be under
-      // the deck anyway, the ground there is the deck itself)
-    }
-    // the parapets are solid for cars on the deck: boxes along both edges
-    for (let t = T0; t < T1 - 1e-6; t += 6 / L) for (const e of [-1, 1]) {
-      const step = Math.min(6 / L, T1 - t), x = A[0] + ex * (t + step / 2) + nx * e * (hw + 1.2), z = A[1] + ez * (t + step / 2) + nz * e * (hw + 1.2);
-      grid.add({ cx: x, cz: z, hx: 0.3, hz: (step * L) / 2 + 0.1, a: ang, h: yAt(t) + 1.1, small: true }); // (a box's local z runs along (sin a, cos a))
-    }
-    const m = new THREE.Mesh(mergeGeometries(parts), MAT()); m.castShadow = m.receiveShadow = true; m.name = 'bridge'; scene.add(m);
+    const { A, B, y0, y1, hw } = spots.bridge, ex = B[0] - A[0], ez = B[1] - A[1], L = Math.hypot(ex, ez);
+    const T0 = (spots.bridge.s0 ?? 0) / L, T1 = 1 - (spots.bridge.s1 ?? 0) / L;
+    // the bridge itself is the Blender model (baybridge.js), loaded on its own; its balustrades, pylons, hangers and end obelisks are solid,
+    // and its sidewalks are ground to walk on (a deck of their own, out to the balustrades)
+    addBayBridge(scene, spots.bridge);
+    decks.push(bayBridgeCollision(grid, spots.bridge));   // (first: the road's deck below would take the kerbs' strip)
     // (pts: the carriageway, A to B; span: the structure's own stretch, where the maps draw the parapet lines)
     decks.push({ line: true, A, B, y0, y1, hw: hw + 1, x0: Math.min(A[0], B[0]) - hw - 2, x1: Math.max(A[0], B[0]) + hw + 2, z0: Math.min(A[1], B[1]) - hw - 2, z1: Math.max(A[1], B[1]) + hw + 2, pts: [A, B], hs: [y0, y1],
       span: [[A[0] + ex * T0, A[1] + ez * T0], [A[0] + ex * T1, A[1] + ez * T1]] });

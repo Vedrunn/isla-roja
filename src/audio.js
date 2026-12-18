@@ -434,6 +434,23 @@ export class Sound {
     for (let i = 0; i < 9; i++) this.tink(t + 0.03 + Math.random() * 0.4, 2800 + Math.random() * 3500, 0.05 * v * Math.random(), 0.02);  // shards
   }
 
+  /**
+   * A car or a man hitting a road sign (roadsigns.js), `level` 0..1 with the distance in it: the hollow ring of the steel pole and the shiver of the plate, or
+   * (`down`) the pole going over: a bright clang, the thud of it on the pavement, and the plate rattling as it settles.
+   */
+  signCrash(level, down) {
+    if (!this.ctx || level <= 0.02) return;
+    const t = this.ctx.currentTime + 0.002, v = Math.min(1, level);
+    if (!down) {
+      this.tone(t, { type: 'triangle', from: 340, to: 300, level: 0.17 * v, length: 0.55 }); this.tone(t, { from: 910, to: 850, level: 0.05 * v, length: 0.4 });
+      this.burst(t, { type: 'bandpass', freq: 2600, level: 0.07 * v, length: 0.09, q: 3 }); return;
+    }
+    for (const [f, l, len] of [[262, 0.2, 1.0], [705, 0.11, 0.7], [1290, 0.06, 0.5]]) this.tone(t, { from: f, to: f * 0.98, level: l * v, length: len, send: 0.15 });   // thin steel rings
+    this.burst(t, { type: 'lowpass', freq: 1100, to: 150, level: 0.3 * v, length: 0.2 });                                                                          // the thud
+    this.burst(t, { type: 'highpass', freq: 4200, to: 2600, level: 0.14 * v, length: 0.2, send: 0.1 });                                                             // the plate's clatter
+    for (let i = 0; i < 7; i++) this.tink(t + 0.06 + i * 0.07 + Math.random() * 0.05, 1800 + Math.random() * 2600, 0.06 * v * Math.random(), 0.03);                // and settling
+  }
+
   setNight(k) { if (this.murmur) this.murmur.gain.setTargetAtTime(0.06 - 0.03 * k, this.ctx.currentTime, 1); }
 }
 
@@ -442,7 +459,7 @@ const BUSES = ['vehicle', 'weapon', 'ambient', 'ui'];
 const ROUTES = {
   vehicle: ['tyrePop', 'crash', 'door'],
   weapon: ['gunshot', 'reload', 'draw', 'punch', 'click', 'thud'],
-  ambient: ['lampHum', 'lampTick', 'lampCrash'],
+  ambient: ['lampHum', 'lampTick', 'lampCrash', 'signCrash'],
   ui: ['ding', 'tick', 'coin', 'heartbeat'],
 };
 for (const [bus, names] of Object.entries(ROUTES)) {

@@ -124,6 +124,7 @@ surface.sidewalks = city.sidewalks;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
+city.signs.sound = G.sound; city.signs.fx = G.fx;           // a road sign's ring when it is hit and its clatter when it goes over, with sparks (roadsigns.js)
 G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
 G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx;

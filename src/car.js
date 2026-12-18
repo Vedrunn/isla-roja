@@ -4,6 +4,7 @@ import { DRIVE } from './config.js';
 import { circleContacts } from './world.js';
 import { hitTree } from './foliage.js';
 import { LAMP_HITS, LAMP_DOWN } from './lamps.js';
+import { SIGN_HITS, SIGN_DOWN } from './roadsigns.js';
 import { ground } from './ground.js';
 import { clamp, damp } from './util.js';
 import { seatDriver } from './humans.js';
@@ -41,7 +42,7 @@ export const MODELS = {
   bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
              colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
   police:  { label: 'PATROL SEDAN', len: 5.4, wid: 2.0, mass: 1650, torque: 330, redline: 4900, ratios: [2.94, 1.68, 1.0], top: 44, wheelR: 0.36, wheelbase: 3.0, brake: 9, latMax: 9, grip: 8.5, cda: 1.1,
-             colors: [['#f1efe8', '#1f4f9a']] },
+             colors: [['#f1efe8', '#1f4f9a'], ['#16171a', '#16171a'], ['#16171a', '#f1efe8']] },   // white and blue, all black, black and white (a patrol car gets one of them)
   tank:    { label: 'AMX-30 TANK', len: 6.6, wid: 3.1, mass: 36000, torque: 2800, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 17, wheelR: 0.38, wheelbase: 4.0, brake: 9, latMax: 6, grip: 12, cda: 6,
              tracked: true, slipRpm: 900, pivot: 0.95, track: 1.255, yawResp: 3.2,
              colors: [['#58693a', '#2e3f25']] },
@@ -440,7 +441,7 @@ export class Car {
 
   collideStatic(grid) {
     const s = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), e = DRIVE.restitution;
-    let worst = 0, tree = null, treeV = 0, lamp = null, lampV = 0;
+    let worst = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
     for (const off of s.offs) {
       const ox = fx * off, oz = fz * off;
       for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts)) {
@@ -451,6 +452,8 @@ export class Car {
         if (c.box.tree && -vn > treeV) { tree = c; treeV = -vn; }
         if (c.box.lamp !== undefined && -vn > lampV) { lamp = c; lampV = -vn; }
         if (c.box.lamp !== undefined && -vn > LAMP_DOWN) { this.vx *= 0.82; this.vz *= 0.82; worst = Math.max(worst, -vn * 0.45); continue; } // it gives way: the car ploughs on, slowed
+        if (c.box.sign !== undefined && -vn > signV) { sign = c; signV = -vn; }
+        if (c.box.sign !== undefined && -vn > SIGN_DOWN) { this.vx *= 0.93; this.vz *= 0.93; worst = Math.max(worst, -vn * 0.25); continue; } // a road sign goes over the same way, with less to stop the car
         const pn = oz * c.nx - ox * c.nz;
         const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
         this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
@@ -462,6 +465,7 @@ export class Car {
     if (worst > 3) this.hit(worst, 'wall', null);
     if (tree) hitTree(tree.box.cx, tree.box.cz, -tree.nx, -tree.nz, treeV); // the tree swings away from the car and sheds leaves
     if (lamp) LAMP_HITS.hit?.(lamp.box.lamp, -lamp.nx, -lamp.nz, lampV); // the lamp shudders, or goes down if it was hard (lamps.js)
+    if (sign) SIGN_HITS.hit?.(sign.box.sign, -sign.nx, -sign.nz, signV);  // the sign bends, or goes down if it was hard (roadsigns.js)
   }
 
   hit(strength, kind, other) {

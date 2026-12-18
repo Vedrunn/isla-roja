@@ -76,7 +76,7 @@ const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
 const MARGIN = 45;                // metres round the view a copy is still drawn in (its shadow can fall into the view)
 
-async function fetchIRB(url) {
+export async function fetchIRB(url) {
   const res = await fetch(url); if (!res.ok) throw new Error(`hero building: cannot load ${url} (${res.status})`);
   let buf = await res.arrayBuffer();
   const b = new Uint8Array(buf, 0, 2);
