@@ -29,7 +29,9 @@ export class Doors {
   }
   /** 0 (shut) .. 1 (wide open) */
   openness(car) { return car.door ? clamp(car.door.angle / car.door.max, 0, 1) : 0; }
-  reset() { for (const c of this.active) if (c.door) { c.door.angle = c.door.vel = c.door.target = 0; c.door.pivot.rotation.y = 0; } this.active.clear(); }
+  reset() { // (a long-cold wreck's door stays hanging open: main.js)
+    for (const c of [...this.active]) { if (c.cold) continue; if (c.door) { c.door.angle = c.door.vel = c.door.target = 0; c.door.pivot.rotation.y = 0; } this.active.delete(c); }
+  }
 
   update(dt) {
     dt = Math.min(dt, 0.05);

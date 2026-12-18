@@ -120,12 +120,15 @@ decks = [to_game_box(list(b) + [0])[:5] for b in K.decks]
 # the yard's palms and bushes (the game's own trees, which sway): [x, z, scale, kind]
 palms = [[round(x - cx, 2), round(-(y - cy), 2), s, k] for x, y, s, k in (
     (-9.6, -4.6, 1.0, 'palm'), (-15.6, -6.8, 0.85, 'palm'), (13.9, 9.0, 0.95, 'palm'), (-3.5, 15.9, 0.9, 'tree'),
-    (-14.4, -10.4, 0.9, 'bush'), (-10.6, -10.9, 0.7, 'bush'), (14.6, -8.6, 0.8, 'bush'), (-13.0, 0.8, 0.8, 'bush'),
+    (-14.4, -10.4, 0.9, 'bush'), (-10.6, -10.9, 0.7, 'bush'), (14.7, -6.4, 0.8, 'bush'), (-13.0, 0.8, 0.8, 'bush'),
     (3.8, 16.2, 0.9, 'bush'), (-6.9, 13.2, 0.7, 'bush'))]
+# the burnt-out car (the game's wreck): [x, z, heading], its heading in the game's way (the nose along (sin, cos) of it); in Blender the nose
+# points along -u of the frame turned by rot, which is (-cos rot, sin rot) in the lot's (x, z)
+wrecks = [[round(x - cx, 2), round(-(y - cy), 2), round(math.atan2(-math.cos(r), math.sin(r)), 3)] for x, y, r in K.wrecks]
 
 def write_meta(counts):
     meta = dict(hw=round((LX1 - LX0) / 2, 3), hd=round((LY1 - LY0) / 2, 3), origin=[round(cx, 3), round(cy, 3)],
-                height=round(Q.PAR + 1.7, 2), solids=solids, decks=decks, palms=palms, triangles=counts, atlas=ATLAS, normal=NORMAL,
+                height=round(Q.PAR + 1.7, 2), solids=solids, decks=decks, palms=palms, wrecks=wrecks, triangles=counts, atlas=ATLAS, normal=NORMAL,
                 front_wall=round(-(LY0 + 0.25 - cy), 3), gate=[round(-2.3 - cx, 3), round(2.3 - cx, 3)])
     json.dump(meta, open(os.path.join(OUT, 'quinta.json'), 'w', newline='\n'), indent=1)
     log('meta', meta['hw'], meta['hd'], len(solids), 'solids')
