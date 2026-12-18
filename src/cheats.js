@@ -1,7 +1,7 @@
 // Cheat codes: words typed while playing (no menu, no prompt). Only "poopy" so far.
 //   poopy  GOD MODE: every gun in the game, each with a full magazine and 999 spare rounds, and you cannot be hurt (nor can the car you are in) while it lasts.
 //          Typing it again turns the invulnerability off (the guns stay).
-//   panzer A TANK: an AMX-30 appears 8 m ahead of you and you are at the wheel, its triangular crosshair on the screen; left click fires the 105 mm gun at what the cross is on (tankfire.js).
+//   okokok A TANK: an AMX-30 appears 8 m ahead of you and you are at the wheel, its triangular crosshair on the screen; left click fires the 105 mm gun at what the cross is on (tankfire.js).
 //   mnmnmn FLYING MODE: you are put at the controls of the nearest helicopter (the Cheyennes on the airport's and El Morro's pads), hovering 30 m above where you stand, rotor
 //          up to speed, on the helicopter's normal controls (accelerate/brake fly, steer turns, handbrake climbs, wheelie descends, F lands and gets out). The M of the word
 //          opens the city map and the next M closes it; the code shuts it if it ends open.
@@ -9,7 +9,7 @@
 // be bound to them (P pauses the game: the first P of the word pauses it and the second one resumes, as it always did; if it is left paused, the code lifts it).
 import { WEAPONS } from './combat.js';
 
-const CODES = { poopy: 'god', mnmnmn: 'fly', panzer: 'tank' };
+const CODES = { poopy: 'god', mnmnmn: 'fly', okokok: 'tank' };
 const SPARE = 999;
 
 export class Cheats {
@@ -37,7 +37,8 @@ export class Cheats {
   run(code, from) {
     const g = this.g;
     if (code === 'fly') { this.fly(); return; }
-    if (code === 'tank') { g.giveTank?.(); if (from === 'play' && g.state === 'pause') g.resume?.(); return; }   // (the P of the word paused it)
+    if (code === 'tank') { g.sound?.toggleMute?.(); g.giveTank?.();   // (the three K's of the word each toggled the sound: one more toggle puts it back)
+       if (from === 'play' && g.state === 'pause') g.resume?.(); return; }   // (the P of the word paused it)
     if (code === 'god') {
       g.combat.giveAll();
       this.god = !this.god;

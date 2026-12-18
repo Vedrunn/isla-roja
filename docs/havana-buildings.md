@@ -101,7 +101,7 @@ repainted, placeholders, Morro layout).
 ## 7b. Cheat codes added
 
 - `mnmnmn`: flying mode (the nearest helicopter, hovering 30 m up).
-- `panzer`: an AMX-30 appears 8 m ahead and you drive it; a triangular crosshair marks the screen's middle and the 105 mm shell (left click) goes exactly where the
+- `okokok`: an AMX-30 appears 8 m ahead and you drive it; a triangular crosshair marks the screen's middle and the 105 mm shell (left click) goes exactly where the
   camera's ray through the crosshair meets the world (`tankfire.js`).
 
 ## 8. Still missing (no model, no placeholder)
