@@ -308,24 +308,29 @@ class Herd {
         });
         return { im, at, meshes, list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
       });
-      // the shadow stand-ins: the plainest level (the box) for the copies outside the view but near enough for their shadow to fall into
-      // it. Only the shadow maps draw them (layer SHADOW, which the camera does not see; BIG for the far cascades), with no paint, no
-      // textures and none of the carvings: a building behind the camera still darkens the street in front of it, for a few thousand triangles.
-      const box = this.levels[this.levels.length - 1], sim = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16); sim.setUsage(THREE.DynamicDrawUsage);
-      const smeshes = box.map(({ geometry }, p) => {
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', geometry.attributes.position); g.setIndex(geometry.index);
-        g.boundingBox = geometry.boundingBox; g.boundingSphere = geometry.boundingSphere;
-        const mesh = new THREE.InstancedMesh(g, SHADOW_ONLY, n);
-        mesh.instanceMatrix = sim; mesh.count = 0; mesh.frustumCulled = false;
-        mesh.castShadow = true; mesh.receiveShadow = false; mesh.layers.set(SHADOW); mesh.layers.enable(BIG);
-        mesh.name = `${this.name} shadow${box.length > 1 ? ' ' + p : ''}`;
-        if (hand) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(MIRROR); }
-        parent.add(mesh);
-        return mesh;
-      });
-      const sh = { im: sim, at: [], meshes: smeshes, list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
+      // the shadow stand-ins: a plain box of 12 triangles the size of the building, for the copies outside the view but near enough for
+      // their shadow to fall into it. Only the shadow maps draw them (layer SHADOW, which the camera does not see; BIG for the far
+      // cascades): a building behind the camera still darkens the street in front of it, for 12 triangles instead of its ~14,000.
+      const sim = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16); sim.setUsage(THREE.DynamicDrawUsage);
+      const mesh = new THREE.InstancedMesh(this.shadowBox(), SHADOW_ONLY, n);
+      mesh.instanceMatrix = sim; mesh.count = 0; mesh.frustumCulled = false;
+      mesh.castShadow = true; mesh.receiveShadow = false; mesh.layers.set(SHADOW); mesh.layers.enable(BIG);
+      mesh.name = `${this.name} shadow`;
+      if (hand) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(MIRROR); }
+      parent.add(mesh);
+      const sh = { im: sim, at: [], meshes: [mesh], list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
       return { items, mats, vals, lv, sh, all: [...lv, sh] };
     });
+  }
+  /** A box (12 triangles) round the model's plainest level, in the model's own frame: the shadow stand-in's shape. */
+  shadowBox() {
+    const bb = new THREE.Box3(), part = new THREE.Box3();
+    for (const { geometry } of this.levels[this.levels.length - 1]) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      bb.union(part.copy(geometry.boundingBox));
+    }
+    const size = bb.getSize(new THREE.Vector3()), mid = bb.getCenter(new THREE.Vector3());
+    return new THREE.BoxGeometry(size.x, size.y, size.z).translate(mid.x, mid.y, mid.z);
   }
   /** Puts every copy in the level its distance asks for, leaving out the ones beyond `far` or well outside the view. */
   update(P, frustum, far) {
