@@ -12,6 +12,7 @@ import { MODELS, consolidate, cartridge, casing, gunEnvironment } from './gunmod
 import { gunMaterials } from './guntex.js';
 import { reachHand, STOCK_TWIST } from './humans.js';
 import { ASSETS } from './people.js';
+import { HERO_RIGS } from './herorig.js';
 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const pulse = (x, a, b, c) => ss(a, b, x) - ss(b, c, x);
@@ -30,10 +31,19 @@ const FLOOR = 0.03;
 // fist: the front strap of each grip (x in the gun's frame, cm) is where the fingers wrap, which fixes how far down the hand the gun goes.
 // The built people (anatomy.js) keep the old open-hand placement.
 const FRONT = { pistol: 5.05, revolver: 2.05, smg: 19.37, shotgun: 0.0, rifle: 21.02, sniper: -1.05 }; // (a model can give its own: userData.front)
-/** The palm group's position in the hand bone: where the gun's grip point is held. `closed`: a hand with the fingers closed (a Blender person). */
-const palmAt = (id, grip, closed, front = FRONT[id]) => (closed ? [0.018, -0.09 + 0.01 * (front - grip[0]), -0.014] : [0, -0.06, 0.03]);
-/** Is this person one of the Blender models (the ones whose hands close)? */
-export const closedHands = (human) => !!ASSETS[human.look];
+/** Where the right hand's closed fingers curl round, from the wrist (m, hand frame): handgrip.js; a hero's own hand says its own (herobones.js grip). */
+const RIGHT_C = [0.018, -0.075, -0.014];
+/**
+ * The palm group's position in the hand bone: where the gun's grip point is held. `closed`: a hand with the fingers closed (a Blender person;
+ * a hero's grip centres, { L, R }, for a hand of its own size). The grip's front strap sits 1.5 cm down the curl from its centre.
+ */
+const palmAt = (id, grip, closed, front = FRONT[id]) => {
+  if (!closed) return [0, -0.06, 0.03];
+  const c = closed.R || RIGHT_C;
+  return [c[0], c[1] - 0.015 + 0.01 * (front - grip[0]), c[2]];
+};
+/** Is this person one of the Blender models (the ones whose hands close)? A hero answers with where its hands close (herorig.js). */
+export const closedHands = (human) => HERO_RIGS[human.look]?.grip || !!ASSETS[human.look];
 
 // What each gun does. kick: muzzle rise (radians) and push back (metres); eject: seconds after the shot that the case leaves (null: it stays in the gun).
 // spring: the kick is a spring and damper instead of a fixed curve (shots in a burst stack into a climb that the spring holds, the gun shivers
@@ -323,6 +333,7 @@ function holdQuat(f, n, out) {
 /** The left hand on the point `at` (gun cm) of `model`; hold: a spec as above or null; k how far it is held (0..1); weight how far the arm is put there. */
 function leftHand(human, model, at, hold, k, weight, frame = model) {
   const B = human.bones, anchor = model.localToWorld(V().copy(at)), elbow = V().setFromMatrixPosition(B.LeftForearm.matrixWorld);
+  const curl = HERO_RIGS[human.look] ? V(...HERO_RIGS[human.look].grip.L) : HAND_C;   // (a hero's hand is its own size)
   const target = anchor.clone().addScaledVector(elbow.sub(anchor).normalize(), WRIST);   // (as animated: the wrist stops short of the point)
   let held = false;
   if (hold && k > 0.002) {
@@ -331,7 +342,7 @@ function leftHand(human, model, at, hold, k, weight, frame = model) {
     if (hold.spin) _hq.multiply(_hs.setFromAxisAngle(AXIS_Z, hold.spin));  // (turned about the knuckle line, round the grip)
     if (hold.tilt) _hq.multiply(_hs.setFromAxisAngle(AXIS_X, hold.tilt));  // (leant along the fingers, to follow a slanted grip)
     _hr.copy(frame.getWorldQuaternion(_hs)).multiply(_hq);                  // (a hold on a moving part, a magazine rocking home, turns with it)
-    const c = HAND_C.clone().add(V(...(hold.d || [0, 0, 0])).multiplyScalar(0.01)).applyQuaternion(_hr);
+    const c = curl.clone().add(V(...(hold.d || [0, 0, 0])).multiplyScalar(0.01)).applyQuaternion(_hr);
     target.lerp(anchor.sub(c), k);
   }
   reachHand(human, 1, target, POLE, weight);

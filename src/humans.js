@@ -2,8 +2,10 @@
 // The bodies themselves (skin, face, hair, clothes) are modelled by person.js in web workers, see people.js. Until a person's real model has
 // been built, a cheap low-poly stand-in (made below) is drawn in its place.
 // Bone names and rest positions follow the user's HumanoidRig_21Bones, so a model on that rig can replace the body.
+// A hero (herorig.js: Calvin) has a full skeleton of 137 bones instead; its first 21 are these, posed the same way, and the rest follow them.
 import * as THREE from 'three';
 import { RIG, B } from './rig.js';
+import { HERO_RIGS, heroBones, HeroFollow, handsOf, GRIPPING } from './herorig.js';
 import { peopleMaterial } from './peopleshader.js';
 import { personGeometry, decorate } from './people.js';
 
@@ -285,10 +287,30 @@ function compose(p, w, phase, time, s) {
   return hips;
 }
 
-function skeleton() {
+/** The bones of a look: the 21 of rig.js, or a hero's whole skeleton (whose first 21 are the same bones). */
+function skeleton(look) {
+  if (HERO_RIGS[look]) return heroBones(HERO_RIGS[look]);
   const bones = RIG.map(([name, , x, y, z]) => { const bone = new THREE.Bone(); bone.name = name; bone.position.set(x, y, z); bone.rotation.order = 'YXZ'; return bone; });
   RIG.forEach(([, parent], i) => { if (parent >= 0) bones[parent].add(bones[i]); });
   return bones;
+}
+
+/**
+ * A hero's extra bones follow the 21 just before the skeleton is drawn (after everything that poses him this frame: the animation, the foot IK,
+ * the hands put on a gun or the wheel, a death). three.js updates a skeleton once a frame, after the scene's world matrices.
+ */
+function follow(human, skel) {
+  const rig = HERO_RIGS[human.look];
+  if (!rig) return null;
+  const f = new HeroFollow(rig, skel.bones), update = skel.update.bind(skel);
+  let last = performance.now();
+  skel.update = () => {
+    const t = performance.now(), dt = Math.min(0.1, (t - last) / 1000); last = t;
+    f.tick(dt, handsOf(human.w, !!human.seated));
+    f.apply();
+    update();
+  };
+  return f;
 }
 const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0, twist: 1 });
 /** How far (radians, to the right) the chest turns to hold a rifle that has a true-length stock (s.stock). */
@@ -296,7 +318,7 @@ export const STOCK_TWIST = -0.6;
 
 /** A person to place in the scene: move `group`, then call update() with what they are doing. */
 export function createHuman(look = 'calvin', level = 1) {
-  const group = new THREE.Group(), list = skeleton();
+  const group = new THREE.Group(), list = skeleton(look);
   const mesh = new THREE.SkinnedMesh(body(look, level), peopleMaterial(true)); // (a material of his own: his hair and skirt sway by it)
   mesh.add(list[0]);
   mesh.updateMatrixWorld(true);
@@ -304,9 +326,11 @@ export function createHuman(look = 'calvin', level = 1) {
   mesh.castShadow = true;
   mesh.boundingSphere = mesh.geometry.boundingSphere.clone();
   group.add(mesh);
-  const w = blank(), pose = list.map(() => [0, 0, 0]);
+  const w = blank(), pose = RIG.map(() => [0, 0, 0]);   // (the animation poses the 21; a hero's other bones follow them)
   const human = {
     group, mesh, look, level, list, w, bones: Object.fromEntries(list.map((bone) => [bone.name, bone])),
+    /** In a seat with the hands on the wheel or the bars (driveby.js): a hero's fingers close on them. */
+    seated: false,
     phase: Math.random() * 6.28, time: Math.random() * 20,
     motion: new Motion(),
     /** Switch to a coarser or finer model (the skeleton stays the same). */
@@ -330,12 +354,13 @@ export function createHuman(look = 'calvin', level = 1) {
       const hips = compose(pose, w, this.phase, this.time, s);
       const up = this.motion.before(this, dt, s, pose); // lean and look (into `pose`); how high the ground under him is
       list[0].position.y = hips + up;
-      for (let i = 0; i < list.length; i++) list[i].rotation.set(pose[i][0], pose[i][1], pose[i][2]);
+      for (let i = 0; i < pose.length; i++) list[i].rotation.set(pose[i][0], pose[i][1], pose[i][2]);
       const fall = w.down * w.down * (3 - 2 * w.down);
       mesh.rotation.x = (-Math.PI / 2) * fall; mesh.position.y = 0.15 * fall;
       this.motion.after(this, dt, s);                    // feet on the ground, hair and skirt sway
     },
   };
+  human.follow = follow(human, mesh.skeleton);
   human.update(0);
   return human;
 }
@@ -346,11 +371,17 @@ const frozen = new Map();
 function bake(look, name, rotations, level = 2) {
   const key = `${look}:${name}:${level}`;
   if (frozen.has(key)) return frozen.get(key);
-  const list = skeleton(), root = new THREE.Group(); root.add(list[0]); root.updateMatrixWorld(true);
+  const list = skeleton(look), root = new THREE.Group(); root.add(list[0]); root.updateMatrixWorld(true);
   const inverse = list.map((bone) => bone.matrixWorld.clone().invert());
   if (typeof rotations === 'function') rotations(list, root);
   else for (const [bone, [x, y, z]] of Object.entries(rotations)) list[B[bone]].rotation.set(x, y, z);
   root.updateMatrixWorld(true);
+  if (HERO_RIGS[look]) {   // a hero's other bones follow; standing he hangs his hands loosely, seated they hold the wheel or the bars
+    const f = new HeroFollow(HERO_RIGS[look], list);
+    f.tick(10, name === 'stand' ? { L: [0, 0], R: [0, 0] } : GRIPPING);
+    f.blink = 0; f.eye = [0, 0];
+    f.apply();
+  }
   const matrices = list.map((bone, i) => bone.matrixWorld.clone().multiply(inverse[i]));
   const geo = new THREE.BufferGeometry(), v = new THREE.Vector3(), sum = new THREE.Vector3(), t = new THREE.Vector3(), nsum = new THREE.Vector3();
   // pose the model; done again when the real model replaces the stand-in

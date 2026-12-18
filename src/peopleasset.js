@@ -2,6 +2,7 @@
 // Format: "PEOP" | u32 version | u32 jsonLength | json | binary blob. Per vertex: position f32x3, normal i8x4, colour u8x4 (sRGB),
 // material u8, skin bones u8x4, skin weights u8x4. The material table gives the shader's surf / pat / colour2 for each material id.
 // This turns a file into the same vertex arrays person.js builds, so the people material and the 21-bone skeleton work unchanged.
+// Version 2 files ("hero": true in the json) are on a skeleton of their own (herorig.js): their fingers have bones, so they are left as modelled.
 
 import { gripHands } from './handgrip.js';
 
@@ -50,8 +51,9 @@ function parse(buf) {
     const index = n > 65535 ? new Uint32Array(L.tris * 3) : new Uint16Array(L.tris * 3);
     const i16 = new Uint16Array(buf.slice(f(o.index), f(o.index) + L.tris * 6));
     index.set(i16);
-    // (the hands are modelled open: close the fingers so they can hold a gun, or hang relaxed when empty)
-    return gripHands({ position, normal, color, color2, surf, pat, clip, skinIndex, skinWeight, index, count: n });
+    // (the hands are modelled open: close the fingers so they can hold a gun, or hang relaxed when empty; a hero's finger bones do that)
+    const out = { position, normal, color, color2, surf, pat, clip, skinIndex, skinWeight, index, count: n };
+    return json.hero ? out : gripHands(out);
   });
   return { json, lods };
 }

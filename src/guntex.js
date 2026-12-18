@@ -181,7 +181,7 @@ function drawMaps() {
     bake: plasticMaps({ base: '#6e2c14', mottle: '170,80,30', seed: 5 }),
     black: plasticMaps({ base: '#19191c', mottle: '70,70,76', seed: 9 }),
     skin: skinMaps({ base: '#b98462', seed: 17 }),
-    cloth: clothMaps({ base: '#efe9d8', seed: 23 }),
+    cloth: clothMaps({ base: '#c9b994', seed: 23 }),   // (Calvin's old shirt, yellowed with wear)
   };
 }
 

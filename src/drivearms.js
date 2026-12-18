@@ -1,6 +1,6 @@
 // The driver's arms for first person in a car: Calvin's two hands on the steering wheel, each a fist (the fist of the fists picture, fist.js; the right
-// hand is the left one mirrored) clasped round the rim at about nine and three o'clock, with his shirt sleeve running back to the elbow and the
-// shoulder. The fists go round with the wheel (carkit.js helm) and slide back along the rim once it has turned them far; the arms are bent between
+// hand is the left one mirrored) clasped round the rim at about nine and three o'clock, his forearms bare and his shirt sleeves rolled up above
+// the elbow. The fists go round with the wheel (carkit.js helm) and slide back along the rim once it has turned them far; the arms are bent between
 // the fixed shoulders and the hands by a two-bone solve, so the elbows swing as the wheel goes round. Made when the player first looks out from a car.
 import * as THREE from 'three';
 import { buildFist } from './fist.js';
@@ -53,6 +53,7 @@ export function warmDrivingFist() {
 export function drivingArms(helm, eye, rise = 0) {
   const M = gunMats();
   const sleeveCloth = M.cloth.clone(); sleeveCloth.side = THREE.FrontSide;   // (one-sided: where the camera's near plane cuts an arm it is not seen from inside)
+  const bare = M.skin.clone(); bare.side = THREE.FrontSide;
   warmDrivingFist();
   const root = new THREE.Group(); root.name = 'driving arms'; root.visible = false;
   const arms = [];
@@ -61,15 +62,16 @@ export function drivingArms(helm, eye, rise = 0) {
     const hand = new THREE.Group();
     const fist = FIST.clone(); fist.scale.set(CM, CM, side > 0 ? CM : -CM); hand.add(fist);
     root.add(hand);
-    // the sleeve that goes with the hand, closed and in line with it: a cuff band at the wrist, the sleeve widening from there, and a ball at its end
-    // (the joint where the forearm, which comes from the elbow, bends away from it)
-    const part = (geo, x) => { const m = new THREE.Mesh(geo, sleeveCloth); m.position.x = x; m.rotation.z = Math.PI / 2; m.frustumCulled = false; hand.add(m); return m; };
-    part(white(new THREE.CylinderGeometry(0.044, 0.034, 0.09, 20, 1), 4.6, 1.4), -0.145); part(white(new THREE.CylinderGeometry(0.039, 0.039, 0.028, 20, 1), 4.6, 0.45), -0.115);
-    const knob = () => { const m = new THREE.Mesh(white(new THREE.SphereGeometry(0.044, 16, 12), 4.6, 2.3), sleeveCloth); m.frustumCulled = false; return m; };
-    const end = knob(); end.position.set(-0.19, 0, 0); hand.add(end);
-    const upper = limb(0.05, 0.047, UPPER, sleeveCloth), fore = limb(0.05, 0.044, FORE, sleeveCloth), elbow = knob(); elbow.scale.setScalar(1.12);
-    root.add(upper, fore, elbow);
-    arms.push({ side, rest, psi: rest, hand, shoulder: eye.clone().add(new THREE.Vector3(side * 0.28, -0.5 - rise, -0.42)), upper, fore, elbow, hem: new THREE.Vector3(), el: new THREE.Vector3(), at: new THREE.Vector3() });
+    // his sleeves are rolled up above the elbow, so the forearm is bare: the wrist and the forearm that go with the hand, closed and in line with it,
+    // and a ball at their end (the joint where the forearm, which comes from the elbow, bends away from it)
+    const part = (geo, x) => { const m = new THREE.Mesh(geo, bare); m.position.x = x; m.rotation.z = Math.PI / 2; m.frustumCulled = false; hand.add(m); return m; };
+    part(white(new THREE.CylinderGeometry(0.036, 0.028, 0.09, 20, 1), 4.6, 1.4), -0.145); part(white(new THREE.CylinderGeometry(0.029, 0.027, 0.028, 20, 1), 4.6, 0.45), -0.115);
+    const knob = (r, material) => { const m = new THREE.Mesh(white(new THREE.SphereGeometry(r, 16, 12), 4.6, 2.3), material); m.frustumCulled = false; return m; };
+    const end = knob(0.036, bare); end.position.set(-0.19, 0, 0); hand.add(end);
+    const upper = limb(0.05, 0.047, UPPER, sleeveCloth), fore = limb(0.041, 0.036, FORE, bare), elbow = knob(0.042, bare);
+    const roll = limb(0.056, 0.056, 0.055, sleeveCloth);   // the rolled cuff, just above the elbow
+    root.add(upper, fore, elbow, roll);
+    arms.push({ side, rest, psi: rest, hand, shoulder: eye.clone().add(new THREE.Vector3(side * 0.28, -0.5 - rise, -0.42)), upper, fore, elbow, roll, hem: new THREE.Vector3(), el: new THREE.Vector3(), at: new THREE.Vector3() });
   }
   const X = new THREE.Vector3(1, 0, 0), q = new THREE.Quaternion(), r = new THREE.Vector3(), t = new THREE.Vector3(), f = new THREE.Vector3(), e0 = new THREE.Vector3();
   const xl = new THREE.Vector3(), yl = new THREE.Vector3(), zl = new THREE.Vector3(), zt = new THREE.Vector3();
@@ -100,6 +102,7 @@ export function drivingArms(helm, eye, rise = 0) {
       elbowAt(S, T, a.side, a.el);
       tmp.subVectors(a.el, eye); const away = tmp.length(); if (away < CLEAR) a.el.copy(eye).addScaledVector(tmp.divideScalar(away || 1), CLEAR);   // (an elbow never comes inside the camera's near plane, where the arm would be cut open)
       lay(a.upper, S, a.el); lay(a.fore, a.el, T); a.elbow.position.copy(a.el);
+      lay(a.roll, tmp.copy(a.el).lerp(S, 0.1), e0.copy(a.el).lerp(S, 0.28));   // (e0 is free again by now)
     }
   }
   update();
