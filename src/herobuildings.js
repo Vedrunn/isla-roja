@@ -13,6 +13,10 @@
 // on the stone the vertex alpha tells the plain wall fields (1) from the trim (0), so every copy can be painted its own way.
 import * as THREE from 'three';
 import { NIGHT } from './city.js';
+import { SHADOW, BIG, shadowReach } from './shadows.js';
+
+/** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
+const SHADOW_ONLY = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, depthWrite: false });
 
 /** The models. kind 'corner': facades LA along one street and LB along the other (metres), the chamfered corner cut C (streetfronts.js
  *  corners). kind 'row': a row of town houses LA along one street and LB deep (streetfronts.js rows), its collision boxes in its own frame
@@ -304,31 +308,48 @@ class Herd {
         });
         return { im, at, meshes, list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
       });
-      return { items, mats, vals, lv };
+      // the shadow stand-ins: the plainest level (the box) for the copies outside the view but near enough for their shadow to fall into
+      // it. Only the shadow maps draw them (layer SHADOW, which the camera does not see; BIG for the far cascades), with no paint, no
+      // textures and none of the carvings: a building behind the camera still darkens the street in front of it, for a few thousand triangles.
+      const box = this.levels[this.levels.length - 1], sim = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16); sim.setUsage(THREE.DynamicDrawUsage);
+      const smeshes = box.map(({ geometry }, p) => {
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', geometry.attributes.position); g.setIndex(geometry.index);
+        g.boundingBox = geometry.boundingBox; g.boundingSphere = geometry.boundingSphere;
+        const mesh = new THREE.InstancedMesh(g, SHADOW_ONLY, n);
+        mesh.instanceMatrix = sim; mesh.count = 0; mesh.frustumCulled = false;
+        mesh.castShadow = true; mesh.receiveShadow = false; mesh.layers.set(SHADOW); mesh.layers.enable(BIG);
+        mesh.name = `${this.name} shadow${box.length > 1 ? ' ' + p : ''}`;
+        if (hand) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(MIRROR); }
+        parent.add(mesh);
+        return mesh;
+      });
+      const sh = { im: sim, at: [], meshes: smeshes, list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
+      return { items, mats, vals, lv, sh, all: [...lv, sh] };
     });
   }
   /** Puts every copy in the level its distance asks for, leaving out the ones beyond `far` or well outside the view. */
   update(P, frustum, far) {
-    const sizes = Object.values(this.attrs);
+    const sizes = Object.values(this.attrs), reach = shadowReach();
     for (const H of this.hands) {
       if (!H) continue;
       for (const L of H.lv) L.count = 0;
+      H.sh.count = 0;
       for (let i = 0; i < H.items.length; i++) {
         const it = H.items[i], d = Math.hypot(it.c.x - P.x, it.c.y - P.y, it.c.z - P.z);
         if (d - it.r > far) continue;
         _sphere.center.copy(it.c); _sphere.radius = it.r + MARGIN;
-        if (!frustum.intersectsSphere(_sphere)) continue;
+        if (!frustum.intersectsSphere(_sphere)) { if (d - it.r < reach) H.sh.list[H.sh.count++] = i; continue; } // out of view: its shadow only, from the box
         const L = H.lv[d < this.dist[1] ? 0 : d < this.dist[2] ? 1 : 2];
         L.list[L.count++] = i;
       }
-      for (const L of H.lv) {
+      for (const L of H.all) {
         let same = L.count === L.prevCount;
         for (let j = 0; same && j < L.count; j++) same = L.list[j] === L.prev[j];
         if (same) continue;
         for (let j = 0; j < L.count; j++) {
           const i = L.list[j];
           L.im.array.set(H.mats.subarray(i * 16, i * 16 + 16), j * 16);
-          sizes.forEach((size, a) => L.at[a].array.set(H.vals[a].subarray(i * size, i * size + size), j * size));
+          if (L.at.length) sizes.forEach((size, a) => L.at[a].array.set(H.vals[a].subarray(i * size, i * size + size), j * size));   // (the shadow stand-ins carry no paint)
         }
         L.im.needsUpdate = true; for (const a of L.at) a.needsUpdate = true;
         for (const m of L.meshes) m.count = L.count;

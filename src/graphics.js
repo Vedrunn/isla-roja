@@ -1,7 +1,7 @@
 // Graphics: quality presets (with an automatic mode) and the player's own overrides of each option, post-processing, sun shadow framing,
 // render resolution and dynamic resolution, the performance overlay and UI scaling. Everything that decides how the game looks lives here;
 // the settings themselves are kept by prefs.js (the settings screen is settingsmenu.js).
-import { setLoadRadius } from './streaming.js';
+import { setLoadRadius, warmingShaders } from './streaming.js';
 import * as THREE from 'three';
 import { PostFX } from './postfx.js';
 import { Shadows } from './shadows.js';
@@ -139,6 +139,12 @@ export class Graphics {
     const R = p.radius, fog = this.scene.fog;
     if (R) { fog.near = R * 0.4; fog.far = R * 1.12; }
     else { fog.near = 300; fog.far = 2400; }   // the whole island: the haze of the far hills
+    // The camera sees no further than the haze: past fog.far everything is the fog's colour (the fog is linear in view depth, as the far plane
+    // is), so nothing there is worth a draw. three.js leaves out whatever lies past the far plane, which makes the render distance hold for
+    // everything at once (parked aircraft, vehicles, the bridge, landmarks), not only for what streams itself. What ignores the fog on purpose
+    // (the sky, sun, moon, stars, map pins, the lamps' glow at night) is held on the far plane instead of cut (streaming.js).
+    const far = Math.round(fog.far + 15), cam = this.camera;
+    if (cam.far !== far) { cam.far = far; cam.updateProjectionMatrix(); }
   }
 
   /** Builds a level (with the options in use) and puts it into every system it decides. `keepRes`: the adaptive governor changing a rung, which is not a restart of the dynamic resolution. */
@@ -277,8 +283,11 @@ export class Graphics {
       // (tone mapping and colour space are done at the end of the chain): build them for the same kind of target
       const prev = r.getRenderTarget();
       if (this.usePost) r.setRenderTarget(this.warmTarget ??= new THREE.WebGLRenderTarget(1, 1));
-      try { r.compileAsync(scene, camera).catch(() => {}); } finally { r.setRenderTarget(prev); }
-      warmWrecks(r, scene, camera, this.shadows, this.usePost);
+      warmingShaders(true); // (the instanced meshes with nothing to draw yet are built too: streaming.js)
+      try {
+        try { r.compileAsync(scene, camera).catch(() => {}); } finally { r.setRenderTarget(prev); }
+        warmWrecks(r, scene, camera, this.shadows, this.usePost);
+      } finally { warmingShaders(false); }
     } catch (e) { console.warn('shaders not built ahead', e); }
   }
 

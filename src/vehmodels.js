@@ -215,6 +215,7 @@ export function buildCheyenne(scale = 0.74, skid = 1.55, police = false) {
   const disc = new THREE.Mesh(new THREE.CircleGeometry(7.98, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#111', transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }));
   disc.position.copy(rotor.piv.position); disc.position.y += 0.1; inner.add(disc);
   inner.scale.setScalar(scale); inner.position.y = -skid;      // (the model is 16.6 m long: scaled down to fit the pads; its wheels' bottom is `skid` below the origin)
-  g.traverse((o) => { o.frustumCulled = false; if (o.isMesh) o.castShadow = true; });
+  // (culled like everything else: each helicopter is some 70 meshes, and the three parked at the airport were drawn every frame from anywhere on the island)
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return { group: g, rotor: rotor.piv, tail: prop.piv, tailAxis: 'z', gear, disc };
 }

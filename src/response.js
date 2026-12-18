@@ -54,7 +54,6 @@ export function buildHeli(army, paint = null) {
     for (const z of [-0.8, 1.2]) put(new THREE.BoxGeometry(0.06, 0.85, 0.06), M(dark), x * 0.95, -1.1, z);
     if (army) put(new THREE.BoxGeometry(0.28, 0.28, 1.5), M(dark), x * 1.15, -0.45, 1.1);
   }
-  g.traverse((o) => { o.frustumCulled = false; });
   return { group: g, rotor, tail };
 }
 

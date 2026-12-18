@@ -6,6 +6,35 @@
 //   data is made once, at the start), so a move costs a few visibility flags, not a load.
 import * as THREE from 'three';
 
+// An instanced mesh with no copies to draw is not drawn. three.js still made a draw call (of nothing) for each one, and the city has dozens at
+// any moment: the hero buildings' levels with no copy at that distance, the grass, the far people, the effects waiting for their next use.
+// `visible` stays what the game sets it to; it only reads false while `count` is 0 (the shadow maps and the picture both skip it then).
+// While the shaders are built ahead (graphics.js warmShaders) the empty ones count as shown, so their programs are ready before first use.
+let WARMING = false;
+export const warmingShaders = (on) => { WARMING = on; };
+{
+  const IM = THREE.InstancedMesh.prototype;
+  if (!Object.getOwnPropertyDescriptor(IM, 'visible')) {
+    Object.defineProperty(IM, 'visible', {
+      configurable: true,
+      get() { return this._shown !== false && (this.count > 0 || WARMING); },
+      set(v) { this._shown = v; },
+    });
+    const copy = IM.copy;
+    IM.copy = function (source, recursive) { copy.call(this, source, recursive); this._shown = source._shown; return this; };
+  }
+}
+
+// The camera's far plane is the end of the haze (graphics.js setFog), so what lies past it is not drawn. A material that ignores the fog is
+// meant to be seen through it (the sky dome, the sun, the moon and the stars, the map pins, the glow of the lamps at night): it is held on
+// the far plane, behind everything, instead of being cut. Shadow depth passes (DEPTH_PACKING) are left as they are.
+if (!THREE.ShaderChunk.logdepthbuf_vertex.includes('past the far plane')) {
+  THREE.ShaderChunk.logdepthbuf_vertex = `#if ! defined( USE_FOG ) && ! defined( DEPTH_PACKING )
+	gl_Position.z = min( gl_Position.z, gl_Position.w * 0.999999 ); // (no fog: kept on the far plane, not cut past the far plane)
+#endif
+` + THREE.ShaderChunk.logdepthbuf_vertex;
+}
+
 let RADIUS = 400;
 /** The load radius in metres (0: no limit): the render distance setting (graphics.js sets it). */
 export const loadRadius = () => RADIUS;
