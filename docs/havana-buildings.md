@@ -79,7 +79,7 @@ out over 9 m), clear of roads and of a 62 m circle round the castle (the castle 
 whole lot (castle and lighthouse inside), open at the main gate, where a vehicle checkpoint with a red and white barrier stands on a concrete strip to the nearest
 street, with two guard posts; more guard posts at the far corners. Inside: military administration, four barracks, two military garages, two military warehouses,
 a tank park (four AMX-30 tanks), a motor pool (four Kaiser Jeep M715 trucks by the garages), a helipad (a Cheyenne helicopter, flyable), a training ground with
-walls, rails, tyres and targets, a flagpole. Colours: olive, military green, dark green, military grey, concrete, muted beige. No trees inside the fence.
+walls, rails, tyres and targets, a flagpole. Colours: olive, military green, dark green, military grey, concrete, muted beige. No trees inside the fence. **Nothing of the base stands on a street or its pavement**: every pad keeps at least 8 m from the nearest road edge, the checkpoint and guard posts stand inside the gate, the access strip stops at the pavement's outer edge, and the fence leaves a gap wherever it would come within 6 m of a road, so traffic is never in its way.
 
 ## 6. Validation
 

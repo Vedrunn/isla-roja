@@ -112,23 +112,24 @@ export function planMorro(ctx) {
   }
   const gaps = [[gs - 6, gs + 6]];
   const fence = { poly: ring, gaps };
+  const skip = (x, z) => idx.onAny(x, z) < 6;   // the fence stops short of any street and its pavement: traffic is never in its way
   // the access strip from the gate to the street: concrete slabs on the ground
   const kit = new Kit(), dx = road[0] - gate[0], dz = road[1] - gate[1], dl = Math.hypot(dx, dz) || 1, dir = [dx / dl, dz / dl], ang = Math.atan2(-dz, dx);
   const strip = Math.max(0, dl - road[2] - 3.4);
-  for (let d = 0; d < strip; d += 4) {
-    const x = gate[0] + dir[0] * (d + 2), z = gate[1] + dir[1] * (d + 2), y = hAt(x, z);
+  for (let d = 0; d + 4.4 <= strip; d += 4.4) {   // (whole slabs only: the last one ends at the pavement's outer edge, none on it)
+    const x = gate[0] + dir[0] * (d + 2.2), z = gate[1] + dir[1] * (d + 2.2), y = hAt(x, z);
     kit.add(boxGeo(4.4, 0.16, 8, x, y + 0.02, z, ang), '#8d8a80');
   }
   // the checkpoint on the strip just outside the gate, its barrier across it, and the guard posts either side
   const gy = hAt(gate[0], gate[1]), ca = Math.atan2(dir[0], dir[1]);
-  const gx = gate[0] + dir[0] * 4, gz = gate[1] + dir[1] * 4;
+  const gx = gate[0] - dir[0] * 6, gz = gate[1] - dir[1] * 6;   // (inside the gate: nothing of the base stands on the street or its pavement)
   items.push({ kind: 'checkpoint', x: gx, z: gz, a: ca, y: hAt(gx, gz) + 0.1, o: { w: 8 }, label: 'VEHICLE CHECKPOINT', top: 6, mk: 'military' }); bump('checkpoint');
-  const posts = [[gate[0] - dir[1] * 9 - dir[0] * 2, gate[1] + dir[0] * 9 - dir[1] * 2], [gate[0] + dir[1] * 9 - dir[0] * 2, gate[1] - dir[0] * 9 - dir[1] * 2]];
+  const posts = [[gate[0] - dir[1] * 9 - dir[0] * 6, gate[1] + dir[0] * 9 - dir[1] * 6], [gate[0] + dir[1] * 9 - dir[0] * 6, gate[1] - dir[0] * 9 - dir[1] * 6]];
   // (more guard posts at the corners of the perimeter, the furthest from the gate)
   const far = ring.slice(0, -1).map((p, i) => ({ p, i, d: Math.hypot(p[0] - gate[0], p[1] - gate[1]) })).sort((a, b) => b.d - a.d).slice(0, 3);
   for (const e of far) posts.push([e.p[0] + (cen[0] - e.p[0]) * 0.03, e.p[1] + (cen[1] - e.p[1]) * 0.03]);
   posts.forEach(([x, z], i) => {
-    const y = hAt(x, z); if (y < 1) return;
+    const y = hAt(x, z); if (y < 1 || idx.onAny(x, z) < 9) return;   // (never near a street)
     items.push({ kind: 'guard', x, z, a: Math.atan2(cen[0] - x, cen[1] - z) + (i < 2 ? Math.PI : 0), y: y + 0.05, o: {}, collide: [[1.6, 1.6, 0, 0, 2.9]], label: i < 2 ? 'GUARD POST (GATE)' : 'GUARD POST', top: 5, mk: 'military' }); bump('guard');
   });
 
@@ -141,7 +142,12 @@ export function planMorro(ctx) {
   if (heli) helipads.push({ x: heli.x, z: heli.z, y: heli.y + 0.3, heading: heli.a });
   void admin; void bks; void wh; void train; void flag; void gy;
   stats.axis = { phi, anchor: A }; stats.ring = ring.length - 1; stats.gate = gate; stats.road = road;
-  return { items, fence, kit, vehicles, helipads, stats, placed, A };
+  // how close anything of the base comes to a street's edge (metres), for the report
+  let near = Infinity;
+  for (const p of placed) for (let ix = 0; ix <= 8; ix++) for (let iz = 0; iz <= 8; iz++) { const lx = -p.hw + (2 * p.hw * ix) / 8, lz = -p.hd + (2 * p.hd * iz) / 8; near = Math.min(near, idx.onAny(p.cx + lx * p.c + lz * p.s, p.cz - lx * p.s + lz * p.c)); }
+  for (const it of items) near = Math.min(near, idx.onAny(it.x, it.z));
+  stats.nearestRoadEdge = Math.round(near * 10) / 10;
+  return { items, fence, skip, kit, vehicles, helipads, stats, placed, A };
 }
 
 import * as THREE from 'three';
@@ -150,13 +156,14 @@ function boxGeo(w, h, d, x, y, z, ry) { return new THREE.BoxGeometry(w, h, d).ro
 /** The fence and its collision (thin solid boxes along each stretch, the gate left open). */
 export function buildFence(scene, grid, plan, ground, addKit) {
   const { poly, gaps } = plan.fence;
-  addKit(scene, fenceGeometry(poly, ground, gaps), 'morro fence');
+  addKit(scene, fenceGeometry(poly, ground, gaps, { skip: plan.skip }), 'morro fence');
   let s = 0;
   for (let i = 1; i < poly.length; i++) {
     const [ax, az] = poly[i - 1], [bx, bz] = poly[i], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 4));
     for (let j = 0; j < n; j++) {
       const t0 = j / n, t1 = (j + 1) / n, a0 = s + L * t0, a1 = s + L * t1;
       if (gaps.some(([g0, g1]) => a1 >= g0 && a0 <= g1)) continue;
+      if (plan.skip(ax + (bx - ax) * t0, az + (bz - az) * t0) || plan.skip(ax + (bx - ax) * t1, az + (bz - az) * t1)) continue;
       const x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
       const y = Math.max(ground((x0 + x1) / 2, (z0 + z1) / 2), 0); if (y < 0.4) continue;
       grid.add({ cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: Math.hypot(x1 - x0, z1 - z0) / 2, hz: 0.18, a: -Math.atan2(z1 - z0, x1 - x0), h: y + 2.4, small: true });

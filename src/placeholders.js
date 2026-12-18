@@ -194,7 +194,7 @@ export const KINDS = {
 };
 
 /** Where a fence goes: posts and wire along a polyline (world metres, y from ground(x, z)), with gaps [from, to] (arc metres) left open. */
-export function fenceGeometry(poly, ground, gaps = [], { h = 2.4, step = 4, post = 'concrete', wire = 'milgrey' } = {}) {
+export function fenceGeometry(poly, ground, gaps = [], { h = 2.4, step = 4, post = 'concrete', wire = 'milgrey', skip = null } = {}) {
   const k = new Kit(); let s = 0;
   const open = (a) => gaps.some(([g0, g1]) => a >= g0 && a <= g1);
   for (let i = 1; i < poly.length; i++) {
@@ -202,6 +202,7 @@ export function fenceGeometry(poly, ground, gaps = [], { h = 2.4, step = 4, post
     for (let j = 0; j < n; j++) {
       const t0 = j / n, t1 = (j + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1, a = s + L * t0;
       if (open(a) || open(a + L / n)) continue;
+      if (skip && (skip(x0, z0) || skip(x1, z1))) continue;
       const ya = ground(x0, z0), yb = ground(x1, z1), ym = (ya + yb) / 2, len = L / n;
       if (!(ya > 0.2 && yb > 0.2)) continue;
       k.box(0.2, h, 0.2, x0, ya - 0.1, z0, post);
