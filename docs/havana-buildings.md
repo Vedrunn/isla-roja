@@ -33,6 +33,7 @@ the size of the ones already in the game (rows are 12-16 m deep, 17-32 m wide, 1
 | building07 Calle de Colores | Residential, traditional Cuban houses | five narrow pastel houses, iron balconies | family houses | 29.4 x 12.0 m, 15.0 m | five pastels (kept in Víbora/Cerro, paled elsewhere) | Víbora, Cerro |
 | Villa del Vedado | Residential, neoclassical villa | weathered two-storey, corner balcony, loggias, fence | detached house on a terrace | 15.5 x 19.8 m lot, 13.4 m | weathered cream | Vedado, Miramar, Monte Verde, Víbora, Cerro |
 | Capitolio, Gran Teatro | Public / government (landmarks) | neoclassical | landmark | landmark | stone | El Capitolio (preserved) |
+| building10-12 Las Columnas, La Baranda, La Derrumbada; La Quinta | Residential (ruined) | crumbling arcaded houses and a ruined eclectic villa | abandoned | 7.6-10.4 x 14 m | fallen render over brick | Zona Industrial (preserved) |
 | Castillo and Faro del Morro | Public (landmarks) | fortress / riveted iron lighthouse | landmark | castle 56 x 40 m, lighthouse 65 m | stone, black and white | El Morro (preserved) |
 | Safehouse | Residential | plain two-storey house | the player's start | ~14 x 12 m | tan | Centro |
 | Airport, harbour, hospital and gun-shop plots | Public / industrial | landmark kit | — | — | — | preserved / unchanged |
@@ -83,8 +84,8 @@ walls, rails, tyres and targets, a flagpole. Colours: olive, military green, dar
 ## 6. Validation
 
 - **El Capitolio, Zona Industrial, airport untouched.** A signature (`window.__sig`) of every planned building in those zones (model, position, stretch, floor,
-  paint) is identical to the game before the reorganization: capitolio `89:2055101788`, industrial `189:602056630`, aeropuerto `6:1064525551` (original code
-  run side by side from a clean checkout).
+  paint) is identical to the game before the reorganization (upstream `origin/main` run side by side from a clean checkout): capitolio `87:1843199554`,
+  industrial `325:682672473`, aeropuerto `6:3016661520`. (The Zona Industrial is the poor quarter of ruins and La Quinta that main already had; it was kept as it is.)
 - Villa logic, the hospital, gun-shop and safehouse sites, and the planner are unchanged and run before anything else, so no front anywhere is displaced.
 - The lighthouse and castle are built by the same code with the same position; the base keeps 62 m from them.
 - Sizes: no model scale, stretch or depth was changed.
