@@ -96,6 +96,28 @@ boarded window and one fallen balustrade.
 Vertex alpha on the stucco: 1 for the wall field, 0 for every other paint, so the copies are never repainted (`streetfronts.js rowPaint`).
 The joinery is material 9 (`herobuildings.js materials`): the same vertex-colour scheme as material 1, on the wood map.
 
+## Buildings 10, 11, 12: the ruins
+
+After the user's photo of a crumbling arcaded street front: three single houses made to stand side by side as in the photo, in
+`building10.py`. **Las Columnas** (10, 7.6 m front): two arches on a slender Tuscan column before a 3.2 m portal, arched windows with
+fanlights, a broken balcony, a canopy cornice, a roof hut. **La Baranda** (11, 10.4 m): two big arches on rusticated piers, a stone
+balcony with a lattice balustrade, a window braced with an X of planks, quoins, a broken cornice. **La Derrumbada** (12, 8.8 m): half
+fallen in, its front stepping down in brick columns one brick wide, the floors and roof gone behind it, the party walls painted with
+the ghosts of the rooms, the arch propped with timber shoring, rubble mounds and fallen joists. All 14 m deep.
+
+Fallen render is modelled (`spall`: brick showing through a raised broken edge of plaster), and so are cracks, beams, rubble,
+cables, water tanks and antennas. Patches and cracks are drawn last and kept off every opening and its surround (`OPEN`, filled from
+`wall_cell` / `holed` while the house is built), and off the wall seen through La Derrumbada's arch.
+
+`export10.py` writes `building10`/`11`/`12` `.irb`, `_far`, `_box` (about 25k, 12k and 1.5k triangles each) and `brick_diff.jpg` /
+`brick_nor.jpg` (old brick in running bond, 1.6 m tile; the game's texture set `ruina` uses it as its dressed map, material 7). It
+splits the walls on a grid and bakes ambient occlusion and weathering into the vertex colours: rising damp with a tide line,
+streaks run down from the ledges, patches of older paint, mottle. `render10.py` renders the three side by side (EEVEE). Env: `ONLY=building11`
+for one house, `TEXONLY=1` for the brick maps alone.
+
+In the game (`streetfronts.js`) they and El Malecón are the only houses of the Zona Industrial: they follow one another as in the photo
+(`CHAIN`), take faded paints (`LOOKS` marked `faded`), and the quarter has no corner buildings, so its rows run on to the cross street.
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;

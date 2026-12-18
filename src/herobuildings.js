@@ -58,9 +58,22 @@ export const MODELS = {
   // on by the stucco shader). Never repainted: it keeps the colours it was made in.
   building07: { name: 'Calle de Colores', kind: 'row', LA: 29.4, LB: 12.0, H: 15.0, flat: 3.5, tex: 'calle',
     boxes: [[0, 29.4, 0, 12]], side: [0, 0, 0, 0], tallEnd: 1 },
+  // The ruins (the user's photo of a crumbling arcaded street front; tools/buildings/building10.py): three single houses made to stand
+  // side by side as in the photo, they and El Malecón the only houses of the Zona Industrial; the render fallen to real brick
+  // (TEXTURES.ruina), damp, streaks and old paint baked into the vertex colours.
+  // Las Columnas: two arches on a slender Tuscan column (portal 3.2 m deep), arched windows, a broken balcony, a canopy cornice, a roof hut
+  building10: { name: 'Las Columnas', kind: 'row', LA: 7.6, LB: 14.0, H: 15.8, flat: 3.5, tex: 'ruina',
+    boxes: [[0, 7.6, 3.2, 14], [0, 0.5, 0, 0.46], [7.1, 7.6, 0, 0.46], [3.53, 4.07, 0, 0.5]], side: [7.4, 3.9, 2.0, 11.2], tallEnd: 0 },
+  // La Baranda: two big arches on rusticated piers (portal 3.6 m deep), a stone balcony with a lattice balustrade, quoins, a broken cornice
+  building11: { name: 'La Baranda', kind: 'row', LA: 10.4, LB: 14.0, H: 13.2, flat: 3.5, tex: 'ruina',
+    boxes: [[0, 10.4, 3.6, 14], [0, 0.95, 0, 0.6], [4.7, 5.7, 0, 0.6], [9.45, 10.4, 0, 0.6]], side: [8.1, 4.4, 2.0, 8.1], tallEnd: 0 },
+  // La Derrumbada: half fallen in, its front stepping down in broken brick, the floors and roof gone behind it, the arch propped (solid:
+  // the rubble fills it)
+  building12: { name: 'La Derrumbada', kind: 'row', LA: 8.8, LB: 14.0, H: 10.95, flat: 3.5, tex: 'ruina',
+    boxes: [[0, 8.8, 0, 14]], side: [7.4, 3.6, 2.0, 7.4], tallEnd: 0 },
 };
 /** The row models (streetfronts.js lines the streets with these). */
-export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07'];
+export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
 const TEXTURES = {
   stone: { diff: 'stone_diff.jpg', nor: 'stone_nor.jpg', mean: 0.803 },     // the user's large_sandstone_blocks scan
@@ -73,6 +86,9 @@ const TEXTURES = {
   // bare golden sandstone (generated, tools/buildings/textures06.py): coursed ashlar every 4 m, each block its own shade, worn arrises,
   // pits, lime joints; and the same stone with no joints (every 2 m) for the cut stones, drawn by material 7
   ashlar: { diff: 'ashlar_diff.jpg', nor: 'ashlar_nor.jpg', mean:0.5308, dressed: { diff: 'dressed_diff.jpg', nor: 'dressed_nor.jpg', mean:0.6337 } },
+  // the ruins: La Fila's stucco for the render, and old brick in running bond (tools/buildings/export10.py, 1.6 m tile) where it has
+  // fallen off, drawn by material 7 in its own colours (mean: its linear mean)
+  ruina: { diff: 'stucco_diff.jpg', nor: 'stucco_nor.jpg', mean: 0.82, dressed: { diff: 'brick_diff.jpg', nor: 'brick_nor.jpg', mean: 0.1909 } },
 };
 
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
@@ -85,8 +101,14 @@ export const LOOKS = {
   verde:  { wall: [0.7, 1.03, 0.8],    trim: [1.06, 1.04, 1.02], wood: [0.9, 1.0, 1.0] },
   limon:  { wall: [1.1, 1.04, 0.52],  trim: [1.05, 1.04, 1.03], wood: [0.25, 1.8, 1.9] },
   salmon: { wall: [1.08, 0.7, 0.56],  trim: [1.04, 1.0, 0.95],  wood: [0.35, 1.5, 1.6] },
+  // faded: the old paint of the poor streets (the ruins and the Zona Industrial; never given to La Esquina, see PAINTS in streetfronts.js)
+  gastado: { wall: [0.9, 0.88, 0.84],  trim: [0.95, 0.94, 0.92], wood: [1.0, 1.0, 1.0], faded: true },
+  arena:   { wall: [1.05, 0.95, 0.8],  trim: [1.0, 0.97, 0.93],  wood: [1.1, 1.0, 0.9], faded: true },
+  verdoso: { wall: [0.84, 0.97, 0.9],  trim: [0.97, 1.0, 0.98],  wood: [0.9, 1.15, 1.0], faded: true },
+  rosado:  { wall: [1.06, 0.87, 0.85], trim: [1.0, 0.97, 0.96],  wood: [1.0, 1.0, 1.0], faded: true },
+  ceniza:  { wall: [0.8, 0.8, 0.79],   trim: [0.88, 0.88, 0.87], wood: [0.85, 0.85, 0.85], faded: true },
 };
-const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07'];
+const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -150,9 +172,10 @@ let assets = null;
 export function loadHeroBuildings() {
   if (loadHeroBuildings.p) return loadHeroBuildings.p;
   const L = new THREE.TextureLoader();
-  const tex = (n, srgb) => L.loadAsync(DIR + n).then((t) => {
+  const got = new Map();   // (one load per file: the ruins share La Fila's stucco)
+  const tex = (n, srgb) => got.get(n) || got.set(n, L.loadAsync(DIR + n).then((t) => {
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
-  });
+  })).get(n);
   const ids = LOAD_IDS, sets = [...new Set(ids.map((id) => MODELS[id].tex))];
   const levels = ids.map((id) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${id}${s}.irb`).then((g) => (MODELS[id].hollow ? hollow(g, MODELS[id].hollow) : g)))));
   const texs = sets.map((k) => { const T = TEXTURES[k], D = T.dressed;

@@ -39,17 +39,25 @@ const MIX = {             // the share of each row model by quarter
   centro: { building05: 0.3, building02: 0.24, building04: 0.18, building06: 0.12, building07: 0.2 },
   vedado: { building05: 0.22, building02: 0.28, building04: 0.2, building06: 0.1, building07: 0.25 },
   town: { building05: 0.12, building02: 0.22, building04: 0.22, building06: 0.14, building07: 0.3 },
-  industrial: { building05: 0.08, building02: 0.2, building04: 0.4, building06: 0.17, building07: 0.15 },
+  // the Zona Industrial is the poor quarter by the port: nothing but El Malecón and the three ruins (Las Columnas, La Baranda, La
+  // Derrumbada), its corners included (see the corners below)
+  industrial: { building05: 0, building02: 0, building04: 0.62, building06: 0, building07: 0, building10: 0.24, building11: 0.24, building12: 0.22 },
 };
+const RUINS = new Set(['building10', 'building11', 'building12']);
+// the ruins follow one another as in the user's photo: after Las Columnas most often La Baranda, after La Baranda La Derrumbada
+const CHAIN = { building10: 'building11', building11: 'building12' }, CHAIN_W = 5;
+const share = (zone, id) => (MIX[zone] || MIX.town)[id] || 0;
 const BALCON_SHARE = 0.2, BALCON_APART = 150;   // El Balcón on about one corner in five, never two within this many metres
-const PAINTS = Object.keys(LOOKS);
+const PAINTS = Object.keys(LOOKS).filter((k) => !LOOKS[k].faded);   // (the faded ones are for the poor streets)
 // the paint of a row building (La Celeste keeps the cream and celeste it was made in): about half stay as modelled, the rest take one of
 // Havana's pastels, chosen by where the building stands (no random draw: the layout is the same with or without paint)
 const ROW_PAINTS = ['cream', 'cream', 'cream', 'rosa', 'ocre', 'celeste', 'verde', 'limon', 'salmon'];
-const rowPaint = (id, [x, z]) => {
+const RUIN_PAINTS = ['cream', 'cream', 'gastado', 'arena', 'verdoso', 'rosado', 'ceniza'];
+const rowPaint = (id, [x, z], zone) => {
   if (id === 'building05' || id === 'building06' || id === 'building07') return 'cream';   // Los Arcos is bare stone; La Calle de Colores keeps its own colours
   const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
-  return ROW_PAINTS[Math.floor((h - Math.floor(h)) * ROW_PAINTS.length)];
+  const list = RUINS.has(id) || zone === 'industrial' ? RUIN_PAINTS : ROW_PAINTS;   // the ruins and the poor quarter: old, faded paint
+  return list[Math.floor((h - Math.floor(h)) * list.length)];
 };
 
 /**
@@ -225,7 +233,10 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
     }
     if (!f) { f = fitCorner(c, esquina); h = esquina; }
     if (!f) continue;
-    const s = siteOf(h, f.corner, f.u, f.b, f.y, 1, h === esquina ? PAINTS[Math.floor(R() * PAINTS.length)] : 'cream');
+    const look = h === esquina ? PAINTS[Math.floor(R() * PAINTS.length)] : 'cream';
+    // the Zona Industrial has no corner buildings: its rows of ruins run on to the cross street (the draws above are still made)
+    if (zoneAt(...f.corner) === 'industrial') continue;
+    const s = siteOf(h, f.corner, f.u, f.b, f.y, 1, look);
     addSite(s); out.push(s); st.corners++;
     if (h === spec03) { balcones.push(s); st.balcon++; }
     anchors.push({ p: s.W(h.LA, 0), dir: f.u, s, face: 0, end: 1 }, { p: s.W(0, h.LB), dir: f.b, s, face: 1, end: 1 });
@@ -249,7 +260,7 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
   };
   const pick = (zone, prev) => {
     const w = MIX[zone] || MIX.town; let tot = 0;
-    const e = ROWS.map((id) => { const v = w[id] * (id === prev ? (ALONE.has(id) ? 0 : 0.35) : 1); tot += v; return [id, v]; });
+    const e = ROWS.map((id) => { const v = (w[id] || 0) * (id === prev ? (ALONE.has(id) ? 0 : 0.35) : CHAIN[prev] === id ? CHAIN_W : 1); tot += v; return [id, v]; });
     let r = R() * tot; for (const [id, v] of e) if ((r -= v) <= 0) return id;
     return e[e.length - 1][0];
   };
@@ -280,7 +291,8 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
     }
     return best;
   };
-  const MINROW = Math.min(...ROWS.map((id) => MODELS[id].LA)) * KMIN;   // the shortest front a row building fills
+  const MINROW = Math.min(...ROWS.filter((id) => !RUINS.has(id)).map((id) => MODELS[id].LA)) * KMIN;   // the shortest front a row building fills
+  // (the ruins are shorter, but stand only where their quarter takes them: the gaps are judged as before)
   // ---- a building drawn out along its street at an anchor (one of its ends on a front), to close a gap too short for a row: a corner
   // building's facade by up to GROW of it, a row building to KMAX in all; each end once. dry: only see whether it may
   const capOf = (A) => {
@@ -483,7 +495,7 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
           if (lo < yF - SKIRT || hi > yF + RISE) { tooSteep = true; return null; }
           return k;
         };
-        const alts = [b.id, ...ROWS.filter((i) => i !== b.id).sort((p, q) => Math.abs(cl / MODELS[p].LA - 1) - Math.abs(cl / MODELS[q].LA - 1))];
+        const alts = [b.id, ...ROWS.filter((i) => i !== b.id && share(zone, i) > 0).sort((p, q) => Math.abs(cl / MODELS[p].LA - 1) - Math.abs(cl / MODELS[q].LA - 1))];
         let id = b.id, k = null, kz = 1, tooSteep = false;
         for (const z of [1, 0.81, KZMIN]) {
           for (const alt of alts) if (!nearLone(alt, W, cl, MODELS[alt].LB * z) && (k = fits(alt, z)) !== null) { id = alt; kz = z; break; }
@@ -497,7 +509,7 @@ export function planStreetFronts({ lines, hAt, houses, sitesAt, addSite, SIDEWAL
         y += Y0;
         if (prevY !== null && Math.abs(y - prevY) < 0.6) y = prevY;   // on nearly level ground the row keeps one floor height
         prevY = y;
-        made.push(siteOf({ ...MODELS[id], id, k, ...(kz < 1 ? { kz } : {}), flip: R() < 0.5 }, corner, u, bb, y, CORE, rowPaint(id, corner)));
+        made.push(siteOf({ ...MODELS[id], id, k, ...(kz < 1 ? { kz } : {}), flip: R() < 0.5 }, corner, u, bb, y, CORE, rowPaint(id, corner, zone)));
         if (ALONE.has(id)) lone.push({ id, o: corner, u, b: bb, L: cl, D: MODELS[id].LB * kz });
       }
       // a building left out on a slope: the stretch is split in two (both halves held there) and filled with shorter buildings, each
