@@ -695,6 +695,29 @@ function toShoulder(human, butt, weight, palmQ = null, cant = null, rake = 0) {
   human.group.updateMatrixWorld(true);
 }
 
+// ------------------------------------------------------------------------------------------------------------- the machete
+/**
+ * The machete in the fist: the handle goes through the curl of the fingers, the blade comes out on the thumb's side, the edge the way the knuckles
+ * point. With the arm hanging it points ahead and a little down; with the forearm raised it stands up out of the hand. TILT: how far the blade
+ * leans from square to the forearm towards the way the arm points (radians).
+ */
+const TILT = 0.42;
+class BladeRig {
+  constructor(M, hand, closed) {
+    const model = this.model = consolidate(MODELS.machete(M), mergeGeometries), [gx, gy] = model.userData.grip, s = Math.sin(TILT), c = Math.cos(TILT);
+    this.palm = new THREE.Group(); this.palm.position.set(...((closed && closed.R) || RIGHT_C)); this.palm.visible = false; hand.add(this.palm);
+    this.lift = new THREE.Group(); this.palm.add(this.lift);          // (the draw: it swings up out of the belt)
+    const holder = new THREE.Group(), m = new THREE.Matrix4().makeBasis(V(0, -s, c), V(0, c, s), V(-1, 0, 0)); // the blade, its spine, its side in the hand
+    holder.quaternion.setFromRotationMatrix(m); holder.scale.setScalar(0.01);
+    holder.position.set(gx, gy, 0).multiplyScalar(-0.01).applyQuaternion(holder.quaternion);
+    holder.add(model); this.lift.add(holder); this.drawT = 9;
+  }
+  draw() { this.drawT = 0; }
+  shoulder() {}
+  fired() {}
+  step(dt) { this.drawT += dt; this.lift.rotation.x = 1.5 * (1 - ss(0, 0.28, this.drawT)); }
+}
+
 // ------------------------------------------------------------------------------------------------------------- the set of guns
 export class WeaponRigs {
   constructor(g, human) {
@@ -709,6 +732,7 @@ export class WeaponRigs {
     const hand = human.bones.RightHand;
     const closed = closedHands(human);
     for (const id of Object.keys(SPEC)) this.rigs[id] = new GunRig(id, this.M, hand, fx, closed);
+    this.rigs.machete = new BladeRig(this.M, hand, closed);
     this.env = null;
   }
   /** Soft studio reflections on the metal (the game's scene has no environment map of its own). */

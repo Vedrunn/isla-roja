@@ -28,7 +28,7 @@ export const ACTIONS = [
   { id: 'jump', ctx: 'foot', label: 'Jump', keys: ['Space'], pad: 'Pad2' },
   { id: 'crouch', ctx: 'foot', label: 'Crouch', keys: ['ControlLeft', 'ControlRight'], pad: 'Pad10' },
   { id: 'aim', ctx: 'foot', label: 'Aim', keys: ['Mouse2'], pad: 'Pad6', mode: 'aimMode' },
-  { id: 'fire', ctx: 'foot', label: 'Shoot · punch', keys: ['Mouse0'], pad: 'Pad7' },
+  { id: 'fire', ctx: 'foot', label: 'Shoot · punch · slash', keys: ['Mouse0'], pad: 'Pad7' },
   { id: 'reload', ctx: 'foot', label: 'Reload', keys: ['KeyR'], pad: 'Pad1' },
   { id: 'interact', ctx: 'both', label: 'Get in / out of a car', keys: ['KeyF'], pad: 'Pad3' },
   { id: 'wheel', ctx: 'both', label: 'Weapon wheel', keys: ['Tab'], pad: 'Pad14' },
@@ -46,9 +46,9 @@ export const ACTIONS = [
   { id: 'vehFire', ctx: 'vehicle', label: 'Shoot from the car', keys: ['Mouse0'], pad: 'Pad5' },
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
-/** Keys that can never be bound: the browser and the system own them, Escape is the fixed half of Pause, 1-7 pick the weapons. */
+/** Keys that can never be bound: the browser and the system own them, Escape is the fixed half of Pause, 1-8 pick the weapons. */
 export const RESERVED = new Set(['Escape', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'ContextMenu', 'PrintScreen',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7']);
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8']);
 export const overlap = (a, b) => a === 'general' || b === 'general' || a === b || a === 'both' || b === 'both';
 const CODE_RE = /^(Key[A-Z]|Digit\d|Numpad\w+|F\d{1,2}|Mouse[0-4]|Pad\d{1,2}|Arrow\w+|Shift\w+|Control\w+|Alt\w+|Space|Tab|Enter|Backspace|CapsLock|Minus|Equal|Bracket\w+|Semicolon|Quote|Backquote|Backslash|Comma|Period|Slash|Insert|Delete|Home|End|Page\w+|IntlBackslash)$/;
 /** Can this code be bound at all? */

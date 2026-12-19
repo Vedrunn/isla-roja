@@ -18,6 +18,10 @@ const ART = {
     line('M65 14v14M82 14v14M99 14v14'),
     wood('M36 32h46q8 0 8 7t-8 7H44q-8 0-8-7z'), line('M42 39h34'),
   ],
+  machete: [
+    steel('M50 25L136 21q10 0 20 3q-12 12-26 15L50 37z'), line('M50 34l78 1q10-2 18-6'),
+    wood('M6 24l40 1v14q-6 3-11 0q-5 3-10 0L8 44z'), steel('M42 23h5v17h-5zM48 24h4v15h-4zM13 23h3v18h-3z'),
+  ],
   pistol: [
     steel('M30 14h98l9 5v10H30z'), dark('M42 11h10v3H42zM124 11h6v3h-6z'), dark('M60 18h26v4H60z'), line('M34 18h22M92 24h30'),
     steel('M30 29h86v6H80l-4 4H58z'), dark('M137 21h6v6h-6z'),

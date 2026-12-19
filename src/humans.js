@@ -277,7 +277,7 @@ function compose(p, w, phase, time, s) {
   const blade = STOCK_TWIST * w.stock * w.twist * w.long * w.hold;
   if (blade < -0.001) { p[B.Spine][1] += blade * 0.45; p[B.Chest][1] += blade * 0.55; p[B.Neck][1] -= blade * 0.55; p[B.Head][1] -= blade * 0.45; }
   // fists up: the guard, and the punches and kicks of a fight (melee.js)
-  if (w.fight > 0.001) hips += fightPose(p, w.fight, s.cur, s.from, s.mix ?? 1, move);
+  if (w.fight > 0.001) hips += fightPose(p, w.fight, s.cur, s.from, s.mix ?? 1, move, s.blade);
   if (s.recoil > 0) { p[B.RightUpperArm][0] -= 0.2 * s.recoil; p[B.LeftUpperArm][0] -= 0.14 * s.recoil; p[B.Chest][0] -= 0.06 * s.recoil; }
 
   // knocked down: limbs go slack (the body itself is tipped over by the caller)
@@ -316,7 +316,7 @@ function follow(human, skel) {
   };
   return f;
 }
-const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0, twist: 1 });
+const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0, twist: 1, blade: 0 });
 /** How far (radians, to the right) the chest turns to hold a rifle that has a true-length stock (s.stock). */
 export const STOCK_TWIST = -0.6;
 
@@ -345,7 +345,7 @@ export function createHuman(look = 'calvin', level = 1) {
     /**
      * s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, fight (guard up), cur / from / mix
      * (the move that is going, see melee.js), reload, recoil 0-1, down, look (a world point to turn the head to), lookW, ik (false: no foot IK),
-     * stock (the long gun has a true-length stock: hold it bladed, see STOCK_TWIST) }
+     * stock (the long gun has a true-length stock: hold it bladed, see STOCK_TWIST), blade (a machete in the right hand) }
      * Place `group` first: the leaning, the footing and the sway (anim.js) follow how it moves.
      */
     update(dt, s = {}) {
@@ -354,7 +354,7 @@ export function createHuman(look = 'calvin', level = 1) {
       ease('move', clamp01(v / 1.1), 10); ease('run', clamp01((v - 2.9) / 2.2), 8);
       ease('crouch', s.crouch || 0, 16); ease('air', s.air ? 1 : 0, 16);
       ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18); ease('stock', s.stock && s.hold === 'long' ? 1 : 0, 12); ease('twist', s.twist ?? 1, 12);
-      ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7); ease('fight', s.fight ? 1 : 0, s.fight ? 14 : 6);
+      ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7); ease('fight', s.fight ? 1 : 0, s.fight ? 14 : 6); ease('blade', s.blade ? 1 : 0, 14);
       // longer strides when running, so the feet keep pace with the ground
       this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);
       this.time += dt;

@@ -93,7 +93,7 @@ export class DriveBy {
     human.seated = true; // (one hand on the wheel or a grip, the other round the gun: a hero's fingers close on both)
     car.peek = this.sitting ? 1 : this.k;
     const hands = this.wheel(human, b); // (before he is posed: it poses him once to find the wheel)
-    const w = human.w; w.aim = 0; w.hold = 0; w.long = 0; w.fight = 0; w.air = 0; w.down = 0; // (the weapon rig reads these to place the left hand: it stays on the wheel)
+    const w = human.w; w.aim = 0; w.hold = 0; w.long = 0; w.fight = 0; w.blade = 0; w.air = 0; w.down = 0; // (the weapon rig reads these to place the left hand: it stays on the wheel)
 
     // where he is aiming, relative to the car, and which window that means
     const rel = angleWrap(rig.yaw - car.heading);

@@ -10,11 +10,11 @@ import { B } from './rig.js';
 
 const ALIAS = {
   Hp: B.Hips, Sp: B.Spine, Ch: B.Chest, Hd: B.Head, LSh: B.LeftShoulder, RSh: B.RightShoulder,
-  LU: B.LeftUpperArm, LF: B.LeftForearm, RU: B.RightUpperArm, RF: B.RightForearm,
+  LU: B.LeftUpperArm, LF: B.LeftForearm, RU: B.RightUpperArm, RF: B.RightForearm, RH: B.RightHand,
   LT: B.LeftThigh, LS: B.LeftShin, LFt: B.LeftFoot, RT: B.RightThigh, RS: B.RightShin, RFt: B.RightFoot,
 };
 const LEG_BONES = new Set([B.LeftThigh, B.LeftShin, B.LeftFoot, B.RightThigh, B.RightShin, B.RightFoot]);
-const NB = 21, USED = [...new Set(Object.values(ALIAS))];
+const NB = 21, USED = Object.values(ALIAS).filter((b) => b !== B.RightHand);
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** A boxer's guard: left foot and shoulder forward, fists up by the chin, chin down, knees soft. */
@@ -24,18 +24,22 @@ const GUARD = {
   LT: [-0.4, 0.06, 0.12], LS: [0.4, 0, 0], LFt: [0.05, 0, 0], RT: [0.18, 0, -0.12], RS: [0.5, 0, 0], RFt: [0, 0, 0],
   dy: -0.07,
 };
-const dense = (o) => {
+/** With the machete: the blade held up and ready at the hip, the left hand out in front. */
+const BLADE_GUARD = {
+  ...GUARD, Ch: [0.05, -0.2, 0], RSh: [0, -0.08, 0], RU: [-0.3, 0.1, -0.28], RF: [-1.5, 0, 0], RH: [0.1, 0, 0], LU: [-0.75, -0.3, 0.3], LF: [-1.45, 0, 0],
+};
+const dense = (o, guard = GUARD) => {
   const a = new Float32Array(NB * 3 + 1);
-  for (const k of Object.keys(GUARD)) { if (k === 'dy') continue; a.set(GUARD[k], ALIAS[k] * 3); }
-  a[NB * 3] = GUARD.dy;
+  for (const k of Object.keys(guard)) { if (k === 'dy') continue; a.set(guard[k], ALIAS[k] * 3); }
+  a[NB * 3] = guard.dy;
   for (const [k, v] of Object.entries(o)) { if (k === 'dy') a[NB * 3] = v; else a.set(v, ALIAS[k] * 3); }
   return a;
 };
-const guardPose = dense({});
+const guardPose = dense({}), bladeGuard = dense({}, BLADE_GUARD);
 
 /**
  * len: seconds; hit: when (0..1) the blow lands; cancel: from when the next click may cut the recovery short; dmg; reach (m); legs: the legs
- * belong to the move (a kick); power: how hard the victim is thrown; lunge: how far he steps in; keys: [time, pose, 'out'?] (the blow itself eases out)
+ * belong to the move (a kick); blade: with the machete, over the legs of the punch `base`; power: how hard the victim is thrown; lunge: how far he steps in; keys: [time, pose, 'out'?] (the blow itself eases out)
  */
 export const MOVES = {
   jab: {
@@ -94,15 +98,40 @@ export const MOVES = {
       [0.7, { RT: [-0.55, 0, -0.1], RS: [0.25, 0, 0], Sp: [0.45, 0, 0], Ch: [0.18, 0, 0], LT: [-0.45, 0, 0.1], LS: [0.8, 0, 0], LU: [-0.9, 0, 0.5], RU: [-0.8, 0, -0.5], dy: -0.12 }],
     ],
   },
+  // the machete. RH: x cocks the wrist back (-) or lays the blade out along the arm (+), y rolls the palm up (-) or down (+), so that the edge leads
+  slash: { // from the right shoulder down across to the left hip
+    len: 0.56, hit: 0.46, cancel: 0.64, dmg: 55, reach: 2.35, power: 0.9, lunge: 0.45, blade: true, base: 'cross',
+    keys: [
+      [0.26, { Sp: [0.06, -0.1, 0], Ch: [0.02, -0.5, 0], Hd: [0.1, 0.5, 0], RSh: [0, -0.25, 0], RU: [-1.75, -0.95, -0.25], RF: [-1.5, 0, 0], RH: [-0.35, -0.5, 0], LU: [-0.9, -0.3, 0.35], LF: [-1.4, 0, 0] }],
+      [0.46, { Sp: [0.22, 0.05, 0], Ch: [0.15, 0.3, 0], Hd: [0.1, -0.25, 0], RSh: [0, 0.3, 0], RU: [-1.35, 0.15, -0.05], RF: [-0.3, 0, 0], RH: [0.75, -0.9, 0], LU: [-0.3, -0.1, 0.6], LF: [-1.3, 0, 0] }, 'out'],
+      [0.66, { Sp: [0.3, 0.1, 0], Ch: [0.22, 0.6, 0], Hd: [0.08, -0.5, 0], RSh: [0, 0.35, 0], RU: [-0.85, 0.95, 0], RF: [-0.55, 0, 0], RH: [0.6, -0.9, 0], LU: [0.1, 0, 0.6], LF: [-1.1, 0, 0] }],
+    ],
+  },
+  backslash: { // back again, from the left shoulder out to the right
+    len: 0.54, hit: 0.46, cancel: 0.64, dmg: 50, reach: 2.35, power: 0.85, lunge: 0.35, blade: true, base: 'hook',
+    keys: [
+      [0.24, { Sp: [0.15, 0.1, 0], Ch: [0.1, 0.6, 0], Hd: [0.1, -0.4, 0], RSh: [0, 0.35, 0], RU: [-1.5, 1.1, 0], RF: [-1.7, 0, 0], RH: [-0.2, 0.6, 0], LU: [-0.2, 0, 0.6], LF: [-1.2, 0, 0] }],
+      [0.46, { Sp: [0.18, 0, 0], Ch: [0.1, -0.05, 0], Hd: [0.1, 0, 0], RSh: [0, 0, 0], RU: [-1.45, 0, -0.1], RF: [-0.2, 0, 0], RH: [0.75, 0.9, 0], LU: [-0.4, 0, 0.6], LF: [-1.2, 0, 0] }, 'out'],
+      [0.64, { Sp: [0.12, -0.05, 0], Ch: [0.05, -0.45, 0], Hd: [0.1, 0.4, 0], RSh: [0, -0.2, 0], RU: [-1.3, -0.95, -0.2], RF: [-0.3, 0, 0], RH: [0.5, 0.9, 0], LU: [-0.7, -0.2, 0.4], LF: [-1.3, 0, 0] }],
+    ],
+  },
+  chop: { // over the head and straight down
+    len: 0.7, hit: 0.5, cancel: 0.72, dmg: 100, reach: 2.3, power: 1.2, lunge: 0.5, blade: true, base: 'cross',
+    keys: [
+      [0.32, { Sp: [-0.1, 0, 0], Ch: [-0.2, -0.2, 0], Hd: [0.2, 0.2, 0], RSh: [0, -0.1, 0], RU: [-2.75, -0.1, -0.15], RF: [-1.35, 0, 0], RH: [-0.5, 0, 0], LU: [-1.1, -0.3, 0.3], LF: [-1.3, 0, 0] }],
+      [0.5, { Sp: [0.42, 0, 0], Ch: [0.28, 0.2, 0], Hd: [-0.1, -0.1, 0], RSh: [0, 0.15, 0], RU: [-1.75, 0.1, 0], RF: [-0.2, 0, 0], RH: [0.6, 0, 0], LU: [-0.3, 0, 0.4], LF: [-1.2, 0, 0] }, 'out'],
+      [0.7, { Sp: [0.5, 0, 0], Ch: [0.3, 0.3, 0], Hd: [-0.15, -0.2, 0], RSh: [0, 0.15, 0], RU: [-0.95, 0.25, 0], RF: [-0.25, 0, 0], RH: [0.6, 0, 0], LU: [0.1, 0, 0.4], LF: [-1.1, 0, 0] }],
+    ],
+  },
 };
 // resolve every pose into a full array, and note which bones each move uses
-for (const m of Object.values(MOVES)) { m.keys = m.keys.map(([t, p, e]) => ({ t, p: dense(p), out: e === 'out' })); }
+for (const m of Object.values(MOVES)) { m.keys = m.keys.map(([t, p, e]) => ({ t, p: dense(p, m.blade ? BLADE_GUARD : GUARD), out: e === 'out' })); }
 
 /** Fill `out` with the pose of move `m` at progress `u` (0..1). */
 function sample(m, u, out) {
-  const K = m.keys;
-  let a = guardPose, ta = 0, b = K[0].p, tb = K[0].t, fast = false;
-  if (u >= K[K.length - 1].t) { a = K[K.length - 1].p; ta = K[K.length - 1].t; b = guardPose; tb = 1; }
+  const K = m.keys, guardPose0 = m.blade ? bladeGuard : guardPose;
+  let a = guardPose0, ta = 0, b = K[0].p, tb = K[0].t, fast = false;
+  if (u >= K[K.length - 1].t) { a = K[K.length - 1].p; ta = K[K.length - 1].t; b = guardPose0; tb = 1; }
   else { let i = 0; while (i < K.length - 1 && u >= K[i + 1].t) i++; if (u >= K[0].t) { a = K[i].p; ta = K[i].t; b = K[i + 1].p; tb = K[i + 1].t; fast = K[i + 1].out; } else fast = false; }
   let k = Math.min(1, Math.max(0, (u - ta) / (tb - ta || 1)));
   k = fast ? 1 - (1 - k) * (1 - k) * (1 - k) : k * k * (3 - 2 * k);
@@ -116,10 +145,10 @@ const SA = new Float32Array(NB * 3 + 1), SB = new Float32Array(NB * 3 + 1);
  * (or null: just the guard); `from` { id, u }: the move that was cut short by the one that is going, `mix` 0..1 how far the crossfade is;
  * `move` 0..1: how much he is walking or running (the legs keep going). Returns how far the hips drop (m).
  */
-export function fightPose(p, fight, cur, from, mix, move) {
+export function fightPose(p, fight, cur, from, mix, move, blade = false) {
   if (fight < 0.001) return 0;
   const m = cur && MOVES[cur.id];
-  if (m) sample(m, cur.u, SA); else SA.set(guardPose);
+  if (m) sample(m, cur.u, SA); else SA.set(blade ? bladeGuard : guardPose);
   if (from && mix < 1) { const f = MOVES[from.id]; if (f) { sample(f, from.u, SB); for (let i = 0; i < SA.length; i++) SA[i] = SB[i] + (SA[i] - SB[i]) * mix * mix * (3 - 2 * mix); } }
   const arms = fight * (1 - 0.25 * move), legs = m && m.legs ? Math.max(fight, 1) : fight * (1 - 0.85 * move);
   for (const i of USED) {
@@ -128,3 +157,8 @@ export function fightPose(p, fight, cur, from, mix, move) {
   }
   return SA[NB * 3] * fight;
 }
+
+/** The bones a machete move turns itself (the legs and hips under it are those of a Blender clip, calvinmove.js). */
+export const BLADE_BONES = ['Sp', 'Ch', 'Hd', 'LSh', 'RSh', 'LU', 'LF', 'RU', 'RF', 'RH'].map((k) => ALIAS[k]);
+/** The turns (x, y, z per bone, 21 bones) of machete move `id` at progress u (0..1), or of standing ready with the blade (id null). Shared: use it at once. */
+export const bladePose = (id, u) => (id ? sample(MOVES[id], u, SA) : bladeGuard);

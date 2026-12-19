@@ -16,7 +16,7 @@ import { loadMesh } from './meshbin.js';
 // assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
 // in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
 // colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
-let AK = null, TOM = null;
+let AK = null, TOM = null, MACH = null;   // (MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
 /** Fetch the scanned-quality guns (the AK-47 and the Tommy gun): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
 export function loadGunAssets() {
   const set = (name) => Promise.all(['diff', 'nor', 'arm'].map((k) => new THREE.ImageLoader().loadAsync(`assets/guns/${name}_${k}.jpg`))).then(([diff, nor, arm]) => ({ diff, nor, arm }));
@@ -25,6 +25,8 @@ export function loadGunAssets() {
       .catch((e) => console.warn('AK-47 model not loaded, the built one stands in:', e)),
     Promise.all([loadMesh('assets/guns/tommy.bin'), set('tommy'), set('tdrum')]).then(([mesh, body, drum]) => { TOM = mesh.parts; setGunScan('tommy', body); setGunScan('tdrum', drum); })
       .catch((e) => console.warn('Tommy gun model not loaded, the built one stands in:', e)),
+    Promise.all([loadMesh('assets/guns/machete.bin'), set('machete')]).then(([mesh, tex]) => { MACH = mesh.parts; setGunScan('machete', tex); })
+      .catch((e) => console.warn('machete model not loaded, the built one stands in:', e)),
   ]));
 }
 
@@ -360,7 +362,20 @@ function fists(M) { // a clenched fist, its shirt cuff and a gold cufflink (the 
   return R;
 }
 
-export const MODELS = { fists, pistol, revolver, smg, shotgun, rifle, sniper };
+/** The machete: a forged blade, its edge ground bright, in a worn wooden handle with iron rings. Blade along +x, the edge down. */
+function machete(M) {
+  const R = root();
+  if (MACH && M.machete) R.add(mesh(MACH[0].clone(), M.machete)); // (a copy, as with the AK-47)
+  else { // built from shapes, only if the model could not be loaded
+    R.add(ext([[4, 1.4], [36, 1.9], [54, 1.8], [47, -1.6], [40, -2.5], [34, -2.5], [4, -1.9]], 0.5, M.steel, { bevel: 0.1 }));
+    R.add(ext([[4.6, 1.3], [-14, 1.3], [-21, 0.7], [-20, -4.1], [-15, -2.6], [4.6, -2.3]], 3.4, M.wood, { bevel: 0.9 }));
+    R.add(box(1.8, -2.2, 4.3, 1.8, 4.2, M.dull, { r: 0.6 }), box(-15.6, -3, -14.3, 1.4, 4, M.dull, { r: 0.4 }));
+  }
+  R.userData.grip = [-4.2, -0.35];   // the middle of where the hand closes: the finger grooves
+  return R;
+}
+
+export const MODELS = { fists, pistol, revolver, smg, shotgun, rifle, sniper, machete };
 
 // ---------------------------------------------------------------------------------------------------------------- cartridges
 /** A loose round, in cm, nose towards +x and centred on the origin: pistol, revolver (.357), rifle (7.62×39), sniper (7.62×54) or shotgun (a 12 gauge shell). */

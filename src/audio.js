@@ -327,6 +327,30 @@ export class Sound {
     if (hit) this.tone(t, { type: 'sine', from: 140, to: 60, level: 0.3, length: 0.1 });
   }
 
+  /** The machete through the air; `lead` is how long until the blow would land (s). */
+  swish(lead = 0.2) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + Math.max(0, lead - 0.11);
+    this.burst(t, { type: 'bandpass', freq: 700, to: 2600, level: 0.16, length: 0.16, q: 1.4 });
+    this.burst(t + 0.03, { type: 'highpass', freq: 4200, to: 6500, level: 0.035, length: 0.1 });
+  }
+  /** The machete lands: a chop into something soft, and the blade rings a little. */
+  slash() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.burst(t, { type: 'lowpass', freq: 1500, to: 180, level: 0.42, length: 0.13, q: 0.7 });
+    this.burst(t + 0.01, { type: 'bandpass', freq: 2600, to: 900, level: 0.16, length: 0.07, q: 1.2 });
+    this.tone(t, { type: 'sine', from: 125, to: 48, level: 0.34, length: 0.13 });
+    this.tone(t, { type: 'triangle', from: 2350, to: 2200, level: 0.022, length: 0.22 });
+  }
+  /** The machete out of the belt: steel dragged over leather. */
+  unsheathe() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.burst(t, { type: 'bandpass', freq: 2200, to: 5200, level: 0.1, length: 0.2, q: 2.2 });
+    this.tone(t + 0.13, { type: 'triangle', from: 2500, to: 2380, level: 0.03, length: 0.3 });
+  }
+
   /** A bright two-note chime: a wanted star was added. */
   ding() {
     if (!this.ctx) return;
@@ -458,7 +482,7 @@ export class Sound {
 const BUSES = ['vehicle', 'weapon', 'ambient', 'ui'];
 const ROUTES = {
   vehicle: ['tyrePop', 'crash', 'door'],
-  weapon: ['gunshot', 'reload', 'draw', 'punch', 'click', 'thud'],
+  weapon: ['gunshot', 'reload', 'draw', 'punch', 'swish', 'slash', 'unsheathe', 'click', 'thud'],
   ambient: ['lampHum', 'lampTick', 'lampCrash', 'signCrash'],
   ui: ['ding', 'tick', 'coin', 'heartbeat'],
 };

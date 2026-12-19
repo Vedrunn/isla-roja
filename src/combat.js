@@ -15,7 +15,7 @@ import { Input, keyName } from './input.js';
 
 const DAMAGE = { easy: 0.6, normal: 1, hard: 1.4 }; // damage taken at each difficulty
 
-const COMBO = ['jab', 'cross', 'hook'], FINISH = ['uppercut', 'kick', 'roundhouse'];
+const COMBO = ['jab', 'cross', 'hook'], FINISH = ['uppercut', 'kick', 'roundhouse'], BLADE = ['slash', 'backslash', 'slash', 'chop'];
 
 FAILS.killed = ['WASTED', 'They took you to the hospital.'];
 
@@ -27,7 +27,9 @@ export const WEAPONS = [
   { id: 'shotgun', name: 'SHOTGUN', damage: 15, pellets: 8, rate: 0.85, range: 35, clip: 8, spare: 48, spread: 0.05, reload: 2.4, kick: 0.045, tone: 700 },
   { id: 'rifle', name: 'AK-47', damage: 30, rate: 0.11, auto: true, range: 130, clip: 30, spare: 180, spread: 0.013, reload: 1.9, kick: 0.008, tone: 1300 },
   { id: 'sniper', name: 'SNIPER', damage: 120, rate: 1.1, range: 320, clip: 5, spare: 35, spread: 0.06, reload: 2.6, kick: 0.025, tone: 800 },
+  { id: 'machete', name: 'MACHETE', damage: 55, rate: 0.5, range: 2.4 }, // (last, so that on the wheel it lies next to the fists; key 1 changes between the two)
 ];
+const MACHETE = WEAPONS.length - 1;
 const CAR_GUNS = new Set(['pistol', 'revolver', 'smg']); // what can be fired from the wheel
 const SCOPE = [22, 11, 5.5];                             // scope fields of view, in degrees
 
@@ -55,7 +57,7 @@ const CSS = GUN_CSS + `
 #vitals .hp { height: 8px; background: rgba(239,227,198,.12); border: 1px solid rgba(239,227,198,.55); }
 #vitals .hp span { display: block; height: 100%; background: #4fa557; transition: width .15s; }
 #vitals .hp.low span { background: var(--red); animation: blink .7s steps(2) infinite; }
-#vitals .v-slots { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+#vitals .v-slots { display: grid; grid-template-columns: repeat(${WEAPONS.length}, 1fr); gap: 3px; }
 #vitals .v-slot { position: relative; height: 25px; padding: 4px 2px 1px; border: 1px solid rgba(239,227,198,.3); color: rgba(239,227,198,.85); --gun-dark: #1c1a16; }
 #vitals .v-slot i { position: absolute; left: 2px; top: 0; font: 700 8px/9px var(--display); font-style: normal; color: var(--gold); }
 #vitals .v-slot.on { background: var(--red); border-color: var(--cream); color: #fff; --gun-dark: #7a0c1e; }
@@ -112,10 +114,12 @@ export class Combat {
   get weapons() { return WEAPONS; }
   weaponIndex(id) { return WEAPONS.findIndex((w) => w.id === id); }
   get weapon() { return WEAPONS[this.index]; }
-  get armed() { return this.index > 0; }
+  /** A gun in his hands (not his fists, not the machete). */
+  get armed() { return !!this.weapon.clip; }
+  get blade() { return this.index === MACHETE; }
   get lookScale() { return this.wheelOpen ? 0 : this.scopeFov ? this.scopeFov / 70 : this.zoom ? 0.6 : 1; }
-  /** Fists are free; every other weapon has to be bought at the gun shop. */
-  has(i) { return i === 0 || this.owned.has(WEAPONS[i].id); }
+  /** Fists and the machete are his; every gun has to be bought at the gun shop. */
+  has(i) { return !WEAPONS[i].clip || this.owned.has(WEAPONS[i].id); }
   /** Can the weapon be used where the player is? */
   usable(i = this.index) { return this.has(i) && (!this.g.player.inCar || CAR_GUNS.has(WEAPONS[i].id)); }
 
@@ -127,7 +131,7 @@ export class Combat {
   }
   /** Every gun, each with a full magazine and `spare` rounds besides (the God Mode cheat, cheats.js). */
   giveAll(spare = 999) {
-    for (const [i, w] of WEAPONS.entries()) { if (!i) continue; this.owned.add(w.id); this.ammo[i] = { clip: w.clip || 0, spare }; }
+    for (const [i, w] of WEAPONS.entries()) { if (!w.clip) continue; this.owned.add(w.id); this.ammo[i] = { clip: w.clip || 0, spare }; }
     this.saveArms();
   }
   give(i) { const w = WEAPONS[i]; this.owned.add(w.id); this.ammo[i] = { clip: w.clip || 0, spare: Math.round((w.clip || 0) * 2) }; }
@@ -183,7 +187,7 @@ export class Combat {
       }
     }
     for (let i = 0; i < WEAPONS.length; i++) {
-      if (I.pressed(`Digit${i + 1}`)) { this.select(i); if (this.wheelOpen) this.hover = i; this.drawWheel(); }
+      if (I.pressed(`Digit${i + 1}`)) { const n = i === 0 && this.index === 0 ? MACHETE : i; this.select(n); if (this.wheelOpen) this.hover = n; this.drawWheel(); } // (1 again: the machete)
     }
     if (!car && I.hit('reload')) this.reload();
     if (this.reloadT > 0) {
@@ -214,7 +218,9 @@ export class Combat {
   select(i) {
     if (i === this.index || !this.has(i)) return;
     this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
-    if (i) { this.g.sound.draw(); this.rigs.draw(WEAPONS[i].id); }
+    if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; this.g.player.faceLock = 0; } // (a blow that is going stops)
+    this.melee.combo = 0; this.melee.queue = false;
+    if (i) { if (this.blade) this.g.sound.unsheathe(); else this.g.sound.draw(); this.rigs.draw(WEAPONS[i].id); }
     if (this.ammo[i].clip === 0) this.reload();
   }
 
@@ -335,18 +341,19 @@ export class Combat {
     for (const q of g.peds.list) if (q.b && q.down && q.death && !q.death.gone) test(q, 'ped', q.death.bx, q.death.bz, true);
     return best;
   }
-  /** Mouse 0 with the fists: start the next move of the combo, or ask for it as soon as the one that is going lets it. */
+  /** Mouse 0 with the fists or the machete: start the next move of the combo, or ask for it as soon as the one that is going lets it. */
   swing() {
     const m = this.melee;
     this.cooldown = 0.03;
     if (m.id) { m.queue = true; return; }
     this.startMove(this.nextMove(this.meleeTarget(2.4)));
   }
-  /** Jab, cross, hook, then a finisher; a man on the ground gets stamped on. */
+  /** Jab, cross, hook, then a finisher; with the machete across, back, across and a chop; a man on the ground gets stamped on. */
   nextMove(target) {
     const m = this.melee;
     if (target?.lying) return 'stomp';
     const n = m.combo; m.combo = n >= 3 ? 0 : n + 1;
+    if (this.blade) return BLADE[n];
     return n >= 3 ? FINISH[(Math.random() * FINISH.length) | 0] : COMBO[n];
   }
   startMove(id) {
@@ -358,6 +365,7 @@ export class Combat {
     m.target = t;
     if (t) p.heading = Math.atan2(t.x - p.x, t.z - p.z);   // he squares up to the man he is hitting
     p.faceLock = MOVES[id].len * 0.85; p.sync();
+    if (MOVES[id].blade) this.g.sound.swish(MOVES[id].hit * MOVES[id].len);
   }
   /** Advance the move that is going: the lunge, the moment the blow lands, the next move in the combo. */
   stepMelee(dt) {
@@ -369,7 +377,8 @@ export class Combat {
     const u = m.t / mv.len;
     if (mv.lunge && m.target && u < mv.hit) {         // a step in to the man
       const t = m.target, d = dist(p.x, p.z, t.x, t.z);
-      if (d > 1.05) { const s = Math.min((mv.lunge / (mv.hit * mv.len)) * dt, d - 1.05), fx = Math.sin(p.heading), fz = Math.cos(p.heading); p.x += fx * s; p.z += fz * s; }
+      const near = mv.blade ? 1.35 : 1.05;
+      if (d > near) { const s = Math.min((mv.lunge / (mv.hit * mv.len)) * dt, d - near), fx = Math.sin(p.heading), fz = Math.cos(p.heading); p.x += fx * s; p.z += fz * s; }
     }
     if (!m.hitDone && u >= mv.hit) { m.hitDone = true; this.landBlow(m.id); }
     if (m.queue && u >= mv.cancel) this.startMove(this.nextMove(this.meleeTarget(2.4)));
@@ -379,11 +388,11 @@ export class Combat {
   landBlow(id) {
     const g = this.g, p = g.player, mv = MOVES[id], fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     const t = this.meleeTarget(mv.reach, id === 'stomp');
-    if (!t) { g.sound.punch(false); return; }
-    const info = { kind: 'melee', power: mv.power, dx: fx, dz: fz, time: now.t, head: id === 'uppercut' };
-    g.sound.punch(true); g.rig.shake = Math.max(g.rig.shake, 0.08 + mv.power * 0.1);
+    if (!t) { if (!mv.blade) g.sound.punch(false); return; }
+    const info = { kind: 'melee', power: mv.power, dx: fx, dz: fz, time: now.t, head: id === 'uppercut' || id === 'chop' };
+    if (mv.blade) g.sound.slash(); else g.sound.punch(true); g.rig.shake = Math.max(g.rig.shake, 0.08 + mv.power * 0.1);
     const y = id === 'stomp' || t.lying ? 0.25 : id === 'kick' ? 1.15 : 1.45;
-    g.fx?.hit(t.x - fx * 0.2, y, t.z - fz * 0.2, { x: fx, y: 0.1, z: fz }, 0.3 + mv.power * 0.25, false);   // a split lip
+    g.fx?.hit(t.x - fx * 0.2, y, t.z - fz * 0.2, { x: fx, y: 0.1, z: fz }, mv.blade ? 0.8 + mv.power * 0.4 : 0.3 + mv.power * 0.25, false);   // a split lip, or a cut
     if (t.kind === 'cop') {
       const cop = t.q;
       if (cop.mode === 'down') { cop.death?.struck(info, true, mv.power); return; }                        // a body on the ground is only stamped on
@@ -480,7 +489,7 @@ export class Combat {
     this.recoil = Math.max(0, this.recoil - dt * 7);
     const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
     if (!this.armed) this.stepMelee(dt); else if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; p.faceLock = 0; } // (put the gun away mid-move: the move stops)
-    const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0);
+    const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0), blade = this.blade && !p.inCar;
     const db = this.g.driveby, ride = !!p.inCar;
     if (!ride) {
       db.release();
@@ -489,7 +498,7 @@ export class Combat {
       look.set(p.x + Math.sin(rig.yaw) * cp * 20, p.mesh.position.y + 1.6 - Math.sin(rig.pitch) * 20, p.z + Math.cos(rig.yaw) * cp * 20);
       p.human.update(dt, {
         speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
-        fight: fighting, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
+        fight: fighting, blade, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
         reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt, twist: this.rigs.rigs[w.id]?.model.userData.twist ?? 1,
       });
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
@@ -497,7 +506,7 @@ export class Combat {
     p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004 && !p.inCar.helm) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at a steering wheel: his own arms, hands and lap are what the player sees of himself, atwheel.js; without one, nothing)
     // the gun in hand: its moving parts, the left hand and the things that fall
     this.rigs.update(dt, {
-      show: (!ride || (out && db.k > 0.004)) && this.armed, id: w.id, index: this.index, clip: this.ammo[this.index].clip,
+      show: (!ride || (out && db.k > 0.004)) && (this.armed || blade), id: w.id, index: this.index, clip: this.ammo[this.index].clip,
       reloadU: this.reloadT > 0 ? Math.min(1, 1 - this.reloadT / (this.reloadLen || w.reload)) : -1, reloadEmpty: this.reloadEmpty,
     });
   }
