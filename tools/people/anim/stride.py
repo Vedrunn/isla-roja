@@ -42,11 +42,11 @@ RUN = dict(thigh=[(0, 33), (8, 24), (17, 7), (25, -13), (31, -25), (38, -27), (4
 
 
 def stride(sk, name, speed, T, duty, data, *, width=.07, toes=6, clear=.016, ahead=0.0, sink=0.0, swing=1.0, yaw=7, list_=4, tilt=4, sway=.02, chest=6, lean=3, nod=1.4, arm=(-6, 22), elbow=((0, 22), (10, 18)), out=(5, 2), tw=(0, 0),
-           f=('limp', 'loose', .5), clav=4, trail=7, palm=(0, 0), give=2, knee=5, bob=.03, soft=9):
+           f=('limp', 'loose', .5), clav=4, trail=7, palm=(0, 0), give=2, knee=5, bob=.03, soft=9, arc=.012):
     """One stride at `speed` (m/s) in T seconds, each foot down for `duty` of it. arm: the middle and the half width of the swing of the upper arm; elbow: its bend
     through the stride of the foot on the same side, (percent, degrees) (an arm goes with the other leg). out, tw, palm: how far the arm stands off the body, how far it
     is turned out and how far the hand is turned, behind him and in front of him. trail: how far the hand hangs back behind the arm's swing; give: how far the shoulders,
-    the back and the arms give as a foot lands. soft: the least bend of the knee."""
+    the back and the arms give as a foot lands. soft: the least bend of the knee. arc: how far the foot in the air swings out round the other leg."""
     a = Actor(sk, name, T, loop=True, fps=60); a.alive = 0; S = speed * T; a.meta.update(stride=round(S, 4), speed=speed, duty=duty)
     th, kn, ft = Loop(data['thigh']), Loop(data['knee']), Loop(data['foot']); l1, l2, P = sk.L_thigh, sk.L_shin, np.arange(N) / N
 
@@ -97,7 +97,7 @@ def stride(sk, name, speed, T, duty, data, *, width=.07, toes=6, clear=.016, ahe
         p = t / T; c1 = math.cos(TAU * p); w2 = lambda at: math.cos(2 * TAU * (p - at))
         for s, q in (('L', p), ('R', (p + .5) % 1)):
             z, up, pitch = foot(q); sg = SGN[s]; u = max(0, (q - duty) / n)
-            v['plant' + s] = [sg * (width + .012 * math.sin(math.pi * u)), z, sg * toes]; v['pitch' + s] = [pitch]; v['lift' + s] = [up]; v['toe' + s] = [-7 * math.sin(math.pi * u) ** 2]; v['knee' + s] = [knee]
+            v['plant' + s] = [sg * (width + arc * math.sin(math.pi * u)), z, sg * toes]; v['pitch' + s] = [pitch]; v['lift' + s] = [up]; v['toe' + s] = [-7 * math.sin(math.pi * u) ** 2]; v['knee' + s] = [knee]
             # the arm goes with the other leg: the shoulder first, then the upper arm, the elbow after it and the hand last (no two arms swing quite the same)
             r = s == 'R'; k = arm[1] * (1.06 if r else .95); wave = lambda lag, dip: -math.cos(TAU * (q - lag)) + dip * math.cos(2 * TAU * (q - .1))
             x = wave(.035, .10); fw = clamp((x + 1) / 2, 0, 1); go = math.sin(TAU * (q - .075)); hit = w2(.085)      # (go: how fast it swings, hit: 1 just after a foot has landed, at both of them)
@@ -115,4 +115,4 @@ def stride(sk, name, speed, T, duty, data, *, width=.07, toes=6, clear=.016, ahe
 def walks(sk):
     return [stride(sk, 'walk', 1.45, 1.06, .61, WALK, arm=(-5, 19), elbow=((6, 12), (30, 17), (56, 31), (80, 20)), out=(4, 2), tw=(3, 4), palm=(-4, -18), f=('limp', 'loose', .7), yaw=5, chest=6, list_=3.6, sway=.022, lean=2, give=1.6, clear=.022, bob=.026),
             stride(sk, 'stride', 2.5, .71, .555, BRISK, arm=(-11, 27), elbow=((6, 17), (28, 22), (56, 38), (79, 27)), out=(5, 2), tw=(3, 4), palm=(-4, -24), yaw=9, chest=10, list_=4.6, sway=.017, lean=4, width=.062, toes=5, clav=7, trail=8, give=2.4, f=('loose', 'grip', .12), clear=.026, bob=.033, soft=12),
-            stride(sk, 'run', 5.6, .61, .28, RUN, arm=(-16, 40), elbow=((4, 96), (26, 72), (54, 108), (78, 88)), yaw=9, chest=14, list_=4.5, tilt=8, sway=.010, lean=10, nod=2, width=.048, toes=3, out=(12, 7), tw=(4, -8), clav=9, trail=6, give=3.6, f=('loose', 'grip', .3), clear=.035, bob=.034, ahead=-.03, soft=17)]
+            stride(sk, 'run', 5.6, .61, .28, RUN, arm=(-16, 40), elbow=((4, 96), (26, 72), (54, 108), (78, 88)), yaw=9, chest=14, list_=4.5, tilt=8, sway=.010, lean=10, nod=2, width=.062, arc=.06, toes=3, out=(12, 7), tw=(4, -8), clav=9, trail=6, give=3.6, f=('loose', 'grip', .3), clear=.035, bob=.034, ahead=-.03, soft=17)]
