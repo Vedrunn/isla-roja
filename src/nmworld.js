@@ -27,7 +27,6 @@ import { Culled, cullTile } from './viewcull.js';
 import { tidyRoads } from './nmstreets.js';
 import { quarterAt as quarterOf, hudName, QUARTERS, INVENTORY } from './districts.js';
 import { reorganize } from './reorganize.js';
-import { planBase, buildFence } from './milbase.js';
 import { buildPlaceholders, addKit, installMarkerKey, MARKERS } from './placeholders.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
@@ -274,9 +273,6 @@ export function buildWorld(scene, grid, data) {
   // ---- the district reorganization (reorganize.js): the buildings classified and repainted by quarter, the spacious quarters thinned, their new
   // buildings (villas, mansions, hotels...) planned; El Capitolio and the Zona Industrial untouched. No building is resized.
   const reorg = data.heroes ? reorganize({ sites: fronts.sites, removeSite, addSite, inSite, lines, idx, hAt, SIDEWALK }) : { plots: [], extras: [], freed: [], stats: {} };
-  // ---- the military base (milbase.js) on the old airport field, the Aeropuerto quarter (the airport itself is no longer built): its pads and roads are graded in the baked
-  // heights before anything else reads them, its buildings are sites nothing else takes (planned after the street fronts, so no front anywhere else changes)
-  const milbase = planBase({ quarter: 'aeropuerto', bounds: { x0: PX(1010, 20)[0], z0: PX(1010, 20)[1], x1: PX(1672, 200)[0], z1: PX(1672, 200)[1] }, H, cols, rows, S, X0, Z0, hAt, lines, idx, inSite, addSite });
   // more copies of the villa (villa.js) in the spacious quarters, on lots the reorganization left open
   if (lot) for (const [q, n] of [['monteverde', 4], ['miramar', 3], ['vedado', 2]]) {
     let made = 0;
@@ -312,8 +308,7 @@ export function buildWorld(scene, grid, data) {
   const props = yard ? buildProps(scene, yard.sites) : null;   // the user's models in the hangars and their yard (props.js)
   const houses = { buildings: heroes.buildings, list: heroes.list };
   // the placeholders: the new civil buildings of the quarters and El Morro's installation, merged per 250 m square
-  const ph = buildPlaceholders(scene, grid, [...reorg.plots, ...milbase.items]);
-  buildFence(scene, grid, milbase, hAt, addKit); addKit(scene, milbase.kit, 'base access');
+  const ph = buildPlaceholders(scene, grid, reorg.plots);
   installMarkerKey(scene);
   // no pavement or lamp on the game's own sites (a building's lot starts at the back of the pavement, so the paving runs up to its front)
   const keepOff = (x, z) => inPlace(x, z, 1);
@@ -388,11 +383,9 @@ export function buildWorld(scene, grid, data) {
   const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a3a78' }));
   deep.position.y = -40; scene.add(deep);
 
-  // inside the military base's wall (milbase.js): bare ground, as a base keeps it
-  const inCompound = (x, z) => { const P = milbase.fence.poly; let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < ((P[j][0] - P[i][0]) * (z - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
   // ---- open ground (not a road or pavement, a house, a site, the airfield): for the trees and the grass
   const OPEN = openGround(roads, lines, houses.list, inSite, hAt, meta, X0, Z0, cols, rows, S, grid);
-  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, reorg.extras, inCompound);
+  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, reorg.extras);
   const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && OPEN(x, z) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
@@ -495,7 +488,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : streetLamps.bulbs[i][4] ?? 1), grass: grassArea,
-    pois: [], helipads: [...lm.helipads, ...milbase.helipads], airportVehicles: [...lm.airportVehicles, ...milbase.vehicles], sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones, yard: yardLot },
+    pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones, yard: yardLot },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       props?.update(cam);
@@ -562,11 +555,10 @@ export function buildWorld(scene, grid, data) {
   for (const p of reorg.plots) byQuarter[p.quarter].placeholders++;
   for (const v of villas) { const id = quarterOf(v.cx, v.cz); (byQuarter[id] ||= { buildings: 0, placeholders: 0 }).villas = ((byQuarter[id].villas) || 0) + 1; }
   window.__sig = { capitolio: sigOf(heroSites, [830, 350, 990, 570]), industrial: sigOf(heroSites, [1330, 200, 1672, 600]), aeropuerto: sigOf(heroSites, [1010, 20, 1672, 200]) };
-  window.__havana = { reorg: reorg.stats, base: milbase.stats, byQuarter, villas: villas.length, placeholderTriangles: ph.triangles, markers: MARKERS.length, inventory: INVENTORY,
+  window.__havana = { reorg: reorg.stats, byQuarter, villas: villas.length, placeholderTriangles: ph.triangles, markers: MARKERS.length, inventory: INVENTORY,
     sites: heroSites.map((q) => [q.hero.id, Math.round(q.cx), Math.round(q.cz), q.quarter || '', q.hero.paintName || '']),
-    plots: reorg.plots.map((p) => [p.kind, Math.round(p.x), Math.round(p.z), p.quarter]), heroSites: heroSites.length, baseItems: milbase.items.map((i) => [i.label, Math.round(i.x), Math.round(i.z)]) };
-  window.__basePlan = milbase;   // (for the debug maps: its placed sites, fence and the region it fills)
-  console.info('havana: reorganization', JSON.stringify({ reorg: { ...reorg.stats, byModel: undefined, byQuarter: undefined }, byQuarter, base: milbase.stats.placed, failed: milbase.stats.failed }));
+    plots: reorg.plots.map((p) => [p.kind, Math.round(p.x), Math.round(p.z), p.quarter]), heroSites: heroSites.length };
+  console.info('havana: reorganization', JSON.stringify({ reorg: { ...reorg.stats, byModel: undefined, byQuarter: undefined }, byQuarter }));
   return { city, island, graph, districtAt, lines, sites: city.sites };
 }
 
@@ -719,7 +711,7 @@ function landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta) {
     for (const l of lines) for (const p of l.pts) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; best = p; } }
     spots.catedral = [[x, z], best ? Math.atan2(-(best[0] - x), -(best[1] - z)) : 0];
   }
-  // (no airport: its levelled field, the Aeropuerto quarter, is the military base's ground - milbase.js)
+  // (no airport: the old airfield, the Aeropuerto quarter, is left as bare levelled ground)
   // the beach: up to three rows of umbrellas on the sand by Playa del Este
   {
     const [bx, bz] = KM(mark('Playa')), out = [];

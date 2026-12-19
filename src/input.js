@@ -27,7 +27,7 @@ export const ACTIONS = [
   { id: 'sprint', ctx: 'foot', label: 'Run', keys: ['ShiftLeft', 'ShiftRight'], pad: 'Pad0', mode: 'sprintMode' },
   { id: 'jump', ctx: 'foot', label: 'Jump', keys: ['Space'], pad: 'Pad2' },
   { id: 'crouch', ctx: 'foot', label: 'Crouch', keys: ['ControlLeft', 'ControlRight'], pad: 'Pad10' },
-  { id: 'aim', ctx: 'foot', label: 'Aim', keys: ['Mouse2'], pad: 'Pad6', mode: 'aimMode' },
+  { id: 'aim', ctx: 'foot', label: 'Aim · strong machete cut', keys: ['Mouse2'], pad: 'Pad6', mode: 'aimMode' },
   { id: 'fire', ctx: 'foot', label: 'Shoot · punch · slash', keys: ['Mouse0'], pad: 'Pad7' },
   { id: 'reload', ctx: 'foot', label: 'Reload', keys: ['KeyR'], pad: 'Pad1' },
   { id: 'interact', ctx: 'both', label: 'Get in / out of a car', keys: ['KeyF'], pad: 'Pad3' },

@@ -15,6 +15,7 @@ import { LOOKS, CIVILIANS } from './looks.js';
 import { fightPose } from './melee.js';
 import { poseBones } from './clips.js';
 import { CalvinMove } from './calvinmove.js';
+import { FootLock } from './footlock.js';
 import { now } from './deaths.js';
 import { Motion, footing } from './anim.js';
 import { ground } from './ground.js';
@@ -375,6 +376,7 @@ export function createHuman(look = 'calvin', level = 1) {
       this.motion.after(this, dt, s);                    // feet on the ground, hair and skirt sway
     },
   };
+  if (clipped) human.motion.lock = new FootLock();
   human.follow = follow(human, mesh.skeleton);
   human.update(0);
   return human;

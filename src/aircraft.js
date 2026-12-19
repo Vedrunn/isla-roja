@@ -1,4 +1,4 @@
-// Aircraft the player can fly: the three helicopters parked on the pads of the airport (nmlandmarks.js puts the pads on the apron).
+// Aircraft the player can fly: the helicopters parked on the pads the world gives it (none at present: the airport and the military base are gone).
 //   F beside one climbs in (the rotor spools up for about two seconds); W / S fly forward / back, A / D turn, SPACE climbs, CTRL (or Q) descends, F lands and gets out.
 // It is a simple arcade flight: the helicopter holds its height when nothing is pressed, leans into its speed and turns, keeps above the ground and bounces off
 // buildings (a hard knock hurts it; one that has had enough falls and burns like the police's). The camera is the car's chase camera, raised to the helicopter.

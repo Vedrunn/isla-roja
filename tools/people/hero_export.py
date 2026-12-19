@@ -13,9 +13,12 @@ What it does, in order:
 What it needs (none of it is in this repo):
   - Blender 5.3 with the MPFB extension (Blender's own startup: --factory-startup leaves MPFB out)
   - the character, D:\\CLAUDE\\work\\blender-realistic-man\\character_final.blend, and char_common.py beside it (noise, smoothstep)
-The whole run, from this folder (tools/people), about a minute:
+The whole run, from this folder (tools/people), about six minutes (E = blender -b ...\\game\\hero_rigged.blend --python-exit-code 1 -P hero_export.py --):
   blender -b ...\\character_final.blend --python-exit-code 1 -P hero_rig.py -- ...\\game\\hero_rigged.blend
-  blender -b ...\\game\\hero_rigged.blend --python-exit-code 1 -P hero_export.py -- <repo dir> [...\\game\\hero_lod0.blend]
+  E <repo dir> --clothes-out clothes_in.npz                                    (the clothes in the game's rest pose)
+  blender -b --python-exit-code 1 -P hero_cloth.py -- sim shirt clothes_in.npz shirt.npz          (Blender's cloth solver; the same for trousers, side by side)
+  blender -b --python-exit-code 1 -P hero_clothmap.py -- clothes_in.npz shirt.npz trousers.npz clothes_out.npz
+  E <repo dir> --clothes clothes_out.npz [...\\game\\hero_lod0.blend]          (the model, its skeleton and assets/people/calvin_cloth.webp)
   blender -b ...\\game\\hero_lod0.blend --python-exit-code 1 -P hero_preview.py -- <png dir>        (optional: a look at level 0)
 """
 import bpy, sys, os, math, json, gzip, base64, struct, time
@@ -28,6 +31,17 @@ sys.path.insert(0, r"D:\CLAUDE\work\blender-realistic-man")
 from char_common import fbm, smoothstep as ss
 
 args = sys.argv[sys.argv.index("--") + 1:]
+
+
+def option(name):
+    if name not in args:
+        return None
+    i = args.index(name); v = args[i + 1]; del args[i:i + 2]
+    return v
+
+
+CLOTHES_OUT = option("--clothes-out")      # write the clothes in the game's rest pose for hero_cloth.py, and stop
+CLOTHES_IN = option("--clothes")           # the crumpled clothes hero_cloth.py made of them
 REPO = args[0]
 DEBUG_BLEND = args[1] if len(args) > 1 else None
 T0 = time.time()
@@ -343,7 +357,7 @@ BCOL = skin_colour(BP, BMASK, density(BP, brow_pts, 0.0035), density(BP, lash_pt
 log("skin painted (brow points %d, lash points %d)" % (len(brow_pts), len(lash_pts)))
 
 # ---- clothes and shoes
-CLOTH = [("Shirt", "shirt"), ("Collar", "shirt"), ("Lapel.L", "shirt"), ("Lapel.R", "shirt"), ("Pocket", "shirt"), ("Pocket_Flap", "shirt"),
+CLOTH = [("Shirt", "shirt"), ("Collar", "shirt"), ("Lapel.L", "shirt"), ("Lapel.R", "shirt"),
          ("Pants", "trousers")] + [("Belt_Loop.%d" % i, "trousers") for i in range(7)] + \
         [("Belt", "belt"), ("Belt_Tip", "belt"), ("Boot.L", "boots"), ("Boot.R", "boots"), ("Boot_Sole.L", "sole"), ("Boot_Sole.R", "sole")]
 COVER = []      # (P, T) of what hides the skin
@@ -353,6 +367,8 @@ for name, mat in CLOTH:
     if ob is None:
         log("  (no %s)" % name); continue
     P, T, ex = grab(ob)
+    if name in ("Collar", "Lapel.L", "Belt_Tip"):      # (modelled inside out: the game drew them almost black)
+        T = T[:, ::-1]
     wear = ex.get("wear")
     if mat == "shirt":
         C = cloth(P, SHIRT["base"], SHIRT["var"], wear, SHIRT["layers"])
@@ -390,7 +406,7 @@ for name in ("Laces.L", "Laces.R"):
 
 # ---- small hard parts
 METAL = mat_color("Metal_Brushed", (0.55, 0.52, 0.48))
-RIGID = [("Button.00", "button"), ("Button.01", "button"), ("Button.02", "button"), ("Button.Pocket", "button"), ("Button.Open", "button"),
+RIGID = [("Button.00", "button"), ("Button.01", "button"), ("Button.02", "button"), ("Button.Open", "button"),
          ("Belt_Buckle", "metal"), ("Watch_Strap", "belt"), ("Watch_Case", "metal"), ("Watch_Bezel", "metal"), ("Watch_Dial", "dial"),
          ("DogTag", "metal"), ("DogTag_Ring", "metal"), ("DogTag_Chain", "metal")]
 for name, kind in RIGID:
@@ -714,6 +730,38 @@ HR = to_rest(np.array(h))                                    # every MakeHuman j
 TR = to_rest(np.array([R[k] @ (T0_[k] - H0[k]) + h[k] for k in range(NB)]))
 G = b2g(HR); GT = b2g(TR)                                    # ... in game axes
 
+if CLOTHES_OUT:
+    out = dict(body_P=to_rest(pose_points(BP, BW)), body_T=BT, joints=HR, joint_names=np.array(MB), names=np.array([p["name"] for p in PARTS]),
+               mats=np.array([p["mat"] for p in PARTS]))
+    for k, p in enumerate(PARTS):
+        out["P%d" % k], out["T%d" % k] = p["Q"], p["T"]
+        if p["mat"] in ("shirt", "trousers"):
+            out["W%d" % k] = p["W"]
+    np.savez_compressed(CLOTHES_OUT, **out)
+    log("wrote", CLOTHES_OUT); sys.exit(0)
+
+if CLOTHES_IN:      # the clothes as Blender's cloth solver left them (hero_cloth.py, hero_clothmap.py), with their layout for the fold map
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import hero_clothmap
+    CR = np.load(CLOTHES_IN)
+    LODS_OF = {"Shirt": [0.20, 0.064, 0.019, 0.0065], "Pants": [0.23, 0.075, 0.023, 0.0075]}
+    for p in PARTS:
+        nm = p["name"]
+        if "Q_" + nm not in CR:
+            continue
+        p["Q"] = CR["Q_" + nm]
+        if "UV_" + nm in CR:
+            p["T"], p["UV"] = CR["T_" + nm], CR["UV_" + nm]
+        if nm in LODS_OF:                        # four times finer than it was: the new vertices are the middles of the old edges
+            E = CR["edges_" + nm]
+            p["W"], p["C"] = (np.concatenate([A, 0.5 * (A[E[:, 0]] + A[E[:, 1]])]) for A in (p["W"], p["C"]))
+            p["lods"] = LODS_OF[nm]
+        if nm == "Shirt":                        # (its tail, inside the trousers, came through them at the hips)
+            keep = (p["Q"][p["T"]][:, :, 2] > BYP["Belt"]["Q"][:, 2].min() + 0.010).any(1)
+            p["T"], p["UV"] = p["T"][keep], p["UV"][keep]
+        assert len(p["Q"]) == len(p["W"]) == len(p["C"]), nm
+    log("the crumpled clothes are in")
+
 # ============================================================================================ 4. ambient occlusion on the whole figure
 allQ = np.concatenate([p["Q"] for p in PARTS])
 offs_ = np.cumsum([0] + [len(p["Q"]) for p in PARTS])
@@ -756,6 +804,8 @@ MATS = [
     dict(name="button",   surf=[0.35, 0.20, 0.0, 0.0], pat=[0, 0.0, 0.0, 0.0], c2=[0.5, 0.5, 0.5]),
     dict(name="lace",     surf=[0.90, 0.60, 0.0, 0.0], pat=[0, 0.0, 0.0, 0.0], c2=[0.05, 0.04, 0.03]),
 ]
+if CLOTHES_IN:      # patterns 18 and 19: the same weaves, along the cloth, with the fold map (peopleshader.js; the layout goes where the pattern's size was)
+    MATS[1]["pat"], MATS[2]["pat"] = [18, 0.0, 0.0, 1.0], [19, 0.0, 0.0, 1.0]
 MATI = {m["name"]: i for i, m in enumerate(MATS)}
 FINAL_OF = np.array([FINAL[i] for i in range(NB)])
 
@@ -768,14 +818,16 @@ def top4(W):
 
 
 def decimated(p, ratio):
-    """(positions, triangles, colours, source vertex of each) of a part at a ratio (Blender's collapse decimation)."""
-    Q, T, C = p["Q"], p["T"], p["C"]
+    """(positions, triangles, colours, source vertex of each, layout per corner) of a part at a ratio (Blender's collapse decimation)."""
+    Q, T, C, UV = p["Q"], p["T"], p["C"], p.get("UV")
     if ratio >= 0.999:
-        return Q, T, C, np.arange(len(Q))
+        return Q, T, C, np.arange(len(Q)), UV
     m = bpy.data.meshes.new(p["name"] + "_lod")
     m.from_pydata([tuple(q) for q in Q], [], [tuple(int(i) for i in t) for t in T])
     ca = m.color_attributes.new("col", 'FLOAT_COLOR', 'POINT')
     ca.data.foreach_set("color", np.concatenate([C, np.ones((len(C), 1))], 1).astype(np.float32).ravel())
+    if UV is not None:
+        m.uv_layers.new(name="cloth").data.foreach_set("uv", UV.astype(np.float32).ravel())
     ob = bpy.data.objects.new(m.name, m)
     scene.collection.objects.link(ob)
     md = ob.modifiers.new("dec", 'DECIMATE'); md.ratio = ratio
@@ -786,6 +838,9 @@ def decimated(p, ratio):
     em.calc_loop_triangles()
     tri = np.empty(len(em.loop_triangles) * 3, np.int32); em.loop_triangles.foreach_get("vertices", tri)
     col = np.empty(n * 4, np.float32); em.attributes["col"].data.foreach_get("color", col)
+    if UV is not None:
+        lp = np.empty(len(tri), np.int32); em.loop_triangles.foreach_get("loops", lp)
+        uv = np.empty(len(em.loops) * 2, np.float32); em.uv_layers["cloth"].data.foreach_get("uv", uv); UV = uv.reshape(-1, 2)[lp].reshape(-1, 3, 2).astype(float)
     ev.to_mesh_clear()
     bpy.data.objects.remove(ob); bpy.data.meshes.remove(m)
     co = co.reshape(n, 3).astype(float)
@@ -794,26 +849,39 @@ def decimated(p, ratio):
         kd.insert(Vector(q), i)
     kd.balance()
     src = np.array([kd.find(Vector(c))[1] for c in co])
-    return co, tri.reshape(-1, 3), col.reshape(n, 4)[:, :3], src
+    return co, tri.reshape(-1, 3), col.reshape(n, 4)[:, :3], src, UV
 
 
-LODS = []
+def split(T, UV):
+    """A vertex for every place in the layout: (old vertex of each new one, triangles, layout per vertex)."""
+    key = np.concatenate([T.reshape(-1, 1), np.round(UV.reshape(-1, 2) * 65535).astype(int)], 1)
+    u, inv = np.unique(key, axis=0, return_inverse=True)
+    return u[:, 0], inv.reshape(-1, 3), u[:, 1:]
+
+
+LODS, LOWS = [], {}
 for level in range(4):
-    Ps, Ns, Ts, Cs, Ms, BIs, BWs = [], [], [], [], [], [], []
+    Ps, Ns, Ts, Cs, Ms, BIs, BWs, Us = [], [], [], [], [], [], [], []
     base = 0
     for p in PARTS:
         r = p["lods"][level]
         if r is None:
             continue
-        Q, T, C, src = decimated(p, r)
+        Q, T, C, src, UV = decimated(p, r)
         if not len(T):
             continue
         bi, bw = top4(p["W"][src])
-        N = tri_normals(Q, T)
+        N = tri_normals(Q, T); L2 = np.zeros((len(Q), 2), int)
+        if UV is not None:
+            if level == 0:
+                LOWS[p["name"]] = (Q, T, UV)
+            at, T, L2 = split(T, UV)
+            Q, N, C, bi, bw = Q[at], N[at], C[at], bi[at], bw[at]
+        Us.append(L2.astype("<u2"))
         Ps.append(b2g(Q)); Ns.append(b2g(N)); Ts.append(T + base); Cs.append(C)
         Ms.append(np.full(len(Q), MATI[p["mat"]], np.uint8)); BIs.append(bi); BWs.append(bw)
         base += len(Q)
-    lod = tuple(np.concatenate(a) for a in (Ps, Ns, Ts, Cs, Ms, BIs, BWs))
+    lod = tuple(np.concatenate(a) for a in (Ps, Ns, Ts, Cs, Ms, BIs, BWs, Us))
     assert len(lod[0]) < 65536, ("too many vertices", level, len(lod[0]))
     LODS.append(lod)
     log("level %d: %d verts, %d tris" % (level, len(lod[0]), len(lod[2])))
@@ -911,7 +979,7 @@ def write_pbin(lods):
         c = np.clip(c, 0, 1)
         return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
 
-    for pos, nrm, tri, col, mats, bi, bw in lods:
+    for pos, nrm, tri, col, mats, bi, bw, lay in lods:
         n = len(pos)
         d = {"verts": int(n), "tris": int(len(tri)), "off": {}}
         d["off"]["position"] = put(pos.astype("<f4"))
@@ -926,6 +994,8 @@ def write_pbin(lods):
         j = np.argmax(w8, 1)
         w8[np.arange(n), j] += fix
         d["off"]["skinWeight"] = put(w8.astype(np.uint8))
+        if CLOTHES_IN:
+            d["off"]["uv"] = put(lay)
         assert tri.max() < 65536
         d["off"]["index"] = put(tri.reshape(-1).astype("<u2"))
         meta.append(d)
@@ -941,6 +1011,9 @@ with open(dest, "w", newline="\n") as f:
     f.write("\n".join(b64[i:i + 100] for i in range(0, len(b64), 100)) + "\n")
 log("wrote", dest, len(raw), "bytes raw,", os.path.getsize(dest), "as text")
 
+if CLOTHES_IN:
+    hero_clothmap.bake(CR, {n: HR[i] for n, i in MI.items()}, LOWS, os.path.join(REPO, "assets", "people", "calvin_cloth.webp"))
+
 js_path = os.path.join(REPO, "src", "herobones.js")
 with open(js_path, "w", newline="\n") as f:
     f.write("// The realistic Calvin's skeleton: MakeHuman's \"default_no_toes\" rig, 137 bones (written by tools/people/hero_export.py: do not edit).\n")
@@ -951,7 +1024,7 @@ log("wrote", js_path)
 
 if DEBUG_BLEND:
     # the finished level 0 as an object, for looking at
-    pos, nrm, tri, col, mats, bi, bw = LODS[0]
+    pos, nrm, tri, col, mats, bi, bw, _ = LODS[0]
     m = bpy.data.meshes.new("Hero_LOD0")
     m.from_pydata([tuple(g2b(p)) for p in pos], [], [tuple(int(i) for i in t) for t in tri])
     ca = m.color_attributes.new("col", 'FLOAT_COLOR', 'POINT')
