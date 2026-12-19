@@ -124,7 +124,7 @@ G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
-surface.sidewalks = city.sidewalks;
+surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)

@@ -511,18 +511,18 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
   if (wg) { const wm = new THREE.Mesh(wg, stoneMat()); wm.castShadow = wm.receiveShadow = true; wm.name = 'capitolio_podium'; group.add(wm); }
 
   // ---- the paving: the forecourt, the esplanade, the walks, the rings round the round beds (the island's setts, the plaza's stone)
-  const look = paveLook(cx, cz, a, 'plaza'), parts = [];
+  const look = paveLook(cx, cz, a, 'plaza'), parts = [], paved = [];   // (paved: the pieces' outlines and tops, for the feet on them)
   const top = level + WALK_Y - 0.03;
   for (const r of plan.paths) {
     if (r.hw < 0.5 || r.hd < 0.5) continue;
     const g = paveBox(-r.hw, -r.hd, r.hw, r.hd, level - 0.6, top, look, cx, cz);
-    if (g) parts.push(g.rotateY(a).translate(r.cx, 0, r.cz));
+    if (g) { parts.push(g.rotateY(a).translate(r.cx, 0, r.cz)); paved.push({ cx: r.cx, cz: r.cz, hx: r.hw, hz: r.hd, a, h: top }); }
   }
   for (const ring of plan.rings) {
     const n = 28, rm = (ring.r0 + ring.r1) / 2, w = ring.r1 - ring.r0, len = (2 * Math.PI * ring.r1) / n + 0.25;
     for (let k = 0; k < n; k++) {
       const t = (k / n) * Math.PI * 2, g = paveBox(-w / 2, -len / 2, w / 2, len / 2, level - 0.6, top, look, cx, cz);
-      if (g) parts.push(g.rotateY(-t).translate(ring.x + Math.cos(t) * rm, 0, ring.z + Math.sin(t) * rm));
+      if (g) { const x = ring.x + Math.cos(t) * rm, z = ring.z + Math.sin(t) * rm; parts.push(g.rotateY(-t).translate(x, 0, z)); paved.push({ cx: x, cz: z, hx: w / 2, hz: len / 2, a: -t, h: top }); }
     }
   }
 
@@ -555,7 +555,7 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
       for (let k = 0; k < n; k++) {
         const t = (k + 0.5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, h = hAt(x, z);
         const g = paveBox(-w / 2, -L / n / 2 - 0.15, w / 2, L / n / 2 + 0.15, h - 0.6, h + WALK_Y - 0.03, plook, pcx, pcz);
-        if (g) parts.push(g.rotateY(ang).translate(x, 0, z));
+        if (g) { parts.push(g.rotateY(ang).translate(x, 0, z)); paved.push({ cx: x, cz: z, hx: w / 2, hz: L / n / 2 + 0.15, a: ang, h: h + WALK_Y - 0.03 }); }
       }
     };
     for (let k = 0; k < 8; k++) {
@@ -574,7 +574,7 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
     for (let k = 0; k < 32; k++) {   // the ring round the column
       const t = (k / 32) * Math.PI * 2, rm = 12.5, len = (2 * Math.PI * 15) / 32 + 0.3, x = pcx + Math.cos(t) * rm, z = pcz + Math.sin(t) * rm, h = hAt(x, z);
       const g = paveBox(-2.5, -len / 2, 2.5, len / 2, h - 0.6, h + WALK_Y - 0.03, plook, pcx, pcz);
-      if (g) parts.push(g.rotateY(-t).translate(x, 0, z));
+      if (g) { parts.push(g.rotateY(-t).translate(x, 0, z)); paved.push({ cx: x, cz: z, hx: 2.5, hz: len / 2, a: -t, h: h + WALK_Y - 0.03 }); }
     }
     // the monument: a stepped base, the tall pedestal with its cornice, the figure in marble looking west, to the Capitolio
     const steps = [[7, 0.35], [6.2, 0.7], [5.4, 1.05]];
@@ -593,7 +593,7 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
   {
     const q = plan.india, h = hAt(q.cx, q.cz), qlook = paveLook(q.cx, q.cz, 0, 'plaza');
     const g = paveBox(-q.hw, -q.hd, q.hw, q.hd, h - 0.8, h + WALK_Y - 0.03, qlook, q.cx, q.cz);
-    if (g) parts.push(g.translate(q.cx, 0, q.cz));
+    if (g) { parts.push(g.translate(q.cx, 0, q.cz)); paved.push({ cx: q.cx, cz: q.cz, hx: q.hw, hz: q.hd, a: 0, h: h + WALK_Y - 0.03 }); }
     const fx = q.cx, fz = q.cz, y = h + WALK_Y;
     const ring = new THREE.LatheGeometry([[4.6, 0], [4.9, 0], [4.9, 0.75], [4.5, 0.85], [4.3, 0.75], [4.3, 0.2]].map(([r, z]) => new THREE.Vector2(r, z)), 40);
     marble.push(ring.translate(fx, y, fz));
@@ -656,5 +656,5 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
   const xs = out.map((p) => p[0]), zs = out.map((p) => p[1]);
   const building = { poly: out, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), style: 'capitolio', h: base + 72 };
   building.name = 'EL CAPITOLIO';
-  return { decks, building, buildings: [building, teatro].filter(Boolean), setNight: (v) => night.forEach((f) => f(v)), level };
+  return { decks, paved, building, buildings: [building, teatro].filter(Boolean), setNight: (v) => night.forEach((f) => f(v)), level };
 }

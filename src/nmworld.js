@@ -9,7 +9,7 @@ import { ground } from './ground.js';
 import { Sea } from './water.js';
 import { lawnMaterial, grassField } from './grass.js';
 import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
-import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT } from './nmroads.js';
+import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT, LAND_Y, roadNear } from './nmroads.js';
 import { WALK_Y } from './sidewalks.js';
 import { buildLandmarks } from './nmlandmarks.js';
 import { bayBridgeBulbs } from './baybridge.js';
@@ -345,7 +345,7 @@ export function buildWorld(scene, grid, data) {
     for (let j = j0; j < j1; j += st) js.push(j); js.push(j1);
     const nx = is.length, nz = js.length, pos = [], nrm = [], ind = [];
     for (const j of js) for (const i of is) {
-      pos.push(X0 + i * S, H[j * cols + i] - 0.1, Z0 + j * S);
+      pos.push(X0 + i * S, H[j * cols + i] + LAND_Y, Z0 + j * S);
       const dx = (Hs(i + st, j) - Hs(i - st, j)) / (2 * st * S), dz = (Hs(i, j + st) - Hs(i, j - st)) / (2 * st * S), l = Math.hypot(dx, 1, dz);
       nrm.push(-dx / l, 1 / l, -dz / l);
     }
@@ -470,6 +470,15 @@ export function buildWorld(scene, grid, data) {
   const walks = roads.walks.map((w) => ({ cx: w.cx, cz: w.cz, hw: w.len / 2 + 1.3, hd: 1.5, c: Math.cos(w.a), s: Math.sin(w.a), kind: 'walk' }))
     .filter((w) => hAt(w.cx, w.cz) > 0.5 && !inPlace(w.cx, w.cz, 2));
   const sidewalks = new Grid(16); for (const b of roads.boxes) sidewalks.add({ ...b, h: 0, small: true });
+  // how far what is drawn at a spot lies above (or below) the height of the ground there, for whatever stands or lies on it (fx.js surface): the feet, the bodies, the marks
+  const laid = new Grid(16); for (const b of capitolio.paved) laid.add({ ...b, small: true });
+  const under = roadNear(lines);
+  const drawn = (x, z) => {
+    const h = hAt(x, z), d = decks.length ? deckAt(x, z) : null; if (d !== null && d > h - 1) return 0;   // (a bridge, a terrace, a yard: exactly their own height)
+    const p = laid.pointIn(x, z); if (p) return p.h - h;
+    const r = under(x, z); if (r !== null) return r;
+    return sidewalks.pointIn(x, z) ? LIFT.main + WALK_Y : LAND_Y;
+  };
 
   // ---- what is drawn only near the player (streaming.js): the roads' squares, the villas, the Capitolio
   const streamer = new Streamer();
@@ -484,7 +493,7 @@ export function buildWorld(scene, grid, data) {
   }
 
   const city = {
-    blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,
+    blocks, buildings: houses.buildings, heroes, sidewalks, drawn, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : streetLamps.bulbs[i][4] ?? 1), grass: grassArea,

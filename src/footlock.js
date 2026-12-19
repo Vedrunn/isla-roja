@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { B } from './rig.js';
 
 const SIDES = [[1, B.LeftThigh, B.LeftShin, B.LeftFoot, B.LeftToeBase], [-1, B.RightThigh, B.RightShin, B.RightFoot, B.RightToeBase]];
-const HEEL = new THREE.Vector3(0, -0.09, -0.075), UP = new THREE.Vector3(0, 1, 0);
+export const HEEL = new THREE.Vector3(0, -0.09, -0.075); const UP = new THREE.Vector3(0, 1, 0);
+export const TOES = [new THREE.Vector3(0, -0.027, 0.003), new THREE.Vector3(0, -0.02, 0.085)];   // the sole under the joint of the toes and at their tip (from that joint)
 const BALL_Y = 0.028;                                // the joint of the toes above the ground when the foot is flat
 const FAR = 0.3, ROUND = 0.8, REACH = 0.992, SHIFT = 0.2;         // as far (m, rad; of the length of the leg) as a foot can be left behind; beyond that he has to take it up
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), sm = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
@@ -38,12 +39,12 @@ export function legTo(list, side, target) {
 
 export class FootLock {
   constructor() { this.feet = [0, 1].map(() => ({})); this.reset(); }
-  reset() { for (const f of this.feet) Object.assign(f, { on: false, heel: false, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, t: -1, len: 0.3, from: [0, 0, 0], off: false, up: 0, pitch: 0 }); this.rest = 0; this.sx = this.sz = 0; }
+  reset() { for (const f of this.feet) Object.assign(f, { on: false, heel: false, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, t: -1, len: 0.3, from: [0, 0, 0], off: false, up: 0, pitch: 0, deep: 0 }); this.rest = 0; this.sx = this.sz = 0; }
 
   /** After his pose of this frame is on the bones. w: 0..1, how much his feet are on the ground at all; m: calvinmove.js (which foot is down in the gait). */
   update(h, dt, w, m) {
     if (m.fresh) { m.fresh = false; this.reset(); }
-    w *= 1 - clamp(h.w.fight * 1.5, 0, 1);                                         // (a blow has its own footwork)
+    w *= 1 - clamp(h.w.fight * 1.5, 0, 1) * (1 - m.M * (1 - m.legs));              // (a blow has its own footwork; but walking as he strikes, his legs walk on, unless he kicks)
     if (dt <= 0) return;
     if (w < 0.02) { this.reset(); return; }
     const g = h.group, list = h.list, ground = g.position.y + h.motion.lift + h.motion.pelvis, gait = m.gaited;
@@ -97,6 +98,19 @@ export class FootLock {
       let best = null, most = 1;
       for (const f of this.feet) { const n = Math.max(Math.hypot(f.ox, f.oz) / 0.075, Math.abs(f.oy) / 0.3); if (f.on && n > most) { most = n; best = f; } }
       if (best) { best.from = [best.ox, best.oz, best.oy]; best.len = 0.24 + 0.4 * Math.hypot(best.ox, best.oz); best.t = 0; this.rest = 0; }
+    }
+  }
+
+  /** Last of all: no part of a sole goes into what is under it (the toes as he pushes off, a heel coming down, the edge of a kerb). `at(x, z)`: the height there. */
+  sole(list, dt, w, at) {
+    for (let i = 0; i < 2; i++) {
+      const [side, , , e, toe] = SIDES[i], f = this.feet[i], foot = list[e]; foot.updateWorldMatrix(true, true);
+      let deep = 0; _v.copy(HEEL).applyMatrix4(foot.matrixWorld); deep = Math.max(deep, at(_v.x, _v.z) - _v.y);
+      for (const p of TOES) { _v.copy(p).applyMatrix4(list[toe].matrixWorld); deep = Math.max(deep, at(_v.x, _v.z) - _v.y); }
+      deep *= w; f.deep = deep < 0.04 ? deep : f.deep + (deep - f.deep) * (1 - Math.exp(-45 * dt));                                            // (a step up: over two or three frames, not in one)
+      if (!(f.deep > 0.0005)) { f.deep = 0; continue; }
+      foot.getWorldQuaternion(_r); _s.setFromMatrixPosition(foot.matrixWorld); _s.y += f.deep; legTo(list, side, _s);
+      foot.parent.getWorldQuaternion(_t); foot.quaternion.copy(_t.invert().multiply(_r)); foot.updateMatrixWorld(true);
     }
   }
 }

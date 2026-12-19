@@ -17,6 +17,7 @@ export const SIDEWALK = 3.0;
 // the asphalt lies just over the ground (the terrain itself is drawn 10 cm lower, so it never shows through); where two roads overlap at a
 // junction the main road lies on top, and side roads differ by a hair so they never flicker
 export const LIFT = { main: 0.03, side: 0.0 };
+export const LAND_Y = -0.1;   // the land, as it is drawn
 const ACROSS = 2.5;      // metres between the vertices across a road
 const PAINT = 0.035;     // paint over the asphalt
 export const STEP = 3;   // resample spacing, metres
@@ -68,6 +69,26 @@ export function roadIndex(lines) {
     onAny(x, z) { return this.onOther(-1, x, z); },
     widestTouching(li, x, z, reach) { let w = 0; eachOther(li, x, z, (lj, i) => { const p = lines[lj].pts; if (segDist(x, z, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= reach + lines[lj].hw) w = Math.max(w, lines[lj].hw); }); return w; },
     each, eachOther,
+  };
+}
+
+/** How far the asphalt of a line lies over the ground. */
+const liftOf = (l, li) => LIFT[l.kind] + (l.kind === 'side' ? (li % 4) * 0.006 : 0);
+
+/** (x, z) => how far the asphalt there lies over the ground (the topmost one's, where roads meet), or null where there is none. Quick: asked for every foot, every frame. */
+export function roadNear(lines) {
+  const CELL = 8, cells = new Map(), key = (i, j) => (i + 32768) * 65536 + (j + 32768);
+  lines.forEach((l, li) => {
+    for (let i = 1; i < l.pts.length; i++) {
+      const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i], s = [ax, az, bx, bz, l.hw, liftOf(l, li)];
+      for (let a = Math.floor((Math.min(ax, bx) - l.hw) / CELL); a <= Math.floor((Math.max(ax, bx) + l.hw) / CELL); a++)
+        for (let b = Math.floor((Math.min(az, bz) - l.hw) / CELL); b <= Math.floor((Math.max(az, bz) + l.hw) / CELL); b++) { const k = key(a, b); (cells.get(k) || cells.set(k, []).get(k)).push(s); }
+    }
+  });
+  return (x, z) => {
+    let top = null; const c = cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (c) for (const s of c) if ((top === null || s[5] > top) && segDist(x, z, s[0], s[1], s[2], s[3]) <= s[4]) top = s[5];
+    return top;
   };
 }
 
@@ -486,7 +507,7 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) 
       for (let j = Math.max(0, i - 8); j < Math.min(n, i + 9); j++) if (crossing[j]) d = Math.min(d, Math.abs(s[j] - s[i]));
       return d;
     });
-    const lift = LIFT[l.kind] + (l.kind === 'side' ? (li % 4) * 0.006 : 0);
+    const lift = liftOf(l, li);
     const on = l.yAt ? (x, z) => l.yAt(x, z) + 0.02 : (x, z) => hAt(x, z) + lift;
     const NX = Math.max(2, Math.ceil((2 * hw) / ACROSS));
     for (let i = 0; i < n; i++) {

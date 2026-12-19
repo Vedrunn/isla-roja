@@ -13,13 +13,12 @@ import { surface } from './fx.js';
 import { WIND } from './foliage.js';
 import { reachFoot } from './humans.js';
 
-const PAVE = 0.15;                       // the top of a block's paving (city.js: slabs 0.15, kerb stones 0.18)
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ease = (k, dt) => 1 - Math.exp(-k * dt);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Height of what a foot stands on at (x, z): the road or the ground, or the paving of a block. */
-export function footing(x, z) { return ground.y(x, z) + (surface.sidewalks?.pointIn(x, z) ? PAVE : 0); }
+/** Height of what a foot stands on at (x, z): the road, the paving of a block or the land, where it is drawn. */
+export function footing(x, z) { return surface.y(x, z); }
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _t = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion();
 const POLE = new THREE.Vector3(0, 0, 1);  // knees bend forward
@@ -34,8 +33,8 @@ export class Motion {
     this.sway = new THREE.Vector3(); this.swayV = new THREE.Vector3();
     this.last = null; this.t = Math.random() * 10; this.own = true; this.lock = null;   // (lock: footlock.js, put there by humans.js for Calvin)
   }
-  /** Forget the motion so far (after a jump in place: respawned, handed back from deaths.js). */
-  reset() { this.last = null; this.lock?.reset(); this.vx = this.vz = this.ax = this.az = this.turn = 0; this.sway.set(0, 0, 0); this.swayV.set(0, 0, 0); }
+  /** Forget the motion so far (after a jump in place: respawned, handed back from deaths.js; lift: what he stands on now lies this far over the ground, go on from there). */
+  reset(lift) { if (lift !== undefined) { this.lift = lift; this.kept = true; } this.last = null; this.lock?.reset(); this.vx = this.vz = this.ax = this.az = this.turn = 0; this.sway.set(0, 0, 0); this.swayV.set(0, 0, 0); }
 
   /**
    * Before the bones are set: track how the body moves, and add the lean and the look to the composed pose (`pose`: Euler x, y, z per bone).
@@ -94,7 +93,7 @@ export class Motion {
     // its own) has its position in that object's frame, and that module puts it on the ground
     this.own = !g.parent || g.parent.isScene === true;
     const lift = this.own ? footing(x, z) - ground.y(x, z) : 0;
-    this.lift += (lift - this.lift) * (fresh ? 1 : ease(14, dt));
+    this.lift += (lift - this.lift) * (fresh && !this.kept ? 1 : ease(14, dt)); this.kept = false;
     return this.lift + this.pelvis;
   }
 
@@ -133,6 +132,9 @@ export class Motion {
         }
       }
     } else this.pelvis += (0 - this.pelvis) * ease(12, dt);
+
+    if (h.moves && this.lock && !this.fresh && this.own && dt > 0 && s.ik !== false) this.lock.sole(list, dt, 1 - w.down, footing);   // (at once, also as he lands)
+    h.shade?.update(this.own ? (1 - w.air * 0.5) * (1 - w.down) : 0);                              // (what each shoe darkens under it)
 
     // ---- sway: the free ends lag the body's acceleration (in his own frame), stream back with speed, and stir in the wind
     const mat = h.mesh.material, u = mat.userData.sway;

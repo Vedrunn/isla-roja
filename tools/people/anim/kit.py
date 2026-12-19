@@ -236,8 +236,8 @@ class Actor:
             f, o, tw, kn = v['leg' + s]; a = E(-f, sg * tw, sg * o); b = E(kn, 0, 0); c = E(v['foot' + s][0], sg * v['foot' + s][1], sg * v['foot' + s][2])
             q = {'T': a, 'S': b, 'F': c} if not q else {'T': q['T'].slerp(a, fk), 'S': q['S'].slerp(b, fk), 'F': q['F'].slerp(c, fk)}
         L[N + 'Thigh'], L[N + 'Shin'], L[N + 'Foot'] = q['T'], q['S'], q['F']
-        down = v['pitch' + s][0]; flat = clamp(1 - v['lift' + s][0] / 0.05, 0, 1) * (1 - fk)
-        L[N + 'ToeBase'] = E(clamp(-down, -42, 0) * flat + v['toe' + s][0], 0, 0)
+        down = v['pitch' + s][0]; flat = ss(v['lift' + s][0], 0.13, 0.0) * (1 - fk)
+        L[N + 'ToeBase'] = E(clamp(-down, -56, 0) * flat + v['toe' + s][0], 0, 0)
 
     def _two(self, L, hips, par, u, l, e, target, pole, knee=False):
         """Two-bone IK: local turns of u and l so that e reaches target, the middle joint towards pole. The limb's hinge stays a hinge: the upper bone takes the roll."""

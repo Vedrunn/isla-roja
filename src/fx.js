@@ -5,10 +5,14 @@ import * as THREE from 'three';
 import { ground } from './ground.js';
 import { clamp, lerp } from './util.js';
 
-/** Height of whatever is underfoot at (x, z): the road, or the raised pavement of a block. */
+/** Height of whatever is underfoot at (x, z), as it is drawn: the road, the raised pavement, or the open land (which lies a hand below the height of the ground). */
 export const surface = {
   sidewalks: null,
-  y(x, z) { return ground.y(x, z) + (this.sidewalks && this.sidewalks.pointIn(x, z) ? 0.2 : 0); },
+  drawn: null,       // (city.drawn: how far what is drawn at a spot lies above ground.y)
+  y(x, z) { return ground.y(x, z) + this.over(x, z); },
+  over(x, z) { return this.drawn ? this.drawn(x, z) : this.sidewalks?.pointIn(x, z) ? 0.2 : 0; },
+  /** The height a car at (x, z) stands at: what is done at a car (its door, its seat) is laid on this. */
+  car(x, z) { return ground.y(x, z) + Math.max(0, this.over(x, z)); },
 };
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a);
@@ -197,7 +201,7 @@ class Skids {
   quad(t, x, z, dx, dz, k, w) {
     const n = Math.hypot(dx, dz) || 1, px = -dz / n * w / 2, pz = dx / n * w / 2, q = this.head, p = q * 12, c = q * 16;
     this.head = (q + 1) % this.max;
-    const y0 = surface.y(t.x, t.z) + 0.035, y1 = surface.y(x, z) + 0.035, a0 = t.a, a1 = k;
+    const y0 = surface.y(t.x, t.z) + 0.012, y1 = surface.y(x, z) + 0.012, a0 = t.a, a1 = k;
     this.pos.set([t.x - t.px, y0, t.z - t.pz, t.x + t.px, y0, t.z + t.pz, x - px, y1, z - pz, x + px, y1, z + pz], p);
     for (let i = 0; i < 4; i++) { const a = (i < 2 ? a0 : a1) * 0.62; this.col.set([0.035, 0.032, 0.03, a], c + i * 4); }
     t.x = x; t.z = z; t.px = px; t.pz = pz; t.a = a1; this.dirty = true;

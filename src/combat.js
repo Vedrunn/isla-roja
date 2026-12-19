@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { ground } from './ground.js';
+import { surface } from './fx.js';
 import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
 import { trace, apply, hurtPed } from './ballistics.js';
@@ -471,7 +472,7 @@ export class Combat {
       return db.on && db.k > 0.5 ? db.muzzle(aim) : new THREE.Vector3(car.x + aim.x * 1.3, (car.group?.position.y || 0) + 1.35, car.z + aim.z * 1.3);
     }
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-    return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, ground.y(p.x, p.z) + 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12); // (p.y is his height above the terrain)
+    return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, surface.y(p.x, p.z) + 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12); // (p.y is his height above the terrain)
   }
 
   tracer(from, to) {
@@ -515,6 +516,7 @@ export class Combat {
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
     p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004 && !p.inCar.helm) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at a steering wheel: his own arms, hands and lap are what the player sees of himself, atwheel.js; without one, nothing)
+    if (ride || !p.mesh.visible) p.human.shade?.hide();
     // the gun in hand: its moving parts, the left hand and the things that fall
     this.rigs.update(dt, {
       show: (!ride || (out && db.k > 0.004)) && (this.armed || blade), id: w.id, index: this.index, clip: this.ammo[this.index].clip,
