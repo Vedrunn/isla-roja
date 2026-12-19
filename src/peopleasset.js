@@ -61,6 +61,7 @@ function parse(buf) {
     const m8 = new Uint8Array(buf, f(o.mat), n);
     const si8 = new Uint8Array(buf, f(o.skinIndex), n * 4), sw8 = new Uint8Array(buf, f(o.skinWeight), n * 4);
     const color2 = new Float32Array(n * 3), surf = new Float32Array(n * 4), pat = new Float32Array(n * 4), clip = new Float32Array(n).fill(-1);
+    const lay = o.uv === undefined ? null : new Uint16Array(buf, f(o.uv), n * 2);   // where each point of a garment lies on the fold map
     const skinIndex = new Uint16Array(n * 4), skinWeight = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
       const x = n8[i * 4] / 127, y = n8[i * 4 + 1] / 127, z = n8[i * 4 + 2] / 127, l = Math.hypot(x, y, z) || 1;
@@ -69,6 +70,7 @@ function parse(buf) {
       const m = mats[m8[i]] || mats[0];
       color2[i * 3] = m.c2[0]; color2[i * 3 + 1] = m.c2[1]; color2[i * 3 + 2] = m.c2[2];
       for (let k = 0; k < 4; k++) { surf[i * 4 + k] = m.surf[k]; pat[i * 4 + k] = m.pat[k]; skinIndex[i * 4 + k] = si8[i * 4 + k]; skinWeight[i * 4 + k] = sw8[i * 4 + k] / 255; }
+      if (lay && (m.pat[0] === 18 || m.pat[0] === 19)) { pat[i * 4 + 1] = lay[i * 2] / 65535; pat[i * 4 + 2] = lay[i * 2 + 1] / 65535; }   // (peopleshader.js)
     }
     const index = n > 65535 ? new Uint32Array(L.tris * 3) : new Uint16Array(L.tris * 3);
     const i16 = new Uint16Array(buf.slice(f(o.index), f(o.index) + L.tris * 6));
