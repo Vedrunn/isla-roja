@@ -16,6 +16,9 @@ const CLIP = {
   fly: 'fall_fly', car: 'fall_car', tumble: 'fall_tumble', carBail: 'bail', rideDive: 'ride_over', rideTumble: 'ride_over', rideSide: 'ride_side', rideBack: 'ride_back', rideSlump: 'ride_slump',
   carExit: 'exit', carEnter: 'enter', jackA: 'jack_a', jackB: 'jack_b', jackDead: 'jack_dead', mount: 'mount', dismount: 'dismount', unseat: 'unseat',
 };
+/** How much faster than they were made the calm ones are played: getting in and out and pulling a driver out should look right, but not keep the player waiting. */
+const PACE = { carEnter: 1.5, carExit: 1.5, jackA: 1.5, jackB: 1.5, jackDead: 1.75, mount: 1.45, dismount: 1.45, unseat: 1.4 };
+const RISE = 1.35, LIE = 0.5;          // the same for getting up after a fall, and how much of the time on the ground is left
 /** Does this person play clips, and is there one for this fall? */
 export const performs = (human, name) => human.look === 'calvin' && !!CLIP[name] && !!clip(CLIP[name]);
 
@@ -93,26 +96,26 @@ export class Performance {
     const p = this.parts[this.parts.length - 1], f = this.pose(p, p.t0 + p.len, _a), front = p.c.meta.face === 'front' || p.c.meta.face === 'side';
     const name = front ? 'getup_front' : 'getup_back', g = clip(name).sample(0, _b), w = wrap(axis(f) - axis(g)), s = Math.sin(w), c = Math.cos(w);
     this.end = p.t0 + p.len + lie; this.lieEnd = this.end;
-    this.add(name, { at: [f.hips[0] - (c * g.hips[0] + s * g.hips[2]), f.hips[2] - (-s * g.hips[0] + c * g.hips[2]), w], fade: 0.55 });
+    this.add(name, { at: [f.hips[0] - (c * g.hips[0] + s * g.hips[2]), f.hips[2] - (-s * g.hips[0] + c * g.hips[2]), w], fade: 0.45, rate: RISE });
   }
 }
 
 /** The performance for one of the falls (deaths.js). o: its options; d: the death; from: the pose he is in, over his spot and facing as the fall does. */
 export function perform(name, o, d, from) {
   const id = CLIP[name], c = clip(id), seated = name === 'carBail' || name === 'carExit', ride = name.startsWith('ride') || name === 'dismount', board = !!c.curves.door || name === 'mount' || name === 'dismount' || name === 'unseat';
-  const P = new Performance(seated || ride ? null : from, board ? 0.22 : 0.15);
+  const P = new Performance(seated || ride ? null : from, board ? 0.18 : 0.15);
   const mirror = board ? false : name === 'rideSide' || name === 'rideSlump' ? o.side > 0 : Math.random() < 0.5;
-  P.add(id, { from: o.from, rate: board ? 1 : 0.93 + Math.random() * 0.15, mirror });
+  P.add(id, { from: o.from, rate: PACE[name] || 0.93 + Math.random() * 0.15, mirror });
   if (board && name !== 'dismount') {
     const made = name === 'mount' ? SADDLE_Y : SEAT_Y; P.seat = (o.seatY ?? o.hips ?? made) - made;
     if (from && !seated) { // from where he stands to where the clip begins
-      const f = P.pose(P.parts[0], 0, _b); P.shift = { x: from.hips[0] - f.hips[0], z: from.hips[2] - f.hips[2], len: 0.5 }; P.start = from;
+      const f = P.pose(P.parts[0], 0, _b); P.shift = { x: from.hips[0] - f.hips[0], z: from.hips[2] - f.hips[2], len: 0.36 }; P.start = from;
     }
   }
   if (name === 'carBail' || name.startsWith('ride')) { const f = P.pose(P.parts[0], 0, _b); P.lift = (o.hips ?? f.hips[1]) - f.hips[1]; P.liftEnd = P.at('land', 0.5); P.seat = 0; }
   if (name === 'dismount') { const f = P.pose(P.parts[0], 0, _b); P.lift = (o.hips ?? f.hips[1]) - f.hips[1]; P.liftEnd = P.at('off', 0.8); }
-  P.exit = c.meta.exit || 0; P.calm = board && name !== 'carBail'; P.board = board;
-  if (!d.lethal && !P.calm) P.rise(o.lie ?? 2);
+  P.pace = P.parts[0].rate; P.exit = (c.meta.exit || 0) / P.pace; P.calm = board && name !== 'carBail'; P.board = board;
+  if (!d.lethal && !P.calm) P.rise((o.lie ?? 2) * LIE);
   return P;
 }
 

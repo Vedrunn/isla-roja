@@ -201,6 +201,12 @@ export class Ejected {
   seize(e, clipName, by) { if (!e?.act || e.state !== 'wait') return false; e.act.vic = clip(clipName); e.act.by = by; e.walkIn = true; e.solo = false; this.startPull(e); return true; }
   /** The player cannot get to the door (he is stuck): the man is thrown out as he gets in, without a hand on him. */
   release(e) { if (e && e.state === 'wait') { e.go = true; e.solo = true; this.g.doors.open(e.car, 1.1); } }
+  /** The player has thought better of it before he laid a hand on him: he is the figure in the seat again. False if it is too late for that. */
+  spare(e) {
+    if (!e || e.gone) return false;
+    if (e.state !== 'wait' && !(e.state === 'pull' && e.act && e.act.by && e.t < Math.min(e.act.vic.at('grab', 0), e.act.vic.at('hit', 99)))) return false;
+    this.dispose(e); this.list = this.list.filter((x) => x !== e); return true;
+  }
   /** Still busy getting out of the car (the player waits at the door for this to be over before he climbs in). */
   busy(e) { return !!e && !e.gone && (e.state === 'wait' || (e.state === 'pull' && e.t < e.tLand + 0.1)); }
 
@@ -316,7 +322,8 @@ export class Ejected {
       if (e.go) this.startPull(e); else if (e.t > 14) this.release(e);
       copyFrame(A.seat, f);
     } else if (e.state === 'pull') {
-      const by = A.by; if (by) { if (by.gone || by.lethal) A.by = null; else e.t = by.tc + (by.stall > 0 ? 0 : dt); }
+      const by = A.by; if (by) { if (by.gone || by.lethal) A.by = null; else { e.pace = by.plan?.pace || 1; e.t = (by.tc + (by.stall > 0 ? 0 : dt)) * e.pace; } }
+      if (!A.by) e.t += dt * ((e.pace || 1.3) - 1);         // (on his own: as fast as it was going)
       t = e.t; V.sample(t, f);
       const t0 = e.solo ? V.at('grab', 1) - 0.05 : 0; if (t - t0 < 0.3) mixFrame(f, A.seat, 1 - smooth((t - t0) / 0.3));
       if (e.attached) this.follow(e);

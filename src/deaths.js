@@ -531,7 +531,7 @@ class Death {
   update(dt) {
     if (this.gone) return;
     this.t += dt;
-    if (this.stall > 0) this.stall -= dt; else this.tc += dt;
+    if (this.stall > 0) this.stall -= dt; else this.tc = Math.max(0, this.tc + dt * (this.back ? -2 : 1));   // (back: he thinks better of getting in, main.js cancelBoarding)
     const g = this.g, fx = g.fx, t = this.tc;
     for (const e of this.events) if (!e.done && t >= e.t) { e.done = true; this.impact(e.s); }
     if (this.car && this.exitT > 0 && !this.freed) { // still in the grip of the machine he is leaving: he goes along with it exactly, and only then flies on

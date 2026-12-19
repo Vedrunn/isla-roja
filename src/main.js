@@ -550,6 +550,49 @@ G.blownOut = (car) => {
   G.dying = { t: 0, thrown: true, death };
   G.hud.toast('BLOWN OUT OF THE CAR', '', true);
 };
+/**
+ * Moving calls it off: on his way to a car door, or at it, a push on the movement keys (or the stick) and he lets it be. What was already held down when he set off
+ * does not count until it has been let go or turned well away from. Once he is in the seat it is too late: from there he drives.
+ */
+let taking = null;      // the car he is after, as it was before: { car, driver, slumped, bend, traffic, owned, cop, ej, x, y, free }
+function movedOff() {
+  const x = Input.axis('right', 'left'), y = Input.axis('back', 'forward'), m = Math.hypot(x, y), T = taking;
+  if (m < 0.3) { T.free = true; return false; }
+  return m > 0.5 && (T.free || (x * T.x + y * T.y) / (m * Math.hypot(T.x, T.y) || 1) < 0.5);
+}
+function boardingCancel() {
+  const p = G.player, b = G.dying?.board, D = G.dying?.death;
+  if (b?.kind === 'out') { // (out of the car and only pushing the door to: he may go)
+    if (D.plan && D.tc > D.plan.at('free') && Math.hypot(Input.axis('right', 'left'), Input.axis('back', 'forward')) > 0.3) stepAway(b);
+    return;
+  }
+  if (!taking) return;
+  if (!p.walk && !b) { taking = null; return; }
+  if (b && (!D.plan || !G.dying.thrown)) return;
+  if (D?.back) { if (D.tc <= 0 || clearOf(b.car, D)) stepAway(b); return; }      // (one foot in the car already: he takes it out again, then he is free)
+  if (b?.kind === 'in' && D.tc >= D.plan.at('sit')) return;
+  if (!movedOff()) return;
+  if (!b) { p.walk = null; spareDriver(); G.doors.close(taking.car); taking = null; return; }
+  if (b.kind !== 'jack' && !clearOf(b.car, D)) { D.back = true; return; }
+  stepAway(b);
+}
+/** Is he far enough out from the side of it to walk off? */
+function clearOf(car, D) { return (D.px - car.x) * Math.cos(car.heading) - (D.pz - car.z) * Math.sin(car.heading) > car.spec.wid / 2 + 0.4; }
+function stepAway(b) {
+  const p = G.player, D = G.dying.death, spared = b.kind !== 'out' && spareDriver();
+  p.heading = D.yaw; p.x = D.px; p.z = D.pz; endDying();
+  if (!b.car.spec.bike) G.doors.free(b.car, b.kind === 'jack' && !spared ? 2 : 0.15);      // (a man who is half out of the car still has to come through the door)
+  taking = null;
+}
+/** Nobody laid a hand on the driver yet: he is at the wheel as before, and drives on. */
+function spareDriver() {
+  const T = taking, c = T?.car; if (!T) return false;
+  c.seatHide = 0;
+  if (T.ej ? !G.ejected.spare(T.ej) : !(c.spec.bike && c.driver === 'held')) return false;
+  c.driver = T.driver; c.slumped = T.slumped; c.owned = T.owned; c.traffic = T.traffic; c.seat.children[0].rotation.x = T.bend;
+  if (T.driver) { G.ais.push(T.driver); if (T.cop) G.police.cops.push(T.cop); }
+  return true;
+}
 function endDying() {
   G.player.walk = null;
   if (G.driveby.sitter.dead) { G.driveby.sitter.dead = false; G.driveby.release(); }
@@ -719,7 +762,7 @@ function afterJack(b) {
   endDying(); G.doors.free(b.car, Infinity);
   const go = () => beginEnter(b.car, b.swap, clip('enter').at('in'));
   if (dist(p.x, p.z, st.x, st.z) < 0.45) go();
-  else p.walk = { path: [[st.x, st.z]], i: 0, t: 0, max: 5, easy: true, done: go, fail: () => sitDown(b.car, b.swap) };
+  else p.walk = { path: [[st.x, st.z]], i: 0, t: 0, max: 5, done: go, fail: () => sitDown(b.car, b.swap) };
 }
 function beginEnter(car, swap, from = 0) {
   if (performs(G.player.human, 'carEnter')) { const death = act(car, 'carEnter', { from }); G.dying = { t: 0, thrown: true, death, board: { car, kind: 'in', swap } }; return; }
@@ -809,10 +852,13 @@ function toggleCar() {
   const walkIn = !!(best.door && !best.spec.bike && best.seat && Math.hypot(best.vx, best.vz) < 3);
   const climb = !!(best.spec.bike && best.seat && Math.hypot(best.vx, best.vz) < 3);   // (the same for a motorbike)
   const acted = walkIn && performs(p.human, 'jackA') && !!chooseJack(best, G.ejected.seatAt(best), !(best.driver instanceof AIDriver));
+  const was = { car: best, driver: best.driver, slumped: best.slumped, bend: best.seat?.children[0].rotation.x || 0, traffic: best.traffic, owned: best.owned, cop: G.police.cops.find((c) => c.car === best),
+    x: Input.axis('right', 'left'), y: Input.axis('back', 'forward') };
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
     if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
     if (climb && climbOn(best, swap, true)) {
+      taking = was;
       best.owned = true; G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false; return;
     }
     if (best.spec.bike) { // a rider is hauled off his bike on the side you stand, and lands in the road
@@ -826,14 +872,14 @@ function toggleCar() {
     best.seatHide = 0.9;     // you slide into the seat once he is out of it (a rolling car: he is hauled out over the seat in the first 0.8 s)
     G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false;
   } else {
-    if (!(walkIn && best.slumped)) G.doors.open(best, best.slumped ? 1.3 : 0.7);
+    if (!(walkIn && (best.slumped || performs(p.human, 'carEnter')))) G.doors.open(best, best.slumped ? 1.3 : 0.7);
     if (best.slumped) { ej = G.ejected.eject(best, { dead: true, wait: walkIn, acted: walkIn && acted }); best.seatHide = 1.15; } // a driver who was shot at the wheel is pulled out too
     else best.seatHide = 0.22;
     if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
   }
   best.owned = true;
-  if (walkIn && climbIn(best, swap, ej)) return;
-  if (climb && climbOn(best, swap, false)) { best.seatHide = 0; return; }
+  if (walkIn && climbIn(best, swap, ej)) { taking = was; was.ej = ej; return; }
+  if (climb && climbOn(best, swap, false)) { taking = was; best.seatHide = 0; return; }
   G.ejected.release(ej);     // (no room beside the door, or a car that is rolling: he comes out as the player gets in)
   sitDown(best, swap);
 }
@@ -864,6 +910,7 @@ function updatePlay(dt) {
   if (Input.hit('fps')) G.settings.cyclePerf();
   if (Input.pressed('F4')) G.hud.toast(G.driveDebug.toggle() ? 'DRIVE DEBUG ON' : 'DRIVE DEBUG OFF', '', false, true); // (dev: the handling solver's numbers)
   if (I.hit('interact') || (heli && Input.hit('interact'))) { toggleCar(); heli = G.aircraft.pilot; }   // (got into a helicopter, or out of one: the rest of this frame is already about the new state, so the camera does not take a frame to be on foot)
+  if (taking || G.dying?.board?.kind === 'out') boardingCancel();   // (moving calls it off)
   if (I.hit('resetCar') && p.inCar && Math.abs(p.inCar.vF) < 3) resetCar(p.inCar);
   if (p.inCar && !p.inCar.auto) { // each car comes with its own gearbox (or the one the gearbox setting gives every car)
     const why = I.hit('shiftUp') ? p.inCar.shiftUp() : I.hit('shiftDown') ? p.inCar.shiftDown() : null;
