@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { NIGHT } from './city.js';
 import { SHADOW, BIG, shadowReach } from './shadows.js';
+import { HANGAR_MODELS } from './hangarmodels.js';
 
 /** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
 const SHADOW_ONLY = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, depthWrite: false });
@@ -72,6 +73,12 @@ export const MODELS = {
   building12: { name: 'La Derrumbada', kind: 'row', LA: 8.8, LB: 14.0, H: 10.95, flat: 3.5, tex: 'ruina',
     boxes: [[0, 8.8, 0, 14]], side: [7.4, 3.6, 2.0, 7.4], tallEnd: 0 },
 };
+// The hangars of the Almacenes del Puerto (the user's photo of a row of red-brick gabled sheds with arched roller doors; tools/buildings/
+// hangar13.py): five of them round a walled yard, El Patio (building18), in the middle of the Zona Industrial (hangars.js), each open
+// through its roller doors to a furnished inside of its own: a motor garage, a sugar store, a rum bodega, a railway workshop, a boat
+// shed. Bare brick, concrete and timber (TEXTURES.nave), the light of the sky through the doors and skylights baked in. Never
+// repainted. Their boxes carry their own heights (the props inside: a crate stops a man, not the camera).
+Object.assign(MODELS, HANGAR_MODELS);
 /** The row models (streetfronts.js lines the streets with these). */
 export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
@@ -89,6 +96,18 @@ const TEXTURES = {
   // the ruins: La Fila's stucco for the render, and old brick in running bond (tools/buildings/export10.py, 1.6 m tile) where it has
   // fallen off, drawn by material 7 in its own colours (mean: its linear mean)
   ruina: { diff: 'stucco_diff.jpg', nor: 'stucco_nor.jpg', mean: 0.82, dressed: { diff: 'brick_diff.jpg', nor: 'brick_nor.jpg', mean: 0.1909 } },
+  // the hangars (tools/buildings/export13.py): industrial red brick in English garden-wall bond (1.5 m tile), old concrete for the
+  // floors, sills and copings (material 7, 4 m), sawn timber boards for the doors, crates and casks (material 9, 2 m); inside, the
+  // limewashed brick gone grey with soot and peeling to the red (material 10, 3 m), chipped industrial paint (material 1, 2 m), old
+  // steel blooming with rust (material 2, 2 m) and coarse jute and canvas (material 11, 1 m)
+  nave: { diff: 'nave_brick_diff.jpg', nor: 'nave_brick_nor.jpg', mean: 0.0779,
+    dressed: { diff: 'nave_conc_diff.jpg', nor: 'nave_conc_nor.jpg', mean: 0.2468 },
+    door: { diff: 'nave_timber_diff.jpg', nor: 'nave_timber_nor.jpg', mean: 0.1227 },
+    inner: { diff: 'nave_lime_diff.jpg', nor: 'nave_lime_nor.jpg', mean: 0.3601 },
+    paint: { diff: 'nave_paint_diff.jpg', nor: 'nave_paint_nor.jpg', mean: 0.2702 },
+    metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
+    cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 },
+    box: { diff: 'nave_box_diff.jpg', nor: 'nave_box_nor.jpg', mean: 0.2929 } },   // the shipping containers and skips in the hangars' yard
 };
 
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
@@ -108,7 +127,8 @@ export const LOOKS = {
   rosado:  { wall: [1.06, 0.87, 0.85], trim: [1.0, 0.97, 0.96],  wood: [1.0, 1.0, 1.0], faded: true },
   ceniza:  { wall: [0.8, 0.8, 0.79],   trim: [0.88, 0.88, 0.87], wood: [0.85, 0.85, 0.85], faded: true },
 };
-const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
+const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12',
+  ...Object.keys(HANGAR_MODELS)];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -169,6 +189,7 @@ function hollow(g, [x0, x1, h]) {
 
 let assets = null;
 /** Loads every model's levels and the texture sets they use (once). */
+const SUBS = ['dressed', 'door', 'inner', 'paint', 'metal', 'cloth', 'box'];   // a set's extra maps (TEXTURES)
 export function loadHeroBuildings() {
   if (loadHeroBuildings.p) return loadHeroBuildings.p;
   const L = new THREE.TextureLoader();
@@ -178,13 +199,11 @@ export function loadHeroBuildings() {
   })).get(n);
   const ids = LOAD_IDS, sets = [...new Set(ids.map((id) => MODELS[id].tex))];
   const levels = ids.map((id) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${id}${s}.irb`).then((g) => (MODELS[id].hollow ? hollow(g, MODELS[id].hollow) : g)))));
-  const texs = sets.map((k) => { const T = TEXTURES[k], D = T.dressed;
-    return Promise.all([tex(T.diff, true), tex(T.nor, false), ...(D ? [tex(D.diff, true), tex(D.nor, false)] : []),
-      ...(T.door ? [tex(T.door.diff, true), tex(T.door.nor, false)] : [])]); });
+  // each set: its own map and the extra maps it has (SUBS), each { diff, nor, mean } or null
+  const pair = (t) => (t ? Promise.all([tex(t.diff, true), tex(t.nor, false)]).then(([diff, nor]) => ({ diff, nor, mean: t.mean })) : null);
+  const texs = sets.map((k) => Promise.all([TEXTURES[k], ...SUBS.map((s) => TEXTURES[k][s])].map(pair)));
   return (loadHeroBuildings.p = Promise.all([Promise.all(texs), Promise.all(levels)]).then(([tx, lv]) => {
-    assets = { tex: Object.fromEntries(sets.map((k, i) => [k, { diff: tx[i][0], nor: tx[i][1], mean: TEXTURES[k].mean,
-      dressed: TEXTURES[k].dressed ? { diff: tx[i][2], nor: tx[i][3], mean: TEXTURES[k].dressed.mean } : null,
-      door: TEXTURES[k].door ? (([d, n]) => ({ diff: d, nor: n, mean: TEXTURES[k].door.mean }))(TEXTURES[k].dressed ? [tx[i][4], tx[i][5]] : [tx[i][2], tx[i][3]]) : null }])),
+    assets = { tex: Object.fromEntries(sets.map((k, i) => [k, { ...tx[i][0], ...Object.fromEntries(SUBS.map((s, j) => [s, tx[i][j + 1]])) }])),
       levels: Object.fromEntries(ids.map((id, i) => [id, lv[i]])) };
     return assets;
   }));
@@ -306,13 +325,33 @@ function materials(set = 'stone') {
     doorwood = new THREE.MeshStandardMaterial({ map: Dr.diff, normalMap: Dr.nor, normalScale: new THREE.Vector2(0.8, 0.8), vertexColors: true,
       color: new THREE.Color(kd, kd, kd), roughness: 0.62, metalness: 0 });
   }
-  const M = [stone, shared.wood, shared.iron, shared.glass, shared.stained, shared.interior, shared.shopglass, dressed, shared.lit, doorwood];
+  // 10, 1, 2, 11: the hangars' insides (sets with these maps): limewashed brick, painted steel, bare steel, cloth; the others never use
+  // 10 or 11, and keep the plain shared joinery and iron
+  const mapped = (t, opts) => (t ? new THREE.MeshStandardMaterial({ map: t.diff, normalMap: t.nor, normalScale: new THREE.Vector2(0.9, 0.9), vertexColors: true,
+    color: new THREE.Color(1 / t.mean, 1 / t.mean, 1 / t.mean), metalness: 0, ...opts }) : null);
+  const inner = mapped(T.inner, { roughness: 0.92 }) || stone, paint = mapped(T.paint, { roughness: 0.68 }) || shared.wood;
+  const metal = mapped(T.metal, { roughness: 0.55, metalness: 0.4 }) || shared.iron, cloth = mapped(T.cloth, { roughness: 0.97 }) || shared.wood;
+  // 12: the containers' painted corrugated steel (the yard of the hangars)
+  const boxsteel = mapped(T.box, { roughness: 0.6, metalness: 0.25 }) || paint;
+  const M = [stone, paint, metal, shared.glass, shared.stained, shared.interior, shared.shopglass, dressed, shared.lit, doorwood, inner, cloth, boxsteel];
   // double-sided: the generated wall sheets are not all wound the same way (Blender renders both sides, so it never showed)
   for (const m of M) { m.name = 'hero building'; m.side = THREE.DoubleSide; }
   return (sets[set] = M);
 }
 
 const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
+let _glassDepth = null;
+/** The shadow depth of a model whose glass is marked by a vertex alpha of 0.05: that glass left out of the shadow. */
+function glassDepth() {
+  if (_glassDepth) return _glassDepth;
+  const m = (_glassDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }));
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute vec4 color;\nvarying float vGlassA;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGlassA = color.a;');
+    sh.fragmentShader = 'varying float vGlassA;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n if ( vGlassA > 0.02 && vGlassA < 0.09 ) discard;');
+  };
+  m.customProgramCacheKey = () => 'hero glass depth';
+  return m;
+}
 const _sphere = new THREE.Sphere();
 
 /**
@@ -322,7 +361,7 @@ const _sphere = new THREE.Sphere();
  * unmirrored by it), so three.js turns their faces the right way round (it looks at the object's own matrix, not the instance's).
  */
 class Herd {
-  constructor(name, levels, dist, attrs = {}) { Object.assign(this, { name, levels, dist, attrs, items: [] }); }
+  constructor(name, levels, dist, attrs = {}, noBox = false) { Object.assign(this, { name, levels, dist, attrs, noBox, items: [] }); }
   add(matrix, center, radius, values = []) { this.items.push({ m: matrix.clone(), c: center, r: radius, v: values, hand: matrix.determinant() < 0 ? 1 : 0 }); }
   build(parent) {
     const keys = Object.entries(this.attrs), tmp = new THREE.Matrix4();
@@ -361,7 +400,7 @@ class Herd {
       mesh.castShadow = true; mesh.receiveShadow = false; mesh.layers.set(SHADOW); mesh.layers.enable(BIG);
       mesh.name = `${this.name} shadow`;
       if (hand) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(MIRROR); }
-      parent.add(mesh);
+      if (!this.noBox) parent.add(mesh);   // (none for a flat yard: its box would be a wall of shadow)
       const sh = { im: sim, at: [], meshes: [mesh], list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
       return { items, mats, vals, lv, sh, all: [...lv, sh] };
     });
@@ -423,7 +462,9 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
   const herds = {};
   for (const id of LOAD_IDS) {
     const M = materials(MODELS[id].tex);
-    herds[id] = new Herd(id, assets.levels[id].map((geometry) => [{ geometry, material: M }]), DIST, { iWall: 3, iTrim: 3, iWood: 3, iSide: 4, iDim: 2 });
+    // (a model far bigger than a building, the hangars' yard, sets its own distances: measured from its middle, its far corners are
+    // 80 m out, so it keeps its near level wherever one stands in it)
+    herds[id] = new Herd(id, assets.levels[id].map((geometry) => [{ geometry, material: M }]), MODELS[id].dist || DIST, { iWall: 3, iTrim: 3, iWood: 3, iSide: 4, iDim: 2 }, !!MODELS[id].noShadowBox);
   }
   if (b03) herds.building03 = new Herd('building03', b03.levels, b03.dist);
   const buildings = [], list = [], T = new THREE.Matrix4();
@@ -443,16 +484,16 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
     herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB]);
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));
-    const box = (x0, x1, y0, y1) => {
+    const box = (x0, x1, y0, y1, hh = null) => {   // (hh: a box of its own height, a prop inside; low ones are small)
       const n = Math.max(1, Math.ceil(((y1 - y0) * Math.abs(ub)) / 0.8));
       for (let i = 0; i < n; i++) {
         const ya = y0 + ((y1 - y0) * i) / n, yb = y0 + ((y1 - y0) * (i + 1)) / n, [bcx, bcz] = W((x0 + x1) / 2, (ya + yb) / 2);
-        grid.add({ cx: bcx, cz: bcz, hx: (x1 - x0) / 2, hz: ((yb - ya) * sin) / 2, a: -a, h: top });
+        grid.add({ cx: bcx, cz: bcz, hx: (x1 - x0) / 2, hz: ((yb - ya) * sin) / 2, a: -a, h: hh == null ? top : s.y + hh, small: hh != null && hh < 1.2 });
       }
     };
     let poly;
     if (row) {
-      for (const [x0, x1, y0, y1] of h.boxes) flip ? box(L - x1 * k, L - x0 * k, y0 * kz, y1 * kz) : box(x0 * k, x1 * k, y0 * kz, y1 * kz);
+      for (const [x0, x1, y0, y1, hh] of h.boxes) flip ? box(L - x1 * k, L - x0 * k, y0 * kz, y1 * kz, hh) : box(x0 * k, x1 * k, y0 * kz, y1 * kz, hh);
       poly = [W(0, 0), W(L, 0), W(L, D), W(0, D)];
     } else if (h.solid) { // El Balcón: the walls' block (the balcony and the shoring over the pavement stay open to walk under)
       box(0, L, 0, D);
@@ -464,11 +505,18 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
       box(0, cx0, cy0, D);
       poly = [W(L, 0), W(cx0, 0), W(0, cy0), W(0, D), W(L, D)];
     }
+    if (h.noMap) continue;   // (the hangars' yard: open ground on the map)
     const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
     buildings.push({ poly, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), style: 'habana', h: top, hero: h.id });
     list.push([cx, cz, s.y, L, D * sin, h.H, a]);
   }
   for (const herd of Object.values(herds)) herd.build(root);
+  // the hangars: their glass (vertex alpha 0.05, export13.py) casts no shadow, so the sun falls through the windows and the skylights
+  // in bright patches on the floor inside
+  for (const [id, herd] of Object.entries(herds)) {
+    if (MODELS[id]?.tex !== 'nave') continue;
+    for (const H of herd.hands) if (H) for (const L of H.lv) for (const m of L.meshes) m.customDepthMaterial = glassDepth();
+  }
   const frustum = new THREE.Frustum(), PM = new THREE.Matrix4(), VI = new THREE.Matrix4(), all = Object.values(herds);
   return {
     buildings, list, root, herds,

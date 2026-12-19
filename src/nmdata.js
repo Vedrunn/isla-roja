@@ -46,6 +46,8 @@ export const SITES = {
   gunshop: [665, 470],      // west Centro
   safe: [935, 470],         // east Centro, by the harbour
   villa: [455, 395],        // Vedado: the villa from the Blender generator (villa.js)
+  // the Almacenes del Puerto (hangars.js): the hangars' walled yard, in the middle of the Zona Industrial
+  hangars: [1458, 336],
   // La Quinta (quinta.js): three in the Zona Industrial, among the ruins of its poor streets (the spots in order of preference; the
   // first three that find a flat lot in the zone, far enough apart, are taken)
   quintas: [[1478, 320], [1395, 262], [1560, 410], [1420, 360], [1610, 300], [1520, 450], [1450, 230], [1380, 420]],

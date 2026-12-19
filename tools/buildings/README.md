@@ -118,6 +118,90 @@ for one house, `TEXONLY=1` for the brick maps alone.
 In the game (`streetfronts.js`) they and El Malecón are the only houses of the Zona Industrial: they follow one another as in the photo
 (`CHAIN`), take faded paints (`LOOKS` marked `faded`), and the quarter has no corner buildings, so its rows run on to the cross street.
 
+## Buildings 13 to 18: the hangars of the Almacenes del Puerto
+
+After the user's photo of a row of red-brick gabled sheds with segmental-arched roller doors, numbered over each door: five hangars
+and their yard, in `hangar13.py`. Each hangar is 3 or 4 bays of 8 m by 28 m deep: brick piers on a plinth of dark engineering
+brick, a segmental arch of dark brick over each 4.4 m door, a corbelled band, a gable per bay with a louvred vent and a coping, steel
+factory windows down the sides and back (a few panes broken), pitched corrugated roofs with skylights and valley gutters on steel
+trusses and cast-iron columns, green enamel pendant lamps. Every door is a way in, on foot or at the wheel: a roller rolled right up
+into its drum, a roller stuck part way with its bottom rail at 3.4 m, or a pair of cream timber doors standing open, folded back inside
+against the jambs; each has an enamel number plate, and the numbers run on through the whole yard. A lane 7 m deep inside each door,
+another out in the yard before it and the gateway are kept clear: the props and the clutter keep out of them (`KEEP`, `_free`) and
+`lane_check` reports anything that stands in one (every build prints `LANES CLEAR`). Inside, after the user's photos of derelict
+works halls: limewashed brick gone grey with soot and peeling to the red, a darker dado, crane runways on pilasters along the walls
+(and a crane bridge with its crab and hook in three of them), a steel stair to a landing, pipes and a switch box on the back wall,
+heaps of fallen brick, planks, bins, a wheelbarrow, puddles under the broken skylights, and stains of rust, oil and old paint tinted
+into the floor's own colours (`STAINS`: no geometry). Each its own trade:
+
+| id | name | inside |
+|---|---|---|
+| building13 | Taller Mecánico | motor garage: the game's own '57 sedan on the two-post lift, a '55 coupe by the engine hoist, a muscle car backed in, one under its cover, benches, pegboards, tyres, drums |
+| building14 | Almacén de Azúcar | sugar store: blocks of jute sacks on pallets either side of an aisle, the platform scale, sack trucks, loose sacks, a tally desk |
+| building15 | Bodega de Ron | rum bodega: racks of casks three high down both sides, two great vats and the still between them, pyramids of casks, crates of bottles |
+| building16 | Taller Ferroviario | railway workshop: a track down bay 2 to its buffer stop (no wagon: the user had the boxcar and the yard's track taken out), a gantry crane, a lathe, a drill press, a grinder, a forge and anvil, steel racks, sleepers |
+| building17 | Varadero | boat shed: a fishing boat on its cradle, a new hull in frame, stacked timber, sawhorses, nets over a beam, buoys, oars |
+
+**building18, El Patio**, is the yard they stand round (132 by 90 m): concrete slabs, each its own tone, with tarred joints (none
+under the hangars), painted bays before the back row as in the photo, oil where vehicles stand, brick walls with piers and a coping,
+weeds at their foot and in the joints, a gateway with its iron gates open, a gatekeeper's hut, flood lights on steel poles, and the
+yard laid out as a working yard is (`yard_layout`), each big thing where it has a reason to be and the middle kept open for the traffic
+from the gate to the doors: the **container park** (front right), 40 and 20 ft shipping containers two high along the walls, one open and
+being unloaded, its cartons staged on pallets before its doors, the forklift bringing another, a work light on it, empty pallets stacked;
+right of the gatehouse a container waiting, drums on pallets, gas bottles; left of the gate the **skips and bins** with the bags heaped
+round them; the **scrap corner** (front left), the game's cars burnt out and dragged there, a container used as the tyre store, a heap of
+tyres and rims, a skip of scrap, the welding cart, compressor and toolboxes by the car being cut up; the **back corners**, containers along
+the walls (one open: sacks), pallets of cartons and sacks, drums, cable drums and stacks of empty pallets; in the alleys between the back
+row a skip, cable drums and a container. Each is checked against the hangars, the gatehouse, the ways in, the cars and the rest
+(`CLASH ...` printed, the thing left out). What is left of the untidiness (`untidy_yard`) is small and low: puddles, weeds, a little
+litter, a few boards; and on the paving (STAINS, so the yard's floor is cut finer) the dark of the traffic from the gate to every door, oil
+and rust where things stand, damp and moss along the walls. `PLACE` sets where each hangar stands in it.
+
+**`yardkit.py`** builds the big things in detail: the **containers** (ISO 20 and 40 ft: corner posts and castings with their holes, top
+and bottom rails, fork pockets, trapezoid corrugated sides, ends and roof, the door end with its two leaves, each with its four locking
+bars, cams, handles and seal, open to any angle and then with its inside and goods), **skips** (tapered, ribbed, lugs, a heap of rubble
+in them), **cable drums** (standing or lying, cable left on them) and **pallet racking** (blue frames braced, orange beams). The
+containers' paint is the generated `nave_box` map (slot 12: faded and chalked paint, repaint patches, chips, forklift scrapes, rust run
+down from the rails, dents in the normal map), tinted per container by the vertex colours (`box_r`, `box_b`, `box_g`...).
+In the hangars the small things (cans, sprays, tins, torches, drills, wet-floor signs) gave way to bigger ones: pallet racking along a free
+wall stocked with the trade's goods (`wall_rack`: cartons, sacks, crates, drums, casks), toolboxes on the benches, the welding cart.
+
+**After dark.** The yard's poles carry the user's flood lights (Poly Haven `flood_lights`, the wall piece aimed down); each hangar has
+them on its columns, its green enamel pendants, and work lights on their stands (`work_light`) where the work is. Every bulb goes into
+`LIGHTS`, out to `hangarmodels.js` as `lights`; `hangars.js` turns them to the world and `nmworld.js` adds them to the street lamps'
+bulbs, so they light the place as the street lamps do (the nearest as real point lights, the rest in the world's shaders, a halo each),
+and the lamps' glass glows (`props_emi.jpg`).
+
+The cars are the game's own (`car.js`: sedan, coupe, muscle...), not models of these files: `park()` records where each stands
+(`CARS`, out to `hangarmodels.js` as `cars`), `hangars.js` turns each place to the world and `main.js` parks a real car there, to be
+driven out through the doors.
+
+The user's Poly Haven models (CC0: crates, barrels, tyres, rims, carts, gas bottles, jerrycans, cans, a bin, bags, power and utility
+boxes, lifebuoys, a car under its cover with its wheels left out, the flood light kit, a 6 V torch, a step ladder, an old military
+compressor, a power drill, an old spinning wheel, a portable welding cart, a metal toolbox) furnish each trade and the yard (`dress`, `workshop`, `yard_layout`). `props13.py`
+opens each model's own file (its parts as its scene has them, modifiers applied) and brings it down to game size (decimated to a few
+hundred to 7,000 triangles, a far level at 35%, their maps packed into a 2048 x 4096 colour atlas and a normal atlas, a kit's pieces
+sharing one tile; the lamps' glass on a small tile of its own that glows in `props_emi.jpg`, a quarter size):
+`assets/props/props.bin` (IRM1), `props_diff.jpg`, `props_nor.jpg`, `props_emi.jpg`, `props.json`, and `props13.json` for the generator.
+`put()` sets each where it fits clear of the rest and out of the ways in (a tilt aims a lamp down); the exporter bakes the sky light where
+each stands, and `src/props.js` draws them instanced. The models' folders: `props13.py -- <dir with one unpacked folder each>`.
+
+`export13.py` writes `building13`...`18` `.irb`, `_far`, `_box`, the texture set `nave` (generated, each with its normal map; the three
+that cover the most at 2K, the rest 1K: `nave_brick_*` red brick in English garden-wall bond, flashed ends, spalled faces, chipped arrises,
+eroded mortar, salt bloom, 1.5 m tile, 2K; `nave_conc_*` old concrete, trowel arcs, worn to its pebbles, branching cracks, patched repairs,
+oil drops, tyre scuffs, 4 m, 2K; `nave_timber_*` sawn boards, 2 m;
+`nave_lime_*` two coats of limewash on brick, flaked to the cream coat and to the red, salt bloom, tide marks, hairline cracks, 3 m, 2K, material 10; `nave_paint_*` chipped industrial paint over red primer, 2 m,
+material 1; `nave_metal_*` old steel blooming with rust, run down in streaks, pitted and scratched, 2 m, material 2; `nave_cloth_*`
+coarse jute weave, 1 m, material 11), `hangars.json`, and `src/hangarmodels.js` (the `MODELS` entries: size and solid boxes, each box with the height
+of what stands on it so a crate stops a man but not the camera; and the yard's plan). Besides ambient occlusion it bakes how much
+sky each vertex sees (long rays), so the hangars are dim inside, brighter towards the open doors and under the skylights. The box
+level puts a dark sheet in each door in place of the inside. The glass carries a vertex alpha of 0.05: in the game the hangars'
+shadows leave it out, so the sun falls through the windows and skylights in patches on the floor. `render13.py` renders previews (EEVEE). Env: `ONLY=building14`
+for one, `SHOTS=front,door,inside,inside2,back` (or `yard,gate` for building18).
+
+In the game `hangars.js` puts the yard on a lot in the middle of the Zona Industrial (`SITES.hangars`), levelled above its highest
+ground on a concrete foundation, with a ramp from the pavement at the gateway; the rows of ruins then close up round it.
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;
