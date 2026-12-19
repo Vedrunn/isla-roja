@@ -39,7 +39,8 @@ const guardPose = dense({}), bladeGuard = dense({}, BLADE_GUARD);
 
 /**
  * len: seconds; hit: when (0..1) the blow lands; cancel: from when the next click may cut the recovery short; dmg; reach (m); legs: the legs
- * belong to the move (a kick); blade: with the machete, over the legs of the punch `base`; power: how hard the victim is thrown; lunge: how far he steps in; keys: [time, pose, 'out'?] (the blow itself eases out)
+ * belong to the move (a kick); blade: with the machete; chain: straight after another cut he is wound up already, and the move begins this
+ * far in (s); blend: how long the cut before it takes to run out into this one (s); step: when he steps in (0..1; otherwise up to the blow); sweep: how many men it goes through; power: how hard the victim is thrown; lunge: how far he steps in; keys: [time, pose, 'out'?] (the blow itself eases out)
  */
 export const MOVES = {
   jab: {
@@ -100,7 +101,7 @@ export const MOVES = {
   },
   // the machete. RH: x cocks the wrist back (-) or lays the blade out along the arm (+), y rolls the palm up (-) or down (+), so that the edge leads
   slash: { // from the right shoulder down across to the left hip
-    len: 0.56, hit: 0.46, cancel: 0.64, dmg: 55, reach: 2.35, power: 0.9, lunge: 0.45, blade: true, base: 'cross',
+    len: 0.62, hit: 0.484, cancel: 0.64, chain: 0.11, dmg: 55, reach: 2.35, power: 0.9, lunge: 0.45, blade: true,
     keys: [
       [0.26, { Sp: [0.06, -0.1, 0], Ch: [0.02, -0.5, 0], Hd: [0.1, 0.5, 0], RSh: [0, -0.25, 0], RU: [-1.75, -0.95, -0.25], RF: [-1.5, 0, 0], RH: [-0.35, -0.5, 0], LU: [-0.9, -0.3, 0.35], LF: [-1.4, 0, 0] }],
       [0.46, { Sp: [0.22, 0.05, 0], Ch: [0.15, 0.3, 0], Hd: [0.1, -0.25, 0], RSh: [0, 0.3, 0], RU: [-1.35, 0.15, -0.05], RF: [-0.3, 0, 0], RH: [0.75, -0.9, 0], LU: [-0.3, -0.1, 0.6], LF: [-1.3, 0, 0] }, 'out'],
@@ -108,7 +109,7 @@ export const MOVES = {
     ],
   },
   backslash: { // back again, from the left shoulder out to the right
-    len: 0.54, hit: 0.46, cancel: 0.64, dmg: 50, reach: 2.35, power: 0.85, lunge: 0.35, blade: true, base: 'hook',
+    len: 0.56, hit: 0.473, cancel: 0.66, chain: 0.08, dmg: 50, reach: 2.35, power: 0.85, lunge: 0.35, blade: true,
     keys: [
       [0.24, { Sp: [0.15, 0.1, 0], Ch: [0.1, 0.6, 0], Hd: [0.1, -0.4, 0], RSh: [0, 0.35, 0], RU: [-1.5, 1.1, 0], RF: [-1.7, 0, 0], RH: [-0.2, 0.6, 0], LU: [-0.2, 0, 0.6], LF: [-1.2, 0, 0] }],
       [0.46, { Sp: [0.18, 0, 0], Ch: [0.1, -0.05, 0], Hd: [0.1, 0, 0], RSh: [0, 0, 0], RU: [-1.45, 0, -0.1], RF: [-0.2, 0, 0], RH: [0.75, 0.9, 0], LU: [-0.4, 0, 0.6], LF: [-1.2, 0, 0] }, 'out'],
@@ -116,11 +117,19 @@ export const MOVES = {
     ],
   },
   chop: { // over the head and straight down
-    len: 0.7, hit: 0.5, cancel: 0.72, dmg: 100, reach: 2.3, power: 1.2, lunge: 0.5, blade: true, base: 'cross',
+    len: 0.72, hit: 0.472, cancel: 0.76, blend: 0.23, dmg: 100, reach: 2.3, power: 1.2, lunge: 0.5, blade: true,
     keys: [
       [0.32, { Sp: [-0.1, 0, 0], Ch: [-0.2, -0.2, 0], Hd: [0.2, 0.2, 0], RSh: [0, -0.1, 0], RU: [-2.75, -0.1, -0.15], RF: [-1.35, 0, 0], RH: [-0.5, 0, 0], LU: [-1.1, -0.3, 0.3], LF: [-1.3, 0, 0] }],
       [0.5, { Sp: [0.42, 0, 0], Ch: [0.28, 0.2, 0], Hd: [-0.1, -0.1, 0], RSh: [0, 0.15, 0], RU: [-1.75, 0.1, 0], RF: [-0.2, 0, 0], RH: [0.6, 0, 0], LU: [-0.3, 0, 0.4], LF: [-1.2, 0, 0] }, 'out'],
       [0.7, { Sp: [0.5, 0, 0], Ch: [0.3, 0.3, 0], Hd: [-0.15, -0.2, 0], RSh: [0, 0.15, 0], RU: [-0.95, 0.25, 0], RF: [-0.25, 0, 0], RH: [0.6, 0, 0], LU: [0.1, 0, 0.4], LF: [-1.1, 0, 0] }],
+    ],
+  },
+  heavy: { // the strong one (right click): the blade drawn right back, a step in, and through everybody in front of him with his whole weight
+    len: 1.02, hit: 0.549, cancel: 0.84, chain: 0.04, blend: 0.24, dmg: 160, reach: 2.6, power: 1.25, lunge: 0.8, step: [0.33, 0.52], sweep: 3, blade: true,
+    keys: [
+      [0.34, { Hp: [0, -0.7, 0], Sp: [-0.05, -0.25, 0], Ch: [-0.05, -0.6, 0], Hd: [0.1, 0.9, 0], RSh: [0, -0.3, 0], RU: [-2.3, -0.9, -0.4], RF: [-1.6, 0, 0], RH: [-0.5, -0.4, 0], LU: [-1.45, -0.3, 0.2], LF: [-0.5, 0, 0] }],
+      [0.55, { Hp: [0, 0.1, 0], Sp: [0.35, 0.1, 0], Ch: [0.2, 0.35, 0], Hd: [0, -0.3, 0], RSh: [0, 0.3, 0], RU: [-1.4, 0.15, -0.05], RF: [-0.25, 0, 0], RH: [0.75, -0.8, 0], LU: [0, -0.1, 0.6], LF: [-1.2, 0, 0], LT: [-0.8, 0, 0.1], LS: [0.6, 0, 0], dy: -0.12 }, 'out'],
+      [0.78, { Hp: [0, 0.4, 0], Sp: [0.5, 0.2, 0], Ch: [0.3, 0.6, 0], Hd: [-0.1, -0.6, 0], RSh: [0, 0.35, 0], RU: [-0.75, 0.95, 0], RF: [-0.5, 0, 0], RH: [0.6, -0.9, 0], LU: [0.4, 0, 0.5], LF: [-1.0, 0, 0], LT: [-0.85, 0, 0.1], LS: [0.7, 0, 0], dy: -0.15 }],
     ],
   },
 };
@@ -157,8 +166,3 @@ export function fightPose(p, fight, cur, from, mix, move, blade = false) {
   }
   return SA[NB * 3] * fight;
 }
-
-/** The bones a machete move turns itself (the legs and hips under it are those of a Blender clip, calvinmove.js). */
-export const BLADE_BONES = ['Sp', 'Ch', 'Hd', 'LSh', 'RSh', 'LU', 'LF', 'RU', 'RF', 'RH'].map((k) => ALIAS[k]);
-/** The turns (x, y, z per bone, 21 bones) of machete move `id` at progress u (0..1), or of standing ready with the blade (id null). Shared: use it at once. */
-export const bladePose = (id, u) => (id ? sample(MOVES[id], u, SA) : bladeGuard);

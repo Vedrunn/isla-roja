@@ -199,6 +199,7 @@ export class Combat {
     }
     const aim = I.held(car ? 'vehAim' : 'aim'), fire = I.raw(car ? 'vehFire' : 'fire') || I.hit(car ? 'vehFire' : 'fire');
     if (car && !car.spec.tracked && !this.wheelOpen && (aim || fire) && !CAR_GUNS.has(this.weapon.id)) this.drawCarGun();   // (a tank has its own gun: tankfire.js)
+    if (this.blade && !car) I.unlatch('aim');   // (there is nothing to aim with a machete, the button is its strong cut: with aiming set to toggle, the next gun must not come up aimed)
     const ready = this.armed && !this.wheelOpen && this.usable();
     this.zoom = ready && aim;
     this.aimT -= dt;
@@ -278,6 +279,7 @@ export class Combat {
     if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
       const f = car ? 'vehFire' : 'fire';
       if (w.auto ? I.raw(f) : I.hit(f)) { if (w.clip) this.fire(); else this.swing(); }
+      if (this.blade && !car && I.hit('aim')) this.swing('heavy');   // (the aim button: the machete's strong cut)
     }
     this.hintT = Math.max(0, (this.hintT || 0) - dt);
     if (car && !car.spec.tracked && !this.driveBy && !this.wheelOpen && I.hit('vehFire') && this.hintT <= 0) { // (a click without aiming does nothing: say why, now and then)
@@ -321,11 +323,12 @@ export class Combat {
   }
 
   // ---------------------------------------------------------------- fists and feet
-  /** The nearest man within `reach` in front of the player: standing (a blow) or lying (a stomp). { q, kind: 'cop' | 'ped', lying, x, z, d } or null. */
-  meleeTarget(reach = 1.9, lying = false) {
+  /** The nearest man within `reach` in front of the player: standing (a blow) or lying (a stomp), but none of `skip`. { q, kind: 'cop' | 'ped', lying, x, z, d } or null. */
+  meleeTarget(reach = 1.9, lying = false, skip = null) {
     const g = this.g, p = g.player, fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     let best = null;
     const test = (q, kind, x, z, isLying) => {
+      if (skip?.has(q)) return;
       const d = dist(p.x, p.z, x, z); if (d > reach) return;
       const dot = ((x - p.x) * fx + (z - p.z) * fz) / (d || 1);
       if (dot < (isLying ? -0.1 : 0.4)) return;
@@ -341,12 +344,12 @@ export class Combat {
     for (const q of g.peds.list) if (q.b && q.down && q.death && !q.death.gone) test(q, 'ped', q.death.bx, q.death.bz, true);
     return best;
   }
-  /** Mouse 0 with the fists or the machete: start the next move of the combo, or ask for it as soon as the one that is going lets it. */
-  swing() {
+  /** Mouse 0 with the fists or the machete (or 'heavy', mouse 2 with the machete: the strong cut): start the next move of the combo, or ask for it as soon as the one that is going lets it. */
+  swing(kind = 'light') {
     const m = this.melee;
     this.cooldown = 0.03;
-    if (m.id) { m.queue = true; return; }
-    this.startMove(this.nextMove(this.meleeTarget(2.4)));
+    if (m.id) { m.queue = kind; return; }
+    this.startMove(kind === 'heavy' ? kind : this.nextMove(this.meleeTarget(2.4)));
   }
   /** Jab, cross, hook, then a finisher; with the machete across, back, across and a chop; a man on the ground gets stamped on. */
   nextMove(target) {
@@ -359,13 +362,15 @@ export class Combat {
   startMove(id) {
     const m = this.melee, p = this.g.player, prev = m.id && MOVES[m.id];
     m.from = prev ? { id: m.id, u: Math.min(1, m.t / prev.len) } : null; m.mix = prev ? 0 : 1;
-    m.id = id; m.t = 0; m.hitDone = false; m.queue = false; m.fightT = 1.8; m.idle = 0;
+    m.id = id; m.t = (prev?.blade && MOVES[id].chain) || 0; m.stall = 0; m.hitDone = false;
+    m.queue = false; m.fightT = 1.8; m.idle = 0;
+    if (id === 'heavy') m.combo = 1;                       // (it ends low on his left: the next click cuts back from there)
     this.shotT = 0;
     const t = this.meleeTarget(2.6, id === 'stomp');
     m.target = t;
     if (t) p.heading = Math.atan2(t.x - p.x, t.z - p.z);   // he squares up to the man he is hitting
-    p.faceLock = MOVES[id].len * 0.85; p.sync();
-    if (MOVES[id].blade) this.g.sound.swish(MOVES[id].hit * MOVES[id].len);
+    p.faceLock = (MOVES[id].len - m.t) * 0.85; p.sync();
+    if (MOVES[id].blade) this.g.sound.swish(MOVES[id].hit * MOVES[id].len - m.t, id === 'heavy');
   }
   /** Advance the move that is going: the lunge, the moment the blow lands, the next move in the combo. */
   stepMelee(dt) {
@@ -373,24 +378,30 @@ export class Combat {
     m.fightT = Math.max(0, m.fightT - dt);
     if (m.mix < 1) m.mix = Math.min(1, m.mix + dt / 0.13);
     if (!m.id) { m.idle += dt; if (m.idle > 0.9) m.combo = 0; return; }
-    const mv = MOVES[m.id]; m.t += dt;
-    const u = m.t / mv.len;
-    if (mv.lunge && m.target && u < mv.hit) {         // a step in to the man
+    const mv = MOVES[m.id];
+    if (m.stall > 0) { m.stall -= dt; m.t += dt * 0.12; } else m.t += dt;       // (the blade bites: for a moment it hardly moves)
+    const u = m.t / mv.len, [s0, s1] = mv.step || [0, mv.hit];
+    if (mv.lunge && m.target && u >= s0 && u < s1) {         // a step in to the man
       const t = m.target, d = dist(p.x, p.z, t.x, t.z);
       const near = mv.blade ? 1.35 : 1.05;
-      if (d > near) { const s = Math.min((mv.lunge / (mv.hit * mv.len)) * dt, d - near), fx = Math.sin(p.heading), fz = Math.cos(p.heading); p.x += fx * s; p.z += fz * s; }
+      if (d > near) { const s = Math.min((mv.lunge / ((s1 - s0) * mv.len)) * dt, d - near), fx = Math.sin(p.heading), fz = Math.cos(p.heading); p.x += fx * s; p.z += fz * s; }
     }
     if (!m.hitDone && u >= mv.hit) { m.hitDone = true; this.landBlow(m.id); }
-    if (m.queue && u >= mv.cancel) this.startMove(this.nextMove(this.meleeTarget(2.4)));
+    if (m.queue && u >= mv.cancel) this.startMove(m.queue === 'heavy' ? 'heavy' : this.nextMove(this.meleeTarget(2.4)));
     else if (u >= 1) { m.id = null; m.from = null; m.mix = 1; m.idle = 0; p.faceLock = 0; }
   }
-  /** The blow arrives: whoever is there takes it. */
+  /** The blow arrives: whoever is there takes it (the strong cut goes through several, if they stand together). */
   landBlow(id) {
-    const g = this.g, p = g.player, mv = MOVES[id], fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-    const t = this.meleeTarget(mv.reach, id === 'stomp');
+    const g = this.g, mv = MOVES[id], hit = new Set(); let t = this.meleeTarget(mv.reach, id === 'stomp');
     if (!t) { if (!mv.blade) g.sound.punch(false); return; }
+    if (mv.blade) { g.sound.slash(id === 'heavy'); this.melee.stall = id === 'heavy' ? 0.075 : 0.035; } else g.sound.punch(true);
+    g.rig.shake = Math.max(g.rig.shake, 0.08 + mv.power * 0.1); if (id === 'heavy') { g.rig.shake = Math.max(g.rig.shake, 0.3); Input.rumble(0.7, 0.4, 140); }
+    for (let n = mv.sweep || 1; t && n > 0; n--) { this.strike(id, t); hit.add(t.q); t = n > 1 ? this.meleeTarget(mv.reach, false, hit) : null; if (t?.lying) t = null; }
+  }
+  /** One man (`t`, from meleeTarget) takes the blow `id`. */
+  strike(id, t) {
+    const g = this.g, p = g.player, mv = MOVES[id], fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     const info = { kind: 'melee', power: mv.power, dx: fx, dz: fz, time: now.t, head: id === 'uppercut' || id === 'chop' };
-    if (mv.blade) g.sound.slash(); else g.sound.punch(true); g.rig.shake = Math.max(g.rig.shake, 0.08 + mv.power * 0.1);
     const y = id === 'stomp' || t.lying ? 0.25 : id === 'kick' ? 1.15 : 1.45;
     g.fx?.hit(t.x - fx * 0.2, y, t.z - fz * 0.2, { x: fx, y: 0.1, z: fz }, mv.blade ? 0.8 + mv.power * 0.4 : 0.3 + mv.power * 0.25, false);   // a split lip, or a cut
     if (t.kind === 'cop') {

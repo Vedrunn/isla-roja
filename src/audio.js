@@ -63,6 +63,64 @@ export function renderShot(sampleRate, kind, take = 1) {
   return out;
 }
 
+// The machete, as ready-made samples too. Through the air: noise in a band whose pitch and loudness follow the speed of the blade (up, the peak as the point comes
+// round, and away lower), a darker rush under it and a thin whistle off the edge. Into somebody: the edge (a click), the slice (bright noise that tears), the
+// weight of it (a falling thump), something wet, and the steel, which rings for a moment in the hand: the modes of a bar.
+// peak: when the loudest moment comes (s)   body / air / whistle: [Hz at rest, Hz at full speed, level]   thump: [Hz at the start, at the end, length s, level]
+const BLADES = {
+  swish:     { len: 0.36, peak: 0.17, rise: 0.052, fall: 0.060, body: [240, 620, 0.55], air: [900, 3000, 1.0], whistle: [1500, 4300, 0.35], flutter: 0.12, gain: 0.30, echo: 0.10 },
+  swishHard: { len: 0.66, peak: 0.36, rise: 0.095, fall: 0.085, body: [130, 400, 1.0], air: [520, 2000, 1.0], whistle: [1000, 2900, 0.30], flutter: 0.25, gain: 0.38, echo: 0.16 },
+  slash:     { len: 0.42, cut: 0.050, thump: [330, 78, 0.048, 0.62], wet: 0.60, bone: 0, ring: [1240, 0.10, 0.085], drive: 1.9, gain: 0.34, echo: 0.12 },
+  slashHard: { len: 0.62, cut: 0.065, thump: [270, 56, 0.080, 0.80], wet: 0.95, bone: 3, ring: [1030, 0.15, 0.10], drive: 2.4, gain: 0.43, echo: 0.20 },
+  unsheathe: { len: 0.75, drag: 0.24, ring: [1380, 0.22, 0.30], gain: 0.26, echo: 0.14 },
+};
+const BAR = [[1, 1, 1], [2.757, 0.62, 0.6], [5.404, 0.36, 0.36], [8.933, 0.18, 0.2]];     // a free steel bar: how its overtones lie, how loud they are, how long they last
+
+/** One take of a machete sound as a mono sample (Float32Array, peak `BLADES[kind].gain`). Exported so it can be measured in tests. */
+export function renderBlade(sampleRate, kind, take = 1) {
+  const P = BLADES[kind], sr = sampleRate, n = Math.floor(sr * P.len), out = new Float32Array(n);
+  let s = ((take + 3) * 2654435761 + kind.length * 131) >>> 0 || 1, peak = 0;
+  const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }, j = (k) => 1 - k + rnd() * 2 * k;
+  const band = (q) => { // a band-pass that may be swept while it runs (zero-delay state variable filter)
+    let a = 0, b = 0; return (x, f) => { const g = Math.tan(Math.PI * Math.min(f, sr * 0.45) / sr), h = 1 / (1 + g * (g + 1 / q)), v = (g * (x - b) + a) * h, w = b + g * v; a = 2 * v - a; b = 2 * w - b; return v / q; };
+  };
+  if (P.peak) {
+    const body = band(0.9), air = band(1.5), thin = band(9), tone = j(0.06), bend = j(0.1), ph = rnd() * TAU; let fl = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, d = t - P.peak, v = Math.exp(-0.5 * (d / (d < 0 ? P.rise * bend : P.fall)) ** 2), x = rnd() * 2 - 1;        // v: how fast the blade goes, 0..1
+      fl += (rnd() * 2 - 1 - fl) * 0.004;                                                                                               // (the air tears off it unevenly)
+      const low = d > 0 ? 1 - 0.22 * Math.min(1, d / P.fall / 2) : 1, hz = (b) => (b[0] + (b[1] - b[0]) * v) * low * tone;                // (going away from you it drops)
+      const y = body(x, hz(P.body)) * P.body[2] * v ** 1.5 * 2.2 + air(x, hz(P.air)) * P.air[2] * v ** 2 * 1.6 + thin(x, hz(P.whistle) * (1 + 0.01 * Math.sin(t * 70 + ph))) * P.whistle[2] * v ** 3 * 3.2;
+      out[i] = y * (1 + P.flutter * fl * 14);
+    }
+  } else {
+    const slice = band(0.8), slice2 = band(1.6), wet = band(1.1), leather = band(2.4), tone = j(0.05), click = band(0.7); let ph = 0, grain = 0, gr = 0, drag = 0;
+    const bones = Array.from({ length: P.bone || 0 }, (_, i) => 0.006 + i * 0.011 * j(0.4)), modes = BAR.map(([m, a, d]) => ({ w: TAU * P.ring[0] * m * tone * j(0.006) / sr, a: a * j(0.25), d: P.ring[1] * d, p: rnd() * TAU }));
+    const start = P.drag || 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, x = rnd() * 2 - 1; let y = 0;
+      if (P.drag) { // out of the belt: steel dragged over leather, catching a little, faster and brighter to the end
+        const u = t / P.drag; drag += (90 + 170 * u) / sr; if (drag > 1) { drag -= 1; gr = 0.55 + rnd() * 0.45; }
+        if (u < 1.12) y += leather(x, 1900 + 4200 * u * u) * Math.min(1, u * 5) * Math.max(0, 1 - Math.max(0, u - 1) / 0.12) * (0.45 + 0.75 * u) * (1 - 0.5 * drag * gr) * 1.5;
+      } else {
+        y += click(x, 4200) * Math.exp(-t / 0.0022) * 1.5;                                                                         // the edge
+        if (rnd() < 0.02) grain = 0.4 + rnd() * 0.6; grain *= 0.9965;
+        y += slice(x, 900 + 2900 * Math.exp(-t / (P.cut * 0.7))) * Math.exp(-t / P.cut) * (0.6 + 0.6 * grain) * 1.7;                  // the slice
+        y += slice2(x, 430) * Math.exp(-t / (P.cut * 1.1)) * 3.2;                                                                       // the thwack
+        const [f0, f1, len, lv] = P.thump; ph += TAU * (f1 + (f0 - f1) * Math.exp(-t / (len * 0.45))) / sr; y += Math.sin(ph) * Math.min(1, t / 0.0015) * Math.exp(-t / len) * lv;   // the weight
+        if (t > 0.02) { if (rnd() < 70 / sr * Math.exp(-t / 0.12) * 4) gr = 0.5 + rnd(); gr *= 1 - 130 / sr; y += wet(x * gr, 520 + 900 * gr) * Math.exp(-t / 0.11) * P.wet * 2.4; }            // something wet
+        for (const b of bones) if (t >= b) y += Math.sin((t - b) * TAU * 1750 * tone) * Math.exp(-(t - b) / 0.0035) * 0.35;         // bone
+      }
+      if (t >= start) { const r = t - start; for (const m of modes) y += Math.sin(m.w * (i - start * sr) + m.p) * m.a * Math.exp(-r / m.d) * P.ring[2] * Math.min(1, r / 0.001); }            // the steel
+      out[i] = P.drive ? Math.tanh(y * P.drive) : y;
+    }
+  }
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]));
+  const k = P.gain / (peak || 1), fade = Math.floor(sr * 0.03), ramp = Math.floor(sr * 0.0004);
+  for (let i = 0; i < n; i++) out[i] *= k * Math.min(1, i / ramp) * (i > n - fade ? (n - i) / fade : 1);
+  return out;
+}
+
 export class Sound {
   init() {
     if (location.search.includes('mute')) return; // silent test runs
@@ -108,14 +166,14 @@ export class Sound {
 
   /** Make the gunshot samples a little at a time in the background, so the first shot of a weapon does not stall the game. */
   warm() {
-    const jobs = []; for (const kind of Object.keys(GUNS)) jobs.push(kind);
+    const jobs = [...Object.keys(BLADES), ...Object.keys(GUNS)];
     const next = () => { const kind = jobs.shift(); if (!kind) return; this.shotTakes(kind); setTimeout(next, 60); };
     next();
   }
-  /** The three takes of a weapon's shot as audio buffers (made the first time they are needed). */
+  /** The three takes of a weapon's shot (or of a machete sound) as audio buffers (made the first time they are needed). */
   shotTakes(kind) {
     const C = this.ctx;
-    return ((this.shots ??= {})[kind] ??= [1, 2, 3].map((n) => { const d = renderShot(C.sampleRate, kind, n), b = C.createBuffer(1, d.length, C.sampleRate); b.copyToChannel(d, 0); return b; }));
+    return ((this.shots ??= {})[kind] ??= [1, 2, 3].map((n) => { const d = (BLADES[kind] ? renderBlade : renderShot)(C.sampleRate, kind, n), b = C.createBuffer(1, d.length, C.sampleRate); b.copyToChannel(d, 0); return b; }));
   }
 
   /**
@@ -327,29 +385,22 @@ export class Sound {
     if (hit) this.tone(t, { type: 'sine', from: 140, to: 60, level: 0.3, length: 0.1 });
   }
 
-  /** The machete through the air; `lead` is how long until the blow would land (s). */
-  swish(lead = 0.2) {
+  /** One of the machete's samples, never the same take twice running, from `at` seconds on (a peak that comes sooner than the sample has it: the start is left out). */
+  blade(kind, at = 0, rate = 1) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime + Math.max(0, lead - 0.11);
-    this.burst(t, { type: 'bandpass', freq: 700, to: 2600, level: 0.16, length: 0.16, q: 1.4 });
-    this.burst(t + 0.03, { type: 'highpass', freq: 4200, to: 6500, level: 0.035, length: 0.1 });
+    const C = this.ctx, takes = this.shotTakes(kind), last = (this.lastTake ??= {}), i = (last[kind] = ((last[kind] ?? -1) + 1 + Math.floor(Math.random() * 2)) % takes.length);
+    const src = C.createBufferSource(), g = C.createGain(), send = C.createGain(), t = C.currentTime + Math.max(0, at), skip = Math.max(0, -at) * rate;
+    src.buffer = takes[i]; src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    g.gain.setValueAtTime(skip ? 0.0001 : 1, t); if (skip) g.gain.linearRampToValueAtTime(1, t + 0.02);
+    send.gain.value = BLADES[kind].echo; src.connect(g).connect(this.dst); g.connect(send).connect(this.room);
+    src.start(t, skip);
   }
-  /** The machete lands: a chop into something soft, and the blade rings a little. */
-  slash() {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    this.burst(t, { type: 'lowpass', freq: 1500, to: 180, level: 0.42, length: 0.13, q: 0.7 });
-    this.burst(t + 0.01, { type: 'bandpass', freq: 2600, to: 900, level: 0.16, length: 0.07, q: 1.2 });
-    this.tone(t, { type: 'sine', from: 125, to: 48, level: 0.34, length: 0.13 });
-    this.tone(t, { type: 'triangle', from: 2350, to: 2200, level: 0.022, length: 0.22 });
-  }
-  /** The machete out of the belt: steel dragged over leather. */
-  unsheathe() {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    this.burst(t, { type: 'bandpass', freq: 2200, to: 5200, level: 0.1, length: 0.2, q: 2.2 });
-    this.tone(t + 0.13, { type: 'triangle', from: 2500, to: 2380, level: 0.03, length: 0.3 });
-  }
+  /** The machete through the air; `lead` is how long until the blow lands (s): the blade is fastest just before. */
+  swish(lead = 0.2, hard = false) { const k = hard ? 'swishHard' : 'swish'; this.blade(k, lead - 0.03 - BLADES[k].peak); }
+  /** The machete lands in somebody. */
+  slash(hard = false) { this.blade(hard ? 'slashHard' : 'slash'); }
+  /** The machete out of the belt: steel dragged over leather, and the blade rings as it comes free. */
+  unsheathe() { this.blade('unsheathe'); }
 
   /** A bright two-note chime: a wanted star was added. */
   ding() {

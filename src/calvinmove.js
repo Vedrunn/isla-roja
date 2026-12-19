@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { B } from './rig.js';
 import { clip, newFrame, copyFrame, mixFrame } from './clips.js';
-import { MOVES, BLADE_BONES, bladePose } from './melee.js';
+import { MOVES } from './melee.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sm = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -15,31 +15,14 @@ const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _h = new THREE.Q
 const STAND_SET = ['walk', 'stride', 'run', 'back', 'left', 'right'], CROUCH_SET = ['cwalk', 'cwalk', 'cwalk', 'cback', 'cleft', 'cright'];
 const VARIANTS = ['idle_watch', 'idle_look', 'idle_neck'];
 
-/** Put the arms and trunk of a machete pose (Euler turns, melee.js) onto a frame, by k. */
-function bladeArms(o, A, k = 1) {
-  for (const b of BLADE_BONES) { _p.setFromEuler(_e.set(A[b * 3], A[b * 3 + 1], A[b * 3 + 2])); _q.fromArray(o.q, b * 4).slerp(_p, k).toArray(o.q, b * 4); }
-  return o;
-}
-/** A machete move as a clip: the steps and the hips of a punch (`base`), timed so that both land together, under the swing from melee.js. */
-class BladeClip {
-  constructor(id) {
-    const m = MOVES[id], b = MOVES[m.base]; this.id = id; this.m = m; this.base = clip(m.base);
-    this.dur = m.len + 0.22; this.hit = m.hit * m.len; this.baseHit = b.hit * b.len;
-  }
-  sample(t, out) {
-    const B = this.base, k = t < this.hit ? (t / this.hit) * this.baseHit : this.baseHit + ((t - this.hit) / (this.dur - this.hit)) * (B.dur - this.baseHit);
-    B.sample(k, out);
-    return bladeArms(out, bladePose(this.id, Math.min(1, t / this.m.len)));
-  }
-}
-const blades = new Map();
-const moveClip = (id) => { if (!MOVES[id].blade) return clip(id); if (!blades.has(id)) blades.set(id, new BladeClip(id)); return blades.get(id); };
+/** The clip of a blow (a game file older than the machete's clips has only the punches). */
+const moveClip = (id) => clip(id) || clip('cross');
 
 export class CalvinMove {
   constructor() {
     this.out = newFrame(); this.from = newFrame(); this.fromT = 1; this.fromLen = 0.25;
     this.phase = 0; this.t = Math.random() * 9; this.M = 0; this.strafe = 0;
-    this.fight = newFrame(); this.fightFrom = newFrame(); this.fightMix = 1; this.move = null; this.moveT = 0; this.legs = 0;
+    this.fight = newFrame(); this.fightFrom = newFrame(); this.fightMix = 1; this.move = null; this.moveT = 0; this.legs = 0; this.tail = null;
     this.airT = 0; this.vy = 0; this.land = null; this.landT = 0;
     this.still = 0; this.next = 6 + Math.random() * 6; this.variant = null; this.varT = 0;
   }
@@ -129,11 +112,17 @@ export class CalvinMove {
     }
   }
 
-  /** The guard, and the blow that is going: each starts from wherever the last one left him, and its recovery runs on after the fight code is done with it. */
+  /**
+   * The guard, and the blow that is going: each starts from wherever the last one left him, and its recovery runs on after the fight code is done with it.
+   * One cut with the machete straight after another: the first one goes on swinging while the next takes over (tail), so the blade never stops between them.
+   */
   fists(dt, w, cur, M, o) {
-    const f = this.fight, guard = () => { clip('guard').sample(this.t, _a); return w.blade > 0.01 ? bladeArms(_a, bladePose(null), w.blade) : _a; };
+    const f = this.fight, guard = () => { clip('guard').sample(this.t, _a); const b = w.blade > 0.01 && clip('blade_guard'); return b ? mixFrame(_a, b.sample(this.t, _c), w.blade) : _a; };
     if (w.fight < 0.05 && !this.move) copyFrame(f, guard());
-    if (cur && (cur.id !== this.move || cur.u * MOVES[cur.id].len < this.moveT - 0.05)) { copyFrame(this.fightFrom, f); this.fightMix = 0; this.move = cur.id; }
+    if (cur && (cur.id !== this.move || cur.u * MOVES[cur.id].len < this.moveT - 0.05)) {
+      this.tail = this.move && MOVES[cur.id].blade && this.fightMix >= 1 && this.moveT <= MOVES[this.move].len ? { c: moveClip(this.move), t: this.moveT } : null;
+      copyFrame(this.fightFrom, f); this.fightMix = 0; this.move = cur.id;
+    }
     const g = guard();
     if (this.move) {
       const c = moveClip(this.move), len = MOVES[this.move].len;
@@ -143,10 +132,14 @@ export class CalvinMove {
       if (k > 0) mixFrame(f, g, k);
       if (this.moveT >= c.dur && !cur) this.move = null;
     } else copyFrame(f, g);
-    if (this.fightMix < 1) { this.fightMix = Math.min(1, this.fightMix + dt / 0.11); mixFrame(f, this.fightFrom, 1 - sm(this.fightMix)); }
+    if (this.fightMix < 1) {
+      const T = this.tail; if (T) T.c.sample(T.t += dt, this.fightFrom);
+      this.fightMix = Math.min(1, this.fightMix + dt / (T ? MOVES[this.move]?.blend || 0.15 : MOVES[this.move]?.blade ? 0.17 : 0.11));
+      mixFrame(f, this.fightFrom, 1 - sm(this.fightMix));
+    }
     const kick = this.move && MOVES[this.move].legs ? 1 : 0; this.legs += (kick - this.legs) * ease(20, dt);
     _m.fill(1); const l = 1 - M * (1 - this.legs); _m[0] = l; for (const b of LEGS) _m[b] = l;
-    mixFrame(o, f, w.fight, _m);
+    mixFrame(o, f, w.fight + (sm(w.fight) - w.fight) * w.blade, _m);   // (with the machete his arm gathers speed as it comes up: the length of the blade shows every jerk)
   }
 
   /** A gun in his hands: the arms (and, aiming or with a long gun, the trunk and head) are the code's; the legs go on as they are. */
