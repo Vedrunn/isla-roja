@@ -121,10 +121,32 @@ export function planBase(ctx) {
     return [...rec(Pp.slice(0, cut + 1)).slice(0, -1), ...rec([...Pp.slice(cut), Pp[0]]).slice(0, -1)];
   };
   // (the traced outline is a staircase of 8 m cells: it is averaged out, thinned, and its corners are cut twice, so that the wall runs in long soft curves)
-  let raw = loop.map(([i, j]) => [RX + i * RC, RZ + j * RC]);
-  for (let pass = 0; pass < 3; pass++) raw = raw.map((_, i) => { let sx = 0, sz = 0; for (let d = -3; d <= 3; d++) { const q = raw[(i + d + raw.length) % raw.length]; sx += q[0]; sz += q[1]; } return [sx / 7, sz / 7]; });
-  let ring = dp(raw, 2.2);
-  for (let it = 0; it < 2; it++) { const nr = []; for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; nr.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } ring = nr; }
+  // the wall runs 12 m off every street's edge, parallel to it, and along the shore's own contour: a marching-squares contour of a smooth field (the distance to the
+  // streets, the height of the ground, whether it is the quarter) on a 3 m grid, so that it follows the road's curves and the coast instead of the 8 m cells
+  const CS = 3, cnx = Math.ceil((RW * RC) / CS), cnz = Math.ceil((RD * RC) / CS), fld = new Float32Array((cnx + 1) * (cnz + 1));
+  for (let j = 0; j <= cnz; j++) for (let i = 0; i <= cnx; i++) { const x = RX + i * CS, z = RZ + j * CS; fld[j * (cnx + 1) + i] = (i === 0 || j === 0 || i === cnx || j === cnz) ? -3 : quarterAt(x, z) === quarter ? Math.min(idx.onAny(x, z) - 12, (hAt(x, z) - 1.5) * 2.5, 20) : -3; }
+  const loops = [];
+  { const seg = new Map(), pt = (k, i, j, vert) => { const a0 = fld[j * (cnx + 1) + i], a1 = vert ? fld[(j + 1) * (cnx + 1) + i] : fld[j * (cnx + 1) + i + 1], t = a0 / (a0 - a1); return vert ? [RX + i * CS, RZ + (j + t) * CS] : [RX + (i + t) * CS, RZ + j * CS]; };
+    const key = (i, j, vert) => `${vert ? 'v' : 'h'}${i},${j}`, link = (k1, k2) => { (seg.get(k1) || seg.set(k1, []).get(k1)).push(k2); (seg.get(k2) || seg.set(k2, []).get(k2)).push(k1); }, P = new Map();
+    for (let j = 0; j < cnz; j++) for (let i = 0; i < cnx; i++) {
+      const v = [fld[j * (cnx + 1) + i], fld[j * (cnx + 1) + i + 1], fld[(j + 1) * (cnx + 1) + i + 1], fld[(j + 1) * (cnx + 1) + i]].map((q) => q > 0 ? 1 : 0), m = v[0] | (v[1] << 1) | (v[2] << 2) | (v[3] << 3);
+      if (m === 0 || m === 15) continue;
+      const eT = key(i, j, false), eR = key(i + 1, j, true), eB = key(i, j + 1, false), eL = key(i, j, true);
+      for (const [k, ii, jj, vert] of [[eT, i, j, false], [eR, i + 1, j, true], [eB, i, j + 1, false], [eL, i, j, true]]) if (!P.has(k)) P.set(k, pt(k, ii, jj, vert));
+      const pairs = { 1: [[eL, eT]], 2: [[eT, eR]], 3: [[eL, eR]], 4: [[eR, eB]], 5: [[eL, eT], [eR, eB]], 6: [[eT, eB]], 7: [[eL, eB]], 8: [[eL, eB]], 9: [[eT, eB]], 10: [[eL, eB], [eT, eR]], 11: [[eR, eB]], 12: [[eL, eR]], 13: [[eT, eR]], 14: [[eL, eT]] }[m];
+      for (const [x1, x2] of pairs) link(x1, x2);
+    }
+    const used = new Set();
+    for (const [k0] of seg) { if (used.has(k0)) continue; const lp = []; let prev = null, k = k0, guard = 0;
+      while (k && !used.has(k) && guard++ < 40000) { used.add(k); lp.push(P.get(k)); const nx = seg.get(k).find((q) => q !== prev && !used.has(q)); prev = k; k = nx; }
+      if (lp.length > 12) loops.push(lp); } }
+  const polyArea = (L) => { let a2 = 0; for (let i = 0; i < L.length; i++) { const p = L[i], q = L[(i + 1) % L.length]; a2 += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a2) / 2; };
+  const pip = (L, x, z) => { let c = false; for (let i = 0, j = L.length - 1; i < L.length; j = i++) if ((L[i][1] > z) !== (L[j][1] > z) && x < ((L[j][0] - L[i][0]) * (z - L[i][1])) / (L[j][1] - L[i][1]) + L[i][0]) c = !c; return c; };
+  let raw = loops.filter((L) => pip(L, cen[0], cen[1]) || regionPts.some(([x, z], n) => n % 40 === 0 && pip(L, x, z))).sort((p, q) => polyArea(q) - polyArea(p))[0];
+  if (!raw) raw = loop.map(([i, j]) => [RX + i * RC, RZ + j * RC]);   // (the staircase outline, if no contour was found)
+  for (let pass = 0; pass < 2; pass++) raw = raw.map((_, i) => { let sx = 0, sz = 0; for (let d = -2; d <= 2; d++) { const q = raw[(i + d + raw.length) % raw.length]; sx += q[0]; sz += q[1]; } return [sx / 5, sz / 5]; });
+  let ring = dp(raw, 1.3);
+  { const nr = []; for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; nr.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } ring = nr; }
   ring.push(ring[0]);
   const ringDist = (x, z) => { let d = Infinity; for (let i = 1; i < ring.length; i++) { const [ax, az] = ring[i - 1], [bx, bz] = ring[i], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1; let t = ((x - ax) * dx + (z - az) * dz) / L2; t = Math.max(0, Math.min(1, t)); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d; };
   const insidePoly = (x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if ((ring[i][1] > z) !== (ring[j][1] > z) && x < ((ring[j][0] - ring[i][0]) * (z - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) c = !c; return c; };

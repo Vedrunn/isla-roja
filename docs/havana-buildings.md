@@ -78,8 +78,8 @@ BAKERY, PHARMACY, SUPERMARKET, MARKET, BANK, BODEGA, OFFICE), spread over every 
 from a street, in its biggest connected piece (about 23 ha). **El Morro is as it was before the base**: the original terrain, the castle, the lighthouse beside it, the planner's
 buildings (the quarter is left exactly as planned, like the Capitolio and the Zona Industrial).
 
-The perimeter is a **solid 3 m concrete wall** with pilasters, a coping and two strands of barbed wire, solid to walk or drive into, standing 1.2 m into the ground, following the
-outline of that ground averaged and with its corners cut twice so it runs in long soft curves; the **only openings are the two gates**, each with a vehicle checkpoint (barrier
+The perimeter is a **solid 3 m concrete wall** with pilasters, a coping and two strands of barbed wire, solid to walk or drive into, standing 1.2 m into the ground, running **12 m off
+every street's edge, parallel to it** (a smooth contour of the distance to the streets and the shore, not the grid), so it follows the road's curves and rounds every corner; the **only openings are the two gates**, each with a vehicle checkpoint (barrier
 arm) and two guard posts, on a concrete strip to the street. Watch towers stand on the wall about every 110 m.
 
 Inside: a main road along the long axis of the ground, cross roads, and a road from each gate to them (each a ribbon laid on the finished ground, with a dashed centre line).
