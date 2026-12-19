@@ -12,6 +12,7 @@ import { MODELS } from './herobuildings.js';
 import { YARD } from './hangarmodels.js';
 
 export { YARD };
+const INSIDE = 0.3;      // a lamp inside a hangar, against a street lamp (s.bulbs below)
 const RISER = 0.04;      // the ramp's steps at the gateway (metres): a car rolls up them
 
 /**
@@ -64,17 +65,18 @@ export function planYard(s, hAt) {
   s.bulbs = [];
   const near = [];
   for (const st of sites) for (const [x, y, z] of st.hero.lights || []) {
-    const w = [st.corner[0] + st.u[0] * x + st.b[0] * y, st.corner[1] + st.u[1] * x + st.b[1] * y, st.y + z];
-    const g = near.find(g => Math.hypot(g.p[0] / g.n - w[0], g.p[1] / g.n - w[1]) < 2.2 && Math.abs(g.p[2] / g.n - w[2]) < 2);
-    if (g) { g.p[0] += w[0]; g.p[1] += w[1]; g.p[2] += w[2]; g.n++; } else near.push({ p: w, n: 1 });
+    const w = [st.corner[0] + st.u[0] * x + st.b[0] * y, st.corner[1] + st.u[1] * x + st.b[1] * y, st.y + z], inside = !st.hero.noMap;   // (noMap: the yard)
+    const g = near.find(g => g.inside === inside && Math.hypot(g.p[0] / g.n - w[0], g.p[1] / g.n - w[1]) < 2.2 && Math.abs(g.p[2] / g.n - w[2]) < 2);
+    if (g) { g.p[0] += w[0]; g.p[1] += w[1]; g.p[2] += w[2]; g.n++; } else near.push({ p: w, n: 1, inside });
   }
   // each [x, z, y, the floor under it, its strength]: high on a pole a flood lights the paving as a street lamp lights the street (light
   // falls off with the square of the height), and a pole's flood (a fitting of two heads or more) far brighter than a lantern. Not the
-  // pairs of floods on the hangars' columns, 4 m up: the game's lamps light all round, and boosted they washed the walls and the roof
-  // inside with light the floods, aimed down, would never throw there
+  // pairs of floods on the hangars' columns, 4 m up. And inside a hangar a lamp is a fraction of a street lamp: there are some twenty
+  // of them in one hall, and the game's lamps light all round, through nothing, so at full strength they washed the walls and the roof
+  // with light the shaded pendants and the floods, aimed down, never throw there (the pools on the floor are their own decals)
   for (const g of near) {
     const [x, z, y] = g.p.map(v => v / g.n), h = Math.max(1, y - top);
-    s.bulbs.push([x, z, y, top, Math.min(3, Math.max(1, (h / 4.5) ** 2)) * (g.n > 1 && h > 6 ? 2.5 : 1)]);
+    s.bulbs.push([x, z, y, top, g.inside ? INSIDE : Math.min(3, Math.max(1, (h / 4.5) ** 2)) * (g.n > 1 && h > 6 ? 2.5 : 1)]);
   }
   console.info('hangars: the yard at', s.cx.toFixed(1), s.cz.toFixed(1), 'height', top.toFixed(2), 'gateway ramp', (top - walk).toFixed(2), 'm,', s.cars.length, 'cars,', s.bulbs.length, 'lamps');
   return { s, top, rise, sites, boxes, foot: Math.min(lo, top - 1.2) - 0.5,

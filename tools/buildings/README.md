@@ -169,7 +169,8 @@ wall stocked with the trade's goods (`wall_rack`: cartons, sacks, crates, drums,
 **After dark.** The yard's poles carry the user's flood lights (Poly Haven `flood_lights`, the wall piece aimed down); each hangar has
 them on its columns, its green enamel pendants, and work lights on their stands (`work_light`) where the work is. Every bulb goes into
 `LIGHTS`, out to `hangarmodels.js` as `lights`; `hangars.js` turns them to the world and `nmworld.js` adds them to the street lamps'
-bulbs, so they light the place as the street lamps do (the nearest as real point lights, the rest in the world's shaders, a halo each),
+bulbs, so they light the place as the street lamps do (the nearest as real point lights, the rest in the world's shaders, a halo each; a lamp
+inside a hangar at 0.3 of a street lamp with a smaller, fainter pool on the floor, as some twenty in one hall would otherwise wash it out),
 and the lamps' glass glows (`props_emi.jpg`).
 
 The cars are the game's own (`car.js`: sedan, coupe, muscle...), not models of these files: `park()` records where each stands

@@ -460,7 +460,9 @@ export function buildWorld(scene, grid, data) {
     const bulbs = streetLamps.bulbs, M = new THREE.Matrix4();
     const poolMat = new THREE.MeshBasicMaterial({ map: glowMap, color: '#ffc470', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, bulbs.length);
-    bulbs.forEach(([x, z, , floor], i) => { pools.setMatrixAt(i, M.makeScale(14, 1, 14).setPosition(x, (floor ?? gy(x, z)) + 0.3, z)); /* the yard's lamps: on its raised floor */ pools.setColorAt(i, new THREE.Color(1, 1, 1)); });
+    // (the yard's lamps: on its raised floor; a lamp inside a hangar, a fraction of a street lamp (hangars.js), a smaller, fainter pool: some
+    // twenty of them in one hall, at full size they ran together into one glaring floor)
+    bulbs.forEach(([x, z, , floor, k], i) => { const s = k < 1 ? 6 : 14, c = k < 1 ? 0.55 : 1; pools.setMatrixAt(i, M.makeScale(s, 1, s).setPosition(x, (floor ?? gy(x, z)) + 0.3, z)); pools.setColorAt(i, new THREE.Color(c, c, c)); });
     pools.frustumCulled = false; pools.renderOrder = 3; pools.visible = false; scene.add(pools);
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.flatMap(([x, z, y]) => [x, y, z]), 3));
     hg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(bulbs.length * 3).fill(1), 3));
