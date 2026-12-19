@@ -4,12 +4,13 @@
 //   island — the ground's heights and bridges, the map's land raster, the per-frame streaming of the ground round the camera
 // and the street graph the traffic, the police and the GPS run on.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoadGraph, ANCHORS, Grid } from './world.js';
 import { ground } from './ground.js';
 import { Sea } from './water.js';
 import { lawnMaterial, grassField } from './grass.js';
 import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
-import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT } from './nmroads.js';
+import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT, LAND_Y, roadNear } from './nmroads.js';
 import { WALK_Y } from './sidewalks.js';
 import { buildLandmarks } from './nmlandmarks.js';
 import { bayBridgeBulbs } from './baybridge.js';
@@ -345,7 +346,7 @@ export function buildWorld(scene, grid, data) {
     for (let j = j0; j < j1; j += st) js.push(j); js.push(j1);
     const nx = is.length, nz = js.length, pos = [], nrm = [], ind = [];
     for (const j of js) for (const i of is) {
-      pos.push(X0 + i * S, H[j * cols + i] - 0.1, Z0 + j * S);
+      pos.push(X0 + i * S, H[j * cols + i] + LAND_Y, Z0 + j * S);
       const dx = (Hs(i + st, j) - Hs(i - st, j)) / (2 * st * S), dz = (Hs(i, j + st) - Hs(i, j - st)) / (2 * st * S), l = Math.hypot(dx, 1, dz);
       nrm.push(-dx / l, 1 / l, -dz / l);
     }
@@ -470,6 +471,15 @@ export function buildWorld(scene, grid, data) {
   const walks = roads.walks.map((w) => ({ cx: w.cx, cz: w.cz, hw: w.len / 2 + 1.3, hd: 1.5, c: Math.cos(w.a), s: Math.sin(w.a), kind: 'walk' }))
     .filter((w) => hAt(w.cx, w.cz) > 0.5 && !inPlace(w.cx, w.cz, 2));
   const sidewalks = new Grid(16); for (const b of roads.boxes) sidewalks.add({ ...b, h: 0, small: true });
+  // how far what is drawn at a spot lies above (or below) the height of the ground there, for whatever stands or lies on it (fx.js surface): the feet, the bodies, the marks
+  const laid = new Grid(16); for (const b of capitolio.paved) laid.add({ ...b, small: true });
+  const under = roadNear(lines);
+  const drawn = (x, z) => {
+    const h = hAt(x, z), d = decks.length ? deckAt(x, z) : null; if (d !== null && d > h - 1) return 0;   // (a bridge, a terrace, a yard: exactly their own height)
+    const p = laid.pointIn(x, z); if (p) return p.h - h;
+    const r = under(x, z); if (r !== null) return r;
+    return sidewalks.pointIn(x, z) ? LIFT.main + WALK_Y : LAND_Y;
+  };
 
   // ---- what is drawn only near the player (streaming.js): the roads' squares, the villas, the Capitolio
   const streamer = new Streamer();
@@ -484,7 +494,7 @@ export function buildWorld(scene, grid, data) {
   }
 
   const city = {
-    blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,
+    blocks, buildings: houses.buildings, heroes, sidewalks, drawn, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : streetLamps.bulbs[i][4] ?? 1), grass: grassArea,
@@ -741,9 +751,11 @@ function landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta) {
 
 // ---------------------------------------------------------------- the safehouse
 function buildSafehouse(scene, grid, s) {
-  const g = new THREE.Group(); g.position.set(s.cx, s.y, s.cz); g.rotation.y = s.a; scene.add(g);
+  const g = new THREE.Group(); g.name = 'safehouse'; g.position.set(s.cx, s.y, s.cz); g.rotation.y = s.a; scene.add(g);
   const M = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
-  const box = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); b.castShadow = b.receiveShadow = true; g.add(b); return b; };
+  // every box of one colour is one mesh (merged at the end): 8 draw calls for the house instead of 92, in the picture and in each shadow map
+  const parts = new Map(), add = (geo, m) => { (parts.get(m) || parts.set(m, []).get(m)).push(geo); };
+  const box = (w, h, d, x, y, z, m) => add(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), m);
   const w = s.hw * 2 - 2, d = s.hd * 2 - 2;
   box(w, 7.4, d, 0, -1, 0, M('#c9b48a'));                                    // the walls (a metre into the ground: it stands on a slope)
   box(w + 0.6, 0.4, d + 0.6, 0, 6.4, 0, M('#a99a78'));                          // the cornice
@@ -760,8 +772,7 @@ function buildSafehouse(scene, grid, s) {
   const win = (face, sg, u, y) => {
     const side = face === 'x', n0 = sg * (side ? w / 2 : d / 2);
     const put = (bw, bh, bd, a, oy, n, m) => {   // a box bw along the wall, bh high, bd out from it, a along, n out
-      const bx = new THREE.Mesh(new THREE.BoxGeometry(side ? bd : bw, bh, side ? bw : bd), m);
-      bx.position.set(side ? n0 + sg * n : u + a, y + oy + bh / 2, side ? u + a : n0 + sg * n); bx.castShadow = bx.receiveShadow = true; g.add(bx); };
+      add(new THREE.BoxGeometry(side ? bd : bw, bh, side ? bw : bd).translate(side ? n0 + sg * n : u + a, y + oy + bh / 2, side ? u + a : n0 + sg * n), m); };
     put(1.5, 1.8, 0.08, 0, -0.1, 0.02, trim);                                        // the frame
     put(1.1, 1.4, 0.1, 0, 0.1, 0.05, glass);                                         // the glass
     put(0.5, 1.5, 0.1, -0.8, 0.05, 0.07, shut); put(0.5, 1.5, 0.1, 0.8, 0.05, 0.07, shut);   // the shutters
@@ -771,6 +782,7 @@ function buildSafehouse(scene, grid, s) {
   win('z', 1, 0, 4);
   for (const sg of [-1, 1]) for (const z of [-d / 4, d / 4]) for (const y of [1, 4]) win('x', sg, z, y);   // both sides
   for (const x of [-w / 4, w / 4]) for (const y of [1, 4]) win('z', -1, x, y);                      // the back
+  for (const [m, list] of parts) { const b = new THREE.Mesh(mergeGeometries(list), m); b.castShadow = b.receiveShadow = true; g.add(b); list.forEach((x) => x.dispose()); }
   grid.add({ cx: s.cx, cz: s.cz, hx: w / 2, hz: d / 2, a: s.a, h: s.y + 7 });
 }
 

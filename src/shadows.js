@@ -15,6 +15,7 @@
 //   cascade draws only the tiles it covers. The originals still draw the picture, in one call each.
 import * as THREE from 'three';
 import { CSM } from 'three/addons/csm/CSM.js';
+import { freeze } from './statics.js';
 
 export const BIG = 5;                // layer for casters drawn into the far cascades
 export const SHADOW = 6;             // layer for shadow-only copies (drawn by the shadow cameras, never by the main camera)
@@ -75,11 +76,16 @@ export class Shadows {
     // from that light's userData.layers (a mask, or minus the bits to add to the camera's own), then put back
     const map = renderer.shadowMap, render = map.render.bind(map), one = [];
     map.render = (lights, scene, cam) => {
-      if (!lights.some((l) => l.userData.layers !== undefined)) return render(lights, scene, cam);
-      const mask = cam.layers.mask;
-      for (const l of lights) { one[0] = l; const v = l.userData.layers; cam.layers.mask = v === undefined ? mask : v < 0 ? mask | -v : v; render(one, scene, cam); }
-      cam.layers.mask = mask;
+      if (!map.enabled || !lights.length) return render(lights, scene, cam);
+      const swapped = this.oneDraw(); // (multi-material casters: one draw each while the shadows are drawn, see oneMaterial)
+      try {
+        if (!lights.some((l) => l.userData.layers !== undefined)) return render(lights, scene, cam);
+        const mask = cam.layers.mask;
+        for (const l of lights) { one[0] = l; const v = l.userData.layers; cam.layers.mask = v === undefined ? mask : v < 0 ? mask | -v : v; render(one, scene, cam); }
+        cam.layers.mask = mask;
+      } finally { for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1]; swapped.length = 0; }
     };
+    this.single = new Map(); this.swapped = []; // caster -> [its material list, the one material its shadow is drawn with]
     const self = this, before = THREE.Mesh.prototype.onBeforeRender;
     THREE.Mesh.prototype.onBeforeRender = function (r, s, c, g, material) {
       if (self.csm && material && self.patched.get(material) !== self.key && LIT(material)) self.patch(material);
@@ -183,7 +189,7 @@ export class Shadows {
     this.scene.traverse((o) => {
       if (!(o.isMesh && o.castShadow) || this.big.has(o)) return;
       if (o.isInstancedMesh && !o.count && o.parent !== this.scene) return; // (none of its copies drawn yet, viewcull.js: sized once it has some)
-      this.big.add(o);
+      this.big.add(o); this.oneMaterial(o);
       const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
       o.getWorldScale(V); // (a mirrored copy's scale is negative: its size is not)
       let r = g.boundingSphere.radius * Math.max(Math.abs(V.x), Math.abs(V.y), Math.abs(V.z));
@@ -195,6 +201,32 @@ export class Shadows {
       if (r >= BIG_RADIUS) o.layers.enable(BIG);
     });
     for (const [o, big] of spread) this.tile(o, big);
+  }
+
+  /** A caster with a list of materials (the hero buildings: walls, trim, wood... in one geometry) is drawn into a shadow map once per
+   *  material, though a shadow map only keeps depth and every one of its materials gives the same depth. When they all would (the same
+   *  sides, no cut-outs, nothing that moves vertices, every part of the geometry drawn), it is drawn in one call, with the first of them:
+   *  the same shadow, a fraction of the draw calls. */
+  oneMaterial(o) {
+    const list = o.material, g = o.geometry;
+    if (!Array.isArray(list) || !g.groups.length) return;
+    const m0 = list[g.groups[0].materialIndex];
+    const same = (m) => m && m.visible && m.side === m0.side && m.shadowSide === m0.shadowSide && !m.alphaTest && !m.alphaToCoverage && !m.alphaMap
+      && !m.displacementMap && !m.clippingPlanes?.length && m.wireframe === m0.wireframe;
+    // the groups must cover the whole geometry, end to end (a part left out of every group is not drawn, and must stay so)
+    const end = g.index ? g.index.count : g.attributes.position.count;
+    const groups = [...g.groups].sort((a, b) => a.start - b.start);
+    let at = 0;
+    for (const gr of groups) { if (gr.start > at || !same(list[gr.materialIndex])) return; at = Math.max(at, gr.start + gr.count); }
+    if (at < end) return;
+    this.single.set(o, [list, m0]);
+  }
+
+  /** Puts the one material on each such caster for the shadow pass (and returns what to put back). */
+  oneDraw() {
+    const out = this.swapped;
+    for (const [o, [list, m]] of this.single) if (o.material === list) { out.push(o, list); o.material = m; } else if (!o.parent) this.single.delete(o);
+    return out;
   }
 
   /** Shadow-only copies of a city-wide instanced mesh, one per tile; the mesh itself stops casting. */
@@ -210,7 +242,7 @@ export class Shadows {
       list.forEach((i, j) => { o.getMatrixAt(i, M); t.setMatrixAt(j, M); });
       t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale);
       t.castShadow = true; t.receiveShadow = false; t.layers.set(SHADOW); if (big) t.layers.enable(BIG);
-      t.computeBoundingSphere(); t.name = 'shadow tile'; this.big.add(t); this.scene.add(t);
+      t.computeBoundingSphere(); t.name = 'shadow tile'; this.big.add(t); this.oneMaterial(t); this.scene.add(t); freeze(t); // (they never move: statics.js)
     }
     o.castShadow = false;
   }

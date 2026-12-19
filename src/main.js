@@ -59,6 +59,7 @@ import { Cues } from './cues.js';
 import { warmGunImages } from './gunicons.js';
 import { progress, finish } from './loading.js';
 import { view, park, unpark, showIf } from './viewcull.js';
+import { freezeStatics } from './statics.js';
 import { TitleMenu } from './title/menu.js';
 
 const $ = (id) => document.getElementById(id);
@@ -124,7 +125,7 @@ G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
-surface.sidewalks = city.sidewalks;
+surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
@@ -931,10 +932,11 @@ function updatePlay(dt) {
   for (const ai of G.ais) ai.update(dt, world);
 
   for (const c of G.cars) { c.impact = 0; c.vx0 = c.vx; c.vz0 = c.vz; } // (the speed before a crash: a thrown rider keeps it)
-  const n = Math.ceil(dt / (1 / 120)), h = dt / n;
+  const awake = sleepCars(G.playerPos());
+  const n = Math.ceil(dt / (1 / 120)), h = dt / n, cars = G.cars;
   for (let s = 0; s < n; s++) {
-    for (const c of G.cars) c.step(h, grid);
-    for (let i = 0; i < G.cars.length; i++) for (let j = i + 1; j < G.cars.length; j++) collideCars(G.cars[i], G.cars[j]);
+    for (const c of awake) c.step(h, grid);
+    for (let i = 0; i < cars.length; i++) { const a = cars[i]; for (let j = i + 1; j < cars.length; j++) if (!a.asleep || !cars[j].asleep) collideCars(a, cars[j]); }
   }
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
@@ -1041,6 +1043,22 @@ function carEye(car) {
   _eye.set(m.position.x, m.position.y + 1.6 * (m.scale.y || 1) + eyeRise(car.model), m.position.z + 0.08);   // (a little above the seated figure's head: he sees over the dashboard)
   car.seat.updateWorldMatrix(true, false);
   return car.seat.localToWorld(_eye);
+}
+
+// ---------------------------------------------------------------- parked cars asleep
+// A car nobody drives, standing still, far from the player, is asleep: its physics is not stepped (most of the island's cars are parked,
+// and each was stepped up to six times a frame, every step asking the ground for its slope), and two sleeping cars are not tested against
+// each other. Anything that moves it wakes it: a car that runs into it pushes it (the pair is still tested), a blast or a shot gives it
+// speed, and the player coming within SLEEP_FAR of it. Returns the cars that are awake (the same list each frame).
+const SLEEP_FAR = 120, SLEEP_V = 0.05, AWAKE = [];
+function sleepCars(P) {
+  AWAKE.length = 0;
+  for (const c of G.cars) {
+    const still = !c.driver && c !== G.player.inCar && Math.abs(c.vx) + Math.abs(c.vz) < SLEEP_V && Math.abs(c.yaw) < 0.02;
+    c.asleep = still && (Math.abs(c.x - P.x) > SLEEP_FAR || Math.abs(c.z - P.z) > SLEEP_FAR);
+    if (c.asleep) { c.vx = c.vz = c.yaw = 0; } else AWAKE.push(c);
+  }
+  return AWAKE;
 }
 
 // ---------------------------------------------------------------- out of view (viewcull.js)
@@ -1176,6 +1194,7 @@ function advance(dt) {
 await progress(0.97, 'The sun goes down over Havana');
 G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
+freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)
 setState('title');
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console

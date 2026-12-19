@@ -47,17 +47,20 @@ export class CalvinMove {
     this.mix = [w[0] * (1 - up), w[0] * up * (1 - run), w[0] * up * run, w[1], w[2], w[3]];
   }
 
-  /** The gaits of one set at the phase, blended by speed and direction (blend()), into `out`. Returns the length of the blended stride (metres a cycle); `duty`: how long a foot is down. */
+  /** The length of the stride of one set, blended by speed and direction (blend()): metres a cycle. `duty`: how long a foot is down. */
+  stride(set) {
+    const w = this.mix; let acc = 0, stride = 0, duty = 0;
+    for (let i = 0; i < 6; i++) if (w[i] >= 0.002) { const m = clip(set[i]).meta; acc += w[i]; stride += w[i] * m.stride; duty += w[i] * (m.duty ?? 0.6); }
+    this.duty = duty / acc; return stride / acc;
+  }
+  /** The gaits of one set at the phase, blended the same way, into `out`. */
   gait(set, out) {
-    const w = this.mix;
-    let acc = 0, stride = 0, duty = 0;
+    const w = this.mix; let acc = 0;
     for (let i = 0; i < 6; i++) {
       if (w[i] < 0.002) continue;
-      const c = clip(set[i]); acc += w[i]; stride += w[i] * c.meta.stride; duty += w[i] * (c.meta.duty ?? 0.6);
+      const c = clip(set[i]); acc += w[i];
       if (acc === w[i]) c.sample(this.phase * c.dur, out); else mixFrame(out, c.sample(this.phase * c.dur, _d), w[i] / acc);
     }
-    this.duty = duty / acc;
-    return stride / acc;
   }
 
   /**
@@ -85,22 +88,32 @@ export class CalvinMove {
     this.M += (want - this.M) * ease(want > this.M ? 13 : this.settle ? 7 : 9, dt);
     const M = this.M, C = w.crouch;
 
-    // ---- on the ground
+    // the stride goes on by the ground he has covered in this frame, before the pose is taken: one frame late, the legs would swim over the ground whenever the frames are not all equally long
     let stride = 1.4;
-    if (C < 0.999) {
-      this.stand(dt, w, o, M);
-      if (M > 0.002) { stride = this.gait(STAND_SET, _a); mixFrame(o, _a, M); }
-      const F = w.fight * (1 - C);                                                   // fists up: the guard's step-and-drag (the speed and the way he goes pick the clip)
-      if (F > 0.002 && M > 0.002 && clip(FIGHT_SET[0])) { const d0 = this.duty, k = this.gait(FIGHT_SET, _c); mixFrame(o, _c, M * F); stride += (k - stride) * F; this.duty = d0 + (this.duty - d0) * F; }
-    }
-    if (C > 0.001) {
-      clip('crouch').sample(this.t, _b);
-      if (M > 0.002) { const k = this.gait(CROUCH_SET, _a); stride += (k - stride) * C; mixFrame(_b, _a, M); }
-      if (C < 0.999) mixFrame(o, _b, C); else copyFrame(o, _b);
+    if (M > 0.002) {
+      if (C < 0.999) {
+        stride = this.stride(STAND_SET);
+        const F = w.fight * (1 - C);                                                 // fists up: the guard's step-and-drag (the speed and the way he goes pick the clip)
+        if (F > 0.002 && clip(FIGHT_SET[0])) { const d0 = this.duty, k = this.stride(FIGHT_SET); stride += (k - stride) * F; this.duty = d0 + (this.duty - d0) * F; }
+      }
+      if (C > 0.001) { const k = this.stride(CROUCH_SET); stride = C < 0.999 ? stride + (k - stride) * C : k; }
     }
     let go = (v / (stride * Math.max(0.5, M))) * dt;
     if (this.settle) { go = Math.min(Math.max(go, 1.25 * dt), Math.max(0, this.rest - this.phase)); if (this.phase + go >= 1) this.rest -= 1; }
     this.phase = (this.phase + go) % 1;
+
+    // ---- on the ground
+    if (C < 0.999) {
+      this.stand(dt, w, o, M);
+      if (M > 0.002) { this.gait(STAND_SET, _a); mixFrame(o, _a, M); }
+      const F = w.fight * (1 - C);
+      if (F > 0.002 && M > 0.002 && clip(FIGHT_SET[0])) { this.gait(FIGHT_SET, _c); mixFrame(o, _c, M * F); }
+    }
+    if (C > 0.001) {
+      clip('crouch').sample(this.t, _b);
+      if (M > 0.002) { this.gait(CROUCH_SET, _a); mixFrame(_b, _a, M); }
+      if (C < 0.999) mixFrame(o, _b, C); else copyFrame(o, _b);
+    }
 
     // ---- in the air, and down again
     if (s.air) { this.airT += dt; this.vy = s.vy ?? 4.8 - 13 * this.airT; this.land = null; }
