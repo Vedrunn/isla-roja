@@ -4,6 +4,7 @@
 //   island — the ground's heights and bridges, the map's land raster, the per-frame streaming of the ground round the camera
 // and the street graph the traffic, the police and the GPS run on.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoadGraph, ANCHORS, Grid } from './world.js';
 import { ground } from './ground.js';
 import { Sea } from './water.js';
@@ -741,9 +742,11 @@ function landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta) {
 
 // ---------------------------------------------------------------- the safehouse
 function buildSafehouse(scene, grid, s) {
-  const g = new THREE.Group(); g.position.set(s.cx, s.y, s.cz); g.rotation.y = s.a; scene.add(g);
+  const g = new THREE.Group(); g.name = 'safehouse'; g.position.set(s.cx, s.y, s.cz); g.rotation.y = s.a; scene.add(g);
   const M = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
-  const box = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); b.castShadow = b.receiveShadow = true; g.add(b); return b; };
+  // every box of one colour is one mesh (merged at the end): 8 draw calls for the house instead of 92, in the picture and in each shadow map
+  const parts = new Map(), add = (geo, m) => { (parts.get(m) || parts.set(m, []).get(m)).push(geo); };
+  const box = (w, h, d, x, y, z, m) => add(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), m);
   const w = s.hw * 2 - 2, d = s.hd * 2 - 2;
   box(w, 7.4, d, 0, -1, 0, M('#c9b48a'));                                    // the walls (a metre into the ground: it stands on a slope)
   box(w + 0.6, 0.4, d + 0.6, 0, 6.4, 0, M('#a99a78'));                          // the cornice
@@ -760,8 +763,7 @@ function buildSafehouse(scene, grid, s) {
   const win = (face, sg, u, y) => {
     const side = face === 'x', n0 = sg * (side ? w / 2 : d / 2);
     const put = (bw, bh, bd, a, oy, n, m) => {   // a box bw along the wall, bh high, bd out from it, a along, n out
-      const bx = new THREE.Mesh(new THREE.BoxGeometry(side ? bd : bw, bh, side ? bw : bd), m);
-      bx.position.set(side ? n0 + sg * n : u + a, y + oy + bh / 2, side ? u + a : n0 + sg * n); bx.castShadow = bx.receiveShadow = true; g.add(bx); };
+      add(new THREE.BoxGeometry(side ? bd : bw, bh, side ? bw : bd).translate(side ? n0 + sg * n : u + a, y + oy + bh / 2, side ? u + a : n0 + sg * n), m); };
     put(1.5, 1.8, 0.08, 0, -0.1, 0.02, trim);                                        // the frame
     put(1.1, 1.4, 0.1, 0, 0.1, 0.05, glass);                                         // the glass
     put(0.5, 1.5, 0.1, -0.8, 0.05, 0.07, shut); put(0.5, 1.5, 0.1, 0.8, 0.05, 0.07, shut);   // the shutters
@@ -771,6 +773,7 @@ function buildSafehouse(scene, grid, s) {
   win('z', 1, 0, 4);
   for (const sg of [-1, 1]) for (const z of [-d / 4, d / 4]) for (const y of [1, 4]) win('x', sg, z, y);   // both sides
   for (const x of [-w / 4, w / 4]) for (const y of [1, 4]) win('z', -1, x, y);                      // the back
+  for (const [m, list] of parts) { const b = new THREE.Mesh(mergeGeometries(list), m); b.castShadow = b.receiveShadow = true; g.add(b); list.forEach((x) => x.dispose()); }
   grid.add({ cx: s.cx, cz: s.cz, hx: w / 2, hz: d / 2, a: s.a, h: s.y + 7 });
 }
 
