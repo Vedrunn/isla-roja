@@ -40,7 +40,7 @@ export function initVehicle(v, h, body) {
   v.aLongRaw = 0; v.aLatRaw = 0; v.aLongF = 0; v.aLatF = 0;
   v.alphaF = 0; v.alphaR = 0; v.gripF = 0; v.gripR = 0; v.loadF = v.d.lr / v.d.wb; v.loadL = 0.5;
   v.bodyPitch = 0; v.bodyRoll = 0; v.pitchV = 0; v.rollV = 0;
-  v.mass = h.fMass / 1500; v.inertia = v.d.Izz / 1500;   // (normalised as the collision code in car.js has always had them)
+  v.mass = h.fMass / 1500; v.inertia = (h.fMass * (v.d.len * v.d.len + v.d.wid * v.d.wid)) / 12 * 1.1 / 1500;   // (normalised as the collision code in car.js has always had them; a shunt turns the whole box of the body)
   v.telemetry = {
     speedMs: 0, rpmNormalized: 0, gear: 1, isShifting: false, turboOrExhaustLoad: 0,
     frontSlipRatio: 0, rearSlipRatio: 0, frontSlipAngle: 0, rearSlipAngle: 0, isDrifting: false, isHandbraking: false, surfaceType: 'asphalt',
@@ -140,20 +140,23 @@ export function stepVehicle(v, input, surface, dt) {
 
   // ---- 3. steering
   {
-    const rate = (steerIn === 0 || sgn(steerIn) !== sgn(v.steer) ? K.STEER_OUT : K.STEER_IN) * v.steerRate, dd = steerIn - v.steer, step = rate * dt;
+    const rate = ((steerIn === 0 || sgn(steerIn) !== sgn(v.steer) ? K.STEER_OUT : K.STEER_IN) * v.steerRate) / (1 + speed / K.STEER_CALM), dd = steerIn - v.steer, step = rate * dt;
     v.steer += Math.abs(dd) < step ? dd : sgn(dd) * step;
   }
   const fullLock = d.lock * v.steerMul;
   let delta = d.tracked ? 0 : v.steer * (fullLock / (1 + speed / K.STEER_FADE)) * (1 - 0.3 * Kf.f) * (1 - 0.55 * (v.wAngle / 0.8));   // (tracks have no wheels to turn: step 6)
-  if (vLong > 3 && !d.tracked) { // on the move the wheels are never turned much past the way the front axle is travelling: the front cannot out-pull the rear
+  if (vLong > 3 && !d.tracked) { // on the move the wheels are never turned past the angle the front tyres grip best at, measured from the way the front axle is travelling: full lock on the keys is the tightest turn the tyres have in them, not a scrubbing front
     const thetaF = Math.atan2(vLat + w * d.lf, vLong), cap = d.peak * K.SLIP_CAP, k = smooth(4, 12, speed);
     const capped = delta > 0 ? Math.min(delta, Math.max(0, thetaF + cap)) : Math.max(delta, Math.min(0, thetaF - cap)); // (it only ever takes lock off)
     delta += (capped - delta) * k;
+  } else if (vLong < -2 && !d.tracked) { // backing up, the wheels that steer are the trailing ones: past the rear's grip it would swap ends, so the lock narrows with speed
+    const cap = Math.atan((K.REVERSE_G * d.mu * G * d.wb) / (vLong * vLong)); delta = clamp(delta, -cap, cap);
   }
-  if (vLong > 2 && !hb && !d.tracked) { // counter-steer assist: past the peak slip angle, the wheels are helped towards the slide
+  if (vLong > 2 && !hb && !d.tracked) { // counter-steer: once the rear is past its peak slip angle, the wheels are turned towards the slide
+    // (with the wheel let go that is the castor of the front axle pulling it straight; a key held into the turn is still partly overruled,
+    // because a key has no way to ask for less lock)
     const beta = Math.atan2(vLat, Math.max(Math.abs(vLong), 0.5)), past = smooth(d.peak, d.peak * 1.6, Math.abs(v.alphaR));
-    const player = v.driver === 'player', into = sgn(v.steer) === sgn(beta) && v.steer !== 0;
-    const k = player ? (into ? K.COUNTER_ASSIST : 0) : K.AI_ASSIST;
+    const k = v.driver !== 'player' ? K.AI_ASSIST : sgn(v.steer) === sgn(beta) && v.steer !== 0 ? K.COUNTER_ASSIST : v.steer === 0 ? K.CASTOR : K.HELD_ASSIST;
     if (k > 0 && past > 0) delta += k * past * (clamp(beta, -fullLock, fullLock) - delta);
   }
   v.steerAngle = delta;
@@ -179,7 +182,7 @@ export function stepVehicle(v, input, surface, dt) {
     if (gF > minR) gF += (minR - gF) * bF; if (gR > minR) gR += (minR - gR) * bR;
   }
   const hbK = hb ? smooth(2, 5, speed) : 0;                                            // the handbrake only slides a car that is moving
-  if (hbK > 0) gR += (minR * 0.45 - gR) * hbK;                                         // the locked rear lets go and swings round the front
+  if (hbK > 0) gR += (minR * 0.6 - gR) * hbK;                                         // the locked rear lets go and swings round the front
   let FyF = -sgn(aF) * gF * BF, FyR = -sgn(aR) * gR * BR;
   { // no tyre pushes back harder than it takes to stop its own sideways slide this tick (stable at a standstill and at 60 Hz)
     const mF = 1 / (1 / m + (d.lf * d.lf) / d.Izz), mR = 1 / (1 / m + (d.lr * d.lr) / d.Izz);
@@ -218,14 +221,21 @@ export function stepVehicle(v, input, surface, dt) {
   } else v.limiter = false;
   const launch = 1 / (1 + h.fLowSpeedTractionLossMult), longK = launch + (1 - launch) * smooth(0.5, K.LAUNCH_SPEED, Math.abs(vLong)); // launch wheelspin
   let FxF = Fdrive * h.fDriveBiasFront, FxR = Fdrive * (1 - h.fDriveBiasFront), spin = 0;
+  // cornering comes first: the driven axle only puts down what the turn leaves of its grip, plus the handling line's own share of throttle
+  // slide (fPowerSlide). Full throttle is the only throttle a keyboard has: without this, W held through a corner spins a rear-driven car.
+  const leftF = Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(FyF) / Math.max(1, BF)) ** 2)), leftR = Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(FyR) / Math.max(1, BR)) ** 2));
+  const calm = 1 - 0.8 * smooth(d.peak, d.peak * 2, Math.abs(aR));                       // (and the power eases off while the tail is out)
+  const maxF = 1.15 * BF * (leftF + (1 - leftF) * h.fPowerSlide), maxR = 1.15 * BR * (leftR + (1 - leftR) * h.fPowerSlide) * calm;
+  if (Math.abs(FxF) > maxF) FxF = sgn(FxF) * maxF;
+  if (Math.abs(FxR) > maxR) FxR = sgn(FxR) * maxR;
   if (Math.abs(FxF) > BF * longK) { spin = Math.max(spin, (Math.abs(FxF) - BF * longK) / Math.max(1, BF * longK)); FxF = sgn(FxF) * BF * longK; }
   if (Math.abs(FxR) > BR * longK) { spin = Math.max(spin, (Math.abs(FxR) - BR * longK) / Math.max(1, BR * longK)); FxR = sgn(FxR) * BR * longK; }
   v.wheelspin = spin;
   // brakes: an ABS-like limit at each axle's grip, and the rear foot brake proportioned down as the rear goes light (it never locks the
-  // tail out of a hard stop); the handbrake on the rear may take all of it
+  // tail out of a hard stop) and, like the drive, left only what the turn does not need; the handbrake on the rear may take all of it
   const brakeN = brk * h.fBrakeForce * G * m;
   const FbF = Math.min(brakeN * h.fBrakeBiasFront, 0.9 * BF);
-  const FbR = Math.min(Math.min(brakeN * (1 - h.fBrakeBiasFront), 0.45 * BR) + (hb ? h.fHandBrakeForce * G * m : 0), BR);
+  const FbR = Math.min(Math.min(brakeN * (1 - h.fBrakeBiasFront), 0.45 * BR * (0.25 + 0.75 * leftR)) + (hb ? h.fHandBrakeForce * G * m : 0), BR);
 
   // ---- 6. friction circle, yaw, drag, integration
   { // what the brakes and the drive take of an axle's grip is not there for cornering (trail braking and power slides follow); a tyre holds
@@ -237,6 +247,8 @@ export function stepVehicle(v, input, surface, dt) {
   }
   const Fx = FxF * cd - FyF * sd + FxR, Fy = FxF * sd + FyF * cd + FyR;
   let torque = d.lf * (FxF * sd + FyF * cd) - d.lr * FyR;
+  // the tail settles: the body may not swing faster or slower than its path bends (a steady turn is untouched, the sway before and after it is damped)
+  if (!d.bike) torque += (Fy / (m * Math.max(speed, 4)) - w) * d.Izz * K.SWAY_DAMP * smooth(5, 25, vLong) * (1 - 0.8 * hbK);
   torque -= w * d.Izz * 2.2 * (1 - smooth(0, 4, speed));                                // low-speed yaw stabiliser (parking, hard stops)
   if (d.bike) { // a bike steers by leaning and rights itself: its yaw is drawn to the lean-limited turn the bars ask for (≈ 40° of lean at walking pace, less when fast)
     const leanCap = 0.72 - 0.2 * Math.min(1, speed / 32), yawLean = (G * Math.tan(leanCap)) / Math.max(speed, 2.5), kin = (vLong * Math.tan(delta)) / d.wb;

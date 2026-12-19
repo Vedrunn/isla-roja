@@ -171,9 +171,49 @@ function reverseGear() {
   return { name: 'Reverse in and out at a standstill (player and AI)', pass, detail: out.join('\n') };
 }
 
+const bodySlip = (v) => { const fx = Math.sin(v.heading), fz = Math.cos(v.heading); return (Math.abs(Math.atan2(v.vx * fz - v.vz * fx, Math.abs(v.vx * fx + v.vz * fz))) * 180) / Math.PI; };
+const rolling = (name, speed) => { const v = car(name); v.vz = speed; while (v.gear < v.d.n && speed > v.d.vGear[v.gear - 1] * 0.8) v.gear++; v.vLong = speed; v.rpmN = rpmIn(v, v.gear); return v; };
+const GARAGE = Object.keys(HANDLING).filter((n) => n !== 'TANK' && n !== 'CHOPPER' && n !== 'ROADSTER');   // (bikes and tracks turn by their own rules)
+
+/** 7. What a keyboard player does: full throttle and full lock held together, at every speed, dry and wet. The car corners; it does not slide or spin. */
+function keyboardCorner() {
+  const out = []; let pass = true;
+  for (const surf of ['asphalt', 'wet']) for (const name of GARAGE) {
+    let slip = 0, least = Infinity, after = 0;
+    for (const kmh of [40, 60, 80, 110, 140]) {
+      if (kmh > HANDLING[name].fInitialDriveMaxFlatVel * 0.95) continue;
+      const v = rolling(name, kmh / 3.6), I = input(); I.throttle = 1; I.steer = 1;
+      for (let i = 0; i < 240; i++) { stepVehicle(v, I, SURFACES[surf], DT); slip = Math.max(slip, bodySlip(v)); if (i === 120) least = Math.min(least, Math.abs(v.aLatF) / 9.81); }
+      I.steer = 0; for (let i = 0; i < 90; i++) stepVehicle(v, I, SURFACES[surf], DT);   // and the wheel let go: straight again within a second and a half
+      after = Math.max(after, Math.abs(v.yaw));
+    }
+    const ok = slip < 8 && after < 0.06 && least > 0.75 * 0.45 * HANDLING[name].fTractionCurveMax * surfaceGrip(HANDLING[name], SURFACES[surf]);
+    pass &&= ok;
+    if (!ok || ARCHETYPES.includes(name)) out.push(`${name} ${surf}: worst body slip ${fmt(slip, 1)}°, at least ${fmt(least)} g in the turn, ${fmt(after, 3)} rad/s left 1.5 s after letting go`);
+  }
+  return { name: 'Full throttle and full lock together: corners without sliding, straightens when let go', pass, detail: out.join('\n') };
+}
+
+/** 8. A handbrake slide comes back by itself once the keys are let go, and full lock in reverse does not swap the car's ends. */
+function slideRecovery() {
+  const out = []; let pass = true;
+  for (const name of GARAGE) {
+    const v = rolling(name, 20), I = input(); I.steer = 1; I.handbrake = true;
+    for (let i = 0; i < 40; i++) stepVehicle(v, I, SURFACES.asphalt, DT);
+    I.steer = 0; I.handbrake = false; let t = 0, worst = 0;
+    for (; t < 300 && !(bodySlip(v) < 5 && Math.abs(v.yaw) < 0.15); t++) { stepVehicle(v, I, SURFACES.asphalt, DT); worst = Math.max(worst, bodySlip(v)); }
+    const r = car(name), J = input(); J.brake = 1; let rev = 0;
+    for (let i = 0; i < 360; i++) { if (i > 120) J.steer = 1; stepVehicle(r, J, SURFACES.asphalt, DT); if (Math.hypot(r.vx, r.vz) > 1) rev = Math.max(rev, bodySlip(r)); }
+    const ok = t * DT < 2.5 && worst < 80 && rev < 25;
+    pass &&= ok;
+    if (!ok || ARCHETYPES.includes(name)) out.push(`${name}: slid to ${fmt(worst, 0)}°, straight again after ${fmt(t * DT, 1)} s; reversing on full lock ${fmt(rev, 0)}°`);
+  }
+  return { name: 'A handbrake slide recovers when let go; reversing on full lock does not swap ends', pass, detail: out.join('\n') };
+}
+
 export function runVehicleTests() {
   const res = [];
-  for (const t of [restStability, topSpeed, manualShift, handbrakeTurn, surfaces, reverseGear]) {
+  for (const t of [restStability, topSpeed, manualShift, handbrakeTurn, surfaces, reverseGear, keyboardCorner, slideRecovery]) {
     try { res.push(t()); } catch (e) { res.push({ name: t.name, pass: false, detail: String(e?.stack || e) }); }
   }
   return res;

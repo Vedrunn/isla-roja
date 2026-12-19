@@ -20,6 +20,8 @@
 //   fTractionCurveLateral     degrees of slip angle at peak grip (the curve rises to it, then falls towards Min)
 //   fTractionSpringDeltaMax   metres the contact patch may be dragged sideways in one tick before it breaks away
 //   fLowSpeedTractionLossMult launch wheelspin: low-speed longitudinal grip × 1 / (1 + this), tapering back to 1 by LAUNCH_SPEED
+//   fPowerSlide               (not in handling.meta) how much of the driven axle's cornering grip full throttle may take, 0..1: 0 never steps
+//                             out under power, 0.3 swings its tail when provoked
 //   fTractionBiasFront        0.5 = even; front grip × 2·bias, rear × 2·(1 − bias)
 //   fTractionLossMult         how much an off-asphalt surface's grip loss bites: μ × (1 − (1 − surface.grip) · this)
 //   fSuspension*, fAntiRoll*  the visual suspension and the body's pitch and roll, and how the load moves across the axles
@@ -45,9 +47,14 @@ export const K = {
   IDLE: 0.18,          // idle as a fraction of the redline
   STEER_IN: 7,         // keyboard steering ramp-in (1/s)
   STEER_OUT: 11,       // ramp back to centre / across (1/s)
-  STEER_FADE: 9,       // m/s: the lock is halved by this speed … (lock / (1 + v / STEER_FADE))
-  SLIP_CAP: 0.42,      // … and on the move the front wheels go at most this share of the peak slip angle past the front axle's path
-  COUNTER_ASSIST: 0.35,// share of the way the counter-steer assist turns the wheels towards the slide (player)
+  STEER_CALM: 30,      // m/s: … and by this speed the wheel is turned half as fast (no darting on the highway)
+  STEER_FADE: 11,      // m/s: the lock is halved by this speed … (lock / (1 + v / STEER_FADE))
+  SLIP_CAP: 0.8,       // … and on the move the front wheels go at most this share of the peak slip angle past the front axle's path
+  COUNTER_ASSIST: 0.7, // how far the counter-steer assist turns the wheels towards a slide: the player steering into it …
+  CASTOR: 0.9,         // … letting go of the wheel …
+  HELD_ASSIST: 0.45,   // … or still holding it into the turn
+  SWAY_DAMP: 4,        // how hard the body's swing is held to the bend of its path at speed (1/s)
+  REVERSE_G: 0.5,      // backing up, the share of the tyres' grip full lock may ask for
   AI_ASSIST: 0.8,      // the same for AI drivers, who also get it without steering into the slide
 };
 
@@ -63,11 +70,11 @@ export const SURFACES = {
 // The four archetypes the game is built round, then the rest of the garage as variations of them.
 const BASE = {
   fMass: 1600, fInitialDragCoeff: 10, fDownforceModifier: 0,
-  vecCentreOfMassOffset: { x: 0, y: 0, z: 0 }, vecInertiaMultiplier: { x: 1, y: 1, z: 2 },
+  vecCentreOfMassOffset: { x: 0, y: 0, z: 0 }, vecInertiaMultiplier: { x: 1, y: 1, z: 1.3 },
   fDriveBiasFront: 0, nInitialDriveGears: 5, fInitialDriveForce: 0.28, fDriveInertia: 1.0,
   fClutchChangeRateScaleUpShift: 1.6, fClutchChangeRateScaleDownShift: 1.6, fInitialDriveMaxFlatVel: 150,
   fBrakeForce: 0.85, fBrakeBiasFront: 0.62, fHandBrakeForce: 0.7, fSteeringLock: 36,
-  fTractionCurveMax: 2.0, fTractionCurveMin: 1.75, fTractionCurveLateral: 22.5, fTractionSpringDeltaMax: 0.12,
+  fTractionCurveMax: 2.15, fTractionCurveMin: 1.85, fTractionCurveLateral: 8.5, fTractionSpringDeltaMax: 0.17, fPowerSlide: 0.05,
   fLowSpeedTractionLossMult: 0.6, fTractionBiasFront: 0.48, fTractionLossMult: 1.0,
   fSuspensionForce: 2.0, fSuspensionCompDamp: 1.2, fSuspensionReboundDamp: 1.6, fSuspensionUpperLimit: 0.1, fSuspensionLowerLimit: -0.12,
   fSuspensionRaise: 0, fSuspensionBiasFront: 0.5, fAntiRollBarForce: 0.6, fAntiRollBarBiasFront: 0.55,
@@ -78,40 +85,40 @@ const preset = (o) => ({ ...BASE, ...o, vecCentreOfMassOffset: { ...BASE.vecCent
 export const HANDLING = {
   // 1. The Cuban-American land yacht: two tonnes on soft springs. Wallows and rolls, the tail wanders out under power and lets go on a lift-off.
   LANDYACHT: preset({
-    fMass: 1780, fInitialDragCoeff: 11.5, vecCentreOfMassOffset: { y: 0.05, z: 0.08 }, vecInertiaMultiplier: { x: 1.3, y: 1.4, z: 2.1 },
+    fMass: 1780, fInitialDragCoeff: 11.5, vecCentreOfMassOffset: { y: 0.05, z: 0.08 }, vecInertiaMultiplier: { x: 1.3, y: 1.4, z: 1.35 },
     fDriveBiasFront: 0, nInitialDriveGears: 5, fInitialDriveForce: 0.24, fDriveInertia: 0.7, fClutchChangeRateScaleUpShift: 1.3, fClutchChangeRateScaleDownShift: 1.3,
     fInitialDriveMaxFlatVel: 158, fBrakeForce: 0.78, fBrakeBiasFront: 0.62, fHandBrakeForce: 0.65, fSteeringLock: 38,
-    fTractionCurveMax: 1.95, fTractionCurveMin: 1.62, fTractionCurveLateral: 22.5, fTractionSpringDeltaMax: 0.13, fLowSpeedTractionLossMult: 0.7,
+    fTractionCurveMax: 2.1, fTractionCurveMin: 1.8, fTractionCurveLateral: 8.5, fTractionSpringDeltaMax: 0.17, fPowerSlide: 0.08, fLowSpeedTractionLossMult: 0.7,
     fTractionBiasFront: 0.475, fTractionLossMult: 1.1,
     fSuspensionForce: 1.4, fSuspensionCompDamp: 0.8, fSuspensionReboundDamp: 1.0, fSuspensionUpperLimit: 0.14, fSuspensionLowerLimit: -0.16,
     fAntiRollBarForce: 0.25, fAntiRollBarBiasFront: 0.6, fRollCentreHeightFront: 0.12, fRollCentreHeightRear: 0.18,
   }),
   // 2. The tuned muscle coupé: a big V8 in a light body on skinny rear tyres. Lights them up off the line and oversteers on the throttle.
   MUSCLE: preset({
-    fMass: 1560, fInitialDragCoeff: 9, vecCentreOfMassOffset: { y: 0.12, z: 0 }, vecInertiaMultiplier: { x: 1.1, y: 1.1, z: 1.75 },
+    fMass: 1560, fInitialDragCoeff: 9, vecCentreOfMassOffset: { y: 0.12, z: 0 }, vecInertiaMultiplier: { x: 1.1, y: 1.1, z: 1.25 },
     fDriveBiasFront: 0, nInitialDriveGears: 6, fInitialDriveForce: 0.36, fDriveInertia: 1.1, fClutchChangeRateScaleUpShift: 2.2, fClutchChangeRateScaleDownShift: 2.0,
     fInitialDriveMaxFlatVel: 190, fBrakeForce: 0.9, fBrakeBiasFront: 0.6, fHandBrakeForce: 0.8, fSteeringLock: 37,
-    fTractionCurveMax: 2.15, fTractionCurveMin: 1.7, fTractionCurveLateral: 21, fTractionSpringDeltaMax: 0.11, fLowSpeedTractionLossMult: 1.4,
+    fTractionCurveMax: 2.3, fTractionCurveMin: 1.9, fTractionCurveLateral: 8.5, fTractionSpringDeltaMax: 0.18, fPowerSlide: 0.25, fLowSpeedTractionLossMult: 1.4,
     fTractionBiasFront: 0.47, fTractionLossMult: 1.15,
     fSuspensionForce: 2.2, fSuspensionCompDamp: 1.3, fSuspensionReboundDamp: 1.7, fSuspensionUpperLimit: 0.09, fSuspensionLowerLimit: -0.11,
     fAntiRollBarForce: 0.55, fAntiRollBarBiasFront: 0.45, fRollCentreHeightFront: 0.18, fRollCentreHeightRear: 0.22,
   }),
   // 3. The Havana police interceptor: heavy-duty springs, fat anti-roll bars and a planted rear. Predictable flat out, hard to spin in a chase.
   POLICE: preset({
-    fMass: 1720, fInitialDragCoeff: 10, vecCentreOfMassOffset: { y: 0.02, z: -0.06 }, vecInertiaMultiplier: { x: 1.2, y: 1.2, z: 2.4 },
+    fMass: 1720, fInitialDragCoeff: 10, vecCentreOfMassOffset: { y: 0.02, z: -0.06 }, vecInertiaMultiplier: { x: 1.2, y: 1.2, z: 1.35 },
     fDriveBiasFront: 0, nInitialDriveGears: 5, fInitialDriveForce: 0.31, fDriveInertia: 0.9, fClutchChangeRateScaleUpShift: 1.9, fClutchChangeRateScaleDownShift: 1.9,
     fInitialDriveMaxFlatVel: 165, fBrakeForce: 0.95, fBrakeBiasFront: 0.6, fHandBrakeForce: 0.7, fSteeringLock: 36,
-    fTractionCurveMax: 2.3, fTractionCurveMin: 2.0, fTractionCurveLateral: 22, fTractionSpringDeltaMax: 0.15, fLowSpeedTractionLossMult: 0.4,
+    fTractionCurveMax: 2.4, fTractionCurveMin: 2.1, fTractionCurveLateral: 8, fTractionSpringDeltaMax: 0.18, fPowerSlide: 0.03, fLowSpeedTractionLossMult: 0.4,
     fTractionBiasFront: 0.46, fTractionLossMult: 0.9,
     fSuspensionForce: 2.8, fSuspensionCompDamp: 1.6, fSuspensionReboundDamp: 2.1, fSuspensionUpperLimit: 0.08, fSuspensionLowerLimit: -0.1,
     fAntiRollBarForce: 1.3, fAntiRollBarBiasFront: 0.55, fRollCentreHeightFront: 0.24, fRollCentreHeightRear: 0.26,
   }),
   // 4. The compact city car / getaway hatch: light, short, front-driven. Darts into a corner and gathers itself up again when it slides.
   COMPACT: preset({
-    fMass: 880, fInitialDragCoeff: 8.5, vecCentreOfMassOffset: { y: 0.15, z: -0.05 }, vecInertiaMultiplier: { x: 1.0, y: 1.0, z: 2.0 },
+    fMass: 880, fInitialDragCoeff: 8.5, vecCentreOfMassOffset: { y: 0.15, z: -0.05 }, vecInertiaMultiplier: { x: 1.0, y: 1.0, z: 1.3 },
     fDriveBiasFront: 1, nInitialDriveGears: 4, fInitialDriveForce: 0.26, fDriveInertia: 1.4, fClutchChangeRateScaleUpShift: 2.4, fClutchChangeRateScaleDownShift: 2.4,
     fInitialDriveMaxFlatVel: 125, fBrakeForce: 0.9, fBrakeBiasFront: 0.65, fHandBrakeForce: 0.75, fSteeringLock: 40,
-    fTractionCurveMax: 2.25, fTractionCurveMin: 1.95, fTractionCurveLateral: 20, fTractionSpringDeltaMax: 0.14, fLowSpeedTractionLossMult: 0.3,
+    fTractionCurveMax: 2.3, fTractionCurveMin: 2.0, fTractionCurveLateral: 8, fTractionSpringDeltaMax: 0.17, fPowerSlide: 0.4, fLowSpeedTractionLossMult: 0.3,
     fTractionBiasFront: 0.46, fTractionLossMult: 1.0,
     fSuspensionForce: 2.4, fSuspensionCompDamp: 1.4, fSuspensionReboundDamp: 1.8, fSuspensionUpperLimit: 0.09, fSuspensionLowerLimit: -0.1,
     fAntiRollBarForce: 0.7, fAntiRollBarBiasFront: 0.5, fRollCentreHeightFront: 0.15, fRollCentreHeightRear: 0.2,
@@ -120,24 +127,24 @@ export const HANDLING = {
 // the rest of the garage: variations on the four
 const from = (base, o) => preset({ ...HANDLING[base], ...o, vecCentreOfMassOffset: { ...HANDLING[base].vecCentreOfMassOffset, ...o.vecCentreOfMassOffset }, vecInertiaMultiplier: { ...HANDLING[base].vecInertiaMultiplier, ...o.vecInertiaMultiplier } });
 Object.assign(HANDLING, {
-  TAXI: from('LANDYACHT', { fMass: 1700, fInitialDriveForce: 0.26, fInitialDriveMaxFlatVel: 150, fTractionCurveMax: 2.0, fAntiRollBarForce: 0.35 }),
-  CABRIO: from('LANDYACHT', { fMass: 1660, fInitialDragCoeff: 12.5, fInitialDriveMaxFlatVel: 155, vecInertiaMultiplier: { y: 1.2, z: 2.0 } }),
-  COUPE: from('LANDYACHT', { fMass: 1540, fInitialDriveForce: 0.3, fInitialDriveMaxFlatVel: 168, fTractionCurveMax: 2.05, fTractionCurveMin: 1.68, fSuspensionForce: 1.7, fAntiRollBarForce: 0.4, vecInertiaMultiplier: { z: 1.95 } }),
-  SOVIET: from('COMPACT', { fMass: 1420, fDriveBiasFront: 0, nInitialDriveGears: 4, fInitialDriveForce: 0.22, fInitialDriveMaxFlatVel: 130, fTractionCurveMax: 2.05, fTractionCurveMin: 1.8, fSteeringLock: 36, fSuspensionForce: 1.8 }),
+  TAXI: from('LANDYACHT', { fMass: 1700, fInitialDriveForce: 0.26, fInitialDriveMaxFlatVel: 150, fTractionCurveMax: 2.15, fAntiRollBarForce: 0.35 }),
+  CABRIO: from('LANDYACHT', { fMass: 1660, fInitialDragCoeff: 12.5, fInitialDriveMaxFlatVel: 155, vecInertiaMultiplier: { y: 1.2, z: 1.3 } }),
+  COUPE: from('LANDYACHT', { fMass: 1540, fInitialDriveForce: 0.3, fInitialDriveMaxFlatVel: 168, fTractionCurveMax: 2.2, fTractionCurveMin: 1.85, fSuspensionForce: 1.7, fAntiRollBarForce: 0.4, vecInertiaMultiplier: { z: 1.3 } }),
+  SOVIET: from('COMPACT', { fMass: 1420, fDriveBiasFront: 0, nInitialDriveGears: 4, fInitialDriveForce: 0.22, fInitialDriveMaxFlatVel: 130, fTractionCurveMax: 2.15, fTractionCurveMin: 1.85, fPowerSlide: 0.05, fSteeringLock: 36, fSuspensionForce: 1.8 }),
   PICKUP: from('LANDYACHT', { fMass: 1850, fInitialDragCoeff: 13, fInitialDriveForce: 0.25, fInitialDriveMaxFlatVel: 135, vecCentreOfMassOffset: { y: 0.3, z: 0.15 }, fTractionBiasFront: 0.47 }),
   JEEP: from('COMPACT', { fMass: 1500, fDriveBiasFront: 0.5, nInitialDriveGears: 4, fInitialDragCoeff: 14, fInitialDriveForce: 0.24, fInitialDriveMaxFlatVel: 105, fTractionLossMult: 0.55, fSuspensionForce: 1.6, vecCentreOfMassOffset: { z: 0.2 } }),
   BUS: from('LANDYACHT', { fMass: 9000, fInitialDragCoeff: 22, nInitialDriveGears: 4, fInitialDriveForce: 0.16, fDriveInertia: 0.35, fInitialDriveMaxFlatVel: 82, fBrakeForce: 0.6, fSteeringLock: 40,
-    fTractionCurveMax: 1.6, fTractionCurveMin: 1.4, vecInertiaMultiplier: { z: 2.6 }, vecCentreOfMassOffset: { z: 0.5 }, fClutchChangeRateScaleUpShift: 0.8, fClutchChangeRateScaleDownShift: 0.8 }),
+    fTractionCurveMax: 1.6, fTractionCurveMin: 1.4, vecInertiaMultiplier: { z: 1.7 }, vecCentreOfMassOffset: { z: 0.5 }, fClutchChangeRateScaleUpShift: 0.8, fClutchChangeRateScaleDownShift: 0.8 }),
   TRUCK: from('LANDYACHT', { fMass: 6500, fInitialDragCoeff: 20, nInitialDriveGears: 4, fInitialDriveForce: 0.17, fDriveInertia: 0.4, fInitialDriveMaxFlatVel: 88, fBrakeForce: 0.65,
-    fTractionCurveMax: 1.7, fTractionCurveMin: 1.45, vecInertiaMultiplier: { z: 2.5 }, vecCentreOfMassOffset: { z: 0.45 }, fClutchChangeRateScaleUpShift: 0.9, fClutchChangeRateScaleDownShift: 0.9 }),
+    fTractionCurveMax: 1.7, fTractionCurveMin: 1.45, vecInertiaMultiplier: { z: 1.6 }, vecCentreOfMassOffset: { z: 0.45 }, fClutchChangeRateScaleUpShift: 0.9, fClutchChangeRateScaleDownShift: 0.9 }),
   TANK: from('POLICE', { fMass: 30000, fInitialDragCoeff: 26, nInitialDriveGears: 3, fInitialDriveForce: 0.2, fDriveInertia: 0.3, fInitialDriveMaxFlatVel: 58, fDriveBiasFront: 0.5,
     fBrakeForce: 0.75, fSteeringLock: 40, fTractionCurveMax: 2.2, fTractionCurveMin: 2.0, fTractionLossMult: 0.3, vecInertiaMultiplier: { z: 2.2 }, fLowSpeedTractionLossMult: 0 }),
   // motorcycles: single-track, quick to rev and to turn, the rear is the drive wheel
   CHOPPER: from('MUSCLE', { fMass: 330, fInitialDragCoeff: 5, nInitialDriveGears: 4, fInitialDriveForce: 0.3, fDriveInertia: 1.8, fInitialDriveMaxFlatVel: 140,
-    fBrakeForce: 0.9, fBrakeBiasFront: 0.6, fHandBrakeForce: 0.5, fSteeringLock: 30, fTractionCurveMax: 2.3, fTractionCurveMin: 1.9, fTractionCurveLateral: 20,
+    fBrakeForce: 0.9, fBrakeBiasFront: 0.6, fHandBrakeForce: 0.5, fSteeringLock: 30, fTractionCurveMax: 2.3, fTractionCurveMin: 1.95, fTractionCurveLateral: 8.5, fPowerSlide: 0.05,
     fLowSpeedTractionLossMult: 0.5, fTractionBiasFront: 0.47, vecInertiaMultiplier: { z: 1.6 }, vecCentreOfMassOffset: { y: 0, z: 0.1 } }),
   ROADSTER: from('MUSCLE', { fMass: 280, fInitialDragCoeff: 4.5, nInitialDriveGears: 4, fInitialDriveForce: 0.32, fDriveInertia: 2.0, fInitialDriveMaxFlatVel: 155,
-    fBrakeForce: 0.95, fBrakeBiasFront: 0.62, fHandBrakeForce: 0.5, fSteeringLock: 30, fTractionCurveMax: 2.35, fTractionCurveMin: 1.95, fTractionCurveLateral: 20,
+    fBrakeForce: 0.95, fBrakeBiasFront: 0.62, fHandBrakeForce: 0.5, fSteeringLock: 30, fTractionCurveMax: 2.35, fTractionCurveMin: 2.0, fTractionCurveLateral: 8.5, fPowerSlide: 0.05,
     fLowSpeedTractionLossMult: 0.45, fTractionBiasFront: 0.47, vecInertiaMultiplier: { z: 1.6 }, vecCentreOfMassOffset: { y: 0, z: 0.05 } }),
 });
 HANDLING.ARMYTRUCK = from('TRUCK', { fInitialDriveForce: 0.18, fDriveBiasFront: 0.5, fTractionLossMult: 0.5, fInitialDriveMaxFlatVel: 92 });
