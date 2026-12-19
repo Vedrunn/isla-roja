@@ -5,6 +5,19 @@
 // Patterns are worked out per pixel from the rest-pose position, so cloth, hair and skin keep fine detail at any distance.
 import * as THREE from 'three';
 
+// Calvin's clothes were crumpled by Blender's cloth solver (tools/people/hero_cloth.py): the broad folds are in his model, and what is finer than its triangles,
+// with the seams and their stitching, is in this map: the normal in the surface's own frame (R, G) and how deep in a fold it lies (B: 0.75 = not at all).
+// Patterns 18 (shirt) and 19 (trousers) read it, at the place pat.yz gives.
+const FOLDS = new URL('../assets/people/calvin_cloth.webp', import.meta.url).href;
+let folds = null;
+function foldMap() {
+  if (folds) return folds;
+  const flat = new THREE.DataTexture(new Uint8Array([128, 128, 191, 255]), 1, 1); flat.needsUpdate = true;   // (smooth cloth until the picture is here, or if it never comes)
+  folds = { value: flat };
+  new THREE.TextureLoader().load(FOLDS, (t) => { t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; folds.value = t; }, undefined, () => console.warn('the folds of the clothes are missing', FOLDS));
+  return folds;
+}
+
 const VERT_DECL = `
 attribute vec3 color2; attribute vec4 surf; attribute vec4 pat; attribute float clip;
 varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind;
@@ -21,7 +34,7 @@ const SWAY = `
   }`;
 
 const FRAG_DECL = `
-varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind; uniform float uFirst;
+varying vec3 vC2; varying vec4 vSurf; varying vec4 vPat; varying float vClip; varying vec3 vBind; uniform float uFirst; uniform sampler2D uFolds;
 float hash31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec3 x) {
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -60,6 +73,8 @@ void cloth(int id, vec3 p, float a, float b, out float mask, out float h) {
   else if (id == 15) { h = vnoise(p * 1400.0) * 0.00008 + vnoise(p * 330.0) * 0.00012; }          // pores
   else if (id == 16) { h = vnoise(p * 2500.0) * 0.0002; }                                          // felt
   else if (id == 17) { h = (sin(p.y * 2600.0) * sin(p.x * 2600.0 + p.z * 2600.0)) * 0.00012 + vnoise(p * 1200.0) * 0.00012; } // plain weave
+  else if (id == 18) { h = sin(a * 5400.0) * sin(b * 5400.0) * 0.00005 + vnoise(p * 1100.0) * 0.00012; }        // plain weave and twill along the cloth itself (a, b: its layout)
+  else if (id == 19) { h = (sin((a + b) * 3000.0) * 0.5 + 0.5) * 0.00022 + vnoise(p * 900.0) * 0.00012; }
   // weaves and grains finer than a few pixels would only shimmer: fade their relief out with distance
   if (id == 8 || id == 11 || id >= 14) h *= 1.0 - smoothstep(0.0005, 0.0014, length(fwidth(p)));
 }
@@ -108,7 +123,7 @@ export function peopleMaterial(own = false) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
   m.userData.sway = own ? sway : null; m.userData.first = own ? first : null;
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uSway = sway; shader.uniforms.uFirst = first;
+    shader.uniforms.uSway = sway; shader.uniforms.uFirst = first; shader.uniforms.uFolds = foldMap();
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>' + VERT_DECL)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vC2 = color2; vSurf = surf; vPat = pat; vClip = clip; vBind = position;')
@@ -122,6 +137,8 @@ export function peopleMaterial(own = false) {
       .replace('#include <color_fragment>', `
         float pMask = 0.0, pH = 0.0; int pid = int(vPat.x + 0.5);
         cloth(pid, vBind, max(vPat.y, 0.0005), vPat.z, pMask, pH);
+        bool folded = pid == 18 || pid == 19; vec2 fdx = dFdx(vPat.yz), fdy = dFdy(vPat.yz); vec3 fold = vec3(0.5, 0.5, 0.75);
+        if (folded) fold = textureGrad(uFolds, vPat.yz, fdx, fdy).xyz;
         if (uFirst > 0.5 && pid == 15) { // the skin of his hands, seen from his own eyes: fine lines instead of coarse pores
           float l1 = abs(vnoise(vBind * vec3(900.0, 620.0, 900.0)) - 0.5), l2 = abs(vnoise(vBind * 420.0 + 5.0) - 0.5);
           pH = (smoothstep(0.0, 0.25, l1) * 0.6 + smoothstep(0.0, 0.2, l2)) * 0.000011;
@@ -135,6 +152,7 @@ export function peopleMaterial(own = false) {
           float blood = fbm(vBind * 70.0), v = abs(fbm(vBind * vec3(34.0, 15.0, 34.0) + 2.0) - 0.5), vein = (1.0 - smoothstep(0.0, 0.035, v)) * smoothstep(0.98, 0.9, vBind.y);
           baseCol *= mix(vec3(1.0, 1.08, 1.12), vec3(0.96, 0.93, 0.94), blood) * mix(vec3(1.0), vec3(0.86, 0.94, 0.97), vein * 0.7);
         }
+        baseCol *= folded ? 1.0 + (fold.z - 0.75) * (fold.z < 0.75 ? 1.15 : 0.9) : 1.0;   // (dark in the folds and the seams, worn paler on the creases)
         if (!gl_FrontFacing) baseCol *= 0.55;
         diffuseColor.rgb *= baseCol;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;')
@@ -144,6 +162,12 @@ export function peopleMaterial(own = false) {
         {
           float hh = pH * vSurf.y * 3.0;
           vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+          if (folded) {   // the map's normal, in the frame of the cloth's layout (as three.js does for a normal map without tangents)
+            vec3 q1 = cross(dpy, normal), q0 = cross(normal, dpx), T = q1 * fdx.x + q0 * fdy.x, Bt = q1 * fdx.y + q0 * fdy.y;
+            float dd = max(dot(T, T), dot(Bt, Bt)), k = dd == 0.0 ? 0.0 : inversesqrt(dd);
+            vec3 fn = vec3(fold.xy * 2.0 - 1.0, 0.0); fn.z = sqrt(max(0.05, 1.0 - dot(fn.xy, fn.xy)));
+            normal = normalize((T * fn.x + Bt * fn.y) * k * faceDirection + normal * fn.z);
+          }
           float dhx = dFdx(hh), dhy = dFdy(hh);
           vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
           vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
@@ -153,7 +177,7 @@ export function peopleMaterial(own = false) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += step(0.5, vSurf.w) * step(vSurf.w, 1.5) * diffuseColor.rgb * vec3(0.12, 0.045, 0.03) * (0.5 + 0.5 * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.0));`);
   };
-  m.customProgramCacheKey = () => 'people-v4';
+  m.customProgramCacheKey = () => 'people-v5';
   if (!own) material = m;
   return m;
 }
