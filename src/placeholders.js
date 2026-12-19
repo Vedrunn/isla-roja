@@ -122,7 +122,7 @@ export const KINDS = {
     for (let i = 0; i < 4; i++) k.cyl(0.8, 0.8, 0.8, -w / 2 + 3 + i * 4.5, 0.25, zc + d / 2 + 4, 'white', 8);
     return k;
   },
-  // ---- the military installation of El Morro (morro.js)
+  // ---- the military installation of El Morro (milbase.js)
   barracks(o) {
     const k = new Kit(), { w, d, zc } = o, H = o.h || 4.6, floors = H > 6.5 ? 2 : 1;
     k.box(w, H, d, 0, 0, zc, 'mbeige'); k.box(w + 0.8, 0.35, d + 0.8, 0, H, zc, 'milgrey');
@@ -219,7 +219,7 @@ export const KINDS = {
     k.box(7, 1.8, 0.5, 0, 0, zc + d / 2 + 4.4, 'concrete');                       // the blast wall in front of the door
     return k;
   },
-  // a vehicle park: a paved square with painted bays (n of them, bw metres wide) and a sign; morro.js stands the trucks in the bays
+  // a vehicle park: a paved square with painted bays (n of them, bw metres wide) and a sign; milbase.js stands the trucks in the bays
   vehiclepark(o) {
     const k = new Kit(), { w, d, n = 6, bw = 4.8 } = o;
     k.box(w, 0.18, d, 0, 0, 0, 'concrete');

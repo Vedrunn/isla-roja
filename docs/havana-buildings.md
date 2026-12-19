@@ -2,7 +2,7 @@
 
 What the city is built of, how every building was classified, and what was done to each quarter. The code is `src/districts.js` (the quarters,
 their palettes and rules, the inventory), `src/reorganize.js` (the pass over the planned street fronts), `src/placeholders.js` (the new
-buildings and the development markers) and `src/morro.js` (El Morro's installation); `src/nmworld.js` runs them.
+buildings and the development markers) and `src/milbase.js` (the military base); `src/nmworld.js` runs them.
 
 **Rule that governs everything: no existing building was resized, moved or replaced.** The modelled buildings keep the size, stretch and
 position `streetfronts.js` gave them. A quarter was changed by repainting, by leaving some lots open, and by adding new buildings drawn at
