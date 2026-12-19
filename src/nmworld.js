@@ -562,7 +562,7 @@ export function buildWorld(scene, grid, data) {
     sites: heroSites.map((q) => [q.hero.id, Math.round(q.cx), Math.round(q.cz), q.quarter || '', q.hero.paintName || '']),
     plots: reorg.plots.map((p) => [p.kind, Math.round(p.x), Math.round(p.z), p.quarter]), heroSites: heroSites.length, morroItems: morro.items.map((i) => [i.label, Math.round(i.x), Math.round(i.z)]) };
   console.info('havana: reorganization', JSON.stringify({ reorg: { ...reorg.stats, byModel: undefined, byQuarter: undefined }, byQuarter, morro: morro.stats.placed, failed: morro.stats.failed }));
-  return { city, island, graph, districtAt, lines, roadIdx: idx, sites: city.sites };   // (roadIdx: what the cars drive on, roadsurface.js)
+  return { city, island, graph, districtAt, lines, sites: city.sites };
 }
 
 // ---------------------------------------------------------------- the ground's look

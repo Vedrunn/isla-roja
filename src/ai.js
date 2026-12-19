@@ -5,6 +5,7 @@ import { clamp, dist } from './util.js';
 import { now } from './deaths.js';
 import { circleContacts, lineOfSight } from './world.js';
 import { Crowd } from './humans.js';
+import { DRIVE } from './config.js';
 
 const CORNER_V = (w) => (w < 9 ? 3.4 : w < 13 ? 5 : 7); // how fast a street lets you take its corner (m/s)
 let drivers = 0;
@@ -135,7 +136,7 @@ export class AIDriver {
     return Infinity;
   }
   update(dt, w) {
-    const c = this.car;
+    const c = this.car, P = DRIVE;
     if (c.health <= 0 || this.waitT > 0) { this.waitT -= dt; c.setControls(0, 1, 0, false, dt, true); return; }
     const fx = Math.sin(c.heading), fz = Math.cos(c.heading), vF = c.vF;
     let tx, tz, target = this.cruise, steerLaw = null;
@@ -205,10 +206,6 @@ export class AIDriver {
 
     const dx = tx - c.x, dz = tz - c.z;
     const ang = Math.atan2(-dx * fz + dz * fx, dx * fx + dz * fz); // positive: the target is on the right
-    if (this.chase) { // straight at the target: no faster than the arc there allows on this ground (6 m/s² of grip on dry asphalt, less on dirt, wet or cobbles)
-      const s = Math.abs(Math.sin(Math.min(Math.abs(ang), Math.PI / 2))), R = s > 0.05 ? Math.hypot(dx, dz) / (2 * s) : Infinity;
-      target = Math.min(target, Math.max(5, Math.sqrt(6 * (c.telemetry.surfaceGrip || 1) * R)));
-    }
     if (this.reverseT > 0) { this.reverseT -= dt; c.setControls(0, 1, clamp(ang * 2, -1, 1), false, dt); return; }
     if (target > 2 && Math.abs(vF) < 0.7) { this.stuckT += dt; if (this.stuckT > 2.2) { this.reverseT = 1.3; this.stuckT = 0; } }
     else this.stuckT = Math.max(0, this.stuckT - dt);
@@ -216,11 +213,10 @@ export class AIDriver {
     const err = target - vF;
     let thr = err > 0 ? clamp(err * 0.35, 0, 1) : 0, brk = err < 0 ? clamp(-err * 0.3, 0, 1) : 0;
     if (target < 0.3 && vF < 1) { thr = 0; brk = 1; }
-    { const beta = Math.abs(Math.atan2(c.vLat || 0, Math.abs(c.vLong || 0) + 0.5)); if (beta > 0.2) thr *= Math.max(0, 1 - (beta - 0.2) * 3); } // sliding (after a shunt, on dirt): lift off until it gathers itself
     let steer;
     if (steerLaw === 'pursuit') { // pure pursuit: the wheel angle that arcs through the target point
       const delta = Math.atan2(2 * c.spec.wheelbase * Math.sin(ang), dl);
-      const lock = c.steerLock(vF); // (the lock the handling solver gives at this speed: vehphys.js)
+      const lock = (P.maxSteerLow + (P.maxSteerHigh - P.maxSteerLow) * Math.min(1, Math.abs(vF) / P.steerSpeedRef)) * c.steerMul;
       steer = clamp(-delta / lock, -1, 1);
     } else steer = clamp(-ang * 2, -1, 1);
     c.setControls(thr, brk, steer, false, dt, true);
