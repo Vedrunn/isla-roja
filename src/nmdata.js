@@ -26,7 +26,7 @@ export const DISTRICTS = [
 
 // the places the map marks with a symbol: [name, [km x, km z], icon, colour, on the minimap too]
 export const MARKS = [
-  ['Aeropuerto José Martí', KM(1215, 120), 'plane', 'blue'],
+  ['Base militar', KM(1215, 120), 'barracks', 'red'],
   ['Castillo del Morro', KM(1125, 405), 'fort', 'red'],
   ['Torre de Radio Monte Verde', KM(815, 58), 'radio', 'grey'],
   ['Puerto de La Habana', KM(1500, 505), 'anchor', 'blue'],

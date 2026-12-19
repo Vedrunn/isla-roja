@@ -17,7 +17,7 @@ the size of the ones already in the game (rows are 12-16 m deep, 17-32 m wide, 1
 - Buildings: **there are no generic boxes.** Every street building is one of seven modelled "hero" buildings (Blender, `tools/buildings`, `tools/building03`),
   placed by `streetfronts.js` (corners first, then rows between them, each facade on the back of the pavement, rotation following the street),
   drawn instanced by `herobuildings.js`, each paint carried as per-instance attributes. Plus the Villa del Vedado (`villa.js`), the safehouse, the Capitolio
-  and Gran Teatro (`nmcapitolio.js`), the El Morro castle and lighthouse (`nmlandmarks.js`, `lighthouse.js`), the airport and harbour (`nmlandmarks.js`).
+  and Gran Teatro (`nmcapitolio.js`), the El Morro castle and lighthouse (`nmlandmarks.js`, `lighthouse.js`), the harbour (`nmlandmarks.js`); the airport has been removed (its field is the military base).
 - District system before this work: names only (`nmdata.js DISTRICTS`, nearest centre), plus a three-way zone for the planner (`zoneOf`: industrial / centro / vedado / town).
 
 ## 2. Inventory (every asset, from the models themselves)
@@ -34,7 +34,7 @@ the size of the ones already in the game (rows are 12-16 m deep, 17-32 m wide, 1
 | Villa del Vedado | Residential, neoclassical villa | weathered two-storey, corner balcony, loggias, fence | detached house on a terrace | 15.5 x 19.8 m lot, 13.4 m | weathered cream | Vedado, Miramar, Monte Verde, Víbora, Cerro |
 | Capitolio, Gran Teatro | Public / government (landmarks) | neoclassical | landmark | landmark | stone | El Capitolio (preserved) |
 | building10-12 Las Columnas, La Baranda, La Derrumbada; La Quinta | Residential (ruined) | crumbling arcaded houses and a ruined eclectic villa | abandoned | 7.6-10.4 x 14 m | fallen render over brick | Zona Industrial (preserved) |
-| Castillo and Faro del Morro | Public (landmarks) | fortress / riveted iron lighthouse | landmark | castle 56 x 40 m, lighthouse 65 m | stone, black and white | El Morro (preserved) |
+| Castillo and Faro del Morro | Public (landmarks) | fortress / riveted iron lighthouse | landmark | castle 56 x 40 m, lighthouse 65 m | stone, black and white | El Morro (preserved, as before the base) |
 | Safehouse | Residential | plain two-storey house | the player's start | ~14 x 12 m | tan | Centro |
 | Airport, harbour, hospital and gun-shop plots | Public / industrial | landmark kit | — | — | — | preserved / unchanged |
 
@@ -51,7 +51,7 @@ asks, and the HUD's district name (`districtAt`) now follows the same outlines (
 |---|---|---|
 | **El Capitolio** | PRESERVED | untouched (verified, section 6) |
 | **Zona Industrial** | PRESERVED | untouched (verified, section 6); the airport likewise |
-| **El Morro** | military installation round the castle and lighthouse (section 5) | civilian buildings left open, base built; castle and lighthouse unchanged |
+| **El Morro** | military installation round the castle and lighthouse (section 5) | civilian buildings left open, base built; as it was before the base: castle, lighthouse, terrain, buildings |
 | **Monte Verde** | luxury, low density: villas and mansions in white, ivory, cream, beige, pale sand, light grey | all but 3-8 % of the street fronts left open; ~40 new villas and mansions with gardens, plus real-model villas |
 | **Vedado** | medium-high: apartment blocks on the avenues, villas on quiet streets; white to pale grey | 82 % of the buildings kept (all on avenues), a few modernist villas on freed lots |
 | **Miramar** | like Vedado, more spacious and luxurious | half the fronts kept (85 % on avenues), villas and mansions with gardens on the freed lots |
@@ -72,16 +72,23 @@ on dry ground that is level enough, off every road and every other building, wit
 foundation down to the lowest. Gardens get trees and palms. Shops: the ground floors of the commercial models carry development markers (SHOP, CAFÉ, RESTAURANT,
 BAKERY, PHARMACY, SUPERMARKET, MARKET, BANK, BODEGA, OFFICE), spread over every quarter along the streets where those buildings already stand.
 
-## 5. El Morro
+## 5. The military base (Aeropuerto quarter)
 
-`src/morro.js`. The base fills the **whole empty headland**: every dry cell of El Morro's quarter that is at least 11 m from a street and joined to the castle (about
-10.8 ha) is inside the perimeter, which follows that area's real outline (fence posts and wire, simplified from the traced boundary; where it would pass over water or
-within 6 m of a street it is simply not drawn). An axis runs from the castle up the headland to the plateau; every building gets its own levelled pad (the baked
-heights are levelled under it), clear of streets and of a 62 m circle round the castle (the castle and the lighthouse are not touched). Two gates open onto short
-concrete strips that end at the pavement's outer edge, each with a vehicle checkpoint and two guard posts inside it; more guard posts about every 90 m of fence.
-Inside: two military administration buildings, ten barracks, military garages and warehouses, **three tank parks (four AMX-30 tanks each)**, a motor pool (Kaiser Jeep
-M715 trucks at the garages), **three helipads** (Cheyenne helicopters, flyable), two training grounds, a flagpole. Colours: olive, military green, dark green, military grey,
-concrete, muted beige. No trees inside the fence. **Nothing of the base stands on a street or its pavement** (every pad keeps at least 9 m from the nearest road edge).
+`src/milbase.js`. The airport is gone and the base stands on its field: the Aeropuerto quarter's flat, levelled ground. The base takes every dry cell of that quarter at least 10 m
+from a street, in its biggest connected piece (about 23 ha). **El Morro is as it was before the base**: the original terrain, the castle, the lighthouse beside it, the planner's
+buildings (the quarter is left exactly as planned, like the Capitolio and the Zona Industrial).
+
+The perimeter is a **solid 3 m concrete wall** with pilasters, a coping and two strands of barbed wire, solid to walk or drive into, standing 1.2 m into the ground, following the
+outline of that ground averaged and with its corners cut twice so it runs in long soft curves; the **only openings are the two gates**, each with a vehicle checkpoint (barrier
+arm) and two guard posts, on a concrete strip to the street. Watch towers stand on the wall about every 110 m.
+
+Inside: a main road along the long axis of the ground, cross roads, and a road from each gate to them (each a ribbon laid on the finished ground, with a dashed centre line).
+Buildings are packed along them in rows, each on its own pad (graded together with the road beds, so the ground between two is one smooth slope, then softened), level with
+the road it fronts, 3 m clear of the wall and 9+ m clear of every public street. In order of priority: headquarters, parade ground, two-storey barracks, mess halls, a medical post,
+tank parks (four AMX-30 each), helipads (Cheyenne helicopters, flyable), training grounds, a rifle range, a fuel depot, the motor pool (garages), warehouses and workshops,
+**a big-truck park (army cargo trucks) and a small-truck park (Kaiser M715 jeeps), a truck in every bay**, ammunition bunkers, a radio and radar station, a flagpole; whatever ground
+is left takes more barracks, garages, warehouses and bunkers. Colours: olive, military green, dark green, military grey, concrete, muted beige. No trees inside the wall.
+`window.__havana.base` reports what was placed and what did not fit, `window.__basePlan` the plan.
 
 ## 6. Validation
 
@@ -89,7 +96,7 @@ concrete, muted beige. No trees inside the fence. **Nothing of the base stands o
   paint) is identical to the game before the reorganization (upstream `origin/main` run side by side from a clean checkout): capitolio `87:1843199554`,
   industrial `325:682672473`, aeropuerto `6:3016661520`. (The Zona Industrial is the poor quarter of ruins and La Quinta that main already had; it was kept as it is.)
 - Villa logic, the hospital, gun-shop and safehouse sites, and the planner are unchanged and run before anything else, so no front anywhere is displaced.
-- The lighthouse and castle are built by the same code with the same position; the base keeps 62 m from them.
+- The castle and the lighthouse are built by the same code at the same position as before the base; El Morro's terrain is the original one.
 - Sizes: no model scale, stretch or depth was changed.
 
 ## 7. Development markers (F8 or `?labels=1`)

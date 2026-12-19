@@ -15,7 +15,7 @@ export const QUARTERS = [
   { id: 'capitolio', name: 'EL CAPITOLIO', preserved: true, poly: RECT(830, 350, 990, 570) },   // the block of the Capitolio, the Parque Central, the Gran Teatro and the Fuente de la India
   { id: 'industrial', name: 'ZONA INDUSTRIAL', preserved: true, poly: RECT(1330, 200, 1672, 600) },
   { id: 'aeropuerto', name: 'AEROPUERTO', preserved: true, poly: RECT(1010, 20, 1672, 200) },
-  { id: 'morro', name: 'EL MORRO', poly: [[1020, 360], [1110, 340], [1200, 380], [1260, 480], [1240, 560], [1180, 530], [1020, 560], [1000, 480]] },
+  { id: 'morro', name: 'EL MORRO', preserved: true, poly: [[1020, 360], [1110, 340], [1200, 380], [1260, 480], [1240, 560], [1180, 530], [1020, 560], [1000, 480]] },
   { id: 'centro', name: 'CENTRO', poly: [[600, 292], [700, 292], [840, 240], [1000, 230], [1050, 330], [1000, 350], [990, 570], [830, 570], [600, 570]] },
   { id: 'monteverde', name: 'MONTE VERDE', poly: [[300, 120], [560, 30], [1010, 60], [1010, 200], [840, 240], [700, 292], [600, 292], [495, 268], [330, 272], [300, 200]] },
   { id: 'vedado', name: 'VEDADO', poly: [[205, 326], [330, 272], [495, 268], [600, 292], [612, 345], [600, 545], [432, 545], [440, 430], [355, 388], [215, 358]] },

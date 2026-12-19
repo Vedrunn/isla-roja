@@ -124,11 +124,12 @@ export const KINDS = {
   },
   // ---- the military installation of El Morro (morro.js)
   barracks(o) {
-    const k = new Kit(), { w, d, zc } = o;
-    k.box(w, 4.6, d, 0, 0, zc, 'mbeige'); k.box(w + 0.8, 0.35, d + 0.8, 0, 4.6, zc, 'milgrey');
-    k.box(w * 0.93, 1.3, 0.12, 0, 1.5, zc + d / 2 + 0.03, 'dark'); k.box(w * 0.93, 1.3, 0.12, 0, 1.5, zc - d / 2 - 0.03, 'dark');
-    k.box(w * 0.5, 0.12, d + 1.2, 0, 4.95, zc, 'olive');                          // a roof stripe
+    const k = new Kit(), { w, d, zc } = o, H = o.h || 4.6, floors = H > 6.5 ? 2 : 1;
+    k.box(w, H, d, 0, 0, zc, 'mbeige'); k.box(w + 0.8, 0.35, d + 0.8, 0, H, zc, 'milgrey');
+    for (let f = 0; f < floors; f++) for (const sd of [1, -1]) k.box(w * 0.93, 1.3, 0.12, 0, 1.5 + f * 3.3, zc + sd * (d / 2 + 0.03), 'dark');
+    k.box(w * 0.5, 0.12, d + 1.2, 0, H + 0.35, zc, 'olive');                      // a roof stripe
     k.box(3.2, 3.2, 0.15, -w / 2 + 6, 0, zc + d / 2 + 0.05, 'darkgreen');       // the door
+    k.box(w, 0.2, 3, 0, 0, zc + d / 2 + 1.6, 'concrete');                         // the path along the front
     return k;
   },
   admin(o) {
@@ -148,8 +149,9 @@ export const KINDS = {
   },
   warehouse(o) {
     const k = new Kit(), { w, d, zc } = o;
-    k.box(w, 6, d, 0, 0, zc, 'olive'); k.gable(w + 0.6, d + 0.6, 2.4, 0, 6, zc, 'milgrey');
-    k.box(5, 4.4, 0.16, -w / 4, 0, zc + d / 2 + 0.05, 'darkgreen'); k.box(5, 4.4, 0.16, w / 4, 0, zc + d / 2 + 0.05, 'darkgreen');
+    const H = o.h || 6;
+    k.box(w, H, d, 0, 0, zc, 'olive'); k.gable(w + 0.6, d + 0.6, 2.4, 0, H, zc, 'milgrey');
+    k.box(5, Math.min(H - 1.6, 5.2), 0.16, -w / 4, 0, zc + d / 2 + 0.05, 'darkgreen'); k.box(5, Math.min(H - 1.6, 5.2), 0.16, w / 4, 0, zc + d / 2 + 0.05, 'darkgreen');
     k.box(w, 0.3, 5, 0, 0, zc + d / 2 + 2.5, 'concrete');
     return k;
   },
@@ -191,10 +193,91 @@ export const KINDS = {
     return k;
   },
   flagpole(o) { const k = new Kit(); k.cyl(0.1, 0.12, 14, 0, 0, 0, 'white', 6); k.box(2.4, 1.5, 0.05, 1.3, 12, 0, 'red'); k.box(0.9, 1.5, 0.06, 0.45, 12, 0, 'blue'); return k; },
+  // the mess hall: a long low hall with a chimney and a covered porch
+  mess(o) {
+    const k = new Kit(), { w, d, zc } = o;
+    k.box(w, 4.4, d, 0, 0, zc, 'cream'); k.box(w + 0.8, 0.35, d + 0.8, 0, 4.4, zc, 'milgrey');
+    k.box(w * 0.9, 1.4, 0.12, 0, 1.4, zc + d / 2 + 0.03, 'glass'); k.box(w * 0.9, 1.4, 0.12, 0, 1.4, zc - d / 2 - 0.03, 'glass');
+    k.cyl(0.55, 0.55, 3.2, w / 2 - 4, 4.7, zc - d / 4, 'concrete', 8);
+    k.box(7, 0.25, 4, 0, 3.4, zc + d / 2 + 2, 'darkgreen'); for (const x of [-3.2, 3.2]) k.box(0.3, 3.4, 0.3, x, 0, zc + d / 2 + 3.6, 'concrete');
+    return k;
+  },
+  // the field hospital / medical post: white, with a red cross
+  medical(o) {
+    const k = new Kit(), { w, d, zc } = o;
+    k.box(w, 5, d, 0, 0, zc, 'white'); k.box(w + 0.8, 0.35, d + 0.8, 0, 5, zc, 'concrete');
+    k.box(w * 0.85, 1.3, 0.12, 0, 1.6, zc + d / 2 + 0.03, 'glass'); k.box(w * 0.85, 1.3, 0.12, 0, 1.6, zc - d / 2 - 0.03, 'glass');
+    k.box(4.2, 1.1, 0.14, 0, 3.2, zc + d / 2 + 0.06, 'red'); k.box(1.1, 4.2, 0.14, 0, 1.7, zc + d / 2 + 0.07, 'red');
+    k.box(5, 0.25, 4, w / 2 - 4, 3.3, zc + d / 2 + 2, 'concrete');
+    return k;
+  },
+  // an earth-covered ammunition store: a concrete door in a grassed mound, with a blast wall
+  bunker(o) {
+    const k = new Kit(), { w, d, zc } = o;
+    k.box(w + 3, 2.4, d + 3, 0, 0, zc, 'green'); k.box(w, 1.4, d, 0, 2.4, zc, 'green'); k.box(w - 4, 0.8, d - 4, 0, 3.8, zc, 'hedge');
+    k.box(4, 2.8, 0.6, 0, 0, zc + d / 2 + 1.6, 'concrete'); k.box(2.6, 2.2, 0.2, 0, 0, zc + d / 2 + 1.95, 'darkgreen');
+    k.box(7, 1.8, 0.5, 0, 0, zc + d / 2 + 4.4, 'concrete');                       // the blast wall in front of the door
+    return k;
+  },
+  // a vehicle park: a paved square with painted bays (n of them, bw metres wide) and a sign; morro.js stands the trucks in the bays
+  vehiclepark(o) {
+    const k = new Kit(), { w, d, n = 6, bw = 4.8 } = o;
+    k.box(w, 0.18, d, 0, 0, 0, 'concrete');
+    for (let i = 0; i <= n; i++) k.box(0.14, 0.03, d - 1.4, -w / 2 + 1 + i * bw, 0.18, 0, 'white');
+    k.box(w, 0.9, 0.4, 0, 0, -d / 2 - 0.3, 'canvas');
+    k.box(0.15, 2.6, 0.15, -w / 2 - 0.8, 0, d / 2, 'dark'); k.box(1.5, 0.9, 0.08, -w / 2 - 0.8, 2.0, d / 2, 'yellow');
+    return k;
+  },
+  // the fuel depot: four storage tanks in a low bund, with a pump house
+  fuel(o) {
+    const k = new Kit(), { w, d, zc } = o;
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { k.cyl(4.4, 4.4, 6.5, x * (w / 4), 0, zc + z * (d / 4), 'milgrey', 16); k.cyl(4.5, 4.5, 0.35, x * (w / 4), 6.5, zc + z * (d / 4), 'concrete', 16); }
+    for (const sd of [1, -1]) { k.box(w, 0.8, 0.4, 0, 0, zc + sd * d / 2, 'concrete'); k.box(0.4, 0.8, d, sd * w / 2, 0, zc, 'concrete'); }
+    k.box(5, 3, 4, 0, 0, zc, 'olive'); k.box(5.6, 0.3, 4.6, 0, 3, zc, 'darkgreen');
+    for (const x of [-2.6, 0, 2.6]) k.cyl(0.3, 0.3, 1.2, x, 0, zc + d / 2 + 2.2, 'rust', 6);
+    return k;
+  },
+  // the radio and radar station: a mast, a dish and an equipment hut
+  radar(o) {
+    const k = new Kit(), { zc = 0 } = o;
+    k.box(9, 3.6, 6, 0, 0, zc, 'milgrey'); k.box(9.8, 0.3, 6.8, 0, 3.6, zc, 'concrete');
+    k.cyl(0.35, 0.5, 30, 6, 0, zc - 2, 'concrete', 8); for (let i = 0; i < 3; i++) k.box(3.4 - i * 0.7, 0.12, 0.12, 6, 12 + i * 6, zc - 2, 'red');
+    k.cyl(0.4, 0.55, 5, -5, 3.9, zc, 'white', 8); k.cyl(3.2, 0.4, 1.4, -5, 8.9, zc, 'white', 20);   // the dish
+    k.box(3, 2.2, 0.14, 0, 0, zc + 3.05, 'darkgreen');
+    return k;
+  },
+  // a watch tower on legs, with a cab and a searchlight
+  tower(o) {
+    const k = new Kit();
+    for (const [x, z] of [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]]) k.box(0.35, 7, 0.35, x, 0, z, 'concrete');
+    k.box(3.4, 0.3, 3.4, 0, 3.5, 0, 'dark'); k.box(3.8, 0.3, 3.8, 0, 7, 0, 'darkgreen');
+    k.box(3.6, 2.2, 3.6, 0, 7.3, 0, 'olive'); k.box(4.4, 0.3, 4.4, 0, 9.5, 0, 'darkgreen'); k.box(3.0, 1.0, 0.1, 0, 7.9, 1.85, 'glass');
+    k.cyl(0.35, 0.35, 0.8, 1.2, 9.8, 1.2, 'dark', 8);
+    return k;
+  },
+  // the parade ground: a big paved square with a saluting base and flagpoles at one end
+  parade(o) {
+    const k = new Kit(), { w, d } = o;
+    k.box(w, 0.2, d, 0, 0, 0, 'concrete'); k.box(w - 4, 0.04, 0.3, 0, 0.2, 0, 'white'); k.box(0.3, 0.04, d - 4, 0, 0.2, 0, 'white');
+    k.box(14, 1.1, 3.2, 0, 0, -d / 2 - 2.6, 'concrete'); k.box(14.6, 0.3, 3.8, 0, 3.2, -d / 2 - 2.6, 'darkgreen');
+    for (const x of [-6.6, 6.6]) k.box(0.3, 2.2, 0.3, x, 1.1, -d / 2 - 2.6, 'concrete');
+    for (const x of [-12, 12]) { k.cyl(0.09, 0.11, 11, x, 0, -d / 2 - 1.2, 'white', 6); k.box(1.9, 1.2, 0.05, x + 1.1, 9.4, -d / 2 - 1.2, x < 0 ? 'red' : 'blue'); }
+    return k;
+  },
+  // a rifle range: a firing line under a roof, a long lane and a stop butt with targets
+  range(o) {
+    const k = new Kit(), { w, d } = o;
+    k.box(w, 0.08, d, 0, 0, 0, '#8a7d5c'); k.box(w, 0.1, 1.2, 0, 0, d / 2 - 2, 'concrete');
+    k.box(w - 4, 0.25, 4.5, 0, 2.7, d / 2 - 2.4, 'darkgreen'); for (const x of [-w / 2 + 3, w / 2 - 3]) k.box(0.3, 2.8, 0.3, x, 0, d / 2 - 4, 'concrete');
+    k.box(w, 3.6, 2.6, 0, 0, -d / 2 + 1.5, 'green'); k.box(w - 3, 1.4, 2.0, 0, 3.6, -d / 2 + 1.5, 'hedge');
+    for (let i = 0; i < 6; i++) { const x = -w / 2 + 6 + i * ((w - 12) / 5); k.box(0.1, 1.9, 0.1, x, 0, -d / 2 + 4, 'wood'); k.box(0.9, 1.6, 0.06, x, 0.3, -d / 2 + 3.95, 'canvas'); }
+    return k;
+  },
 };
 
-/** Where a fence goes: posts and wire along a polyline (world metres, y from ground(x, z)), with gaps [from, to] (arc metres) left open. */
-export function fenceGeometry(poly, ground, gaps = [], { h = 2.4, step = 4, post = 'concrete', wire = 'milgrey', skip = null } = {}) {
+/** Where a wall goes: a solid concrete wall with pilasters and two strands of barbed wire on top, along a polyline (world metres, y from ground(x, z)),
+ *  with gaps [from, to] (arc metres) left open. It stands 1.2 m into the ground, so a slope never leaves a gap under it. */
+export function fenceGeometry(poly, ground, gaps = [], { h = 3.0, step = 4, skip = null } = {}) {
   const k = new Kit(); let s = 0;
   const open = (a) => gaps.some(([g0, g1]) => a >= g0 && a <= g1);
   for (let i = 1; i < poly.length; i++) {
@@ -203,11 +286,14 @@ export function fenceGeometry(poly, ground, gaps = [], { h = 2.4, step = 4, post
       const t0 = j / n, t1 = (j + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1, a = s + L * t0;
       if (open(a) || open(a + L / n)) continue;
       if (skip && (skip(x0, z0) || skip(x1, z1))) continue;
-      const ya = ground(x0, z0), yb = ground(x1, z1), ym = (ya + yb) / 2, len = L / n;
-      if (!(ya > 0.2 && yb > 0.2)) continue;
-      k.box(0.2, h, 0.2, x0, ya - 0.1, z0, post);
-      k.add(new THREE.BoxGeometry(len, h * 0.7, 0.05).rotateY(ry).translate((x0 + x1) / 2, ym + h * 0.45, (z0 + z1) / 2), wire);
-      k.add(new THREE.BoxGeometry(len, 0.06, 0.12).rotateY(ry).translate((x0 + x1) / 2, ym + h, (z0 + z1) / 2), 'darkgreen');
+      const ya = ground(x0, z0), yb = ground(x1, z1), lo = Math.min(ya, yb), hi = Math.max(ya, yb), len = L / n;
+      if (!(ya > -0.8 && yb > -0.8)) continue;
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      k.add(new THREE.BoxGeometry(len + 0.1, hi - lo + 1.2 + h, 0.4).rotateY(ry).translate(mx, lo - 1.2 + (hi - lo + 1.2 + h) / 2, mz), 'concrete');                 // the wall
+      k.add(new THREE.BoxGeometry(len + 0.1, 0.18, 0.62).rotateY(ry).translate(mx, hi + h + 0.09, mz), 'milgrey');                                                    // its coping
+      k.box(0.7, hi - lo + 1.2 + h + 0.25, 0.7, x0, lo - 1.2, z0, 'milgrey');                                                                                           // the pilaster
+      for (const dy of [0.45, 0.9]) k.add(new THREE.BoxGeometry(len, 0.04, 0.04).rotateY(ry).translate(mx, hi + h + 0.18 + dy, mz), 'dark');                          // the wire
+      k.box(0.08, 1.0, 0.08, x0, hi + h + 0.18, z0, 'dark');
     }
     s += L;
   }
