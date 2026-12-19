@@ -2,7 +2,7 @@
 
 What the city is built of, how every building was classified, and what was done to each quarter. The code is `src/districts.js` (the quarters,
 their palettes and rules, the inventory), `src/reorganize.js` (the pass over the planned street fronts), `src/placeholders.js` (the new
-buildings and the development markers) and `src/milbase.js` (the military base); `src/nmworld.js` runs them.
+buildings and the development markers); `src/nmworld.js` runs them.
 
 **Rule that governs everything: no existing building was resized, moved or replaced.** The modelled buildings keep the size, stretch and
 position `streetfronts.js` gave them. A quarter was changed by repainting, by leaving some lots open, and by adding new buildings drawn at
@@ -17,7 +17,7 @@ the size of the ones already in the game (rows are 12-16 m deep, 17-32 m wide, 1
 - Buildings: **there are no generic boxes.** Every street building is one of seven modelled "hero" buildings (Blender, `tools/buildings`, `tools/building03`),
   placed by `streetfronts.js` (corners first, then rows between them, each facade on the back of the pavement, rotation following the street),
   drawn instanced by `herobuildings.js`, each paint carried as per-instance attributes. Plus the Villa del Vedado (`villa.js`), the safehouse, the Capitolio
-  and Gran Teatro (`nmcapitolio.js`), the El Morro castle and lighthouse (`nmlandmarks.js`, `lighthouse.js`), the harbour (`nmlandmarks.js`); the airport has been removed (its field is the military base).
+  and Gran Teatro (`nmcapitolio.js`), the El Morro castle and lighthouse (`nmlandmarks.js`, `lighthouse.js`), the harbour (`nmlandmarks.js`); the airport and the military base have been removed (the old airfield, the Aeropuerto quarter, is bare levelled ground).
 - District system before this work: names only (`nmdata.js DISTRICTS`, nearest centre), plus a three-way zone for the planner (`zoneOf`: industrial / centro / vedado / town).
 
 ## 2. Inventory (every asset, from the models themselves)
@@ -51,7 +51,7 @@ asks, and the HUD's district name (`districtAt`) now follows the same outlines (
 |---|---|---|
 | **El Capitolio** | PRESERVED | untouched (verified, section 6) |
 | **Zona Industrial** | PRESERVED | untouched (verified, section 6); the airport likewise |
-| **El Morro** | military installation round the castle and lighthouse (section 5) | civilian buildings left open, base built; as it was before the base: castle, lighthouse, terrain, buildings |
+| **El Morro** | preserved (like the Capitolio and the Zona Industrial) | as the planner left it: castle, lighthouse, terrain, buildings |
 | **Monte Verde** | luxury, low density: villas and mansions in white, ivory, cream, beige, pale sand, light grey | all but 3-8 % of the street fronts left open; ~40 new villas and mansions with gardens, plus real-model villas |
 | **Vedado** | medium-high: apartment blocks on the avenues, villas on quiet streets; white to pale grey | 82 % of the buildings kept (all on avenues), a few modernist villas on freed lots |
 | **Miramar** | like Vedado, more spacious and luxurious | half the fronts kept (85 % on avenues), villas and mansions with gardens on the freed lots |
@@ -72,23 +72,11 @@ on dry ground that is level enough, off every road and every other building, wit
 foundation down to the lowest. Gardens get trees and palms. Shops: the ground floors of the commercial models carry development markers (SHOP, CAFÉ, RESTAURANT,
 BAKERY, PHARMACY, SUPERMARKET, MARKET, BANK, BODEGA, OFFICE), spread over every quarter along the streets where those buildings already stand.
 
-## 5. The military base (Aeropuerto quarter)
+## 5. No military base
 
-`src/milbase.js`. The airport is gone and the base stands on its field: the Aeropuerto quarter's flat, levelled ground. The base takes every dry cell of that quarter at least 10 m
-from a street, in its biggest connected piece (about 23 ha). **El Morro is as it was before the base**: the original terrain, the castle, the lighthouse beside it, the planner's
-buildings (the quarter is left exactly as planned, like the Capitolio and the Zona Industrial).
-
-The perimeter is a **solid 3 m concrete wall** with pilasters, a coping and two strands of barbed wire, solid to walk or drive into, standing 1.2 m into the ground, running **12 m off
-every street's edge, parallel to it** (a smooth contour of the distance to the streets and the shore, not the grid), so it follows the road's curves and rounds every corner; the **only openings are the two gates**, each with a vehicle checkpoint (barrier
-arm) and two guard posts, on a concrete strip to the street. Watch towers stand on the wall about every 110 m.
-
-Inside: a main road along the long axis of the ground, cross roads, and a road from each gate to them (each a ribbon laid on the finished ground, with a dashed centre line).
-Buildings are packed along them in rows, each on its own pad (graded together with the road beds, so the ground between two is one smooth slope, then softened), level with
-the road it fronts, 3 m clear of the wall and 9+ m clear of every public street. In order of priority: headquarters, parade ground, two-storey barracks, mess halls, a medical post,
-tank parks (four AMX-30 each), helipads (Cheyenne helicopters, flyable), training grounds, a rifle range, a fuel depot, the motor pool (garages), warehouses and workshops,
-**a big-truck park (army cargo trucks) and a small-truck park (Kaiser M715 jeeps), a truck in every bay**, ammunition bunkers, a radio and radar station, a flagpole; whatever ground
-is left takes more barracks, garages, warehouses and bunkers. Colours: olive, military green, dark green, military grey, concrete, muted beige. No trees inside the wall.
-`window.__havana.base` reports what was placed and what did not fit, `window.__basePlan` the plan.
+There is no military base in the game: the one built in earlier rounds (first round El Morro's castle, then the old airport field) has been removed, with its wall, gates, roads,
+buildings, vehicles and the terrain grading, and `milbase.js` deleted. The airport is gone too (removed earlier), so the Aeropuerto quarter is its levelled field, bare, with the
+30 buildings the planner put there. El Morro is as the planner left it: the castle, the lighthouse beside it, the original terrain and buildings.
 
 ## 6. Validation
 
@@ -96,7 +84,7 @@ is left takes more barracks, garages, warehouses and bunkers. Colours: olive, mi
   paint) is identical to the game before the reorganization (upstream `origin/main` run side by side from a clean checkout): capitolio `87:1843199554`,
   industrial `325:682672473`, aeropuerto `6:3016661520`. (The Zona Industrial is the poor quarter of ruins and La Quinta that main already had; it was kept as it is.)
 - Villa logic, the hospital, gun-shop and safehouse sites, and the planner are unchanged and run before anything else, so no front anywhere is displaced.
-- The castle and the lighthouse are built by the same code at the same position as before the base; El Morro's terrain is the original one.
+- The castle and the lighthouse are built by the same code at the same position El Morro's terrain is the original one, as the planner baked it.
 - Sizes: no model scale, stretch or depth was changed.
 
 ## 7. Development markers (F8 or `?labels=1`)

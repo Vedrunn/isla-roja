@@ -2,7 +2,7 @@
 //   poopy  GOD MODE: every gun in the game, each with a full magazine and 999 spare rounds, and you cannot be hurt (nor can the car you are in) while it lasts.
 //          Typing it again turns the invulnerability off (the guns stay).
 //   okokok A TANK: an AMX-30 appears 8 m ahead of you and you are at the wheel, its triangular crosshair on the screen; left click fires the 105 mm gun at what the cross is on (tankfire.js).
-//   mnmnmn FLYING MODE: you are put at the controls of the nearest helicopter (the Cheyennes on the airport's and El Morro's pads), hovering 30 m above where you stand, rotor
+//   mnmnmn FLYING MODE: you are put at the controls of the nearest helicopter (none are placed in the world now that the airport and the military base are gone: it says so), hovering 30 m above where you stand, rotor
 //          up to speed, on the helicopter's normal controls (accelerate/brake fly, steer turns, handbrake climbs, wheelie descends, F lands and gets out). The M of the word
 //          opens the city map and the next M closes it; the code shuts it if it ends open.
 // The keys are watched on their own (a window listener, after the game's own): a typed word is the last letters pressed, so it works whatever else happens to
