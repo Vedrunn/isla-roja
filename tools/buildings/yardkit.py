@@ -45,6 +45,34 @@ def corrugated(mb, F, a0, a1, z0, z1, w, depth, pitch, mat, sign=1):
     mb.add(P, [(i, i + 1, m + i + 1, m + i) for i in range(m - 1)], mat)
 
 
+FLOOR = 0.04     # an open container's floor (the goods stand on it)
+
+
+def walls(x, y, ang, size=20, doors=(0.0, 0.0)):
+    """What of a container stops one (as (cx, cy, half length, half width, angle) boxes): shut, the whole of it; open, its two sides
+    and its far end, 0.12 m thick, and each leaf where it stands, so the inside is open to walk into."""
+    L, W = CLEN[size], CW
+    hl, hw = L / 2, W / 2
+    F = frame_at(x, y, 0, ang)
+    if not any(d > 0.3 for d in doors):
+        return [(x, y, hl, hw, ang)]
+    out = []
+    for sw in (-1, 1):
+        c = F(0.0, sw * (hw - 0.06), 0)
+        out.append((c.x, c.y, hl, 0.06, ang))
+    c = F(-hl + 0.07, 0.0, 0)
+    out.append((c.x, c.y, 0.07, hw, ang))
+    lw = hw - 0.16
+    for k, sw in enumerate((-1, 1)):
+        th = doors[k] if k < len(doors) else 0.0
+        X = F.N * (-sw * math.cos(th)) + F.X * math.sin(th)
+        N = F.X * math.cos(th) + F.N * (sw * math.sin(th))
+        h0 = F(hl + 0.012, sw * (hw - 0.16), 0)
+        c = h0 + X * (lw / 2) + N * 0.03
+        out.append((c.x, c.y, lw / 2 + 0.02, 0.06, math.atan2(X.y, X.x)))
+    return out
+
+
 def container(M, x, y, z, ang, size=20, mat='box_r', doors=(0.0, 0.0), far=False, inside=None):
     """An ISO container standing at (x, y) on z (0, or the top of the one under it: z = CH), its length along ang, its doors at its +u
     end. doors: how far each leaf is swung open (radians: 0 shut, about 1.6 straight out, up to 4.5 back against the side), the leaf on
@@ -91,8 +119,11 @@ def container(M, x, y, z, ang, size=20, mat='box_r', doors=(0.0, 0.0), far=False
     corrugated(I, Fe, -hw + 0.16, hw - 0.16, 0.16, H - 0.1, 0.004, 0.045, 0.36, mat)
     # the roof: a sheet between the top rails (a little sunk), a dent or two in it from the stacking
     box(I, F, -hl + 0.1, hl - 0.1, -hw + 0.07, hw - 0.07, H - 0.03, H - 0.012, mat)
-    # the door end (+u): the sill, the header, two leaves on their hinges
-    box(I, F, hl - 0.2, hl, -hw + cw, hw - cw, 0.0, 0.2, mat)
+    # the door end (+u): the sill, the header, two leaves on their hinges. Open, its floor is laid low and the sill flush with it, so one
+    # walks in over it (no step: the game's people do not climb), as on a container set down on sleepers sunk in the paving
+    opened = any(d > 0.3 for d in doors)
+    fz = FLOOR if opened else 0.16
+    box(I, F, hl - 0.2, hl, -hw + cw, hw - cw, 0.0, fz + 0.012 if opened else 0.2, mat)
     box(I, F, hl - 0.24, hl, -hw + cw, hw - cw, H - 0.26, H, mat)
     lw, dz0, dz1 = hw - 0.16, 0.2, H - 0.26
     pts = [F(su * hl, sw * hw, 0) for su in (-1, 1) for sw in (-1, 1)]
@@ -107,13 +138,13 @@ def container(M, x, y, z, ang, size=20, mat='box_r', doors=(0.0, 0.0), far=False
             box(I, F, hl - 0.02, hl + 0.05, sw * (hw - 0.05) - 0.03, sw * (hw - 0.05) + 0.03, zh - 0.06, zh + 0.06, 'rust')
     if any(d > 0.3 for d in doors):
         # inside: the plank floor, the walls and the roof seen from within (grimy), the dark at the far end
-        box(WD, F, -hl + 0.12, hl - 0.2, -hw + 0.05, hw - 0.05, 0.12, 0.16, 'timber_dk')
+        box(WD, F, -hl + 0.12, hl - 0.2, -hw + 0.05, hw - 0.05, fz - 0.025, fz, 'timber_dk')
         for sw in (-1, 1):
-            quad(I, F(-hl + 0.12, sw * (hw - 0.05), 0.16), F(hl - 0.2, sw * (hw - 0.05), 0.16),
+            quad(I, F(-hl + 0.12, sw * (hw - 0.05), fz), F(hl - 0.2, sw * (hw - 0.05), fz),
                  F(hl - 0.2, sw * (hw - 0.05), H - 0.1), F(-hl + 0.12, sw * (hw - 0.05), H - 0.1), 'box_in')
         quad(I, F(-hl + 0.12, -hw + 0.05, H - 0.1), F(hl - 0.2, -hw + 0.05, H - 0.1), F(hl - 0.2, hw - 0.05, H - 0.1),
              F(-hl + 0.12, hw - 0.05, H - 0.1), 'box_in')
-        quad(I, F(-hl + 0.12, -hw + 0.05, 0.16), F(-hl + 0.12, hw - 0.05, 0.16), F(-hl + 0.12, hw - 0.05, H - 0.1),
+        quad(I, F(-hl + 0.12, -hw + 0.05, fz), F(-hl + 0.12, hw - 0.05, fz), F(-hl + 0.12, hw - 0.05, H - 0.1),
              F(-hl + 0.12, -hw + 0.05, H - 0.1), 'box_in')
         if inside:
             inside(F, L)

@@ -184,8 +184,44 @@ opens each model's own file (its parts as its scene has them, modifiers applied)
 hundred to 7,000 triangles, a far level at 35%, their maps packed into a 2048 x 4096 colour atlas and a normal atlas, a kit's pieces
 sharing one tile; the lamps' glass on a small tile of its own that glows in `props_emi.jpg`, a quarter size):
 `assets/props/props.bin` (IRM1), `props_diff.jpg`, `props_nor.jpg`, `props_emi.jpg`, `props.json`, and `props13.json` for the generator.
-`put()` sets each where it fits clear of the rest and out of the ways in (a tilt aims a lamp down); the exporter bakes the sky light where
+`put()` sets each where it fits clear of the rest and out of the ways in (a tilt aims a lamp down), and every model standing on the
+floor collides: its own box, turned with it (`Box.obb`: the game collides with the turned box, not the square round it), one stood on
+another making the box under it taller, a flat one (under 0.25 m) walked over. The game draws the hangars' concrete without its 4 m repeat (herobuildings.js NV_TEX: offsets picked by noise on the model's ground plan,
+not the UVs, which the exporter restarts near 0 on every triangle) and wears their brick in the shader (NV_WEAR: spalls, chips, scrapes,
+cracks, the odd burst of bullet holes, all placed from the wall's own coordinates, so nothing repeats); the yard's joints are lengths of
+tar, black, worn grey or gone. The yard's wrecks are only the game's finely modelled cars (car.js DETAILED: sedan, cabrio, muscle) and
+its M715s (truck, armytruck): the box-built ones (compact, pickup, soviet) look like toys once burnt. Containers stand in blocks off the
+ways in (H right of the gate path, W before the scrap corner, W3 by the gate, R along the right wall), the open ones holding cartons,
+sacks, crates or oil drums at their far end. The open containers stop one at their sides, far end and
+leaves only (`yardkit.walls`), their floor flush with the paving, their goods at the far end, so one walks in. After each build `audit()`
+double checks and prints a model standing in another or in the built clutter (`OVERLAP`) and a solid with nothing in it (`EMPTY`, an
+invisible wall); the exporter bakes the sky light where
 each stands, and `src/props.js` draws them instanced. The models' folders: `props13.py -- <dir with one unpacked folder each>`.
+
+The forklift (in the sugar store and the yard, its forks down, a crate on a pallet before it in the yard) is modelled for the game
+by `forklift_model.py -- <the same dir>`: a 1960s pneumatic-tyred yard forklift, generic (no maker's marks), 4.4 x 1.8 x 2.6 m,
+13,800 triangles (4,900 far), modelled part by part in bmesh (lugged tyres on orange rims, counterweight, cab and guard, a two-stage
+mast with its lift and tilt cylinders, chains, carriage, backrest and forks), unwrapped onto one map and baked by Cycles from procedural
+materials (worn yellow paint chipped at the edges, rust, grime, dust, checker plate, a sky in the glass) times its occlusion, to a 2K
+colour and normal map that `props13.py` packs as the prop `forklift` (a 1024 tile). The baking takes about 10 minutes. Its cab has a
+door on the right (glass above its rail in rubber seals, a pressed panel below, handle, hinges), a windscreen and a back window, all
+see-through: the glass is unwrapped into the strip of its map above v = 0.88 (`glass_v` on the object), `props13.py` writes that band's
+place in the atlas (props.json `glass`), and `src/props.js` draws the model twice, opaque without the band and the band alone as thin
+glass (its dust and smudges in the map making it less clear, more so seen edge on). 18,900 triangles near, 8,400 far.
+
+The second batch of the user's Poly Haven models dresses the hangars and the ground round the yard: wooden casks and a broken one
+and buckets in the rum store, oil drums (`drum2`), cement bags stacked in the rail shed, standing chalkboards, a planter, and on the
+workbenches a bench vice with tools laid flat (crowbar, hacksaw, screwdrivers, adjustable and combination wrenches, pliers;
+`bench_kit` in `hangar13.py`). A file with more than one set of maps (`TEX` in `props13.py`) gives each set its own atlas tile, and a
+material takes the tile of the word after the model's own name in its own (`standing_chalkboard_01_frame`: frame). The two concrete road
+barriers (taken at the files' own `LOD2`) are cover for a gunfight: `cover()` sets 17 in short rows in the yard's open middle, before
+the hangars' doors and by the gate's way in, and `outskirts()` more in rows outside the walls, a few knocked over on their faces.
+`outskirts()` dumps the yard's back lots: 41 shipping containers (33 on the ground, 8 stacked on them) along the outside of the left,
+back and right walls, a second row askew and a few open with rubbish in them, with heaps of tyres, rubbish bags, drums, pallets,
+cardboard and the casks between. It seats each one on the town's own ground there, measured in the game and kept in
+`yard_outskirts.json` (heights on a 4 m grid round the walls, and the 1 m cells where the town's trees and posts already stand, kept
+1.6 m clear); the ground falls to the shore past the back right corner, which stays empty. `audit()` measures heights there from that
+ground.
 
 `export13.py` writes `building13`...`18` `.irb`, `_far`, `_box`, the texture set `nave` (generated, each with its normal map; the three
 that cover the most at 2K, the rest 1K: `nave_brick_*` red brick in English garden-wall bond, flashed ends, spalled faces, chipped arrises,

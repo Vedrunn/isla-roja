@@ -615,15 +615,13 @@ def sack(mb, F, u, v, z, ang=0.0):
 
 
 def bench(mb, mbi, x0, x1, y, depth=0.75, z=0.9, rnd=None):
-    """A workbench: a thick timber top on steel legs, a shelf under it, a vice."""
+    """A workbench: a thick timber top on steel legs, a shelf under it."""
     bx(mb, x0, x1, y, y + depth, z - 0.07, z, 'timber_dk')
     for xx in (x0 + 0.08, x1 - 0.12):
         for yy in (y + 0.06, y + depth - 0.1):
             bx(mbi, xx, xx + 0.05, yy, yy + 0.05, 0, z - 0.07, 'steel_g')
     bx(mb, x0 + 0.05, x1 - 0.05, y + 0.05, y + depth - 0.05, 0.25, 0.28, 'timber_dk')
-    if not LOD['far']:
-        bx(mbi, x0 + 0.3, x0 + 0.5, y - 0.05, y + 0.2, z, z + 0.16, 'steel_g')
-        bx(mbi, x0 + 0.28, x0 + 0.52, y - 0.12, y - 0.05, z + 0.02, z + 0.15, 'steel_g')
+    # (its vice and the tools on it: the user's models, dress: bench_kit)
 
 
 def pegboard(mb, x0, x1, yw, z0, z1, rnd):
@@ -820,7 +818,7 @@ def garage(M, L, rnd, solids):
         drum(I, L - T - 0.4 - (k % 2) * 0.62, 3.0 + (k // 2) * 0.62, mat=['drum_r', 'drum_b', 'drum_g'][k % 3])
     drum(I, L - T - 1.0, 7.9, lying=True, mat='drum_b')
     solids.append((L - T - 1.3, L - T, 2.6, 5.0))
-    solids.append((L - T - 1.6, L - T, 7.3, 8.5))
+    solids.append((L - T - 1.47, L - T - 0.53, 7.58, 8.22))                # (the drum lying along x)
     cyl(I, (L - T - 0.6, 9.5), 0.3, 0.3, 1.6, 'paint_r', axis='z')
     bx(I, L - T - 1.0, L - T - 0.2, 9.0, 10.0, 0.0, 0.3, 'steel')
     solids.append((L - T - 1.0, L - T - 0.2, 9.0, 10.0))
@@ -844,7 +842,9 @@ def sugar(M, L, rnd, solids):
     for x0, x1, y0, y1, layers in blocks:
         stack(M, x0, x1, y0, y1, layers, rnd)
         solids.append((x0 - 0.1, x1 + 0.1, y0 - 0.1, y1 + 0.1))
-    forklift(M, 12.2, 9.5, math.pi * 0.55, solids)
+    # the forklift (the prop: forklift_model.py; its forks along its +x, (x, y) its footprint's middle, 0.34 m ahead of its body's)
+    a_ = math.pi * 0.55
+    put(M, solids, 0, 'forklift', 12.2 + 0.34 * math.cos(a_), 9.5 + 0.34 * math.sin(a_), yaw=a_, check=False)
     # the platform scale, sack trucks, loose sacks, a tally desk
     bx(I, 9.0, 10.6, 14.5, 16.0, 0, 0.12, 'steel_g')
     bx(I, 10.45, 10.6, 15.8, 16.0, 0.12, 1.3, 'steel_g')
@@ -895,27 +895,6 @@ def stack(M, x0, x1, y0, y1, layers, rnd):
                 sack(CL, F, uu, vv, z, (0 if not cross else math.pi / 2) + rnd.uniform(-0.05, 0.05))
 
 
-def forklift(M, x, y, ang, solids):
-    W, S, O, WD, G, I, IN, GR, CL = (M[k] for k in KEYS)
-    ca, sa = math.cos(ang), math.sin(ang)
-    F = Frame((x, y, 0), (ca, sa, 0), (-sa, ca, 0))
-    box(S, F, -1.2, 0.6, -0.55, 0.55, 0.25, 1.1, 'paint_yel')
-    box(S, F, -1.35, -0.9, -0.55, 0.55, 0.25, 1.0, 'castiron')            # the counterweight
-    box(I, F, -0.6, -0.1, -0.3, 0.3, 1.1, 1.35, 'rubber')                 # the seat
-    for w in (-0.5, 0.5):
-        beam3(I, F(-0.8, w, 1.1), F(-0.8, w, 2.15), 0.06, 0.06, 'steel')
-        beam3(I, F(0.2, w, 1.1), F(0.2, w, 2.15), 0.06, 0.06, 'steel')
-        beam3(I, F(0.75, w * 0.8, 0.1), F(0.75, w * 0.8, 2.6), 0.1, 0.07, 'steel')
-        box(I, F, 0.8, 1.9, w * 0.6 - 0.06, w * 0.6 + 0.06, 0.08, 0.13, 'steel')
-    box(I, F, -0.85, 0.25, -0.55, 0.55, 2.12, 2.18, 'steel')
-    beam3(I, F(0.1, 0, 1.1), F(0.25, 0, 1.45), 0.04, 0.04, 'steel')
-    for c, r in ((0.35, 0.3), (-0.95, 0.26)):
-        for w in (-0.5, 0.5):
-            Fw = Frame(F(c, w, r), F.X, F.Z, F.N)
-            lathe(I, Fw, [(0.0, -0.1), (r, -0.1), (r, 0.1), (0.0, 0.1)], 12 if not LOD['far'] else 8, 'rubber')
-    solids.append(_ext([F(u, w, 0) for u in (-1.4, 1.9) for w in (-0.6, 0.6)]))
-
-
 def sacktruck(mb, x, y, a):
     ca, sa = math.cos(a), math.sin(a)
     F = Frame((x, y, 0), (ca, sa, 0), (-sa, ca, 0))
@@ -936,7 +915,7 @@ def rum(M, L, rnd, solids):
     # two great vats at the back, the still between them, pyramids of casks, crates of bottles
     for xv in (7.0, 17.0):
         vat(M, xv, D - 4.2, 1.7, 3.6)
-        solids.append((xv - 1.85, xv + 1.85, D - 6.0, D - 2.4))
+        solids.append((xv - 1.85, xv + 1.85, D - 6.9, D - 2.4))      # (its iron stand and step reach out in front of it)
     still(M, 12.0, D - 3.6, solids)
     for xc, yc in ((8.0, 9.0), (15.5, 12.0)):
         pyramid(M, xc, yc, rnd)
@@ -1179,7 +1158,7 @@ def boat_shed(M, L, rnd, solids):
         x0 = L - T - 6.5 + k * 2.0
         net(CL, x0, D - T - 0.6, rnd)
     bx(I, L - T - 7.0, L - T - 0.4, D - T - 0.7, D - T - 0.5, 3.4, 3.5, 'timber_dk')
-    solids.append((L - T - 7.0, L - T - 0.3, D - T - 1.3, D - T))
+    solids.append((L - T - 6.6, L - T - 0.6, D - T - 0.85, D - T))         # (the nets hang from 3.45 m to 0.45 m)
     for k in range(8):
         F = Frame((T + 0.5 + (k % 4) * 0.5, D - T - 0.5 - (k // 4) * 0.5, 0.25), (1, 0, 0), (0, 1, 0))
         lathe(CL, F, [(0.0, -0.25), (0.18, -0.2), (0.25, 0.0), (0.18, 0.2), (0.0, 0.25)], 10, 'buoy_o' if k % 3 else 'buoy_w')
@@ -1343,7 +1322,7 @@ def build(hid):
     rnd = random.Random(h['seed'])
     M, _ = mbs(hid)
     M['proxy'] = MB(hid + '_proxy')
-    PLACED.clear(); STAINS.clear(); KEEP.clear(); LANES.clear(); CARS.clear(); LIGHTS.clear()
+    PLACED.clear(); STAINS.clear(); KEEP.clear(); LANES.clear(); CARS.clear(); LIGHTS.clear(); NOGO.clear()
     nb = h['bays']
     L = nb * BW
     solids = []
@@ -1378,6 +1357,25 @@ def _free(solids, n_full, r, m=0.1):
         not any(r[0] < c[1] and r[1] > c[0] and r[2] < c[3] and r[3] > c[2] for c in KEEP)
 
 
+class Box(tuple):
+    """A solid: (x0, x1, y0, y1), the square round it, as every check here reads it; turned off the square, its own box in .obb
+    (cx, cy, half length, half width, angle): the game collides with that (heights), so a thing set at an angle stops you at its sides,
+    not at an invisible square round it."""
+    obb = None
+
+
+def obb(cx, cy, hl, hw, ang):
+    """The solid of a box hl by hw (halves) at (cx, cy), its length along ang."""
+    ca, sa = abs(math.cos(ang)), abs(math.sin(ang))
+    ex, ey = hl * ca + hw * sa, hl * sa + hw * ca
+    b = Box((cx - ex, cx + ex, cy - ey, cy + ey))
+    if min(ca, sa) > 2e-3:
+        b.obb = (round(cx, 3), round(cy, 3), round(hl, 3), round(hw, 3), round(ang, 4))
+    return b
+
+
+NOGO = []        # the insides of the open containers (yard_layout): nothing is strewn in them, not even a weed
+
 LANE = 7.0       # how far in from each door (and out in the yard) the way is kept clear
 KEEP = []        # rectangles nothing may stand in: the lanes, the cars' places
 LANES = []       # the lanes alone (lane_check)
@@ -1390,7 +1388,7 @@ def park(model, x, y, yaw, state='parked', colors=None):
     place is kept clear (KEEP)."""
     CARS.append([model, round(x, 3), round(y, 3), round(yaw, 4), state, colors])
     ca, sa = math.cos(yaw), math.sin(yaw)
-    hl, hw = 2.9, 1.2
+    hl, hw = (2.85, 1.2) if model not in ('truck', 'armytruck', 'jeep') else (2.95, 1.25)
     xs = [x + ca * u - sa * w for u in (-hl, hl) for w in (-hw, hw)]
     ys = [y + sa * u + ca * w for u in (-hl, hl) for w in (-hw, hw)]
     KEEP.append((min(xs), max(xs), min(ys), max(ys)))
@@ -1411,6 +1409,78 @@ def lane_check(hid, M, solids, n_full):
     if not bad:
         print('LANES CLEAR', hid, len(LANES))
     print('LIGHTS', hid, len(LIGHTS), 'PROPS', len(PLACED))
+    if not LOD['far']:
+        audit(hid, M, solids, n_full)
+
+
+def audit(hid, M, solids, n_full):
+    """Double check, printed: a model standing in another or in the built clutter (OVERLAP), a solid with nothing in it (EMPTY: an
+    invisible wall). The built pieces' cells (0.2 m), from their faces between ankle and head height."""
+    C = 0.2
+    cells = {}
+    fl = lambda v: math.floor(v / C)
+    gh = ground_out()[0] if hid == 'building18' else None
+
+    def base(x, y):                        # (the ground: the floor, or round the yard's walls the lower ground there)
+        if gh is None or not (x < -0.4 or y < -0.4 or x > YX + 0.4 or y > YY + 0.4):
+            return 0.0
+        return gh(x, y) or 0.0
+    for g, mb in M.items():
+        for f, mi in zip(mb.f, mb.fm):
+            pts = [mb.v[i] for i in f]
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            b0 = base(sum(xs) / len(xs), sum(ys) / len(ys))
+            zs = [p[2] - b0 for p in pts]
+            if max(zs) < 0.08 or min(zs) > 2.0:
+                continue
+            if max(xs) - min(xs) > 0.6 and max(ys) - min(ys) > 0.6 and max(zs) - min(zs) > 2.5:
+                continue                                                # (big slanting faces; an upright face square to x or y marks its strip)
+            for i in range(fl(min(xs)), fl(max(xs)) + 1):
+                for j in range(fl(min(ys)), fl(max(ys)) + 1):
+                    cells.setdefault((i, j), set()).add(g if g == 'proxy' else g + ':' + mb.mats[mi])
+    P = M['proxy']
+    boxes = []
+    for k in range(0, len(P.v) - 7, 8):
+        q = P.v[k:k + 8]
+        b0 = base(sum(p[0] for p in q) / 8, sum(p[1] for p in q) / 8)
+        boxes.append((min(p[0] for p in q), max(p[0] for p in q), min(p[1] for p in q), max(p[1] for p in q), min(p[2] for p in q) - b0, max(p[2] for p in q) - b0))
+    over = empty = 0
+    for a, (bx, e) in enumerate(zip(boxes, PLACED)):
+        x0, x1, y0, y1, z0, z1 = bx
+        if z0 > 0.1 or z1 - z0 < 0.2:
+            continue
+        hits, n = {}, 0
+        for i in range(fl(x0 + 0.08), fl(x1 - 0.08) + 1):
+            for j in range(fl(y0 + 0.08), fl(y1 - 0.08) + 1):
+                n += 1
+                for h in cells.get((i, j), ()):
+                    hits[h] = hits.get(h, 0) + 1
+        bad = [h for h, c in hits.items() if c >= max(2, n * 0.4) and h != 'proxy' and not h.startswith(('walls:', 'ground:', 'stone:conc', 'stone:paint'))]
+        if bad:
+            print('OVERLAP', hid, e[0], [round(v, 2) for v in e[1:4]], 'in', bad[:3]); over += 1
+        for b2, e2 in list(zip(boxes, PLACED))[a + 1:]:
+            X0, X1, Y0, Y1, Z0, Z1 = b2
+            if Z0 > 0.1 or Z1 - Z0 < 0.2:
+                continue
+            if min(x1, X1) - max(x0, X0) > 0.08 and min(y1, Y1) - max(y0, Y0) > 0.08:
+                print('OVERLAP', hid, e[0], [round(v, 2) for v in e[1:4]], 'and', e2[0], [round(v, 2) for v in e2[1:4]]); over += 1
+    for k, c in enumerate(solids[n_full:]):
+        x0, x1, y0, y1 = c[:4]
+        o = getattr(c, 'obb', None) or ((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, 0.0)
+        cx, cy, hl, hw, a = o
+        ca, sa = math.cos(a), math.sin(a)
+        n = hit = 0
+        for i in range(fl(x0), fl(x1) + 1):
+            for j in range(fl(y0), fl(y1) + 1):
+                px, py = (i + 0.5) * C - cx, (j + 0.5) * C - cy
+                u, w = abs(px * ca + py * sa), abs(-px * sa + py * ca)
+                if u > hl or w > hw or (u < hl - 0.4 and w < hw - 0.4):
+                    continue                                            # (outside it, or deep inside it: only its edge is bumped into)
+                # (a face on the edge may fall in the next cell out, as the grid happens to lie: that cell counts too)
+                n += 1; hit += any((i + di, j + dj) in cells for di in (-1, 0, 1) for dj in (-1, 0, 1))
+        if n and hit < max(1, 0.3 * n):
+            print('EMPTY', hid, 'solid', [round(v, 2) for v in c[:4]], f'{hit}/{n}'); empty += 1
+    print('AUDIT', hid, 'overlaps', over, 'empty solids', empty)
 
 
 def blob(mb, cx, cy, r, z, mat, rnd, n=14, stretch=1.0, ang=0.0):
@@ -1624,19 +1694,24 @@ def derelict(M, L, nb, h, rnd, solids, n_full):
     for k in range(2 + nb):
         p = somewhere(0.6)
         if p:
-            bin_open(I, p[0], p[1], rnd.uniform(0.3, 0.5), rnd.uniform(0.25, 0.4), rnd.uniform(0.22, 0.4), rnd.uniform(0, 3.14), 'steel' if k % 2 else 'rust')
+            sx, sy, sz, a = rnd.uniform(0.3, 0.5), rnd.uniform(0.25, 0.4), rnd.uniform(0.22, 0.4), rnd.uniform(0, 3.14)
+            bin_open(I, p[0], p[1], sx, sy, sz, a, 'steel' if k % 2 else 'rust')
+            solids.append(obb(p[0], p[1], sx, sy, a))
     for k in range(2 + nb):
         p = somewhere(0.4)
         if p:
-            crate(WD, p[0], p[1], 0.0, rnd.uniform(0.35, 0.6), rnd.uniform(0.3, 0.5), rnd.uniform(0.2, 0.4), rnd.uniform(0, 3.14), 'paper' if k % 2 else 'timber')
+            sx, sy, sz, a = rnd.uniform(0.35, 0.6), rnd.uniform(0.3, 0.5), rnd.uniform(0.2, 0.4), rnd.uniform(0, 3.14)
+            crate(WD, p[0], p[1], 0.0, sx, sy, sz, a, 'paper' if k % 2 else 'timber')
+            solids.append(obb(p[0], p[1], sx / 2, sy / 2, a))
     for k in range(8 + 2 * nb):
         p = somewhere(0.3)
         if p:
             obox(CL, p, rnd.uniform(0.1, 0.2), rnd.uniform(0.14, 0.28), 0.0, 0.006, rnd.uniform(0, 3.14), 'paper')
     p = somewhere(1.2)
     if p:
-        barrow(M, p[0], p[1], rnd.uniform(0, 6.28))
-        solids.append((p[0] - 0.7, p[0] + 0.7, p[1] - 0.7, p[1] + 0.7))
+        a = rnd.uniform(0, 6.28)
+        barrow(M, p[0], p[1], a)
+        solids.append(obb(p[0] - 0.15 * math.cos(a), p[1] - 0.15 * math.sin(a), 0.92, 0.32, a))   # (its tray to its handles' ends)
     # ---- on the floor: stains of rust, oil and old paint, dust; puddles under the broken skylights and inside the open doors.
     # The stains are no geometry: the exporter tints the floor's own vertex colours by them (STAINS), soft and ragged at the edge;
     # the puddles are thin sheets of water, each in a darker ring of wet concrete.
@@ -1669,11 +1744,13 @@ STAINS = []      # this build's floor stains: (x, y, r, stretch, angle, kind, st
 PLACED = []      # this build's props: [name, x, y, z, yaw, tilt] (the model's frame); the exporter adds the light where each stands
 
 
-def put(M, solids, n_full, name, x, y, z=0.0, yaw=0.0, lay=False, solid=False, check=True, tries=6, rnd=None, tilt=None):
+def put(M, solids, n_full, name, x, y, z=0.0, yaw=0.0, lay=False, solid=None, check=True, tries=6, rnd=None, tilt=None):
     """Puts one of the user's props with its footprint's middle at (x, y), its base at z, turned by yaw (lay: on its side, as a tyre
     lies: turned 90 degrees about its own x); where check, only if it keeps clear of every prop's solid (trying a few spots nearby).
     Wall pieces (lifebuoy, power box): (x, y) is the middle of their back, on the wall; yaw turns their face (0: towards -y). A box of its
-    size goes into the bake (it shades the floor round it) and, where solid, a solid. tilt: tipped that far about its own x (its top
+    size goes into the bake (it shades the floor round it) and a solid, its own box turned with it: every model standing on the floor
+    collides (one stood on another makes the one under it taller instead, heights; a flat one, under 0.25 m, is walked over; solid is
+    no longer asked). tilt: tipped that far about its own x (its top
     over towards its -y turned by yaw: a lamp aimed down, a wheel leant on a wall). Returns whether it was put."""
     if LOD['box']:
         return False
@@ -1686,7 +1763,7 @@ def put(M, solids, n_full, name, x, y, z=0.0, yaw=0.0, lay=False, solid=False, c
     for k in range(tries if check and not pr['wall'] else 1):
         px, py = (x, y) if k == 0 or not rnd else (x + rnd.uniform(-0.8, 0.8), y + rnd.uniform(-0.8, 0.8))
         r = (px - hx, px + hx, py - hy, py + hy)
-        if pr['wall'] or not check or _free(solids, n_full, r, 0.04):
+        if pr['wall'] or not check or (_free(solids, n_full, r, 0.04) and _free(solids[:n_full], 0, r, -0.01)):   # (and not into a wall)
             break
     else:
         return False
@@ -1700,8 +1777,8 @@ def put(M, solids, n_full, name, x, y, z=0.0, yaw=0.0, lay=False, solid=False, c
         ox, oy, oz, cx, cy = px, py, z, px, py
     PLACED.append([name, round(ox, 3), round(oy, 3), round(oz, 3), round(yaw, 4), 1.5708 if lay else (round(tilt, 4) if tilt else 0.0)])
     obox(M['proxy'], (cx, cy), fx / 2 * 0.92, fy / 2 * 0.92, z, z + fz * 0.95, yaw, 'shadow')
-    if solid:
-        solids.append(r)
+    if not pr['wall'] and z < 0.05 and fz >= 0.25:
+        solids.append(obb(cx, cy, fx / 2, fy / 2, yaw))
     return True
 
 
@@ -1728,7 +1805,29 @@ def dress(M, L, nb, h, rnd, solids, n_full):
     P_ = lambda *a, **k: put(M, solids, n_full, *a, rnd=rnd, **k)
     S_ = lambda *a, **k: pstack(M, solids, n_full, *a, rnd=rnd, **k)
     yb = D - T
+
+    def P2(name, x, y, z=0.0, **k):          # (the same, the miss printed: the floor plans are busy)
+        ok = put(M, solids, n_full, name, x, y, z, rnd=rnd, **k)
+        if not ok:
+            print('PROP no room', h.get('theme'), name, round(x, 1), round(y, 1))
+        return ok
+
+    def bench_kit(y0, vx, tools):
+        """On a bench (its front edge on y0, its top at 0.9): the vice bolted on near one end, its handle out over the front, and
+        hand tools laid down on the top: (name, x, depth back from the front, yaw, laid on its side)."""
+        put(M, solids, n_full, 'vice', vx, y0 + 0.13, 0.9, yaw=0.0, check=False)
+        for name, x, dv, yaw, lay in tools:
+            put(M, solids, n_full, name, x, y0 + dv, 0.9, yaw=yaw, lay=lay, check=False)
     if th == 'garage':
+        y0 = yb - 0.78
+        bench_kit(y0, 1.22, (('adj_wrench', 3.05, 0.3, 0.35, True), ('comb_wrench', 3.45, 0.42, 1.45, False), ('pliers', 3.85, 0.27, 0.9, True),
+                             ('screwdrivers', 4.35, 0.5, 0.2, False), ('hacksaw', 5.5, 0.38, 0.06, True)))
+        bench_kit(y0, 13.05, (('crowbar', 11.0, 0.42, 1.62, True), ('comb_wrench', 12.0, 0.3, 0.4, False), ('pliers', 11.75, 0.55, 2.1, True),
+                              ('adj_wrench', 12.45, 0.55, -0.5, True)))
+        P2('chalkboard', L - T - 0.9, LANE + 5.0, yaw=math.pi / 2 + 0.12)          # (the jobs in hand chalked up)
+        for k, (x, y) in enumerate(((27.0, 21.6), (27.56, 21.8), (27.25, 22.36))):         # (oil drums on the open floor at the back)
+            P2('drum2', x, y, yaw=rnd.uniform(0, 6))
+        P2('bucket', T + 1.25, 9.3, yaw=rnd.uniform(0, 6))
         for k, (x, y) in enumerate(((T + 0.5, 4.0), (T + 0.5, 4.75), (T + 1.2, 4.4), (T + 0.5, 7.5), (T + 0.5, 8.3))):
             S_('tyre', x, y, 2 + k % 3, yaw=rnd.uniform(0, 3), lay=True)
         P_('tyre', T + 0.4, 6.1, yaw=math.pi / 2 + 0.25)
@@ -1757,6 +1856,8 @@ def dress(M, L, nb, h, rnd, solids, n_full):
             P_('trashbag', T + 1.3 + k * 0.5, 1.3 + k * 0.3, yaw=rnd.uniform(0, 6))
         P_('power_box', L - T, 10.0, 1.4, yaw=-math.pi / 2, check=False)
         P_('utility_box', 7.0, yb - 0.25, solid=True)
+        P2('chalkboard', 9.6, 6.6, yaw=0.35)                                     # (the tally of sacks in and out)
+        P2('bucket', 16.9, 3.4, yaw=rnd.uniform(0, 6))                          # (between the doors' ways in)
         # (no racking: the sugar store's floor is its blocks of sacks, wall to wall)
     elif th == 'rum':
         for k in range(5):     # barrels standing between the doors, two lying with one on them
@@ -1765,13 +1866,19 @@ def dress(M, L, nb, h, rnd, solids, n_full):
             if P_('barrel', 15.6, 3.4, yaw=0.0, lay=True, solid=True):
                 P_('barrel', 15.2, 3.4, PROPS['barrel']['size'][1] * 0.8, yaw=0.0, lay=True, check=False)
         for k in range(2):
-            P_('propane', 15.5 + k * 0.4, D - 6.5, yaw=rnd.uniform(0, 6))
+            P_('propane', 19.3 + k * 0.46, D - 6.6, yaw=rnd.uniform(0, 6))     # (clear of the vat's stand)
         S_('crate', 13.2, 18.0, 3)
         S_('crate', 13.55, 18.0, 2)
         P_('stool', 12.5, 9.5, yaw=rnd.uniform(0, 6))
         P_('trash_can', L - T - 0.6, 1.0, solid=True)
         P_('trashbag', L - T - 0.6, 1.9, yaw=rnd.uniform(0, 6))
         P_('power_box', 5.0, yb, 1.4, check=False)
+        for k, (x, y) in enumerate(((19.5, 16.5), (20.32, 16.6), (19.9, 17.32))):    # the user's casks, standing, one broken by them
+            P2('wbarrel', x, y, yaw=rnd.uniform(0, 6))
+        P2('barrel_broken', 20.5, 14.7, yaw=rnd.uniform(0, 6))
+        P2('bucket', 18.9, 15.3, yaw=rnd.uniform(0, 6))
+        P2('bucket', 16.2, 4.3, yaw=rnd.uniform(0, 6), lay=True)
+        P2('chalkboard', 3.5, 19.0, yaw=-math.pi / 2 + 0.1)                       # (the bodega's stock)
         wall_rack(M, solids, n_full, L, th, rnd, bays=2, sides=('right', 'left', 'back'))
     elif th == 'rail':
         P_('tool_cart', T + 2.6, 8.0, yaw=math.pi / 2, solid=True)
@@ -1783,26 +1890,46 @@ def dress(M, L, nb, h, rnd, solids, n_full):
         P_('utility_box', 28.0, yb - 0.25, solid=True)
         P_('power_box', L - T, 8.0, 1.4, yaw=-math.pi / 2, check=False)
         for k in range(3):
-            P_('propane', 10.0 + k * 0.4, 18.5, yaw=rnd.uniform(0, 6))
+            P_('propane', 10.0 + k * 0.46, 18.5, yaw=rnd.uniform(0, 6))
         P_('toolbox', T + 0.9, yb - 0.42, 0.9, yaw=0.15, check=False)                    # (on the bench)
         P_('stool', T + 1.4, yb - 1.3, yaw=rnd.uniform(0, 6))
         P_('trash_can', L - T - 0.6, 1.2, solid=True)
         P_('welding_cart', 2 * BW + 1.6, LANE + 1.4, yaw=0.5, solid=True)
+        bench_kit(yb - 0.8, T + 2.58, (('hacksaw', T + 1.75, 0.3, 0.1, True), ('adj_wrench', T + 2.05, 0.58, 1.2, True),
+                                       ('screwdrivers', T + 1.45, 0.6, -0.3, False)))
+        P2('drum2', 23.4, 13.8, yaw=rnd.uniform(0, 6))
+        P2('drum2', 23.96, 14.02, yaw=rnd.uniform(0, 6))
+        if P2('cement_bag', 2 * BW + 4.2, 17.6, yaw=0.05):                     # cement for the pits, in a stack
+            _, cx_, cy_ = PLACED[-1][:3]
+            for k in range(1, 5):
+                put(M, solids, n_full, 'cement_bag', cx_ + rnd.uniform(-0.03, 0.03), cy_ + rnd.uniform(-0.03, 0.03), k * 0.17,
+                    yaw=rnd.uniform(-0.12, 0.12) + (k % 2) * 0.08, check=False)
+        P2('chalkboard', BW + 1.5, yb - 1.1, yaw=math.pi + 0.15)
+        P2('crowbar', BW + 3.0, 9.0, yaw=0.7, lay=True)
+        P2('bucket', T + 1.6, 13.2, yaw=rnd.uniform(0, 6))
         wall_rack(M, solids, n_full, L, th, rnd, bays=2, sides=('right', 'left', 'back'))
     elif th == 'boat':
         for x, y, yaw in ((T, 6.0, math.pi / 2), (T, 20.0, math.pi / 2), (L - T, 21.0, -math.pi / 2)):
             P_('lifebuoy', x, y, 1.5, yaw=yaw, check=False)
         for k in range(2):
-            P_('propane', 15.6 + k * 0.4, 3.0, yaw=rnd.uniform(0, 6))
+            P_('propane', 15.6 + k * 0.46, 3.0, yaw=rnd.uniform(0, 6))
         for k, (x, y) in enumerate(((T + 1.0, 24.0), (T + 1.0, 24.45), (T + 1.35, 24.2), (T + 1.0, 23.5))):
             S_('crate', x, y, 1 + k % 3, yaw=rnd.uniform(-0.15, 0.15))
         P_('barrel', 17.5, 24.0, solid=True)
         P_('barrel', 18.3, 24.3, solid=True)
-        P_('tool_cart', 10.5, 9.5, yaw=0.4, solid=True)
-        P_('toolbox', 10.5, 9.5, 0.97, yaw=0.4, check=False)                               # (on the cart)
+        for x, y, yaw in ((10.5, 9.5, 0.4), (17.6, 13.2, 1.57), (17.6, 17.5, 1.5), (4.5, 5.0, 0.2)):   # (the first spot with room)
+            if P_('tool_cart', x, y, yaw=yaw):                                       # (it may have moved a little to find room)
+                _, cx_, cy_, _, cyaw = PLACED[-1][:5]
+                put(M, solids, n_full, 'toolbox', cx_, cy_, PROPS['tool_cart']['size'][2], yaw=cyaw, check=False)
+                break
         for k in range(2):
             P_('trashbag', L - T - 0.5 - k * 0.3, 0.9 + k * 0.5, yaw=rnd.uniform(0, 6))
         P_('trash_can', L - T - 0.5, 2.2, solid=True)
+        P2('drum2', 19.1, 24.1, yaw=rnd.uniform(0, 6))
+        P2('drum2', 19.3, 23.45, yaw=rnd.uniform(0, 6))
+        P2('bucket', 8.0, 12.0, yaw=rnd.uniform(0, 6))
+        P2('bucket', 8.5, 12.6, yaw=rnd.uniform(0, 6), lay=True)
+        P2('crowbar', T + 1.9, 22.6, yaw=0.3, lay=True)
         wall_rack(M, solids, n_full, L, th, rnd, bays=2, sides=('left', 'right', 'back'))
 
 
@@ -1913,9 +2040,7 @@ def pallet_stack(mb, solids, x, y, n, ang=0.0, rnd=None):
                 for v in (-0.42, 0.0, 0.42):
                     box(mb, F, -0.6, 0.6, v - 0.05, v + 0.05, j * t, j * t + 0.12, 'timber_dk' if j % 3 else 'timber_gr')
                 box(mb, F, -0.6, 0.6, -0.5, 0.5, j * t + 0.12, j * t + 0.144, 'timber')
-    ca, sa = abs(math.cos(ang)), abs(math.sin(ang))
-    hx, hy = 0.6 * ca + 0.5 * sa + 0.05, 0.6 * sa + 0.5 * ca + 0.05
-    solids.append((x - hx, x + hx, y - hy, y + hy))
+    solids.append(obb(x, y, 0.64, 0.54, ang))
     return n * t
 
 
@@ -1972,6 +2097,7 @@ def yard_layout(M, solids, n_full, rnd):
     holes = [hangar_rect(hid, -0.3) for hid in PLACE]
     gh = (GATE[1] + 0.4, GATE[1] + 9.2, 0.0, 6.2)
     taken = []
+    globals()["TAKEN_LAST"] = taken          # (the plan drawing reads it: tools, not the game)
 
     def clear(r, name, pad=0.1, keep=True):
         x0, x1, y0, y1 = r
@@ -1994,16 +2120,17 @@ def yard_layout(M, solids, n_full, rnd):
                 why = n_
         grouped = name in ('empty pallets', 'staged pallet', 'pallet of goods', 'drums')
         if not why and not _free(solids, n_full, r, -0.06 if grouped else pad) and keep:
-            why = 'a solid'
+            m_ = -0.06 if grouped else pad
+            why = 'a solid ' + str(next(([round(v, 2) for v in c[:4]] for c in solids[n_full:] if c[0] - m_ < x1 and c[1] + m_ > x0 and c[2] - m_ < y1 and c[3] + m_ > y0), '(a wall)'))
         if why:
             print('CLASH', name, [round(v, 2) for v in r], 'with', why)
             return False
         return True
 
-    def take(r, name, solid=True):
+    def take(r, name, solid=True, box=None):
         taken.append((name, r))
         if solid:
-            solids.append(tuple(r))
+            solids.append(box if box is not None else Box(r))
 
     def cont(x, y, ang, size, mat, doors=(0.0, 0.0), on=None, inside=None, name='container'):
         """A container on the ground, or on the one given (on: its name, checked to be under it)."""
@@ -2011,35 +2138,58 @@ def yard_layout(M, solids, n_full, rnd):
         r = K.container({'iron': I, 'wood': WD}, x, y, z, ang, size, mat, doors, far=far, inside=inside if not far else None) if on is not None or \
             clear(K.footprint(x, y, K.CLEN[size] / 2, K.CW / 2, ang, 0.0), name) else None
         if r and on is None:
-            take(r, name)
+            # what stops one: shut, the whole box; open, its sides, its far end and its leaves (yardkit.walls), the inside kept clear
+            # of anything strewn about, so one walks in through its doors (a container stacked on it makes these taller: heights)
+            taken.append((name, r))
+            for w in K.walls(x, y, ang, size, doors):
+                solids.append(obb(*w))
+            if any(d > 0.3 for d in doors):
+                fp = K.footprint(x, y, K.CLEN[size] / 2 - 0.15, K.CW / 2 - 0.15, ang)
+                NOGO.append(fp); KEEP.append(fp)
         return r
 
     def goods(kind):
-        """What fills an open container: pallets of it in rows from the far end, the last metre and a half by the doors left empty."""
+        """What fills an open container: pallets of it in rows at the far end (two in a 20 ft, four in a 40 ft), the front half left
+        empty to walk into; each row a solid."""
         def fill(F, L):
-            u = L / 2 - 1.9 - 1.3 * 2.5                 # (the rows in sight from the doors; deeper in it is dark)
-            while u < L / 2 - 1.9:
-                for v in (-0.6, 0.6):
-                    c = F(u, v, 0.16)
-                    a = math.atan2(F.X.y, F.X.x)
-                    if far:
-                        continue
-                    pallet(WD, c.x, c.y, z=0.16, ang=a)
-                    if kind == 'sacks':
-                        for kz in range(4):
+            a = math.atan2(F.X.y, F.X.x)
+            z0 = K.FLOOR + 0.144
+            for row in range(2 if L < 8 else 4):
+                u = -L / 2 + 0.83 + row * 1.3
+                c0 = F(u, 0.0, 0)
+                solids.append(obb(c0.x, c0.y, 0.64, 1.1, a))
+                if far:
+                    continue
+                for v in (-0.56, 0.56):
+                    c = F(u, v, 0)
+                    pallet(WD, c.x, c.y, z=K.FLOOR, ang=a)
+                    if kind == 'crates':                                # a big crate, a smaller one on it now and then
+                        crate(WD, c.x, c.y, z0, 1.12, 0.98, 0.92, a + rnd.uniform(-0.03, 0.03), 'timber' if rnd.random() < 0.6 else 'timber_dk')
+                        if rnd.random() < 0.55:
+                            crate(WD, c.x, c.y, z0 + 0.92, 0.9, 0.8, 0.6, a + rnd.uniform(-0.12, 0.12), 'timber_dk')
+                    elif kind == 'drums':                               # four oil drums to a pallet, a second tier on some
+                        for i, (du, dv) in enumerate(((-0.3, -0.25), (0.3, -0.25), (-0.3, 0.25), (0.3, 0.25))):
+                            p = F(u + du, v + dv, 0.0)
+                            m_ = ['drum_b', 'drum_r', 'drum_g', 'drum_b'][(row + i) % 4]
+                            drum(I, p.x, p.y, z0, mat=m_)
+                            if row % 2 == 0 and i < 2 + (v > 0):
+                                drum(I, p.x, p.y, z0 + 0.9, mat=m_)
+                    elif kind == 'sacks':
+                        for kz in range(5 - row % 2):
                             for j in range(2):
                                 if kz % 2 == 0:
-                                    sack(CL, F, u, v + (j - 0.5) * 0.5, 0.3 + kz * 0.2, 0.0)
+                                    sack(CL, F, u, v + (j - 0.5) * 0.5, z0 + kz * 0.2, 0.0)
                                 else:
-                                    sack(CL, F, u + (j - 0.5) * 0.52, v, 0.3 + kz * 0.2, math.pi / 2)
+                                    sack(CL, F, u + (j - 0.5) * 0.52, v, z0 + kz * 0.2, math.pi / 2)
                     else:
                         sx, sy, sz = PROPS['cardboard']['size']
-                        for kz in range(3 if u < L / 2 - 3.0 else 2):
+                        for kz in range(4 - row % 2):
                             for i in (-1, 0, 1):
                                 for j in (-0.5, 0.5):
+                                    if kz == 3 - row % 2 and rnd.random() < 0.3:
+                                        continue
                                     p = F(u + i * sx, v + j * sy, 0.0)
-                                    put(M, solids, n_full, 'cardboard', p.x, p.y, 0.3 + kz * sz, a + rnd.uniform(-0.04, 0.04), check=False)
-                u += 1.3
+                                    put(M, solids, n_full, 'cardboard', p.x, p.y, z0 + kz * sz, a + rnd.uniform(-0.04, 0.04), check=False)
         return fill
 
     def P(name, x, y, z=0.0, yaw=0.0, lay=False, solid=None, check=True):
@@ -2052,11 +2202,11 @@ def yard_layout(M, solids, n_full, rnd):
     # ---- the cars first (their places are kept: KEEP): the burnt-out ones dragged to the scrap corner and the goods pocket, the one
     # parked by the gate
     park('sedan', 24.0, 14.5, 0.4, 'wreck', colors=['#6f9fd1', '#f1ead8'])
-    park('soviet', 12.6, 3.3, 0.1, 'wreck', colors=['#8a9a7b', '#8a9a7b'])
-    park('compact', 2.4, 16.0, math.pi / 2 + 0.06, 'wreck', colors=['#d0473b', '#d0473b'])
-    park('pickup', 20.6, 6.3, math.pi - 0.12, 'wreck', colors=['#6e8f5a', '#6e8f5a'])
+    park('truck', 13.0, 3.6, 0.08, 'wreck', colors=['#596037', '#7a7650'])            # (the cargo truck, the M715, burnt out by the wall)
+    park('cabrio', 2.4, 16.0, math.pi / 2 + 0.06, 'wreck', colors=['#d0473b', '#f1ead8'])
+    park('armytruck', 20.6, 6.3, math.pi - 0.12, 'wreck', colors=['#4a5a2c', '#5b6b36'])   # (only the game's modelled cars as wrecks)
     park('muscle', 11.6, 66.5, math.pi / 2 + 0.12, 'wreck', colors=['#1b4f9c', '#f2f0ea'])
-    park('coupe', 44.0, 9.0, 1.45, colors=['#c9b48a', '#3a2a1e'])
+    park('coupe', 52.6, 10.4, 1.52, colors=['#c9b48a', '#3a2a1e'])
     # ---- the container park, front right
     A1a = cont(110.7, 1.9, math.pi, 40, 'box_r', name='A1a')
     if A1a:
@@ -2074,12 +2224,12 @@ def yard_layout(M, solids, n_full, rnd):
     for k, (x, y, kind) in enumerate(((119.2, 6.4, 'cardboard'), (120.8, 6.4, 'sacks'), (119.2, 8.0, 'cardboard'), (122.4, 6.4, 'sacks'))):
         if clear((x - 0.7, x + 0.7, y - 0.6, y + 0.6), 'staged pallet'):
             take(loaded_pallet(M, solids, n_full, x, y, rnd.uniform(-0.06, 0.06), kind, rnd), 'staged pallet', solid=False)
-    fr = (119.0, 122.6, 10.8, 12.2)
-    if clear(fr, 'forklift'):
-        forklift(M, 121.0, 11.5, math.pi, solids)
+    fr = (118.4, 122.9, 10.6, 12.4)
+    if clear(fr, 'forklift'):                                            # the forklift bringing a crate (its forks down: on the pallet)
+        put(M, solids, n_full, 'forklift', 121.0 - 0.34, 11.5, yaw=math.pi, check=False)
         taken.append(('forklift', fr))
-        pallet(WD, 121.0 - 1.35, 11.5, z=0.14, ang=0.0)
-        crate(WD, 121.0 - 1.35, 11.5, 0.28, 1.1, 0.95, 0.9, 0.0)
+        pallet(WD, 121.0 - 1.93, 11.5, z=0.05, ang=0.0)
+        crate(WD, 121.0 - 1.93, 11.5, 0.194, 1.1, 0.95, 0.9, 0.0)
     for k, (x, y, n) in enumerate(((127.2, 13.3, 9), (127.2, 14.4, 6), (125.9, 13.3, 3))):
         if clear((x - 0.65, x + 0.65, y - 0.55, y + 0.55), 'empty pallets', pad=0.02):
             take((x - 0.65, x + 0.65, y - 0.55, y + 0.55), 'empty pallets', solid=False)
@@ -2089,14 +2239,14 @@ def yard_layout(M, solids, n_full, rnd):
     P('storage_cart', 124.6, 6.6, yaw=math.pi / 2 + 0.1)
     P('toolbox', 123.3, 8.4, yaw=0.6)
     for k in range(3):
-        P('jerrycan', 117.9 + k * 0.42, 10.9, yaw=rnd.uniform(-0.3, 0.3))
+        P('jerrycan', 117.0 + k * 0.56, 10.9, yaw=rnd.uniform(-0.12, 0.12))
     # ---- right of the gatehouse: a container waiting, drums on pallets by it, gas bottles in a row by the wall
     cont(90.1, 1.9, 0.0, 40, 'box_gr', name='B')
     for x, y in ((98.3, 1.6), (98.3, 3.2)):
         if clear((x - 0.65, x + 0.65, y - 0.55, y + 0.55), 'drums'):
             take(loaded_pallet(M, solids, n_full, x, y, 0.0, 'drums', rnd), 'drums', solid=False)
     for k in range(5):
-        P('propane', 100.3 + k * 0.4, 1.0 + (k % 2) * 0.05, yaw=rnd.uniform(0, 6))
+        P('propane', 100.3 + k * 0.5, 1.0, yaw=rnd.uniform(-0.1, 0.1))
     # ---- by the gate, left of it: the skips and the bins, the bags heaped round them, flattened boxes, one bin knocked over
     for x, mat in ((34.4, 'box_y'), (39.9, 'box_g')):
         r = K.footprint(x, 1.7, 1.92, 0.97, 0.0)
@@ -2118,14 +2268,15 @@ def yard_layout(M, solids, n_full, rnd):
         if far:
             return
         th = PROPS['tyre']['size'][1]
-        u = -L / 2 + 0.7
-        while u < L / 2 - 1.6:
+        a = math.atan2(F.X.y, F.X.x)
+        c0 = F(-L / 2 + 0.88, 0.0, 0)
+        solids.append(obb(c0.x, c0.y, 0.72, 1.1, a))                      # (two rows of stacks at the far end: the front half clear)
+        for u in (-L / 2 + 0.52, -L / 2 + 1.22):
             for v in (-0.62, 0.0, 0.62):
                 p = F(u, v, 0.0)
-                for k in range(rnd.randint(3, 7)):                       # stacks of them on the container's floor
-                    put(M, solids, n_full, 'tyre', p.x + rnd.uniform(-0.03, 0.03), p.y + rnd.uniform(-0.03, 0.03), 0.16 + k * th,
+                for k in range(rnd.randint(4, 9)):                       # stacks of them on the container's floor
+                    put(M, solids, n_full, 'tyre', p.x + rnd.uniform(-0.03, 0.03), p.y + rnd.uniform(-0.03, 0.03), K.FLOOR + 0.06 + k * th,
                         rnd.uniform(0, 3), lay=True, check=False)
-            u += 0.68
     D1 = cont(3.63, 1.9, 0.0, 20, 'box_br', doors=(1.7, 4.4), inside=tyres_in, name='D1 (the store)')
     tx, ty = 12.6, 12.8                                                  # the heap of tyres
     if clear((tx - 2.3, tx + 2.3, ty - 2.1, ty + 2.1), 'tyre heap'):
@@ -2171,7 +2322,7 @@ def yard_layout(M, solids, n_full, rnd):
         fp = K.footprint(x, y, r_, r_ if lying else 0.55, a)
         if clear(fp, 'cable drum'):
             take(K.cable_drum({'wood': WD, 'iron': I}, x, y, a, r=r_, wd=1.1 if r_ > 0.8 else 0.8, lying=lying, far=far,
-                              cable=rnd.uniform(0.2, 0.8)), 'cable drum')
+                              cable=rnd.uniform(0.2, 0.8)), 'cable drum', box=obb(x, y, r_, r_ if lying else 0.56, a))
     for k, (x, y, n) in enumerate(((14.4, 88.4, 8), (14.4, 87.3, 5), (14.4, 86.2, 11))):
         if clear((x - 0.65, x + 0.65, y - 0.55, y + 0.55), 'empty pallets', pad=0.02):
             take((x - 0.65, x + 0.65, y - 0.55, y + 0.55), 'empty pallets', solid=False)
@@ -2193,7 +2344,7 @@ def yard_layout(M, solids, n_full, rnd):
         fp = K.footprint(x, y, r_, r_ if lying else 0.55, a)
         if clear(fp, 'cable drum'):
             take(K.cable_drum({'wood': WD, 'iron': I}, x, y, a, r=r_, wd=1.1 if r_ > 0.8 else 0.8, lying=lying, far=far,
-                              cable=rnd.uniform(0.3, 0.9)), 'cable drum')
+                              cable=rnd.uniform(0.3, 0.9)), 'cable drum', box=obb(x, y, r_, r_ if lying else 0.56, a))
     for k, (x, y, n) in enumerate(((125.6, 88.0, 7), (126.9, 88.0, 4))):
         if clear((x - 0.65, x + 0.65, y - 0.55, y + 0.55), 'empty pallets', pad=0.02):
             take((x - 0.65, x + 0.65, y - 0.55, y + 0.55), 'empty pallets', solid=False)
@@ -2205,7 +2356,7 @@ def yard_layout(M, solids, n_full, rnd):
         take(K.skip({'iron': I, 'stone': S, 'wood': WD}, 51.0, 87.4, math.pi / 2, 'box_g', far=far, rnd=rnd), 'alley skip')
     for k in range(6):
         put(M, solids, n_full, 'trashbag', 51.0 + rnd.uniform(-1.6, 1.6), 84.8 + rnd.uniform(-0.6, 0.4), yaw=rnd.uniform(0, 6.28), tries=1)
-    P('trash_can', 49.4, 85.2, yaw=0.3, solid=True)
+    P('trash_can', 49.3, 83.9, yaw=0.3, solid=True)
     for k, (x, y, n) in enumerate(((49.3, 70.0, 5), (49.3, 71.3, 9))):
         if clear((x - 0.55, x + 0.55, y - 0.65, y + 0.65), 'empty pallets', pad=0.02):
             take((x - 0.55, x + 0.55, y - 0.65, y + 0.65), 'empty pallets', solid=False)
@@ -2214,16 +2365,38 @@ def yard_layout(M, solids, n_full, rnd):
     for x, y, r_, lying, a in ((90.3, 77.4, 0.95, False, math.pi / 2), (88.2, 75.9, 0.85, True, 0.0)):
         fp = K.footprint(x, y, r_, r_ if lying else 0.55, a)
         if clear(fp, 'cable drum'):
-            take(K.cable_drum({'wood': WD, 'iron': I}, x, y, a, r=r_, wd=1.1, lying=lying, far=far, cable=rnd.uniform(0.3, 0.9)), 'cable drum')
+            take(K.cable_drum({'wood': WD, 'iron': I}, x, y, a, r=r_, wd=1.1, lying=lying, far=far, cable=rnd.uniform(0.3, 0.9)), 'cable drum', box=obb(x, y, r_, r_ if lying else 0.56, a))
+    # ---- more containers, where a yard would keep them clear of the ways in: a block in the open ground right of the gate path (the
+    # trucks pass north of it to building17's doors and south of it to the container park), a block before the scrap corner (off the
+    # way to building15), one waiting by the gate's left, and a row along the right wall by building17's north side
+    H1 = cont(85.6, 10.2, 0.0, 40, 'box_br', name='H1')
+    if H1:
+        cont(85.6, 10.2, math.pi, 40, 'box_o', on='H1')
+    cont(85.6, 13.0, math.pi, 40, 'box_gr', doors=(1.62, 4.35), inside=goods('crates'), name='H2 (open)')
+    W1 = cont(37.4, 12.2, math.pi, 40, 'box_b', name='W1')
+    if W1:
+        cont(34.35, 12.2, 0.0, 20, 'box_r', on='W1')
+        cont(40.45, 12.2, math.pi, 20, 'box_w', on='W1')
+    cont(34.35, 9.4, 0.0, 20, 'box_g', doors=(1.6, 4.3), inside=goods('drums'), name='W2 (open)')   # (its doors to the gate's side; a lamp post at (40, 8))
+    W3 = cont(51.6, 1.9, math.pi, 20, 'box_y', name='W3')
+    if W3:
+        cont(51.6, 1.9, 0.0, 20, 'box_br', on='W3')
+    R1 = cont(130.18, 55.3, math.pi / 2, 40, 'box_r', name='R1')
+    if R1:
+        cont(130.18, 52.27, -math.pi / 2, 20, 'box_b', on='R1')
+    cont(124.6, 51.6, math.pi, 20, 'box_o', doors=(1.55, 4.4), inside=goods('sacks'), name='R2 (open)')
+    for x, y in ((82.4, 16.6), (84.0, 16.6)):                            # its crates waiting on pallets by the open one
+        if clear((x - 0.7, x + 0.7, y - 0.6, y + 0.6), 'staged pallet'):
+            take(loaded_pallet(M, solids, n_full, x, y, rnd.uniform(-0.05, 0.05), 'cardboard', rnd), 'staged pallet', solid=False)
     # ---- by the hangars: the car under its cover in the bays, a power cabinet and the meter by the gate
     P('covered_car', 24.0, 56.0, yaw=0.04, solid=True)
-    P('utility_box2', GATE[0] - 3.0, 0.5, yaw=math.pi, solid=True)
+    P('utility_box2', GATE[0] - 3.0, 0.64, yaw=math.pi, solid=True)
     put(M, solids, n_full, 'power_box', GATE[0] - 5.0, 0.17, 1.3, yaw=math.pi, check=False)
     # oil and rust where things stand
     for n_, (x0, x1, y0, y1) in taken:
         if not far and rnd.random() < 0.5:
             STAINS.append(((x0 + x1) / 2, (y0 + y1) / 2, max(0.6, (x1 - x0) / 2.6), 1.3, 0.0, rnd.choice(('stain', 'stain_r', 'dust')), 0.4))
-    print('YARD LAYOUT', len(taken), 'big things', sum(1 for n_, _ in taken if n_.startswith(('A', 'B', 'D1', 'E', 'F', 'G'))), 'containers placed (ground)')
+    print('YARD LAYOUT', len(taken), 'big things', sum(1 for n_, _ in taken if n_.startswith(('A', 'B', 'D1', 'E', 'F', 'G', 'H', 'W', 'R'))), 'containers placed (ground)')
 
 
 def untidy_yard(M, solids, n_full, rnd):
@@ -2242,7 +2415,7 @@ def untidy_yard(M, solids, n_full, rnd):
         places (KEEP; flat: paper, a puddle, a stain may lie there), and, where free, clear of every solid."""
         if not (1.0 + rad < x < YX - 1.0 - rad and 1.0 + rad < y < YY - 1.0 - rad):
             return False
-        if any(h[0] - rad < x < h[1] + rad and h[2] - rad < y < h[3] + rad for h in holes + [gh]):
+        if any(h[0] - rad < x < h[1] + rad and h[2] - rad < y < h[3] + rad for h in holes + [gh] + NOGO):
             return False
         if not flat and any(c[0] - rad < x < c[1] + rad and c[2] - rad < y < c[3] + rad for c in KEEP):
             return False
@@ -2447,14 +2620,30 @@ def workshop(M, L, nb, h, rnd, solids, n_full):
 
 def heights(M, solids, n_full, zcap):
     """Each solid with its height (the highest point of what stands on it, under zcap: not the roof's steel or a lamp over it); the
-    first n_full (the walls and piers) None: as high as the building."""
-    pts = [p for mb in M.values() for p in mb.v if 0.02 < p[2] < zcap]
+    first n_full (the walls and piers) None: as high as the building. A turned one (Box.obb) measured in its own box, and its box
+    after the height: [x0, x1, y0, y1, height, cx, cy, half length, half width, angle]."""
+    cell = {}
+    out_of = lambda p: p[0] < -0.4 or p[1] < -0.4 or p[0] > YX + 0.4 or p[1] > YY + 0.4    # (the yard's outskirts: their ground is lower)
+    for mb in M.values():
+        for p in mb.v:
+            if 0.02 < p[2] < zcap or (-3.0 < p[2] <= 0.02 and out_of(p)):
+                cell.setdefault((int(p[0] // 1), int(p[1] // 1)), []).append(p)
     out = []
-    for k, (x0, x1, y0, y1) in enumerate(solids):
+    for k, c in enumerate(solids):
+        x0, x1, y0, y1 = c[:4]
         if k < n_full:
             out.append((x0, x1, y0, y1, None)); continue
-        top = max((p[2] for p in pts if x0 + 0.01 < p[0] < x1 - 0.01 and y0 + 0.01 < p[1] < y1 - 0.01), default=1.0)
-        out.append((x0, x1, y0, y1, round(top + 0.05, 2)))
+        pts = [p for i in range(int(x0 // 1), int(x1 // 1) + 1) for j in range(int(y0 // 1), int(y1 // 1) + 1) for p in cell.get((i, j), ())]
+        o = getattr(c, 'obb', None)
+        if o:
+            cx, cy, hl, hw, a = o
+            ca, sa = math.cos(a), math.sin(a)
+            top = max((p[2] for p in pts if abs((p[0] - cx) * ca + (p[1] - cy) * sa) < hl - 0.01 and abs(-(p[0] - cx) * sa + (p[1] - cy) * ca) < hw - 0.01),
+                      default=1.0)
+            out.append((x0, x1, y0, y1, round(top + 0.05, 2)) + o)
+        else:
+            top = max((p[2] for p in pts if x0 + 0.01 < p[0] < x1 - 0.01 and y0 + 0.01 < p[1] < y1 - 0.01), default=1.0)
+            out.append((x0, x1, y0, y1, round(top + 0.05, 2)))
     return out
 
 
@@ -2588,12 +2777,288 @@ def cut(r, holes):
     return out
 
 
+def barrier_row(M, solids, n_full, name, x, y, ang, n, gap=0.1, z=0.0, check=True, jit=None):
+    """n concrete barriers end to end along ang, the row's middle at (x, y) (jit: each a little out of line). Returns how many stood."""
+    sx, sy = PROPS[name]['size'][:2]
+    L = sx + gap
+    ca, sa = math.cos(ang), math.sin(ang)
+    got, start = 0, len(solids)
+    for k in range(n):
+        t = (k - (n - 1) / 2) * L
+        off, da = (jit.uniform(-0.08, 0.08), jit.uniform(-0.04, 0.04)) if jit else (0.0, 0.0)     # (out of line across the row only)
+        px, py = x + ca * t - sa * off, y + sa * t + ca * off
+        z_ = z(px, py) if callable(z) else z
+        hx = abs(sx * math.cos(ang + da)) / 2 + abs(sy * math.sin(ang + da)) / 2
+        hy = abs(sx * math.sin(ang + da)) / 2 + abs(sy * math.cos(ang + da)) / 2
+        r = (px - hx, px + hx, py - hy, py + hy)
+        ok = not check or (_free(solids[:start], n_full, r, 0.04) and _free(solids[:n_full], 0, r, -0.01))
+        if ok and put(M, solids, n_full, name, px, py, z_, yaw=ang + da, check=False):
+            got += 1
+        else:
+            print('PROP no room', name, round(x + ca * t, 1), round(y + sa * t, 1))
+    return got
+
+
+def cover(M, solids, n_full):
+    """Concrete road barriers about the yard to take cover behind in a shoot-out: a pair either side of the way in from the gate, and
+    short rows staggered over the open middle (left open for the lorries between them), each set where it clears the ways in."""
+    jr = random.Random(5)
+    rows = (('barrier2', 56.6, 15.2, 0.0, 2), ('barrier2', 75.4, 15.2, 0.0, 2),          # (either side of the way in)
+            ('barrier', 55.0, 24.2, 0.3, 2), ('barrier', 77.2, 23.6, -0.25, 2),
+            ('barrier2', 60.4, 44.2, 1.45, 2), ('barrier2', 72.2, 45.2, 0.12, 3),
+            ('barrier', 45.6, 40.2, math.pi / 2 - 0.1, 2), ('barrier', 86.4, 41.2, -math.pi / 2 + 0.1, 2))
+    n = sum(barrier_row(M, solids, n_full, *r, jit=jr) for r in rows)
+    print('COVER barriers', n)
+
+
+# ------------------------------------------------------------------ the yard's outskirts: what has been dumped round its walls
+_OUT = None
+
+
+def ground_out():
+    """The ground round the yard (yard_outskirts.json, measured in the game): its height at (x, y) from the yard's level (None where
+    it was not measured or falls away), and the cells where the town already has something standing."""
+    global _OUT
+    if _OUT is None:
+        d = _json.load(open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'yard_outskirts.json')))
+        x0, y0, st = d['x0'], d['y0'], d['step']
+        xs = [x0 + st * i for i in range(45)]
+        g = {}
+        for j, row in enumerate(d['rows']):
+            y = y0 + st * j
+            if '|' in row:
+                a, b = (t.split() for t in row.split('|'))
+                vals = list(zip(xs[:len(a)], a)) + list(zip(xs[len(xs) - len(b):], b))
+            else:
+                vals = list(zip(xs, row.split()))
+            for x, v in vals:
+                g[(x, y)] = int(v) / 100
+        _OUT = (g, x0, y0, st, [tuple(b) for b in d['blocked']])
+    g, x0, y0, st, blocked = _OUT
+
+    def h(x, y):
+        i, j = math.floor((x - x0) / st), math.floor((y - y0) / st)
+        fx, fy = (x - x0) / st - i, (y - y0) / st - j
+        acc = wsum = 0.0
+        for di, dj, w in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+            v = g.get((x0 + (i + di) * st, y0 + (j + dj) * st))
+            if v is not None and w > 1e-6:
+                acc += v * w; wsum += w
+        return acc / wsum if wsum > 0.05 else None
+    return h, blocked
+
+
+def _sat(a, b):
+    """Whether two turned boxes (cx, cy, half length, half width, angle) overlap."""
+    def corners(o):
+        cx, cy, hl, hw, t = o
+        c, s_ = math.cos(t), math.sin(t)
+        return [(cx + c * u - s_ * v, cy + s_ * u + c * v) for u, v in ((hl, hw), (-hl, hw), (-hl, -hw), (hl, -hw))]
+    A, B = corners(a), corners(b)
+    for o in (a, b):
+        for t in (o[4], o[4] + math.pi / 2):
+            ax, ay = math.cos(t), math.sin(t)
+            pa = [x * ax + y * ay for x, y in A]; pb = [x * ax + y * ay for x, y in B]
+            if max(pa) < min(pb) or max(pb) < min(pa):
+                return False
+    return True
+
+
+def outskirts(M, solids, n_full, rnd):
+    """Round the outside of the yard's walls (its left side, the back behind the hangars, its right side; not the street): some forty
+    old containers dumped there over the years, in rows along the walls, some two high, some knocked askew in a second row, a few
+    standing open with rubbish in them; and between them what a yard throws out: heaps of tyres and rims, rusted drums, broken casks,
+    split cement bags, bags of rubbish and a bin on its side, old pallets, a planter, buckets, and concrete barriers, some in line to take
+    cover behind, some knocked over. Each sits on the ground as the game has it there (ground_out), clear of what the town has standing
+    there and of each other (a clash is printed, the thing left out), where the ground does not fall away (the shore behind the right
+    back corner)."""
+    far = LOD['far']
+    I, WD = M['iron'], M['wood']
+    gh, blocked = ground_out()
+    placed = []
+
+    def under(cx, cy, hl, hw, a):
+        """The lowest ground under a footprint (None: off the measured ground, or where it falls away)."""
+        c, s_ = math.cos(a), math.sin(a)
+        zs = []
+        for u in (-hl, 0.0, hl):
+            for v in (-hw, 0.0, hw):
+                z = gh(cx + c * u - s_ * v, cy + s_ * u + c * v)
+                if z is None or z < -1.7:
+                    return None
+                zs.append(z)
+        return min(zs)
+
+    def why_not(o, pad):
+        cx, cy, hl, hw, a = o
+        fp = K.footprint(cx, cy, hl, hw, a)
+        if fp[0] < YX + 0.55 and fp[1] > -0.55 and fp[2] < YY + 0.55 and fp[3] > -1.9:
+            return 'the yard'
+        c, s_ = math.cos(a), math.sin(a)
+        for bx_, by_ in blocked:
+            lu, lv = (bx_ + 0.5 - cx) * c + (by_ + 0.5 - cy) * s_, -(bx_ + 0.5 - cx) * s_ + (by_ + 0.5 - cy) * c
+            if math.hypot(max(abs(lu) - hl, 0.0), max(abs(lv) - hw, 0.0)) < 1.6:
+                return 'the town at ' + str((bx_, by_))
+        if under(cx, cy, hl, hw, a) is None:
+            return 'no ground'
+        g = (cx, cy, hl + pad, hw + pad, a)
+        for p in placed:
+            if _sat(g, p[:5]):
+                return p[5]
+        return None
+
+    n_cont = [0]
+
+    def cont(x, y, a, size, mat, doors=(0.0, 0.0), on=None, junk=False, name='container'):
+        hl, hw = K.CLEN[size] / 2, K.CW / 2
+        if on is None:
+            w = why_not((x, y, hl, hw, a), 0.3)
+            if w:
+                print('CLASH outskirts', name, round(x, 1), round(y, 1), 'with', w)
+                return None
+            z = under(x, y, hl, hw, a) - 0.06            # (sunk a little into the dirt: it has stood there for years)
+        else:
+            z = on + K.CH
+        fill = None
+        if junk and not far:
+            def fill(F, L):                              # rubbish at its far end: bags, a tyre, a drum, cartons
+                z0 = F(0, 0, 0).z + K.FLOOR + 0.012
+                for k, (u, v, nm, lay) in enumerate(((0.62, -0.58, 'trashbag', False), (0.62, 0.08, 'trashbag', False), (1.3, -0.55, 'trashbag', False),
+                                                     (0.62, 0.68, 'drum2', False), (1.45, 0.45, 'tyre', True), (2.0, -0.5, 'cardboard', False))):
+                    p = F(-L / 2 + u, v, 0)
+                    put(M, solids, n_full, nm, p.x, p.y, z0, yaw=a + rnd.uniform(-0.2, 0.2), lay=lay, check=False)
+        K.container({'iron': I, 'wood': WD}, x, y, z, a, size, mat, doors, far=far, inside=fill)
+        n_cont[0] += 1
+        if on is None:
+            placed.append((x, y, hl, hw, a, name))
+            for wl in K.walls(x, y, a, size, doors):
+                solids.append(obb(*wl))
+        return z
+
+    def item(name, x, y, yaw=0.0, lay=False, dz=0.0, tilt=None):
+        sx, sy, sz = PROPS[name]['size']
+        fx, fy = (sx, sz) if lay else (sx, sy)
+        o = (x, y, fx / 2, fy / 2, yaw)
+        w = why_not(o, 0.05)
+        if w:
+            return False
+        z = under(*o) - 0.02 + dz
+        ok = put(M, solids, n_full, name, x, y, z, yaw=yaw, lay=lay, check=True, tries=4, rnd=rnd, tilt=tilt)
+        if ok:
+            _, px, py = PLACED[-1][:3]
+            placed.append((x, y, fx / 2, fy / 2, yaw, name))
+        return ok
+
+    def heap(name, cx, cy, n, r, lay_p=0.0):
+        """n of a prop strewn round (cx, cy) within r, some on their sides."""
+        got = 0
+        for k in range(n * 3):
+            if got >= n:
+                break
+            t, d = rnd.uniform(0, 2 * math.pi), r * math.sqrt(rnd.random())
+            if item(name, cx + d * math.cos(t), cy + d * math.sin(t), rnd.uniform(0, 2 * math.pi), lay=rnd.random() < lay_p):
+                got += 1
+        return got
+
+    def tyres(cx, cy, stacks, loose):
+        for k in range(stacks):
+            x, y = cx + rnd.uniform(-1.2, 1.2), cy + rnd.uniform(-1.2, 1.2)
+            if item('tyre', x, y, rnd.uniform(0, 6), lay=True):
+                _, ox, oy, oz = PLACED[-1][:4]
+                h_ = PROPS['tyre']['size'][1]
+                for j in range(1, rnd.randint(2, 4)):
+                    put(M, solids, n_full, 'tyre', ox + rnd.uniform(-0.04, 0.04), oy + rnd.uniform(-0.04, 0.04), oz - h_ / 2 + h_ * j * 0.97,
+                        yaw=rnd.uniform(0, 6), lay=True, check=False)
+        heap('tyre', cx, cy, loose, 2.2, lay_p=0.7)
+        heap('rim', cx, cy, 2, 2.0, lay_p=0.8)
+
+    def pallets(x, y, n, a):
+        o = (x, y, 0.62, 0.52, a)
+        if why_not(o, 0.05):
+            return False
+        z0 = under(*o) - 0.02
+        if not far:
+            for j in range(n):
+                pallet(WD, x + rnd.uniform(-0.05, 0.05), y + rnd.uniform(-0.04, 0.04), z=z0 + j * 0.144, ang=a + rnd.uniform(-0.08, 0.08))
+        solids.append(obb(x, y, 0.64, 0.54, a))
+        placed.append((x, y, 0.62, 0.52, a, 'pallets'))
+        return True
+
+    def barriers(name, x, y, a, n, knocked=0):
+        gz = lambda px, py: (gh(px, py) or 0.0) - 0.03
+        o = (x, y, (PROPS[name]['size'][0] + 0.05) * n / 2, PROPS[name]['size'][1] / 2, a)
+        w = why_not(o, 0.1)
+        if w:
+            print('CLASH outskirts barriers', round(x, 1), round(y, 1), 'with', w)
+            return
+        barrier_row(M, solids, n_full, name, x, y, a, n - knocked, z=gz, check=True, jit=rnd)
+        placed.append(o + (name,))
+        for k in range(knocked):                         # (one shoved over onto its face beside the row)
+            px, py = x + math.cos(a) * (n / 2 + 0.4) * 1.6 + rnd.uniform(-0.3, 0.3), y + math.sin(a) * (n / 2 + 0.4) * 1.6 + rnd.uniform(0.4, 1.0)
+            item(name, px, py, a + rnd.uniform(-0.6, 0.6), lay=True)
+
+    PI2 = math.pi / 2
+    # ---- the containers: along the left wall (their length along it), a second row knocked askew
+    for args in ((-2.05, 9.0, PI2, 40, 'box_r', 'L1'), (-2.05, 21.0, PI2, 20, 'box_g', 'L2', (1.7, 4.3), True), (-2.05, 34.6, PI2, 40, 'box_br', 'L3'),
+                 (-7.7, 27.6, 0.35, 20, 'box_y', 'L4'), (-2.05, 50.2, PI2, 40, 'box_w', 'L5'), (-2.05, 63.2, PI2, 20, 'box_r', 'L6'),
+                 (-8.0, 58.4, PI2 + 0.55, 20, 'box_b', 'L7'), (-2.05, 77.2, PI2, 40, 'box_g', 'L8'), (-9.2, 44.2, 0.0, 20, 'box_o', 'L9', (1.6, 4.2), True),
+                 (-11.8, 70.0, PI2 - 0.08, 40, 'box_br', 'L10'),
+                 # behind the back row (their length along the wall), a second and a third row strewn
+                 (-6.6, 92.05, 0.0, 40, 'box_r', 'B1'), (22.0, 92.05, 0.0, 40, 'box_b', 'B2'), (33.6, 92.05, 0.0, 20, 'box_g', 'B3', (1.65, 4.3), True),
+                 (46.0, 92.05, 0.0, 40, 'box_br', 'B4'), (57.2, 92.05, 0.0, 20, 'box_w', 'B5'), (50.0, 97.7, 0.28, 20, 'box_o', 'B6'),
+                 (68.6, 92.05, 0.0, 40, 'box_gr', 'B7'), (82.6, 92.05, 0.0, 40, 'box_b', 'B8'), (93.6, 92.05, 0.0, 20, 'box_y', 'B9', (1.6, 4.35), True),
+                 (106.2, 92.05, 0.0, 40, 'box_br', 'B10'), (117.6, 92.05, math.pi, 20, 'box_r', 'B11'), (75.0, 98.4, -0.32, 20, 'box_w', 'B12'),
+                 (30.0, 98.9, 0.07, 40, 'box_o', 'B13'), (100.0, 99.2, 0.55, 20, 'box_g', 'B14'),
+                 # along the right wall, a second row askew
+                 (134.05, 9.0, PI2, 40, 'box_b', 'R1'), (134.05, 21.0, PI2, 20, 'box_o', 'R2', (1.65, 4.3), True), (134.05, 35.2, PI2, 40, 'box_g', 'R3'),
+                 (139.7, 25.0, PI2 + 0.42, 20, 'box_w', 'R4'), (134.05, 51.2, PI2, 40, 'box_br', 'R5'), (134.05, 64.2, PI2, 20, 'box_r', 'R6'),
+                 (141.0, 58.0, 0.18, 20, 'box_gr', 'R7'), (134.05, 77.6, PI2, 40, 'box_w', 'R8'), (141.6, 70.2, 0.0, 20, 'box_g', 'R9', (1.6, 4.3), True)):
+        x, y, a, size, mat, nm = args[:6]
+        doors = args[6] if len(args) > 6 else (0.0, 0.0)
+        z = cont(x, y, a, size, mat, doors, junk=len(args) > 7, name=nm)
+        tops = {'L1': (20, 'box_b', -3.0), 'L3': (40, 'box_o', 0.0), 'B2': (20, 'box_y', -3.0), 'B4': (40, 'box_g', 0.0), 'B10': (40, 'box_g', 0.0),
+                'R1': (20, 'box_r', 3.0), 'R5': (40, 'box_y', 0.0), 'B8': (20, 'box_r', 3.05)}
+        if z is not None and nm in tops:                 # (some two high: the one on top along the same line)
+            ts, tm, off = tops[nm]
+            cont(x + math.cos(a) * off, y + math.sin(a) * off, a + rnd.uniform(-0.02, 0.02), ts, tm, on=z, name=nm + ' top')
+    # ---- the rubbish between them
+    tyres(-5.4, 4.6, 2, 4)
+    heap('trashbag', -5.0, 13.8, 4, 1.1)
+    heap('drum2', -5.0, 16.4, 3, 1.0, lay_p=0.35)
+    heap('cement_bag', -5.6, 40.6, 5, 1.0, lay_p=0.0)
+    item('wbarrel', -4.6, 46.6, rnd.uniform(0, 6)); item('barrel_broken', -5.6, 47.8, rnd.uniform(0, 6)); item('bucket', -4.4, 48.6, 1.0, lay=True)
+    pallets(-5.6, 55.8, 3, 0.2); pallets(-5.4, 57.6, 1, 1.1)
+    heap('cardboard', -5.2, 54.0, 3, 1.0, lay_p=0.4)
+    item('trash_can', -4.8, 68.4, 0.6, lay=True); heap('trashbag', -5.4, 69.6, 5, 1.2); item('planter', -5.2, 66.8, PI2 + 0.1)
+    tyres(-6.0, 85.6, 1, 3)
+    barriers('barrier', -9.6, 1.8, 0.0, 3)                        # (in line by the front corner, to take cover behind)
+    barriers('barrier2', -15.6, 52.0, PI2 + 0.1, 3, knocked=1)
+    tyres(15.6, 96.8, 2, 4)
+    heap('drum2', 38.6, 95.6, 4, 1.2, lay_p=0.3); heap('trashbag', 40.8, 95.0, 3, 0.9)
+    heap('cement_bag', 61.0, 96.6, 6, 1.3); pallets(63.4, 96.0, 2, -0.3)
+    item('wbarrel', 88.4, 96.2, rnd.uniform(0, 6)); item('wbarrel', 89.2, 96.9, rnd.uniform(0, 6), lay=True)
+    item('barrel_broken', 87.4, 97.2, rnd.uniform(0, 6)); item('bucket', 90.2, 95.6, 2.0)
+    item('trash_can', 112.0, 96.0, 2.2, lay=True); heap('trashbag', 112.6, 97.2, 5, 1.3); heap('cardboard', 110.4, 96.6, 3, 1.0, lay_p=0.5)
+    item('planter', 114.8, 95.4, 0.05)
+    barriers('barrier2', 121.6, 97.4, 0.25, 3, knocked=1)
+    tyres(-8.4, 100.8, 1, 3); item('drum2', -6.4, 102.2, 0.4, lay=True)
+    barriers('barrier', 44.0, 104.0, -0.1, 3)
+    barriers('barrier', 138.8, 2.2, 0.0, 3)
+    tyres(138.2, 15.2, 2, 4); heap('trashbag', 137.6, 17.4, 2, 0.8)
+    heap('drum2', 138.6, 34.6, 3, 1.0, lay_p=0.3); heap('cement_bag', 138.0, 37.4, 3, 0.9)
+    pallets(138.2, 46.2, 3, 0.1); item('wbarrel', 138.4, 48.4, rnd.uniform(0, 6)); item('barrel_broken', 139.4, 49.2, rnd.uniform(0, 6))
+    item('planter', 137.0, 65.6, PI2); item('trash_can', 138.4, 66.6, 4.0, lay=True); heap('trashbag', 138.6, 64.6, 4, 1.0)
+    barriers('barrier2', 138.4, 84.2, PI2 - 0.1, 2, knocked=1); tyres(141.2, 83.0, 1, 2)
+    barriers('barrier', 146.6, 44.0, PI2 + 0.05, 3)
+    print('OUTSKIRTS containers', n_cont[0], 'things', len(placed))
+
+
 def build_yard():
     """El Patio: the paving, its paint and track, the walls and gate, the gatehouse, lamps and the clutter of a working yard."""
     rnd = random.Random(181)
     M, _ = mbs('building18')
     M['proxy'] = MB('building18_proxy')
-    PLACED.clear(); STAINS.clear(); KEEP.clear(); LANES.clear(); CARS.clear(); LIGHTS.clear()
+    PLACED.clear(); STAINS.clear(); KEEP.clear(); LANES.clear(); CARS.clear(); LIGHTS.clear(); NOGO.clear()
     W, S, O, WD, G, I, IN, GR, CL = (M[k] for k in KEYS)
     solids = []
     # the ways in kept clear: through the gateway, and out in the yard before every hangar door
@@ -2619,10 +3084,24 @@ def build_yard():
             x0, y0 = i * SL, j * SL
             flat((x0, min(YX, x0 + SL), y0, min(YY, y0 + SL)), 0.0, f'pave{random.Random(i * 131 + j * 17).randrange(4)}')
     if not LOD['box']:
+        # the joints as years left them: lengths of tar of uneven width, black where it is newer, worn grey where it is old, and gaps
+        # where it has gone and the slabs' edges meet bare (no ruled black grid seen from above)
+        jr = random.Random(77)
+
+        def joint(along, at, length, vertical):
+            t = 0.0
+            while t < length:
+                l = min(length - t, jr.uniform(0.5, 2.6))
+                k = jr.random()
+                if k > 0.16:
+                    w = jr.uniform(0.012, 0.03)
+                    r = (at - w, at + w, t, t + l) if vertical else (t, t + l, at - w, at + w)
+                    flat(r, 0.003, 'joint' if k > 0.55 else 'joint_w')
+                t += l
         for i in range(1, int(YX / SL)):
-            flat((i * SL - 0.03, i * SL + 0.03, 0, YY), 0.003, 'joint')
+            joint('y', i * SL, YY, True)
         for j in range(1, int(YY / SL)):
-            flat((0, YX, j * SL - 0.03, j * SL + 0.03), 0.003, 'joint')
+            joint('x', j * SL, YX, False)
     # paint: bays in front of the back row (as in the photo), lines along the side hangars, the way in
     if not LOD['box']:
         def strip(x0, y0, x1, y1, mat='paint_y'):
@@ -2680,5 +3159,7 @@ def build_yard():
     flood_pole(M, solids, n_full, YX / 2, 36.0, (0.0, math.pi / 2, math.pi, -math.pi / 2))
     yard_layout(M, solids, n_full, rnd)
     untidy_yard(M, solids, n_full, rnd)
+    cover(M, solids, n_full)
+    outskirts(M, solids, n_full, random.Random(1907))
     lane_check('building18', M, solids, n_full)
     return M, YX, WALL_H, heights(M, solids, n_full, 7.0)        # (the gatehouse, the lamp posts and the props their own heights)

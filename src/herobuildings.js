@@ -221,6 +221,116 @@ function glow(m, expr) {
   m.customProgramCacheKey = () => `hero glow ${expr}`;
 }
 
+// ---- the hangars' wear (set 'nave'): the concrete without its 4 m repeat, and the brick knocked about
+// value noise and its fractal sum, worked out in the shader (no texture: the patterns follow the model's own coordinates, so no two
+// walls or slabs are alike)
+const NV_NOISE = /* glsl */ `
+float nvH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+vec2 nvH2( vec2 p ) { return fract( sin( vec2( dot( p, vec2( 127.1, 311.7 ) ), dot( p, vec2( 269.5, 183.3 ) ) ) ) * 43758.5453 ); }
+float nvN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( nvH( i ), nvH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( nvH( i + vec2( 0.0, 1.0 ) ), nvH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
+float nvF( vec2 p ) { return 0.5 * nvN( p ) + 0.25 * nvN( p * 2.03 + 7.1 ) + 0.125 * nvN( p * 4.07 + 3.3 ) + 0.0625 * nvN( p * 8.11 + 1.7 ); }
+`;
+// a map read without its repeat: a slow noise picks one of eight offsets of it, and neighbouring offsets blend where the noise steps
+// from one to the next, the seam hidden in the texture's own contrast (Inigo Quilez, "texture repetition" #3). The noise runs on the
+// model's own ground plan (vNvP, in map repeats), not on the UVs: the exporter starts each triangle's UVs again near 0, so noise on
+// them would come out the same on every slab.
+const NV_TEX = /* glsl */ `
+varying vec2 vNvP;
+vec4 nvTex( sampler2D s, vec2 uv ) {
+  vec2 dx = dFdx( uv ), dy = dFdy( uv );
+  float k = nvN( vNvP * 0.9 ) * 0.6 + nvN( vNvP * 2.3 + 4.7 ) * 0.4;
+  float l = k * 8.0, f = fract( l ), ia = floor( l ), ib = ia + 1.0;
+  vec2 oa = sin( vec2( 3.0, 7.0 ) * ia ), ob = sin( vec2( 3.0, 7.0 ) * ib );
+  vec4 a = textureGrad( s, uv + oa, dx, dy ), b = textureGrad( s, uv + ob, dx, dy );
+  return mix( a, b, smoothstep( 0.2, 0.8, f - 0.1 * dot( a.rgb - b.rgb, vec3( 1.0 ) ) ) );
+}
+`;
+// the brick's wear, on every upright face (q: metres along the wall and up it): faces spalled off in patches (thicker at the foot),
+// chips, scrapes where carts and loads rubbed past, a few long settlement cracks, and bullet holes, here and there one and in places
+// a burst of them: each a dark hole in a ragged crater of fresh brick lit from above, its dust round it, hairline cracks running out.
+// The small things fade with distance (they would only shimmer). nvPitY tilts the normal in the craters (its up-down part: the map's v
+// runs up the wall).
+const NV_WEAR = /* glsl */ `
+ nvPitY = 0.0;
+ vec3 nvA = abs( vHeroN );
+ if ( nvA.y < 0.5 ) {
+   bool nvX = nvA.x > nvA.z;
+   float pid = floor( ( nvX ? vHeroP.x : vHeroP.z ) * 1.5 + 0.5 ) * 7.31 + ( nvX ? 3.7 : 0.0 );
+   vec2 q = vec2( ( nvX ? vHeroP.z : vHeroP.x ) + pid * 13.7, vHeroP.y );
+   float px = max( length( fwidth( q ) ), 1e-4 );
+   float det = 1.0 - smoothstep( 0.012, 0.045, px );
+   vec3 col = diffuseColor.rgb;
+   vec3 fresh = col * vec3( 1.5, 1.2, 1.0 ) + vec3( 0.025, 0.014, 0.008 );
+   // faces spalled off: a shallow broken recess, gritty, its upper lip in shadow and its lower lip catching the light (the noise a
+   // little higher up says which way its edge runs)
+   float sp = nvF( q * vec2( 1.1, 1.5 ) ) * 0.62 + nvF( q * 0.31 + 11.0 ) * 0.5 + 0.08 * ( 1.0 - smoothstep( 0.2, 1.4, q.y ) );
+   float spall = smoothstep( 0.665, 0.675 + px * 0.5, sp ), edge = smoothstep( 0.64, 0.665, sp ) * ( 1.0 - spall );
+   if ( sp > 0.6 ) {
+     vec2 qu = q + vec2( 0.0, 0.03 );
+     float spu = nvF( qu * vec2( 1.1, 1.5 ) ) * 0.62 + nvF( qu * 0.31 + 11.0 ) * 0.5 + 0.08 * ( 1.0 - smoothstep( 0.2, 1.4, qu.y ) );
+     float lip = clamp( ( spu - sp ) * 45.0, -1.0, 1.0 ) * ( 1.0 - smoothstep( 0.675, 0.71, sp ) ) * spall;
+     vec3 grit = col * vec3( 1.28, 1.08, 0.95 ) * ( 0.6 + 0.55 * nvN( q * 34.0 ) ) * ( 0.85 + 0.3 * nvN( q * 8.0 + 2.0 ) ) * 0.88;
+     col = mix( col, grit, spall );
+     col *= 1.0 + ( lip < 0.0 ? 0.55 : 0.3 ) * lip;
+     nvPitY += lip * 0.7 * max( det, 0.4 );
+   }
+   col *= 1.0 - 0.3 * edge;
+   // chips
+   float chip = smoothstep( 0.8, 0.83, nvN( q * 9.0 + 3.0 ) * 0.7 + nvN( q * 23.0 ) * 0.3 ) * det;
+   col = mix( col, fresh * 1.05, chip );
+   // scrapes: a few parallel lines, tapering at the ends; low down mostly
+   vec2 sc = vec2( 1.3, 0.45 ), cell = floor( q / sc ), lq = ( fract( q / sc ) - 0.5 ) * sc;
+   float hs = nvH( cell + 0.37 ), scr = 0.0;
+   if ( hs < ( q.y < 2.0 ? 0.4 : 0.1 ) ) {
+     vec2 r2 = nvH2( cell + 5.1 );
+     float len = 0.35 + 0.5 * r2.x, ang = ( r2.y - 0.5 ) * 0.5;
+     vec2 t = vec2( cos( ang ), sin( ang ) ), nn = vec2( -t.y, t.x );
+     vec2 d = lq - vec2( ( fract( hs * 2.37 ) - 0.5 ) * ( sc.x - len - 0.1 ), ( r2.x - 0.5 ) * 0.1 );
+     float al = dot( d, t ), ac = dot( d, nn ), fall = 1.0 - smoothstep( len * 0.3, len * 0.5, abs( al ) );
+     for ( int k = 0; k < 3; k++ ) {
+       float o = float( k ) * ( 0.004 + 0.007 * r2.y ), w = ( 0.0012 + 0.0018 * fract( hs * 17.0 + float( k ) * 0.31 ) ) * fall;
+       scr = max( scr, 1.0 - smoothstep( w, w + px, abs( ac - o ) ) );
+     }
+     scr *= fall * ( 0.55 + 0.45 * nvN( vec2( al * 40.0, hs * 10.0 ) ) );
+   }
+   col = mix( col, fresh * 1.15, scr * det * 0.85 );
+   // long cracks, wandering up the wall
+   vec2 cc = vec2( 2.6, 3.4 ), ccell = floor( q / cc ), cq = fract( q / cc ) * cc;
+   float hc = nvH( ccell + 2.9 );
+   if ( hc < 0.22 ) {
+     float x0 = 0.4 + 1.8 * fract( hc * 7.3 ) + 0.35 * ( nvF( vec2( q.y * 1.3, hc * 30.0 ) ) - 0.5 );
+     float y0 = 0.2 + 1.2 * fract( hc * 3.1 ), y1 = y0 + 0.8 + 1.4 * fract( hc * 5.7 );
+     float w = 0.0009 + 0.0018 * smoothstep( y1, y0, cq.y );
+     float crack = ( 1.0 - smoothstep( w, w + px, abs( cq.x - x0 ) ) ) * step( y0, cq.y ) * step( cq.y, y1 );
+     col *= 1.0 - 0.7 * crack * max( det, 0.3 );
+   }
+   // bullet holes
+   float zone = smoothstep( 0.6, 0.8, nvF( q * 0.16 + pid ) );
+   vec2 bs = vec2( 0.32 ), bc = floor( q / bs ), bl = fract( q / bs ) * bs;
+   float bh = nvH( bc + 1.93 );
+   if ( q.y > 0.4 && q.y < 3.2 && bh < 0.004 + 0.16 * zone ) {
+     vec2 c = 0.09 + nvH2( bc + 7.7 ) * ( bs - 0.18 );
+     float r = 0.008 + 0.009 * fract( bh * 53.0 );
+     vec2 d = bl - c; float dl = length( d ), an = atan( d.y, d.x ), R = r * 2.4;
+     float rag = 0.75 + 0.5 * nvN( vec2( an * 2.5 + bh * 40.0, bh * 9.0 ) );
+     float cr = 1.0 - smoothstep( R * rag, R * rag + px, dl );
+     float core = 1.0 - smoothstep( r * 0.6, r * 0.6 + px, dl );
+     float halo = ( 1.0 - smoothstep( R, r * 6.5, dl ) ) * ( 1.0 - cr );
+     float spokes = 5.0 + floor( fract( bh * 91.0 ) * 3.0 );
+     float sa = abs( fract( an / 6.2832 * spokes + bh * 7.0 ) - 0.5 ) * 6.2832 / spokes * dl;
+     float crk = ( 1.0 - smoothstep( 0.0006, 0.0006 + px, sa ) ) * ( 1.0 - smoothstep( r * 2.0, r * ( 4.0 + 3.0 * fract( bh * 37.0 ) ), dl ) ) * ( 1.0 - cr );
+     float vis = max( det, 0.35 ), dy = clamp( d.y / R, -1.0, 1.0 );
+     col = mix( col, col * 1.14 + vec3( 0.01, 0.008, 0.006 ), halo * 0.65 * vis );
+     col = mix( col, fresh * 0.85 * ( 1.0 - 0.5 * dy ), cr * vis );
+     col = mix( col, vec3( 0.022, 0.018, 0.016 ), core * vis );
+     col *= 1.0 - 0.6 * crk * det;
+     nvPitY += -cr * dy * 0.9 * det;
+   }
+   diffuseColor.rgb = col;
+ }
+`;
+
 let shared = null;
 /** How bright the baked shop light shows (material 8). */
 export const SHOP_LIGHT = { value: 1.6 };
@@ -314,12 +424,35 @@ function materials(set = 'stone') {
  diffuseColor.a = opacity;`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3( 1.0, 0.64, 0.34 ) * 0.45 * uNight * heroWinLit;');
   };
   stone.customProgramCacheKey = () => 'hero stone instanced';
+  if (set === 'nave') {
+    const base = stone.onBeforeCompile;
+    stone.onBeforeCompile = (sh) => {
+      base(sh);
+      sh.fragmentShader = 'float nvPitY = 0.0;\n' + NV_NOISE + sh.fragmentShader.replace(' diffuseColor.a = opacity;', NV_WEAR + ' diffuseColor.a = opacity;')
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN.y += nvPitY;\n\tmapN.xy *= normalScale;'));
+    };
+    stone.customProgramCacheKey = () => 'hero stone nave';
+  }
   // 6: the clear shop glass; 7: the dressed stone of the cut stones (sets with a jointless map; the others never use it); 8 the lit shops
   let dressed = stone;
   if (T.dressed) {
     const D = T.dressed;
     dressed = new THREE.MeshStandardMaterial({ map: D.diff, normalMap: D.nor, normalScale: new THREE.Vector2(1.0, 1.0), vertexColors: true,
       color: new THREE.Color(1 / D.mean, 1 / D.mean, 1 / D.mean), roughness: 0.84, metalness: 0 });
+    if (set === 'nave') {   // the hangars' floors and the yard's slabs: read without the map's 4 m repeat, broad patches of tone over them
+      dressed.onBeforeCompile = (sh) => {
+        // the ground plan in map repeats (4 m), the height worked in so an upright face does not smear one value up it
+        sh.vertexShader = 'varying vec2 vNvP;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\n vNvP = vec2( position.x + position.y * 0.61, position.z - position.y * 0.37 ) * 0.25;');
+        sh.fragmentShader = NV_NOISE + NV_TEX + sh.fragmentShader
+          .replace('#include <map_fragment>', `vec4 sampledDiffuseColor = nvTex( map, vMapUv );
+ diffuseColor *= sampledDiffuseColor;
+ { float m1 = nvF( vNvP * 0.11 + 3.0 ), m2 = nvF( vNvP * 0.45 + 9.0 ), m3 = nvN( vNvP * 1.7 + 1.3 );
+   diffuseColor.rgb *= mix( vec3( 0.8, 0.8, 0.79 ), vec3( 1.15, 1.12, 1.06 ), m1 ) * ( 0.88 + 0.24 * m2 ) * ( 0.95 + 0.1 * m3 ); }`)
+          .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', 'nvTex( normalMap, vNormalMapUv )'));
+      };
+      dressed.customProgramCacheKey = () => 'hero nave concrete';
+    }
   }
   // 9: textured joinery (sets with a door map: the doors and shutters of La Calle de Colores); the others never use it
   let doorwood = shared.wood;
@@ -500,7 +633,13 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
     };
     let poly;
     if (row) {
-      for (const [x0, x1, y0, y1, hh] of h.boxes) flip ? box(L - x1 * k, L - x0 * k, y0 * kz, y1 * kz, hh) : box(x0 * k, x1 * k, y0 * kz, y1 * kz, hh);
+      for (const [x0, x1, y0, y1, hh, ...o] of h.boxes) {
+        if (o.length === 5 && !ub) { // a turned box (the hangars' props set at an angle: hangar13.py Box.obb): collided with as it is, not the square round it
+          const [ox, oy, hl, hw, oa] = o, cx = flip ? L - ox * k : ox * k, cy = oy * kz, ang = flip ? Math.PI - oa : oa;
+          const [px, pz] = W(cx, cy), [qx, qz] = W(cx + Math.cos(ang), cy + Math.sin(ang));
+          grid.add({ cx: px, cz: pz, hx: hl * k, hz: hw * kz, a: -Math.atan2(qz - pz, qx - px), h: hh == null ? top : s.y + hh, small: hh != null && hh < 1.2 });
+        } else flip ? box(L - x1 * k, L - x0 * k, y0 * kz, y1 * kz, hh) : box(x0 * k, x1 * k, y0 * kz, y1 * kz, hh);
+      }
       poly = [W(0, 0), W(L, 0), W(L, D), W(0, D)];
     } else if (h.solid) { // El Balcón: the walls' block (the balcony and the shoring over the pavement stay open to walk under)
       box(0, L, 0, D);

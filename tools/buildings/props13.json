@@ -272,102 +272,6 @@
   "glow": false
  },
  {
-  "name": "oil_tin",
-  "size": [
-   0.115,
-   0.154,
-   0.205
-  ],
-  "rough": 0.498,
-  "metal": 0.003,
-  "wall": false,
-  "tris": [
-   400,
-   139
-  ],
-  "glow": false
- },
- {
-  "name": "can",
-  "size": [
-   0.125,
-   0.125,
-   0.151
-  ],
-  "rough": 0.716,
-  "metal": 0.154,
-  "wall": false,
-  "tris": [
-   200,
-   70
-  ],
-  "glow": false
- },
- {
-  "name": "spray",
-  "size": [
-   0.196,
-   0.077,
-   0.219
-  ],
-  "rough": 0.449,
-  "metal": 0.11,
-  "wall": false,
-  "tris": [
-   500,
-   174
-  ],
-  "glow": false
- },
- {
-  "name": "gallon",
-  "size": [
-   0.166,
-   0.126,
-   0.274
-  ],
-  "rough": 0.71,
-  "metal": 0.0,
-  "wall": false,
-  "tris": [
-   400,
-   140
-  ],
-  "glow": false
- },
- {
-  "name": "magnifier",
-  "size": [
-   0.132,
-   0.027,
-   0.272
-  ],
-  "rough": 0.342,
-  "metal": 0.0,
-  "wall": false,
-  "tris": [
-   300,
-   104
-  ],
-  "glow": false
- },
- {
-  "name": "wet_sign",
-  "size": [
-   0.3,
-   0.359,
-   0.63
-  ],
-  "rough": 0.187,
-  "metal": 0.0,
-  "wall": false,
-  "tris": [
-   228,
-   78
-  ],
-  "glow": false
- },
- {
   "name": "flood_wall",
   "size": [
    0.273,
@@ -416,38 +320,6 @@
   "glow": true
  },
  {
-  "name": "flood_floor",
-  "size": [
-   0.674,
-   0.251,
-   0.363
-  ],
-  "rough": 0.506,
-  "metal": 0.158,
-  "wall": false,
-  "tris": [
-   1600,
-   559
-  ],
-  "glow": true
- },
- {
-  "name": "torch",
-  "size": [
-   0.137,
-   0.224,
-   0.142
-  ],
-  "rough": 0.316,
-  "metal": 0.129,
-  "wall": false,
-  "tris": [
-   1300,
-   454
-  ],
-  "glow": true
- },
- {
   "name": "ladder",
   "size": [
    0.959,
@@ -476,22 +348,6 @@
   "tris": [
    7000,
    2450
-  ],
-  "glow": false
- },
- {
-  "name": "drill",
-  "size": [
-   0.183,
-   0.052,
-   0.185
-  ],
-  "rough": 0.514,
-  "metal": 0.016,
-  "wall": false,
-  "tris": [
-   700,
-   243
   ],
   "glow": false
  },
@@ -540,6 +396,284 @@
   "tris": [
    1200,
    420
+  ],
+  "glow": false
+ },
+ {
+  "name": "forklift",
+  "size": [
+   4.36,
+   1.815,
+   2.581
+  ],
+  "rough": 0.62,
+  "metal": 0.122,
+  "wall": false,
+  "tris": [
+   18906,
+   8400
+  ],
+  "glow": false,
+  "glass": [
+   0.00293,
+   0.575109,
+   0.49707,
+   0.598828
+  ]
+ },
+ {
+  "name": "wbarrel",
+  "size": [
+   0.743,
+   0.743,
+   0.917
+  ],
+  "rough": 0.608,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   2400,
+   840
+  ],
+  "glow": false
+ },
+ {
+  "name": "barrel_broken",
+  "size": [
+   0.748,
+   0.876,
+   0.354
+  ],
+  "rough": 0.7,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   1400,
+   488
+  ],
+  "glow": false
+ },
+ {
+  "name": "chalkboard",
+  "size": [
+   0.92,
+   0.759,
+   1.509
+  ],
+  "rough": 0.835,
+  "metal": 0.038,
+  "wall": false,
+  "tris": [
+   1598,
+   888
+  ],
+  "glow": false
+ },
+ {
+  "name": "cement_bag",
+  "size": [
+   0.462,
+   0.7,
+   0.18
+  ],
+  "rough": 0.567,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   600,
+   210
+  ],
+  "glow": false
+ },
+ {
+  "name": "bucket",
+  "size": [
+   0.615,
+   0.616,
+   0.35
+  ],
+  "rough": 0.652,
+  "metal": 0.069,
+  "wall": false,
+  "tris": [
+   1400,
+   489
+  ],
+  "glow": false
+ },
+ {
+  "name": "drum2",
+  "size": [
+   0.488,
+   0.485,
+   0.88
+  ],
+  "rough": 0.279,
+  "metal": 0.097,
+  "wall": false,
+  "tris": [
+   1400,
+   488
+  ],
+  "glow": false
+ },
+ {
+  "name": "planter",
+  "size": [
+   1.252,
+   0.467,
+   0.453
+  ],
+  "rough": 0.81,
+  "metal": 0.049,
+  "wall": false,
+  "tris": [
+   2200,
+   770
+  ],
+  "glow": false
+ },
+ {
+  "name": "vice",
+  "size": [
+   0.2,
+   0.396,
+   0.272
+  ],
+  "rough": 0.42,
+  "metal": 0.286,
+  "wall": false,
+  "tris": [
+   1200,
+   420
+  ],
+  "glow": false
+ },
+ {
+  "name": "crowbar",
+  "size": [
+   0.04,
+   0.128,
+   0.555
+  ],
+  "rough": 0.613,
+  "metal": 0.521,
+  "wall": false,
+  "tris": [
+   400,
+   140
+  ],
+  "glow": false
+ },
+ {
+  "name": "hacksaw",
+  "size": [
+   0.496,
+   0.033,
+   0.109
+  ],
+  "rough": 0.498,
+  "metal": 0.216,
+  "wall": false,
+  "tris": [
+   700,
+   242
+  ],
+  "glow": false
+ },
+ {
+  "name": "screwdrivers",
+  "size": [
+   0.1,
+   0.27,
+   0.027
+  ],
+  "rough": 0.506,
+  "metal": 0.319,
+  "wall": false,
+  "tris": [
+   600,
+   210
+  ],
+  "glow": false
+ },
+ {
+  "name": "adj_wrench",
+  "size": [
+   0.068,
+   0.031,
+   0.254
+  ],
+  "rough": 0.432,
+  "metal": 0.766,
+  "wall": false,
+  "tris": [
+   699,
+   244
+  ],
+  "glow": false
+ },
+ {
+  "name": "pliers",
+  "size": [
+   0.055,
+   0.018,
+   0.18
+  ],
+  "rough": 0.547,
+  "metal": 0.169,
+  "wall": false,
+  "tris": [
+   599,
+   209
+  ],
+  "glow": false
+ },
+ {
+  "name": "comb_wrench",
+  "size": [
+   0.057,
+   0.337,
+   0.022
+  ],
+  "rough": 0.149,
+  "metal": 0.998,
+  "wall": false,
+  "tris": [
+   400,
+   140
+  ],
+  "glow": false
+ },
+ {
+  "name": "barrier",
+  "size": [
+   1.544,
+   0.637,
+   0.832
+  ],
+  "rough": 0.806,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   2598,
+   908
+  ],
+  "glow": false
+ },
+ {
+  "name": "barrier2",
+  "size": [
+   1.566,
+   0.442,
+   1.111
+  ],
+  "rough": 0.845,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   2599,
+   909
   ],
   "glow": false
  }

@@ -173,7 +173,7 @@ for (const q of city.sites?.quintas || []) for (const [x, z, heading] of q.wreck
   G.cars.push(c);
 }
 // In the hangars of the Almacenes del Puerto and their yard (hangars.js, hangar13.py): the game's own classics, parked where they were
-// driven in through the doors (yours to take: F), and in the yard a '57 sedan burnt out long ago, cold, like the Quintas' one
+// driven in through the doors (yours to take: F), and in the yard cars and a cargo truck burnt out long ago, cold, like the Quintas' one
 for (const v of city.sites?.yard?.cars || []) {
   const c = new Car(scene, { x: v.x, z: v.z, heading: v.heading, model: v.model, colors: v.colors || null });
   if (v.state === 'wreck') {
