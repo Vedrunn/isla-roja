@@ -1,0 +1,546 @@
+[
+ {
+  "name": "covered_car",
+  "size": [
+   1.789,
+   4.38,
+   1.285
+  ],
+  "rough": 0.725,
+  "metal": 0.156,
+  "wall": false,
+  "tris": [
+   4199,
+   1469
+  ],
+  "glow": false
+ },
+ {
+  "name": "tool_cart",
+  "size": [
+   1.273,
+   0.754,
+   0.965
+  ],
+  "rough": 0.623,
+  "metal": 0.037,
+  "wall": false,
+  "tris": [
+   3000,
+   1050
+  ],
+  "glow": false
+ },
+ {
+  "name": "storage_cart",
+  "size": [
+   1.603,
+   1.103,
+   1.377
+  ],
+  "rough": 0.55,
+  "metal": 0.252,
+  "wall": false,
+  "tris": [
+   2399,
+   839
+  ],
+  "glow": false
+ },
+ {
+  "name": "barrel",
+  "size": [
+   0.742,
+   0.756,
+   0.871
+  ],
+  "rough": 0.852,
+  "metal": 0.101,
+  "wall": false,
+  "tris": [
+   1100,
+   385
+  ],
+  "glow": false
+ },
+ {
+  "name": "tyre",
+  "size": [
+   0.6,
+   0.165,
+   0.6
+  ],
+  "rough": 0.811,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   900,
+   314
+  ],
+  "glow": false
+ },
+ {
+  "name": "rim",
+  "size": [
+   0.403,
+   0.154,
+   0.395
+  ],
+  "rough": 0.734,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   1000,
+   350
+  ],
+  "glow": false
+ },
+ {
+  "name": "crate",
+  "size": [
+   0.298,
+   0.408,
+   0.264
+  ],
+  "rough": 0.268,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   2896,
+   2896
+  ],
+  "glow": false
+ },
+ {
+  "name": "trash_can",
+  "size": [
+   0.773,
+   0.549,
+   0.906
+  ],
+  "rough": 0.795,
+  "metal": 0.414,
+  "wall": false,
+  "tris": [
+   999,
+   350
+  ],
+  "glow": false
+ },
+ {
+  "name": "power_box",
+  "size": [
+   0.377,
+   0.418,
+   0.503
+  ],
+  "rough": 0.372,
+  "metal": 0.054,
+  "wall": true,
+  "tris": [
+   799,
+   346
+  ],
+  "glow": false
+ },
+ {
+  "name": "jerrycan",
+  "size": [
+   0.36,
+   0.171,
+   0.5
+  ],
+  "rough": 0.577,
+  "metal": 0.091,
+  "wall": false,
+  "tris": [
+   900,
+   314
+  ],
+  "glow": false
+ },
+ {
+  "name": "lifebuoy",
+  "size": [
+   0.783,
+   0.155,
+   0.841
+  ],
+  "rough": 0.363,
+  "metal": 0.023,
+  "wall": true,
+  "tris": [
+   699,
+   244
+  ],
+  "glow": false
+ },
+ {
+  "name": "utility_box2",
+  "size": [
+   0.92,
+   0.432,
+   1.12
+  ],
+  "rough": 0.548,
+  "metal": 0.143,
+  "wall": false,
+  "tris": [
+   700,
+   243
+  ],
+  "glow": false
+ },
+ {
+  "name": "utility_box",
+  "size": [
+   0.52,
+   0.432,
+   1.12
+  ],
+  "rough": 0.534,
+  "metal": 0.13,
+  "wall": false,
+  "tris": [
+   600,
+   210
+  ],
+  "glow": false
+ },
+ {
+  "name": "stool",
+  "size": [
+   0.461,
+   0.471,
+   1.023
+  ],
+  "rough": 0.511,
+  "metal": 0.077,
+  "wall": false,
+  "tris": [
+   800,
+   280
+  ],
+  "glow": false
+ },
+ {
+  "name": "propane",
+  "size": [
+   0.337,
+   0.337,
+   0.554
+  ],
+  "rough": 0.329,
+  "metal": 0.087,
+  "wall": false,
+  "tris": [
+   700,
+   244
+  ],
+  "glow": false
+ },
+ {
+  "name": "cardboard",
+  "size": [
+   0.387,
+   0.516,
+   0.342
+  ],
+  "rough": 0.585,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   300,
+   104
+  ],
+  "glow": false
+ },
+ {
+  "name": "trashbag",
+  "size": [
+   0.528,
+   0.463,
+   0.575
+  ],
+  "rough": 0.177,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   600,
+   210
+  ],
+  "glow": false
+ },
+ {
+  "name": "oil_tin",
+  "size": [
+   0.115,
+   0.154,
+   0.205
+  ],
+  "rough": 0.498,
+  "metal": 0.003,
+  "wall": false,
+  "tris": [
+   400,
+   139
+  ],
+  "glow": false
+ },
+ {
+  "name": "can",
+  "size": [
+   0.125,
+   0.125,
+   0.151
+  ],
+  "rough": 0.716,
+  "metal": 0.154,
+  "wall": false,
+  "tris": [
+   200,
+   70
+  ],
+  "glow": false
+ },
+ {
+  "name": "spray",
+  "size": [
+   0.196,
+   0.077,
+   0.219
+  ],
+  "rough": 0.449,
+  "metal": 0.11,
+  "wall": false,
+  "tris": [
+   500,
+   174
+  ],
+  "glow": false
+ },
+ {
+  "name": "gallon",
+  "size": [
+   0.166,
+   0.126,
+   0.274
+  ],
+  "rough": 0.71,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   400,
+   140
+  ],
+  "glow": false
+ },
+ {
+  "name": "magnifier",
+  "size": [
+   0.132,
+   0.027,
+   0.272
+  ],
+  "rough": 0.342,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   300,
+   104
+  ],
+  "glow": false
+ },
+ {
+  "name": "wet_sign",
+  "size": [
+   0.3,
+   0.359,
+   0.63
+  ],
+  "rough": 0.187,
+  "metal": 0.0,
+  "wall": false,
+  "tris": [
+   228,
+   78
+  ],
+  "glow": false
+ },
+ {
+  "name": "flood_wall",
+  "size": [
+   0.273,
+   0.28,
+   0.179
+  ],
+  "rough": 0.506,
+  "metal": 0.158,
+  "wall": true,
+  "tris": [
+   1200,
+   419
+  ],
+  "glow": true
+ },
+ {
+  "name": "flood_stand",
+  "size": [
+   0.782,
+   1.225,
+   1.657
+  ],
+  "rough": 0.506,
+  "metal": 0.158,
+  "wall": false,
+  "tris": [
+   2400,
+   839
+  ],
+  "glow": true
+ },
+ {
+  "name": "flood_stand2",
+  "size": [
+   0.778,
+   1.282,
+   1.788
+  ],
+  "rough": 0.506,
+  "metal": 0.158,
+  "wall": false,
+  "tris": [
+   3000,
+   1050
+  ],
+  "glow": true
+ },
+ {
+  "name": "flood_floor",
+  "size": [
+   0.674,
+   0.251,
+   0.363
+  ],
+  "rough": 0.506,
+  "metal": 0.158,
+  "wall": false,
+  "tris": [
+   1600,
+   559
+  ],
+  "glow": true
+ },
+ {
+  "name": "torch",
+  "size": [
+   0.137,
+   0.224,
+   0.142
+  ],
+  "rough": 0.316,
+  "metal": 0.129,
+  "wall": false,
+  "tris": [
+   1300,
+   454
+  ],
+  "glow": true
+ },
+ {
+  "name": "ladder",
+  "size": [
+   0.959,
+   0.5,
+   1.335
+  ],
+  "rough": 0.65,
+  "metal": 0.037,
+  "wall": false,
+  "tris": [
+   2399,
+   839
+  ],
+  "glow": false
+ },
+ {
+  "name": "compressor",
+  "size": [
+   0.598,
+   1.676,
+   1.179
+  ],
+  "rough": 0.726,
+  "metal": 0.03,
+  "wall": false,
+  "tris": [
+   7000,
+   2450
+  ],
+  "glow": false
+ },
+ {
+  "name": "drill",
+  "size": [
+   0.183,
+   0.052,
+   0.185
+  ],
+  "rough": 0.514,
+  "metal": 0.016,
+  "wall": false,
+  "tris": [
+   700,
+   243
+  ],
+  "glow": false
+ },
+ {
+  "name": "spinning_wheel",
+  "size": [
+   0.489,
+   1.025,
+   0.966
+  ],
+  "rough": 0.603,
+  "metal": 0.009,
+  "wall": false,
+  "tris": [
+   3999,
+   1400
+  ],
+  "glow": false
+ },
+ {
+  "name": "welding_cart",
+  "size": [
+   0.838,
+   0.655,
+   1.563
+  ],
+  "rough": 0.625,
+  "metal": 0.172,
+  "wall": false,
+  "tris": [
+   3000,
+   1050
+  ],
+  "glow": false
+ },
+ {
+  "name": "toolbox",
+  "size": [
+   0.4,
+   0.271,
+   0.305
+  ],
+  "rough": 0.434,
+  "metal": 0.063,
+  "wall": false,
+  "tris": [
+   1200,
+   420
+  ],
+  "glow": false
+ }
+]

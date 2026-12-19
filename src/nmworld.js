@@ -17,6 +17,8 @@ import { loadHeroBuildings, buildHeroes } from './herobuildings.js';
 import { planStreetFronts } from './streetfronts.js';
 import { buildVilla, villaLot } from './villa.js';
 import { buildQuinta, quintaLot } from './quinta.js';
+import { planYard, buildYardGround, YARD } from './hangars.js';
+import { loadProps, buildProps } from './props.js';
 import { buildBarrio } from './barrio.js';
 import { Streamer, loadRadius } from './streaming.js';
 import { building03Spec, building03Levels } from './building03.js';
@@ -97,7 +99,7 @@ function fillBridgeEnds(H, cols, rows, S, X0, Z0, br, s0, s1, hw) {
 export async function loadWorld() {
   const get = (f, t) => fetch(DATA + f).then((r) => { if (!r.ok) throw new Error(`${DATA + f}: ${r.status}`); return r[t](); });
   const [meta, bin, roads, houses, heroes] = await Promise.all([get('terrain.json', 'json'), get('terrain.bin', 'arrayBuffer'), get('roads.json', 'json'), get('houses.json', 'json'),
-    loadHeroBuildings().catch((e) => { console.warn('nmworld: hero buildings not loaded,', e); return null; })]);
+    loadHeroBuildings().catch((e) => { console.warn('nmworld: hero buildings not loaded,', e); return null; }), loadProps()]);
   const raw = new Uint16Array(bin), H = new Float32Array(raw.length);
   for (let i = 0; i < raw.length; i++) H[i] = raw[i] / 100 - 50;
   return { meta, H, roads: roads.roads, houses: houses.houses, heroes };
@@ -250,6 +252,11 @@ export function buildWorld(scene, grid, data) {
     }
   }
   const villa = villas[0] || null;
+  // ---- the Almacenes del Puerto (hangars.js): five brick hangars round a walled yard, the middle of the Zona Industrial (before La
+  // Quinta and the street fronts: the ruins close up round it)
+  let yardLot = data.heroes ? findSite('hangars', SITES.hangars, YARD.YX / 2, YARD.YY / 2, 1.2, 260) : null;
+  if (yardLot && zoneOf(yardLot.cx / SCALE + GW / 2, yardLot.cz / SCALE + GH / 2) !== 'industrial') { console.warn('nmworld: the hangars\' yard fell outside the Zona Industrial'); removeSite(yardLot); yardLot = null; }
+  const yard = yardLot ? planYard(yardLot, hAt) : null;
   // ---- La Quinta (quinta.js): the ruined eclectic villa, three of it in the Zona Industrial, each beside a street on its own lot near its
   // spot (the street fronts of ruins then close up round them)
   const quintas = [], qlot = quintaLot();
@@ -294,11 +301,13 @@ export function buildWorld(scene, grid, data) {
     return n + ':' + h;
   };
   const heroSites = fronts.sites, balcones = fronts.balcones.filter((b) => heroSites.includes(b));
+  if (yard) heroSites.push(...yard.sites);   // the hangars and their yard (hangars.js): hero buildings too, drawn the same way
   console.info('nmworld: sites', sites.filter((s) => s.kind !== 'hero').map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
   // ---- the buildings (the hero buildings alone: herobuildings.js draws every copy instanced), the roads and their lamps
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
   const heroes = data.heroes ? buildHeroes(scene, grid, heroSites, building03Levels()) : { buildings: [], list: [], update() {} };
+  const props = yard ? buildProps(scene, yard.sites) : null;   // the user's models in the hangars and their yard (props.js)
   const houses = { buildings: heroes.buildings, list: heroes.list };
   // the placeholders: the new civil buildings of the quarters and El Morro's installation, merged per 250 m square
   const ph = buildPlaceholders(scene, grid, [...reorg.plots, ...morro.items]);
@@ -388,6 +397,7 @@ export function buildWorld(scene, grid, data) {
   if (safe) buildSafehouse(scene, grid, safe);
   for (const s of villas) { const v = buildVilla(scene, grid, s); if (v) decks.push(...v.decks); } // each on its terrace, which is ground to stand on
   for (const s of quintas) { const q = buildQuinta(scene, grid, s); if (q) decks.push(...q.decks); } // each on its levelled yard
+  if (yard) { buildYardGround(scene, yard); decks.push(...yard.decks); }   // the hangars' yard: its foundation, the ramp at its gate
   // the poor quarter's wooden poles and sagging cables along the streets of the Zona Industrial (barrio.js)
   buildBarrio(scene, { lines, idx, zoneAt: quarterAt, gy, lamps: roads.lamps.bulbs, clear: (x, z) => !solid(x, z, 0.5), grid });
 
@@ -437,6 +447,7 @@ export function buildWorld(scene, grid, data) {
   // ---- after dark: a halo round every lantern and a pool of light on the ground under it
   const streetLamps = roads.lamps, nStreet = streetLamps.bulbs.length;
   if (spots.bridge) streetLamps.bulbs.push(...bayBridgeBulbs(spots.bridge));   // the bay bridge's globes light the deck like street lamps (no lamp model of the game's own)
+  if (yard) streetLamps.bulbs.push(...yard.s.bulbs);   // the hangars' and their yard's lamps (hangars.js): they light it after dark as the street lamps do
   let lampGlow = (v) => streetLamps.setNight(v);
   if (streetLamps.bulbs.length) {
     const gc = document.createElement('canvas'); gc.width = gc.height = 128;
@@ -447,7 +458,7 @@ export function buildWorld(scene, grid, data) {
     const bulbs = streetLamps.bulbs, M = new THREE.Matrix4();
     const poolMat = new THREE.MeshBasicMaterial({ map: glowMap, color: '#ffc470', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, bulbs.length);
-    bulbs.forEach(([x, z], i) => { pools.setMatrixAt(i, M.makeScale(14, 1, 14).setPosition(x, gy(x, z) + 0.3, z)); pools.setColorAt(i, new THREE.Color(1, 1, 1)); });
+    bulbs.forEach(([x, z, , floor], i) => { pools.setMatrixAt(i, M.makeScale(14, 1, 14).setPosition(x, (floor ?? gy(x, z)) + 0.3, z)); /* the yard's lamps: on its raised floor */ pools.setColorAt(i, new THREE.Color(1, 1, 1)); });
     pools.frustumCulled = false; pools.renderOrder = 3; pools.visible = false; scene.add(pools);
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.flatMap(([x, z, y]) => [x, y, z]), 3));
     hg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(bulbs.length * 3).fill(1), 3));
@@ -471,6 +482,7 @@ export function buildWorld(scene, grid, data) {
     else if (o.name === 'villa terrace') streamer.add(o);
     else if (o.name === 'quinta') streamer.add(o, new THREE.Sphere(o.position.clone(), 60));
     else if (o.name === 'quinta ground' || o.name === 'quinta trees') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
+    else if (o.name === 'hangar yard ground') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 90));
     else if (o.name === 'capitolio') streamer.add(o, new THREE.Sphere(new THREE.Vector3(cap.site.cx, 0, cap.site.cz), 280));
   }
 
@@ -478,10 +490,11 @@ export function buildWorld(scene, grid, data) {
     blocks, buildings: houses.buildings, heroes, sidewalks, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
-    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : 1), grass: grassArea,
-    pois: [], helipads: [...lm.helipads, ...morro.helipads], airportVehicles: [...lm.airportVehicles, ...morro.vehicles], sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones },
+    sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : streetLamps.bulbs[i][4] ?? 1), grass: grassArea,
+    pois: [], helipads: [...lm.helipads, ...morro.helipads], airportVehicles: [...lm.airportVehicles, ...morro.vehicles], sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones, yard: yardLot },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
+      props?.update(cam);
       streamer.update(cam, loadRadius());
       streetLamps.update(dt, cam);
       roads.signs.update(dt, cam);
