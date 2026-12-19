@@ -80,7 +80,7 @@ def get_up(a, t, x, z, yaw):
     h = lambda f, y: (at(f)[0], y, at(f)[1])
     a.key(t, turn=0, bend=0)
     a.key(t + .40, hips=h(-.02, .16), hr=(88, yaw, 0), lean=-6, look=(40, yaw, 0), lookw=1, armL=(62, 30, 0, 118), armR=(60, 30, 0, 118), f='flat', legR=(50, 22, 0, 84), legL=(0, 10, 0, 14), sink=.4, wr=(-60, 0, 0))
-    a.key(t + .80, hips=h(-.14, .42), hr=(62, yaw, 0), lean=6, look=(10, yaw, 0), armL=(86, 14, 0, 20), armR=(86, 14, 0, 22), legR=(104, 8, 0, 112), legL=(42, 6, 0, 88), sink=0, footL=(-30, 0, 0), footR=(0, 0, 0))
+    a.key(t + .80, hips=h(-.14, .42), hr=(62, yaw, 0), lean=6, look=(10, yaw, 0), armL=(86, 14, 0, 20), armR=(86, 24, 0, 22), legR=(66, 22, 0, 112), legL=(42, 6, 0, 88), sink=0, footL=(-30, 0, 0), footR=(0, 0, 0))
     for side, f in (('L', -.62), ('R', .02)):
         px, pz = at(f, SGN[side] * .11); a.key(t + .7, **{'plant' + side: (px, pz, yaw), 'pitch' + side: 0, 'lift' + side: 0})
     a.key(t + .86, fk=1); a.key(t + 1.08, fk=0)
@@ -200,7 +200,7 @@ def jack_a(sk, vic):
     a = Actor(sk, 'jack_a', 3.45); open_door(a); a.lag = {'look': (3.2, .7)}
     J = lambda t: vic('Neck', t)
     # in under the roof: a long step to the sill, the right hand at his collar
-    a.step('R', .66, .90, .98, -.16, -82, lift=.09)
+    a.step('R', .66, .90, .98, -.44, -82, lift=.09)              # (to his right of the left foot: the legs never cross)
     a.key(.80, hips=(1.16, .86, -.28), hr=(8, -86, 0), lean=24, turn=20, look=(18, -88, 0), armR=(40, 24, 0, 92), fR='splay', armL=(40, 50, 0, 46))
     a.key(.97, hips=(.95, .79, -.13), hr=(16, -84, 0), lean=38, turn=26, look=(16, -86, 0), clR=(4, 16), fR='claw')
     a.key(1.05, fR='fist', hips=(.93, .785, -.12)); a.key(1.10, hips=(.94, .78, -.12), lean=38)
@@ -213,29 +213,30 @@ def jack_a(sk, vic):
     a.step('R', 1.56, 1.74, 1.50, -.30, -100, lift=.08)
     a.key(1.70, hips=(1.22, .79, -.18), hr=(-2, -88, 0), lean=12, turn=4, look=(26, -88, 0), clR=(4, 2), clL=(4, 2))
     a.step('L', 1.74, 1.94, 1.74, -.02, -112, lift=.08)
-    a.key(1.90, hips=(1.52, .83, -.18), hr=(-6, -104, 0), lean=6, turn=-8, look=(32, -112, 0))
+    a.key(1.90, hips=(1.52, .83, -.18), hr=(-6, -104, 0), lean=6, turn=8, look=(32, -112, 0))
     # and round: he turns on the left foot, the other man goes by in front of him
-    a.step('R', 1.96, 2.16, 1.72, -.50, -176, lift=.06)
-    a.key(2.08, hips=(1.64, .85, -.30), hr=(0, -140, 3), lean=12, turn=-16, look=(34, -158, 0))
-    a.key(2.26, hips=(1.66, .84, -.42), hr=(4, -186, 4), lean=18, turn=-18, look=(28, -206, 0))
-    a.step('L', 2.20, 2.40, 1.98, -.62, -214, lift=.07)
-    a.key(2.42, hips=(1.80, .85, -.56), hr=(8, -216, 0), lean=26, turn=4, look=(20, -228, 0), clR=(0, 18), clL=(0, 16), armL=(84, 12, 0, 12), armR=(86, 10, 0, 10), f='splay')   # the shove
+    a.step('R', 1.96, 2.16, 1.92, -.44, -176, lift=.06)
+    a.key(2.08, hips=(1.74, .85, -.28), hr=(0, -134, 3), lean=12, turn=12, look=(34, -158, 0))
+    a.key(2.26, hips=(1.80, .84, -.46), hr=(4, -180, 4), lean=18, turn=6, look=(28, -206, 0))
+    a.step('L', 2.20, 2.40, 1.74, -.72, -214, lift=.07)
+    a.key(2.42, hips=(1.80, .85, -.56), hr=(8, -216, 0), lean=26, turn=4, look=(20, -228, 0), clR=(0, 18), clL=(0, 16), armL=(84, 20, 0, 12), armR=(86, 18, 0, 10), f='splay')   # the shove
     a.key(2.60, hips=(1.82, .87, -.58), hr=(6, -220, 0), lean=20, turn=6, look=(24, -232, 0), clR=(0, 4), clL=(0, 4), armL=(58, 20, 0, 30), armR=(54, 18, 0, 34), f='open')
     # watches him go down, shakes out the hand, and back to the door
     a.key(2.86, hips=(1.76, .915, -.53), hr=(0, -216, 0), lean=6, turn=0, look=(26, -230, 0), armL=(14, 14, 0, 40), armR=(26, 12, 0, 62), fL='relax', fR='open')
-    a.step('R', 2.86, 3.08, 1.66, -.62, -150, lift=.05); a.step('L', 3.06, 3.28, 1.44, -.26, -96, lift=.06)
-    a.key(3.10, hips=(1.66, .93, -.48), hr=(0, -166, 0), look=(12, -150, 0), lean=5, turn=12, armR=(16, 10, 0, 44), fR='relax')
-    a.step('R', 3.24, 3.42, 1.50, -.56, -104, lift=.05)
-    a.key(3.45, hips=(1.46, .94, -.42), hr=(0, -98, 0), look=(14, -80, 0), lean=5, turn=0, armL=(12, 12, 0, 26), armR=(4, 8, 0, 24))
+    a.step('L', 2.86, 3.08, 1.56, -.50, -124, lift=.05); a.step('R', 3.06, 3.28, 1.50, -.72, -104, lift=.06)
+    a.key(3.10, hips=(1.70, .93, -.48), hr=(0, -138, 0), look=(12, -150, 0), lean=5, turn=12, armR=(16, 10, 0, 44), fR='relax')
+    a.step('L', 3.24, 3.42, 1.42, -.37, -96, lift=.05)
+    a.key(3.45, hips=(1.47, .94, -.56), hr=(0, -98, 0), look=(14, -80, 0), lean=5, turn=0, armL=(12, 12, 0, 26), armR=(4, 8, 0, 24))
     right = [(.82, 0), (1.02, 1), (2.36, 1), (2.46, 0)]; left = [(1.36, 0), (1.52, 1), (2.36, 1), (2.46, 0)]
 
     def toward(t):
         d = Vector(J(t)) - Vector(a.tr['hips'].at(t)); d.y -= .18; return d.normalized()
     yaw = lambda t: a.tr['hr'].at(t)[1]
-    tie(a, 'R', lambda t: J(t) + Vector((0, -.045, 0)) - toward(t) * .085 + about(yaw(t), (-.05, 0, 0)), right, n=(0, -1, 0), e=toward)
-    tie(a, 'L', lambda t: J(t) + Vector((0, -.10, 0)) - toward(t) * .07 + about(yaw(t), (.10, 0, 0)), left, n=lambda t: about(yaw(t), (-.6, -.7, 0)), e=toward)
+    a.key(.96, poleR=(1, -.4, -.6)); a.key(2.40, poleR=(1, -.4, -.6)); a.key(2.60, poleR=(1, -1, -.2))         # (pulling: the elbow back past his side)
+    tie(a, 'R', lambda t: J(t) + Vector((0, -.045, 0)) - toward(t) * .085 + about(yaw(t), (-.11, 0, 0)), right, n=(0, -1, 0), e=toward)
+    tie(a, 'L', lambda t: J(t) + Vector((0, -.10, 0)) - toward(t) * .07 + about(yaw(t), (.13, 0, 0)), left, n=lambda t: about(yaw(t), (-.6, -.7, 0)), e=toward)
     a.curve('collarR', right + [(a.dur, 0)]); a.curve('collarL', left + [(a.dur, 0)])
-    for t, x in ((.27, .5), (.62, .4), (.90, .7), (1.74, .8), (1.94, .8), (2.16, .8), (2.40, 1), (3.08, .4), (3.28, .4)): a.event(t, 'foot', s=x)
+    for t, x in ((.27, .5), (.62, .4), (.90, .7), (1.74, .8), (1.94, .8), (2.16, .8), (2.40, 1), (3.08, .4), (3.28, .4), (3.42, .4)): a.event(t, 'foot', s=x)
     a.event(1.04, 'grab').event(1.26, 'tug').event(2.42, 'release').event(3.3, 'free')
     return a
 
@@ -243,26 +244,26 @@ def jack_a(sk, vic):
 def jack_dead(sk, vic):
     """A dead man is heavy: in with both arms, under the armpits, and out backwards in short steps, let down on the road, a hand to the small of the back."""
     a = Actor(sk, 'jack_dead', 4.75); open_door(a); a.lag = {'look': (3, .7)}
-    a.key(.78, hips=(1.30, .92, -.38), hr=(0, -84, 0), lean=8, turn=6, look=(18, -80, 0), armL=(30, 30, 0, 30), armR=(8, 10, 0, 34))       # a look at him
-    a.step('R', .74, .98, 1.02, -.20, -76, lift=.08); a.step('L', .96, 1.12, 1.06, .16, -88, lift=.06)
+    a.key(.78, hips=(1.30, .92, -.38), hr=(0, -84, 0), lean=8, turn=6, look=(18, -80, 0), armL=(30, 30, 0, 30), armR=(26, 26, 0, 44))       # a look at him
+    a.step('R', .74, .98, 1.02, -.44, -76, lift=.08); a.step('L', .96, 1.12, 1.06, .16, -88, lift=.06)
     a.key(1.14, hips=(.98, .77, -.06), hr=(20, -84, 0), lean=36, turn=0, look=(22, -84, 0), f='splay', cl=(0, 14))
     a.key(1.30, hips=(.96, .73, -.06), hr=(20, -86, 0), lean=34, look=(24, -86, 0), f='claw'); a.key(1.4, f='grip')
     a.step('R', 1.42, 1.66, 1.36, -.30, -78, lift=.04)
-    a.key(1.75, hips=(1.10, .75, -.14), hr=(10, -84, 0), lean=28, look=(34, -84, 0), cl=(2, 6))
+    a.key(1.75, hips=(1.10, .75, -.14), hr=(10, -84, 0), lean=28, look=(34, -84, 0), cl=(2, 6)); a.key(1.4, knee=8); a.key(2.0, knee=30); a.key(3.1, knee=30); a.key(3.35, knee=48); a.key(3.7, knee=58); a.key(3.95, knee=58); a.key(4.3, knee=8)
     a.step('L', 1.72, 1.96, 1.46, -.02, -76, lift=.04)
-    a.key(2.10, hips=(1.42, .76, -.32), hr=(6, -76, 0), lean=28, look=(38, -76, 0))
+    a.key(2.10, hips=(1.42, .80, -.20), hr=(6, -76, 0), lean=36, look=(38, -76, 0))
     a.step('R', 2.04, 2.30, 1.88, -.80, -62, lift=.04); a.step('L', 2.36, 2.62, 2.06, -.50, -58, lift=.04)
-    a.key(2.6, hips=(1.78, .74, -.92), hr=(8, -62, 0), lean=34, look=(44, -60, 0))
-    a.step('R', 2.70, 2.94, 2.26, -1.32, -56, lift=.04); a.step('L', 2.98, 3.22, 2.50, -1.02, -54, lift=.04); a.step('R', 3.26, 3.48, 2.58, -1.84, -52, lift=.04); a.step('L', 3.50, 3.70, 2.84, -1.50, -52, lift=.04)
-    a.key(3.1, hips=(2.18, .72, -1.28), hr=(12, -56, 0), lean=38, look=(48, -54, 0))
-    a.key(3.75, hips=(2.58, .60, -1.68), hr=(24, -53, 0), lean=48, look=(54, -52, 0), cl=(0, 10)); a.key(3.88, f='grip')                       # lets him down
-    a.key(4.00, hips=(2.62, .62, -1.71), hr=(22, -53, 0), lean=42, look=(50, -52, 0), f='open', arm=(40, 12, 0, 20))
+    a.key(2.6, hips=(1.92, .81, -.70), hr=(8, -62, 0), lean=44, look=(44, -60, 0))
+    a.key(3.5, hips=(2.54, .78, -1.40), lean=48); a.step('R', 2.70, 2.94, 2.26, -1.32, -56, lift=.04); a.step('L', 2.98, 3.22, 2.50, -1.02, -54, lift=.04); a.step('R', 3.26, 3.48, 2.58, -1.84, -52, lift=.04); a.step('L', 3.50, 3.70, 2.84, -1.50, -52, lift=.04)
+    a.key(3.1, hips=(2.28, .81, -1.10), hr=(12, -56, 0), lean=48, look=(48, -54, 0))
+    a.key(3.75, hips=(2.68, .60, -1.66), hr=(24, -53, 0), lean=48, look=(54, -52, 0), cl=(0, 10)); a.key(3.88, f='grip')                       # lets him down
+    a.key(4.00, hips=(2.70, .62, -1.67), hr=(22, -53, 0), lean=42, look=(50, -52, 0), f='open', arm=(58, 30, 0, 28))
     a.key(4.40, hips=(2.70, .90, -1.66), hr=(2, -54, 0), lean=10, look=(38, -58, 0), armL=(6, 10, 0, 20), armR=(-34, 22, 20, 74), f='relax')   # up again, a hand to his back
     a.key(4.65, hips=(2.71, .93, -1.66), hr=(-2, -54, 0), lean=-5, look=(24, -60, 0), armR=(-38, 22, 22, 80)); a.key(4.75, hips=(2.71, .935, -1.65), look=(14, -62, 0), lean=-2)
     yaw = lambda t: a.tr['hr'].at(t)[1]
-    for s, o in (('R', 'LeftUpperArm'), ('L', 'RightUpperArm')):      # (he faces the man's back once he has him out)
+    for s, o in (('R', 'RightUpperArm'), ('L', 'LeftUpperArm')):      # (behind him, under his arms: the right hand under the man's right arm)
         k = [(1.0, 0), (1.32, 1), (3.86, 1), (4.00, 0)]; sg = SGN[s]
-        tie(a, s, lambda t, o=o: vic(o, t, (0, -.09, 0)).lerp(vic('Chest', t), .12), k, n=lambda t, sg=sg: about(yaw(t), (-sg * .7, .6, 0)), e=lambda t: about(yaw(t), (0, -.35, 1)))
+        tie(a, s, lambda t, o=o: vic(o, t, (0, -.09, 0)).lerp(vic('Chest', t), -.30), k, n=lambda t, sg=sg: about(yaw(t), (-sg * .7, .6, 0)), e=lambda t: about(yaw(t), (0, -.35, 1)))
         a.curve('arm' + s, k + [(a.dur, 0)])
     for t in (.27, .62, .98, 1.12, 1.66, 1.96, 2.3, 2.62, 2.94, 3.22, 3.48, 3.7): a.event(t, 'foot', s=.5)
     a.event(1.32, 'grab').event(3.86, 'release').event(4.7, 'free')
@@ -273,7 +274,7 @@ def jack_b(sk, vic):
     """One in the face to settle it, then both hands in his shirt: out head first over the sill, down on the road and along it by the collar."""
     a = Actor(sk, 'jack_b', 3.6); open_door(a); a.lag = {'look': (3.4, .75)}
     J = lambda t: vic('Neck', t)
-    a.step('R', .66, .88, 1.02, -.26, -78, lift=.09)
+    a.step('R', .66, .88, 1.02, -.46, -78, lift=.09)
     a.key(.84, hips=(1.18, .86, -.24), hr=(4, -86, 0), lean=20, turn=-24, look=(14, -88, 0), armR=(-32, 34, 0, 116), fR='fist', clR=(6, -8), armL=(62, 30, 0, 74), fL='open')
     a.key(.94, hips=(1.08, .82, -.18), hr=(10, -86, 0), lean=28, turn=-6, armR=(20, 30, 0, 118), hard=False)
     a.key(1.03, hips=(.95, .80, -.12), hr=(14, -86, 0), lean=34, turn=34, look=(14, -86, 4), armR=(84, 8, 0, 8), clR=(2, 20), hard=True)          # the fist goes in with the hip behind it
@@ -283,21 +284,22 @@ def jack_b(sk, vic):
     a.key(1.72, hips=(1.18, .78, -.16), hr=(0, -87, 0), lean=14, turn=0, look=(26, -87, 0), cl=(4, 2))
     a.step('R', 1.52, 1.70, 1.52, -.38, -94, lift=.07); a.step('L', 1.72, 1.90, 1.82, -.06, -92, lift=.07)
     a.key(1.95, hips=(1.52, .82, -.22), hr=(4, -88, 0), lean=22, look=(40, -88, 0))
-    a.step('R', 1.94, 2.12, 2.16, -.46, -90, lift=.07); a.step('L', 2.16, 2.34, 2.56, -.06, -88, lift=.07)
-    a.key(2.20, hips=(2.04, .74, -.26), hr=(12, -88, 0), lean=36, look=(54, -88, 0)); a.key(2.42, hips=(2.46, .66, -.32), hr=(20, -86, 0), lean=46, look=(60, -86, 0), armL=(50, 20, 0, 50))
+    a.step('R', 1.94, 2.12, 2.16, -.25, -90, lift=.07); a.step('L', 2.16, 2.34, 2.56, .01, -88, lift=.07)
+    a.key(2.20, hips=(2.04, .74, -.12), hr=(12, -88, 0), lean=36, look=(54, -88, 0)); a.key(2.42, hips=(2.40, .63, -.14), hr=(20, -86, 0), lean=50, look=(60, -86, 0), armL=(66, 40, 0, 50))
     # along the road by the collar, one hand now, sideways and back
-    a.step('R', 2.44, 2.64, 2.88, -.92, -80, lift=.05); a.step('L', 2.68, 2.88, 3.22, -.68, -70, lift=.05); a.step('R', 2.92, 3.10, 3.24, -1.36, -66, lift=.05)
-    a.key(2.70, hips=(2.86, .68, -.70), hr=(18, -74, 0), lean=46, look=(54, -78, 0)); a.key(2.98, hips=(3.16, .66, -1.02), hr=(18, -66, 0), lean=44, look=(56, -68, 0))
-    a.key(3.10, f='open', hips=(3.20, .74, -1.04), lean=32, look=(52, -68, 0), armR=(40, 12, 0, 24), armL=(30, 20, 0, 40))
-    a.key(3.40, hips=(3.23, .92, -1.04), hr=(0, -64, 0), lean=4, look=(30, -72, 0), armR=(20, 14, 0, 60), armL=(4, 10, 0, 22), f='relax'); a.key(3.6, hips=(3.22, .935, -1.03), hr=(0, -62, 0), look=(10, -66, 0), lean=3, armR=(6, 8, 0, 28))
+    a.step('R', 2.44, 2.64, 2.88, -.69, -80, lift=.05); a.step('L', 2.68, 2.88, 3.22, -.61, -70, lift=.05); a.step('R', 2.92, 3.10, 3.24, -1.11, -66, lift=.05)
+    a.key(2.70, hips=(2.86, .64, -.55), hr=(18, -74, 0), lean=50, look=(54, -78, 0)); a.key(2.98, hips=(3.16, .63, -.86), hr=(18, -66, 0), lean=48, look=(56, -68, 0))
+    a.key(3.10, f='open', hips=(3.20, .74, -.88), lean=32, look=(52, -68, 0), armR=(40, 12, 0, 24), armL=(30, 20, 0, 40))
+    a.key(3.40, hips=(3.23, .92, -.88), hr=(0, -64, 0), lean=4, look=(30, -72, 0), armR=(20, 14, 0, 60), armL=(4, 10, 0, 22), f='relax'); a.key(3.6, hips=(3.22, .935, -.87), hr=(0, -62, 0), look=(10, -66, 0), lean=3, armR=(6, 8, 0, 28))
     hit = [(.94, 0), (1.03, 1, True), (1.07, 1, True), (1.18, 0)]
     tie(a, 'R', lambda t: vic('Head', 1.03 if t > 1.03 else t, (.11, .02, .06)), [(x[0], x[1]) for x in hit], n=(0, -1, 0), e=(-1, -.1, .1))
 
     def toward(t):
         d = Vector(J(t)) - Vector(a.tr['hips'].at(t)); d.y -= .10; return d.normalized()
     yaw = lambda t: a.tr['hr'].at(t)[1]
-    right = [(1.26, 0), (1.44, 1), (3.00, 1), (3.10, 0)]; left = [(1.30, 0), (1.48, 1), (2.44, 1), (2.62, 0)]
-    tie(a, 'R', lambda t: J(t) + Vector((0, -.045, 0)) - toward(t) * .085 + about(yaw(t), (-.05, 0, 0)), right, n=(0, -1, 0), e=toward)
+    right = [(1.26, 0), (1.44, 1), (3.00, 1), (3.10, 0)]; left = [(1.30, 0), (1.48, 1), (1.98, 1), (2.14, 0)]; a.key(1.9, kneeR=8); a.key(2.2, kneeR=-16); a.key(3.0, kneeR=-14); a.key(3.3, kneeR=8); a.key(2.16, armL=(50, 30, 0, 50))
+    a.key(1.44, poleR=(1, -.4, -.6)); a.key(3.0, poleR=(1, -.4, -.6)); a.key(3.2, poleR=(1, -1, -.2))         # (dragging low: the elbow back and out, past his side, not into it)
+    tie(a, 'R', lambda t: J(t) + Vector((0, -.045, 0)) - toward(t) * .085 + about(yaw(t), (-.21, 0, 0)), right, n=(0, -1, 0), e=toward)   # (the shoulder of the shirt: his hand clear of his own leg)
     tie(a, 'L', lambda t: J(t) + Vector((0, -.06, 0)) - toward(t) * .07 + about(yaw(t), (.10, 0, 0)), left, n=lambda t: about(yaw(t), (-.6, -.7, 0)), e=toward)
     a.curve('collarR', right + [(a.dur, 0)]); a.curve('collarL', left + [(a.dur, 0)])
     for t, x in ((.27, .5), (.62, .4), (.88, .8), (1.28, .4), (1.70, .7), (1.90, .7), (2.12, .7), (2.34, .7), (2.64, .6), (2.88, .6), (3.10, .5)): a.event(t, 'foot', s=x)
@@ -347,8 +349,8 @@ def enter(sk):
     a.key(1.16, plantR=(.98, .10, -38), liftR=.50, pitchR=20); a.key(1.30, plantR=(.34, .34, -14), liftR=.42, pitchR=0); a.key(1.48, plantR=(-.06, .60, -6), liftR=FLOOR, pitchR=-14)
     a.step('L', .76, .98, 1.10, .04, -48, lift=.06); a.key(1.50, plantL=(1.10, .04, -48), liftL=0, pitchL=0)
     a.key(1.06, hips=(1.18, .925, -.08), hr=(4, -52, -2), lean=12, bend=4, turn=6, look=(26, -46, 0), armR=(34, 16, 0, 44), fR='relax')
-    a.key(1.24, hips=(.92, .875, -.03), hr=(6, -34, 6), lean=34, bend=12, turn=4, look=(30, -30, 6), armR=(52, 22, 0, 30), fR='open')
-    a.key(1.44, hips=(.52, .755, -.02), hr=(2, -18, 10), lean=44, bend=10, turn=0, look=(30, -12, 8), armR=(60, 10, 0, 34))
+    a.key(1.24, hips=(.92, .875, -.03), hr=(6, -34, 6), lean=34, bend=12, turn=4, look=(30, -30, 6), armR=(40, 36, 0, 44), fR='open')
+    a.key(1.44, hips=(.52, .755, -.02), hr=(2, -18, 10), lean=38, bend=10, turn=0, look=(30, -12, 8), armR=(40, 40, 0, 50))
     a.key(1.64, hips=(.16, SEAT_Y + .03, -.02), hr=(-2, -4, 5), lean=30, bend=3, look=(20, 4, 4)); a.key(1.74, hips=(.06, SEAT_Y - .035, 0), lean=20, hr=(-4, 6, 2), bend=0)
     a.key(1.92, hips=(.02, SEAT_Y - .005, .01), hr=(-8, 14, 0), lean=4, look=(14, 34, 0), turn=10)
     # the left leg after him
@@ -365,7 +367,7 @@ def enter(sk):
     pull = [(1.84, 0), (2.04, 1), (2.42, 1), (2.56, 0)]
     tie(a, 'L', lambda t: door_pt(d.at(t)[0], .70, .84, INNER), pull, n=lambda t: about(-d.at(t)[0] / D, (.5, 0, -.8)), e=lambda t: about(-d.at(t)[0] / D, (.9, -.1, .5)))
     on_wheel(a, 'L', [(0, 0), (2.50, 0), (2.76, 1), (3.0, 1)]); a.key(2.5, fL='open'); a.key(2.78, fL='wheel')
-    tie(a, 'R', lambda t: rim(150), [(1.40, 0), (1.58, 1), (1.76, 1), (1.94, 0)], n=(.7, -.1, .5), e=(.25, .4, .85)); a.key(1.54, fR='wheel'); a.key(1.9, fR='relax')    # (holds on to the wheel as he goes down)
+    tie(a, 'R', lambda t: rim(150), [(1.50, 0), (1.66, 1), (1.80, 1), (1.96, 0)], n=(.7, -.1, .5), e=(.25, .4, .85)); a.key(1.54, fR='wheel'); a.key(1.9, fR='relax')    # (holds on to the wheel as he goes down)
     tie(a, 'R', lambda t: (-.20, .93, .46), [(2.28, 0), (2.48, 1), (2.66, 1), (2.76, 0)], n=(.8, -.3, .2), e=(.15, .15, 1)); a.key(2.46, fR='point')                # (the key)
     on_wheel(a, 'R', [(0, 0), (2.70, 0), (2.92, 1), (3.0, 1)]); a.key(2.72, fR='open'); a.key(2.94, fR='wheel')
     a.key(1.1, pole=(.6, -1, -.5)); a.key(2.3, pole=(.55, -1, -.15))
@@ -381,7 +383,7 @@ def exit_(sk):
     on_wheel(a, 'L', [(0, 1), (.08, 1), (.22, 0)]); on_wheel(a, 'R', [(0, 1), (.78, 1), (.96, 0)])
     a.curve('door', [(0, 0), (.32, 0), (.46, .30), (.66, 1.0), (.8, DMAX), (2.08, DMAX), (2.20, DMAX - .12), (2.46, .25), (2.54, 0, True), (2.75, 0)]); d = a.curves['door']
     a.key(.20, look=(14, 52, 0), turn=10, lean=0, fL='claw'); a.key(.34, hr=(-9, 8, -2), turn=18, look=(16, 64, 0), bend=-5, hips=(.02, SEAT_Y - .01, .02))
-    h = [(.10, 0), (.28, 1), (.46, 1), (.58, 0)]; a.key(.62, armL=(46, 24, 0, 40), armR=(40, 8, 0, 40)); a.key(.9, armL=(30, 26, 0, 46), armR=(20, 20, 0, 40))
+    h = [(.10, 0), (.28, 1), (.46, 1), (.58, 0)]; a.key(.62, armL=(46, 24, 0, 40), armR=(40, 14, 0, 40)); a.key(.9, armL=(36, 38, 0, 50), armR=(30, 34, 0, 48))
     tie(a, 'L', lambda t: door_pt(d.at(t)[0], .72, .84, INNER), h, n=lambda t: about(-d.at(t)[0] / D, (.6, -.2, -.6)), e=lambda t: about(-d.at(t)[0] / D, (.9, 0, .5)))
     a.key(.54, hips=(.05, SEAT_Y, .01), hr=(-6, 24, -3), lean=8, turn=20, bend=-5, look=(18, 62, 0), clL=(0, 8), fL='open')
     # the left leg out
@@ -389,15 +391,15 @@ def exit_(sk):
     a.key(.90, plantL=(1.06, -.02, 44), liftL=.03, pitchL=-10); a.key(.94, liftL=0, pitchL=0, kneeL=10)
     a.key(.76, hips=(.14, SEAT_Y + .01, -.01), hr=(0, 42, -2), lean=22, turn=10, bend=-4, look=(22, 58, 0), clL=(4, 4))
     a.key(.96, hips=(.32, SEAT_Y + .04, -.05), hr=(8, 46, -4), lean=44, turn=0, bend=-8, look=(26, 50, -6))            # nose over the toes, ready to stand
-    a.key(1.18, hips=(.66, .755, -.04), hr=(6, 44, -6), lean=46, bend=-8, look=(22, 46, -6), armR=(18, 22, 0, 40))
-    a.key(1.42, hips=(1.00, .875, -.10), hr=(2, 38, -2), lean=26, bend=0, look=(10, 36, 0), armR=(10, 18, 0, 34), fR='relax', pole=(.6, -1, -.5))
+    a.key(1.18, hips=(.66, .755, -.04), hr=(6, 44, -6), lean=46, bend=-8, look=(22, 46, -6), armR=(30, 38, 0, 50))
+    a.key(1.42, hips=(1.00, .875, -.10), hr=(2, 38, -2), lean=26, bend=0, look=(10, 36, 0), armR=(30, 40, 0, 50), fR='relax', pole=(.6, -1, -.5))
     # the right one follows
     a.key(.60, plantR=(-.10, .64, -6), liftR=FLOOR, pitchR=-20); a.key(.78, plantR=(0, .52, 10), liftR=FLOOR + .05, pitchR=0); a.key(.92, plantR=(.14, .40, 24), liftR=FLOOR, pitchR=0)
     a.key(1.12, pitchR=14, plantR=(.14, .40, 24)); a.key(1.24, plantR=(.22, .36, 28), liftR=FLOOR + .10, pitchR=40); a.key(1.40, plantR=(.60, .22, 30), liftR=.44, pitchR=24)
-    a.key(1.56, plantR=(.98, -.10, 34), liftR=.24, pitchR=0); a.key(1.70, plantR=(1.22, -.42, 34), liftR=0, pitchR=0)
-    a.key(1.66, hips=(1.18, .93, -.26), hr=(0, 32, 0), lean=8, look=(0, 30, 0), armR=(6, 10, 0, 22))
-    top = [(.92, 0), (1.06, 1), (1.24, 1), (1.42, 0)]; a.key(1.5, armL=(26, 16, 0, 44))
-    tie(a, 'L', lambda t: door_pt(d.at(t)[0], .40, 1.02, -.05), top, n=(0, -1, .1), e=(.5, -.1, .8)); a.key(1.1, fL='flat')
+    a.key(1.56, plantR=(.80, .14, 34), liftR=.20, pitchR=0); a.key(1.70, plantR=(.90, .08, 34), liftR=0, pitchR=0)
+    a.key(1.66, hips=(1.04, .93, -.08), hr=(0, 32, 0), lean=8, look=(0, 30, 0), armR=(12, 26, 0, 30)); a.key(1.86, armR=(6, 12, 0, 22))
+    top = [(.92, 0), (1.06, 1), (1.24, 1), (1.42, 0)]; a.key(1.5, armL=(26, 16, 0, 44)); a.key(.90, poleL=(1, .2, -.2)); a.key(1.50, poleL=(1, .2, -.2)); a.key(1.70, poleL=(.6, -1, -.5))
+    tie(a, 'L', lambda t: door_pt(d.at(t)[0], .72, 1.02, -.05), top, n=(0, -1, .1), e=(.5, -.1, .8)); a.key(1.1, fL='flat')
     # clear of the door, and it is pushed shut
     a.step('L', 1.70, 1.90, 1.58, -.46, 20, lift=.05); a.step('R', 1.90, 2.08, 1.38, -.68, -10, lift=.05)
     a.key(1.94, hips=(1.42, .94, -.44), hr=(0, 24, 0), lean=4, look=(8, 18, 0), turn=0, armL=(20, 12, 0, 40), armR=(14, 10, 0, 34), fL='relax')

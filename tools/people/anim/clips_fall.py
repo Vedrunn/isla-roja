@@ -38,12 +38,12 @@ def clutch(sk):
     """Takes it, a hand to the wound, looks at it; the legs go from under him, he kneels a moment and goes down on his face."""
     a = new(sk, 'fall_clutch', 3.3, 'front', alive=.8)
     a.key(.08, hips=(0, .925, -.05), lean=-9, bend=3, look=(6, 0, 0), armL=(26, 18, 0, 60), armR=(22, 18, 0, 58), cl=(6, 8), hard=True)
-    a.step('R', .12, .38, -.15, -.30, -16, lift=.06); a.key(.36, hips=(-.03, .905, -.20), lean=12, bend=-4, look=(30, 0, 0), armL=(44, -4, -38, 114), armR=(36, 4, -34, 104), f='claw', cl=(2, 14))
-    a.step('L', .56, .84, .16, -.42, 14, lift=.04); a.key(.85, hips=(.05, .855, -.34), lean=20, bend=5, look=(48, 4, 0), armL=(42, -6, -38, 116), armR=(16, 16, 0, 44), hr=(2, 4, 2))
-    a.key(1.0, fk=0); a.key(1.12, hips=(.03, .74, -.34), lean=18, look=(26, -4, -4), armR=(6, 22, 0, 30), fR='limp')
+    a.step('R', .12, .38, -.15, -.30, -16, lift=.06); a.key(.36, hips=(-.03, .905, -.20), lean=12, bend=-4, look=(30, 0, 0), armL=(50, 22, -32, 104), armR=(40, 20, -18, 104), f='claw', cl=(2, 14))
+    a.step('L', .56, .84, .16, -.42, 14, lift=.04); a.key(.85, hips=(.05, .855, -.34), lean=20, bend=5, look=(48, 4, 0), armL=(48, 16, -38, 116), armR=(16, 16, 0, 44), hr=(2, 4, 2))
+    a.key(1.0, fk=0); a.key(1.12, hips=(.03, .74, -.34), lean=18, look=(26, -4, -4), armR=(6, 36, 0, 30), fR='limp')
     a.key(1.34, hips=(.02, .495, -.22), hr=(6, 4, 0), fk=1, legL=(16, 8, 0, 102), legR=(10, 8, 0, 100), foot=(40, 0, 0), lean=14, look=(30, 0, 0), hard=True)         # on his knees
-    a.key(1.75, hips=(.0, .50, -.22), hr=(2, 6, 2), lean=4, bend=4, look=(-14, 8, 6), armL=(40, 0, -36, 112), legL=(8, 8, 0, 100), legR=(5, 8, 0, 98))
-    a.key(2.05, hips=(0, .485, -.18), hr=(10, 6, -2), lean=20, look=(34, 4, 0), armL=(26, 10, -14, 70), armR=(0, 12, 0, 18))
+    a.key(1.75, hips=(.0, .50, -.22), hr=(2, 6, 2), lean=4, bend=4, look=(-14, 8, 6), armL=(46, 16, -36, 112), legL=(8, 8, 0, 100), legR=(5, 8, 0, 98))
+    a.key(2.05, hips=(0, .485, -.18), hr=(10, 6, -2), lean=20, look=(34, 4, 0), armL=(26, 10, -14, 70), armR=(0, 28, 0, 18))
     a.key(2.36, hips=(0, .30, .10), hr=(60, 4, 0), lean=12, look=(70, 0, 0), legL=(-12, 8, 0, 56), legR=(-14, 8, 0, 52), armL=(20, 22, 0, 50), armR=(-8, 22, 0, 16))
     front(a, 2.48, 0, .26, 4, hard=True, armL=(16, 26, -10, 66), armR=(-10, 34, 0, 20), legL=(-8, 10, 0, 34), legR=(-6, 10, 0, 28), look=(80, -10, 0)); front(a, 2.75, 0, .28, 4, armL=(14, 28, -10, 60), armR=(-6, 40, 0, 26), legL=(-2, 12, 0, 8), legR=(6, 14, 0, 16)); front(a, 3.3, 0, .28, 4, armL=(14, 28, -10, 60), armR=(-6, 42, 0, 28), legL=(-2, 12, 0, 6), legR=(8, 15, 0, 18))
     return a.event(1.32, 'land', s=.6).event(2.46, 'land', s=1)
@@ -64,8 +64,8 @@ def headshot(sk):
     """The strings are cut: the head goes back, and everything under it comes straight down."""
     a = new(sk, 'fall_headshot', 1.8, 'back'); a.lag = {'look': (2.6, .4), 'arm': (2.0, .4)}
     a.key(.05, look=(-42, 10, 8), lean=-5, hips=(0, .94, -.02), hard=True); a.key(.14, hips=(0, .89, -.04), lean=-6, look=(-30, 12, 14), f='limp', fk=0)
-    a.key(.34, hips=(.03, .60, -.06), hr=(-8, 10, 2), fk=1, legL=(58, 10, 0, 98), legR=(66, 12, 0, 112), lean=10, look=(20, 14, 18), armL=(14, 18, 0, 22), armR=(10, 18, 0, 20), foot=(20, 0, 0))
-    a.key(.52, hips=(.06, .24, -.22), hr=(-36, 18, -6), legL=(70, 18, 0, 112), legR=(62, 30, 0, 104), lean=18, look=(10, 20, 20), armL=(30, 34, 0, 26), armR=(20, 40, 0, 22))
+    a.key(.34, hips=(.03, .60, -.06), hr=(-8, 10, 2), fk=1, legL=(58, 18, 0, 98), legR=(66, 20, 0, 112), lean=10, look=(20, 14, 18), armL=(14, 18, 0, 22), armR=(10, 18, 0, 20), foot=(20, 0, 0))
+    a.key(.52, hips=(.06, .24, -.22), hr=(-36, 18, -6), legL=(74, 28, 0, 112), legR=(48, 40, 0, 96), lean=18, look=(10, 20, 20), armL=(30, 34, 0, 26), armR=(20, 40, 0, 22))
     back(a, .70, .08, -.36, 20, hard=True, lean=6, legL=(50, 34, 0, 96), legR=(34, 40, 0, 88), look=(-40, 40, 10), armL=(30, 66, 0, 30), armR=(16, 60, 0, 40)); back(a, .98, .08, -.38, 20, legL=(44, 48, 0, 98), legR=(8, 18, 0, 22), look=(-70, 60, 0), armL=(20, 70, 0, 50)); back(a, 1.8, .08, -.38, 20, legL=(40, 54, 0, 98), legR=(6, 18, 0, 18), look=(-72, 66, 0), armL=(18, 70, 0, 50))
     return a.event(.50, 'land', s=.6).event(.68, 'land', s=1)
 
@@ -74,24 +74,24 @@ def spin(sk):
     """Hit in the shoulder: it goes back, the rest of him after it, right round and down on his front."""
     a = new(sk, 'fall_spin', 2.0, 'front')
     a.key(.07, turn=30, hr=(-2, 10, 0), lean=-6, hips=(.02, .93, -.04), look=(6, 12, 0), armL=(-30, 46, 0, 30), armR=(50, 22, 0, 40), clL=(6, -12), hard=True)
-    a.step('R', .12, .34, .10, .20, 74, lift=.08, heel=20, strike=0); a.key(.32, hr=(2, 62, 4), turn=34, lean=4, hips=(.06, .89, -.06), look=(14, 104, 4), armL=(-10, 64, 0, 24), armR=(56, 40, 0, 34), f='splay')
+    a.step('R', .12, .34, -.30, .30, 74, lift=.08, heel=20, strike=0); a.key(.32, hr=(2, 62, 4), turn=34, lean=4, hips=(.06, .89, -.06), look=(14, 104, 4), armL=(-10, 64, 0, 24), armR=(56, 40, 0, 34), f='splay')
     a.step('L', .34, .56, .10, -.46, 150, lift=.06, heel=20, strike=0); a.key(.56, hr=(14, 136, 4), turn=16, lean=16, hips=(.10, .80, -.28), look=(26, 168, 4), armL=(44, 58, 0, 30), armR=(62, 50, 0, 30)); a.key(.60, fk=0)
     a.key(.80, fk=1, hips=(.14, .46, -.50), hr=(52, 172, 0), turn=0, lean=8, look=(40, 176, 0), legL=(26, 10, 0, 62), legR=(10, 12, 0, 48), armL=(112, 34, 0, 30), armR=(60, 46, 0, 40))
-    front(a, .97, .16, -.74, 180, hard=True, look=(70, 190, 0), lean=-4, armL=(136, 46, 0, 60), armR=(96, 54, 0, 84), legL=(-4, 12, 0, 34), legR=(4, 14, 0, 26)); front(a, 1.25, .16, -.80, 182); front(a, 2.0, .16, -.80, 182, look=(86, 134, 0))
+    front(a, .97, .16, -.74, 180, hard=True, look=(70, 190, 0), lean=-4, armL=(136, 58, 0, 60), armR=(96, 54, 0, 84), legL=(-4, 18, 0, 34), legR=(4, 22, 0, 26)); front(a, 1.25, .16, -.80, 182); front(a, 2.0, .16, -.80, 182, look=(86, 134, 0))
     return a.event(.95, 'land', s=1.1)
 
 
 def gut(sk):
     """Doubled up over it, a few small steps, down on one knee, and round it on his side."""
     a = new(sk, 'fall_gut', 3.4, 'side', alive=1.2); a.lag = {'look': (2.6, .6)}
-    a.key(.09, hips=(0, .91, -.14), hr=(6, 0, 0), lean=26, look=(24, 0, 0), armL=(48, 4, 0, 60), armR=(46, 4, 0, 62), cl=(0, 18), hard=True)
-    a.key(.24, hips=(0, .86, -.12), hr=(18, 0, 0), lean=44, look=(52, 0, 0), armL=(52, -6, -42, 96), armR=(48, -2, -42, 100), f='claw')
-    a.step('R', .30, .52, -.16, -.26, -18, lift=.04, heel=12, strike=0); a.step('L', .62, .86, .18, .06, 16, lift=.04, heel=12, strike=0); a.key(.90, hips=(.02, .77, -.10), hr=(22, 8, 2), lean=48, look=(58, 8, 4), armL=(54, -6, -42, 98), armR=(50, -2, -42, 102))
-    a.key(1.0, fk=0); a.key(1.30, hips=(0, .50, -.10), hr=(22, 12, 4), fk=1, legL=(52, 10, 0, 100), legR=(20, 8, 0, 112), foot=(30, 0, 0), lean=46, look=(62, 14, 8), hard=True)
-    a.key(1.70, hips=(.02, .49, -.08), hr=(30, 16, 8), spin=0, lean=48, look=(66, 20, 10), lookw=1)
-    a.key(2.02, hips=(-.12, .24, .04), hr=(62, 24, 0), spin=-46, lean=46, look=(60, 30, 0), legL=(66, 4, 0, 100), legR=(48, 4, 0, 104))
-    c = dict(hips=(-.20, .16, .10), hr=(90, 30, 0), spin=-86, lean=40, bend=0, turn=0, sink=1, legL=(72, 2, 0, 88), legR=(54, 4, 0, 78), look=(30, 0, 0), lookw=0, armL=(56, -4, -40, 100), armR=(50, 0, -38, 102), f='claw')
-    a.key(2.16, hard=True, **c); a.key(2.6, **{**c, 'legL': (84, 2, 0, 100), 'legR': (62, 4, 0, 92), 'lean': 46}); a.key(3.0, **{**c, 'legL': (70, 2, 0, 84), 'lean': 38, 'f': 'limp'}); a.key(3.4, **{**c, 'legL': (66, 2, 0, 80), 'legR': (48, 4, 0, 72), 'lean': 34, 'f': 'limp', 'look': (14, 0, 0)})
+    a.key(.09, hips=(0, .91, -.14), hr=(6, 0, 0), lean=26, look=(24, 0, 0), armL=(48, 16, 0, 60), armR=(46, 16, 0, 62), cl=(0, 18), hard=True)
+    a.key(.24, hips=(0, .86, -.12), hr=(18, 0, 0), lean=44, look=(52, 0, 0), armL=(52, 22, -12, 96), armR=(48, 30, -12, 100), f='claw')
+    a.step('R', .30, .52, -.16, -.26, -18, lift=.04, heel=12, strike=0); a.step('L', .62, .86, .18, .06, 16, lift=.04, heel=12, strike=0); a.key(.90, hips=(.02, .77, -.10), hr=(22, 8, 2), lean=48, look=(58, 8, 4), armL=(50, 46, -12, 90), armR=(50, 32, -12, 102))
+    a.key(1.0, fk=0); a.key(1.30, hips=(0, .50, -.10), hr=(22, 12, 4), fk=1, legL=(52, 10, 0, 100), legR=(20, 8, 0, 112), foot=(30, 0, 0), lean=46, look=(62, 14, 8), armL=(100, 30, 0, 22), fL='flat', hard=True)          # (the left hand down on the road)
+    a.key(1.70, hips=(.02, .49, -.08), hr=(30, 16, 8), spin=0, lean=48, look=(66, 20, 10), lookw=1, armL=(108, 30, 0, 20))
+    a.key(2.02, hips=(-.12, .24, .04), hr=(62, 24, 0), spin=-46, lean=40, look=(60, 30, 0), legL=(36, 22, 0, 40), legR=(0, 34, 0, 20), armL=(110, 50, 0, 40), armR=(96, 54, 0, 30))
+    c = dict(hips=(-.20, .16, .10), hr=(90, 30, 0), spin=-86, lean=40, bend=0, turn=0, sink=1, legL=(70, 16, 0, 56), legR=(-4, 16, 0, 16), look=(30, 0, 0), lookw=0, armL=(70, 46, 0, 60), armR=(100, 62, 0, 30), f='claw')
+    a.key(2.16, hard=True, **c); a.key(2.6, **{**c, 'legL': (76, 16, 0, 64), 'legR': (-2, 16, 0, 20), 'lean': 46}); a.key(3.0, **{**c, 'legL': (70, 16, 0, 56), 'lean': 38, 'f': 'limp', 'lay': 0}); a.key(3.4, **{**c, 'legL': (66, 16, 0, 52), 'legR': (-4, 16, 0, 14), 'lean': 34, 'f': 'limp', 'lay': 0, 'look': (14, 0, 0)})
     return a.event(1.28, 'land', s=.5).event(2.14, 'land', s=.8)
 
 
@@ -137,8 +137,8 @@ def car(sk):
     a.key(.20, hips=(0, 1.16, -.10), hr=(64, 0, 0), spin=0, lean=22, look=(50, 0, 0), lookw=1, legL=(-28, 10, 0, 40), legR=(10, 10, 0, 50), armL=(96, 44, 0, 30), armR=(90, 46, 0, 34))
     a.key(.44, hips=(.06, 1.46, -.26), hr=(96, 10, 0), spin=110, lean=10, look=(20, 0, 0), lookw=.2, legL=(30, 16, 0, 50), legR=(-8, 14, 0, 30), armL=(70, 62, 0, 34), armR=(60, 66, 0, 34), sink=0)
     a.key(.72, hips=(.10, 1.02, -.46), hr=(104, 24, 0), spin=230, lean=14, lookw=0, look=(10, 0, 0), legL=(16, 14, 0, 46), legR=(40, 14, 0, 56), armL=(80, 50, 0, 50), armR=(64, 58, 0, 44))
-    a.key(.96, hips=(.12, .24, -.62), hr=(92, 34, 0), spin=300, lean=10, sink=.6, legL=(34, 12, 0, 44), legR=(20, 10, 0, 40), armL=(60, 30, 0, 80), armR=(60, 30, 0, 80), hard=True)
-    a.key(1.30, hips=(.10, .22, -.90), hr=(90, 40, 0), spin=460, sink=.8, legL=(20, 10, 0, 30), legR=(30, 10, 0, 44), armL=(50, 34, 0, 80), armR=(54, 34, 0, 70)); a.key(1.62, hips=(.06, .14, -1.08), spin=560, sink=1, legL=(8, 12, 0, 16), legR=(20, 14, 0, 34), armL=(30, 60, 0, 40), armR=(20, 60, 0, 46))
+    a.key(.96, hips=(.12, .24, -.62), hr=(92, 34, 0), spin=300, lean=10, sink=.6, legL=(34, 12, 0, 44), legR=(20, 10, 0, 40), armL=(40, 62, 0, 50), armR=(40, 62, 0, 50), hard=True)
+    a.key(1.30, hips=(.10, .22, -.90), hr=(90, 40, 0), spin=460, sink=.8, legL=(20, 10, 0, 30), legR=(30, 10, 0, 44), armL=(36, 62, 0, 50), armR=(40, 60, 0, 50)); a.key(1.62, hips=(.06, .14, -1.08), spin=560, sink=1, legL=(8, 12, 0, 16), legR=(20, 14, 0, 34), armL=(30, 60, 0, 40), armR=(20, 60, 0, 46))
     a.key(1.95, hips=(.05, .13, -1.12), hr=(90, 42, 0), spin=540, lean=0, sink=1, look=(-4, 24, 0), lookw=0, armL=(14, 66, 0, 34), armR=(4, 56, 0, 40), legL=(2, 14, 0, 6), legR=(14, 22, 0, 40), foot=(24, 14, 0), f='limp')
     return a.event(.04, 'land', s=1).event(.94, 'land', s=1.4).event(1.30, 'land', s=.5)
 
@@ -149,8 +149,8 @@ def tumble(sk):
     a.key(.07, hips=(.02, .92, -.08), hr=(-6, 6, 0), lean=12, look=(16, 0, 0), armL=(48, 34, 0, 40), armR=(40, 38, 0, 44), cl=(6, 10), f='splay', hard=True); a.step('R', .08, .26, -.16, -.40, -16, lift=.07, heel=10, strike=20); a.key(.32, fk=0)
     a.key(.34, hips=(.02, .76, -.46), hr=(-22, 8, 0), lean=16, look=(20, 4, 0), armL=(10, 48, 0, 26), armR=(-10, 44, 0, 22)); a.key(.50, fk=1, hips=(.02, .34, -.74), hr=(-44, 8, 0), lean=26, look=(20, 4, 0), legL=(70, 12, 0, 66), legR=(62, 12, 0, 50), armL=(-40, 40, 0, 18), armR=(-44, 38, 0, 16))
     a.key(.58, hips=(.02, .15, -.82), hr=(-52, 8, 0), lean=30, look=(16, 4, 0), legL=(84, 12, 0, 60), legR=(76, 12, 0, 40), armL=(-38, 46, 0, 22), armR=(-40, 44, 0, 20), hard=True)
-    back(a, .80, .02, -.92, 8, lean=12, look=(-30, 10, 0), legL=(84, 12, 0, 70), legR=(70, 12, 0, 46), armL=(20, 64, 0, 40), armR=(10, 60, 0, 40), lookw=1); back(a, 1.10, .02, -.94, 8, legL=(50, 14, 0, 84), legR=(12, 14, 0, 14), armL=(46, 8, -34, 96), armR=(14, 58, 0, 40), look=(-66, 30, 0), f='claw', lookw=1)
-    back(a, 1.7, .02, -.94, 8, legL=(48, 16, 0, 86), legR=(26, 14, 0, 40), armL=(46, 8, -34, 98), armR=(60, 40, 0, 110), look=(-70, -26, 0), f='claw', lookw=1, lean=3); back(a, 2.6, .02, -.94, 8, legL=(46, 14, 0, 84), legR=(44, 14, 0, 78), armL=(36, 12, -26, 80), armR=(20, 52, 0, 60), look=(-56, 4, 0), f='relax', lookw=1, lean=6)
+    back(a, .80, .02, -.92, 8, lean=12, look=(-30, 10, 0), legL=(84, 12, 0, 70), legR=(70, 12, 0, 46), armL=(20, 64, 0, 40), armR=(10, 60, 0, 40), lookw=1); a.key(.96, armL=(40, 42, -14, 70)); back(a, 1.10, .02, -.94, 8, legL=(50, 14, 0, 84), legR=(12, 14, 0, 14), armL=(46, 16, -34, 96), armR=(14, 58, 0, 40), look=(-66, 30, 0), f='claw', lookw=1)
+    back(a, 1.7, .02, -.94, 8, legL=(48, 16, 0, 86), legR=(26, 14, 0, 40), armL=(46, 16, -34, 98), armR=(60, 40, 0, 110), look=(-70, -26, 0), f='claw', lookw=1, lean=3); back(a, 2.6, .02, -.94, 8, legL=(46, 14, 0, 84), legR=(44, 14, 0, 78), armL=(36, 16, -26, 80), armR=(20, 52, 0, 60), look=(-56, 4, 0), f='relax', lookw=1, lean=6)
     return a.event(.56, 'land', s=1).event(.76, 'land', s=.5)
 
 
@@ -160,12 +160,12 @@ def bail(sk):
     a.key(0, **{**S0, **dict(hips=(0, SEAT_Y, .03), hr=(-9, 0, 0), lean=-3, look=(2, 0, 0), fk=1, legL=(83, 3, 0, 43), legR=(83, 3, 0, 43), armL=(49, 10, 0, 40), armR=(49, 5, 0, 36), f='wheel', k=.95)})
     a.key(.13, hips=(.04, SEAT_Y + .01, .02), hr=(-6, 24, -4), turn=10, lean=4, look=(14, 62, 0), armL=(66, 40, 0, 30), clL=(6, 14), fL='flat')
     a.key(.26, hips=(.38, SEAT_Y + .17, 0), hr=(10, 48, -14), lean=26, turn=0, look=(20, 66, 0), legL=(92, 14, 0, 92), legR=(96, 6, 0, 100), armL=(84, 30, 0, 24), armR=(50, 14, 0, 60), k=.97, f='open')
-    a.key(.40, hips=(1.02, SEAT_Y + .30, -.06), hr=(34, 74, -10), spin=0, lean=34, look=(50, 80, 0), lookw=1, sink=0, legL=(92, 8, 0, 112), legR=(98, 6, 0, 118), armL=(92, 10, -20, 62), armR=(74, 4, -20, 92), k=1, cl=(6, 14))
-    a.key(.58, hips=(1.66, .72, -.08), hr=(72, 88, 0), spin=-20, lean=40, lookw=.3, look=(40, 40, 0), legL=(74, 6, 0, 96), legR=(80, 6, 0, 100), armL=(84, 2, -30, 104), armR=(72, -4, -34, 118), f='fist')
-    a.key(.74, hips=(2.10, .26, -.06), hr=(90, 92, 0), spin=-76, lean=36, lookw=0, look=(26, 0, 0), sink=.7, legL=(60, 4, 0, 84), legR=(66, 4, 0, 88), armL=(72, -4, -36, 120), armR=(70, -6, -36, 122), hard=True)
-    a.key(.94, hips=(2.26, .30, 0), spin=-230, lean=34, sink=.75); a.key(1.14, hips=(2.36, .24, .04), spin=-400, lean=26, sink=.9, legL=(46, 4, 0, 70), legR=(52, 4, 0, 76)); a.key(1.38, hips=(2.42, .20, .06), spin=-560, lean=14, legL=(26, 8, 0, 44), legR=(34, 8, 0, 52), armL=(60, 14, -20, 100), armR=(64, 12, -20, 104))
-    a.key(1.62, hips=(2.45, .15, .07), hr=(90, 94, 0), spin=-672, lean=4, sink=1, legL=(8, 12, 0, 20), legR=(16, 14, 0, 30), armL=(96, 40, 0, 96), armR=(60, 30, 0, 80), f='open', foot=(0, 0, 0))
-    a.key(1.85, hips=(2.46, .13, .07), hr=(90, 95, 0), spin=-720, lean=0, sink=1, look=(0, 46, 0), lookw=0, armL=(124, 50, 0, 98), armR=(108, 52, 0, 104), legL=(0, 12, 0, 8), legR=(14, 18, 0, 34), foot=(44, 8, 0), f='limp')
+    a.key(.40, hips=(1.02, SEAT_Y + .30, -.06), hr=(34, 74, -10), spin=0, lean=34, look=(50, 80, 0), lookw=1, sink=0, legL=(92, 8, 0, 112), legR=(98, 6, 0, 118), armL=(92, 24, -12, 62), armR=(74, 20, -12, 92), k=1, cl=(6, 14))
+    a.key(.58, hips=(1.66, .72, -.08), hr=(72, 88, 0), spin=-20, lean=40, lookw=.3, look=(40, 40, 0), legL=(74, 6, 0, 96), legR=(80, 6, 0, 100), armL=(84, 36, -16, 100), armR=(72, 32, -16, 110), f='fist')
+    a.key(.74, hips=(2.10, .26, -.06), hr=(90, 92, 0), spin=-76, lean=36, lookw=0, look=(26, 0, 0), sink=.7, legL=(60, 4, 0, 84), legR=(66, 4, 0, 88), armL=(72, 36, -16, 110), armR=(70, 32, -16, 112), hard=True)
+    a.key(.94, hips=(2.26, .30, 0), spin=-230, lean=34, sink=.75); a.key(1.14, hips=(2.36, .24, .04), spin=-400, lean=26, sink=.9, legL=(46, 4, 0, 70), legR=(52, 4, 0, 76)); a.key(1.38, hips=(2.42, .20, .06), spin=-560, lean=14, legL=(26, 8, 0, 44), legR=(34, 8, 0, 52), armL=(60, 34, -10, 96), armR=(64, 32, -10, 98))
+    a.key(1.62, hips=(2.45, .15, .07), hr=(90, 94, 0), spin=-672, lean=4, sink=1, legL=(8, 12, 0, 20), legR=(16, 14, 0, 30), armL=(96, 40, 0, 96), armR=(70, 62, 0, 70), f='open', foot=(0, 0, 0))
+    a.key(1.85, hips=(2.46, .13, .07), hr=(90, 95, 0), spin=-720, lean=0, sink=1, look=(0, 46, 0), lookw=0, armL=(124, 50, 0, 98), armR=(108, 52, 0, 104), legL=(0, 12, 0, 8), legR=(14, 18, 0, 34), foot=(44, 8, 0), f='limp', lay=.4)
     tie(a, 'R', lambda t: rim(150), [(0, 1), (.14, 1), (.24, 0)], n=(.7, -.1, .5), e=(.25, .4, .85))
     a.curve('door', [(0, 0), (.10, 0), (.22, .7), (.32, 1.2), (2.5, 1.2)])
     return a.event(.10, 'open').event(.72, 'land', s=1.3).event(1.04, 'land', s=.5).event(1.40, 'land', s=.35)
@@ -218,7 +218,7 @@ def ride_back(sk):
 def ride_slump(sk):
     """Nothing left in him: down over the tank, and slowly off to one side."""
     a = ride(sk, 'ride_slump', 2.6, 'side')
-    a.key(.22, hips=(0, .79, .04), hr=(12, 0, 0), lean=38, look=(40, 0, 6), armL=(44, 14, 0, 24), armR=(44, 14, 0, 24), f='limp'); a.key(.62, hips=(.04, .76, .08), hr=(14, 4, -10), lean=48, look=(62, 6, -6), lookw=1, sink=0, armL=(20, 14, 0, 18), armR=(24, 14, 0, 20))
+    a.key(.22, hips=(0, .79, .04), hr=(12, 0, 0), lean=38, look=(40, 0, 6), armL=(66, 32, 0, 30), armR=(66, 32, 0, 30), f='limp'); a.key(.62, hips=(.04, .76, .08), hr=(14, 4, -10), lean=48, look=(62, 6, -6), lookw=1, sink=0, armL=(56, 36, 0, 24), armR=(58, 36, 0, 24))
     a.key(1.02, hips=(.24, .56, .12), hr=(16, 14, -46), lean=42, bend=4, look=(50, 10, -20), legL=(66, 24, 0, 66), legR=(52, 24, 0, 60), armL=(44, 34, 0, 30), armR=(20, 30, 0, 24))
     c = dict(hips=(.42, .16, .16), hr=(20, 24, -88), sink=1, lean=30, bend=0, look=(24, 0, 0), lookw=0, legL=(60, 4, 0, 74), legR=(40, 8, 0, 66), armL=(58, 20, 0, 50), armR=(30, 10, 0, 40)); a.key(1.28, hard=True, **c); a.key(1.75, **{**c, 'legL': (48, 4, 0, 62), 'legR': (28, 6, 0, 48), 'lean': 22, 'armR': (40, 4, 0, 30)})
     return a.event(1.26, 'land', s=.9)
@@ -231,12 +231,12 @@ def getup_front(sk):
 
 def getup_back(sk):
     """From flat on his back: the knees come up, over the right elbow to a hand, the left knee under him, and up with a push."""
-    a = Actor(sk, 'getup_back', 2.7); a.alive = .6; a.meta['face'] = 'back'; a.key(0, **S0); back(a, 0, 0, 0, legL=(46, 14, 0, 84), legR=(44, 14, 0, 78), armL=(36, 12, -26, 80), armR=(20, 52, 0, 60), look=(-56, 4, 0), lookw=1, lean=6, f='relax')
+    a = Actor(sk, 'getup_back', 2.7); a.alive = .6; a.meta['face'] = 'back'; a.key(0, **S0); back(a, 0, 0, 0, legL=(46, 14, 0, 84), legR=(44, 14, 0, 78), armL=(36, 16, -26, 80), armR=(20, 52, 0, 60), look=(-56, 4, 0), lookw=1, lean=6, f='relax')
     a.key(.34, hips=(0, .135, 0), hr=(-76, -6, -10), lean=26, turn=-12, look=(-10, 0, 0), armL=(84, 10, 0, 40), armR=(-24, 46, 0, 70), legL=(60, 10, 0, 92), legR=(40, 16, 0, 64), sink=.8, fL='open', fR='flat')
     a.key(.72, hips=(0, .13, .03), hr=(-36, -20, -14), lean=34, turn=-14, look=(8, -10, 0), armL=(60, 14, 0, 40), armR=(-44, 34, 0, 26), legL=(84, 8, 0, 104), legR=(62, 26, 0, 86), sink=.6, wrR=(-50, 0, 0))          # sitting, propped on the right hand
-    a.key(1.10, hips=(.02, .30, .14), hr=(6, -46, -16), lean=34, turn=-10, look=(20, -40, 0), armL=(52, 10, 0, 62), armR=(16, 30, 0, 12), legL=(104, 10, 0, 112), legR=(22, 26, 0, 110), sink=0, foot=(0, 0, 0))            # the weight on the hand, a knee under him
+    a.key(1.10, hips=(.02, .30, .14), hr=(6, -46, -16), lean=34, turn=-10, look=(20, -40, 0), armL=(52, 42, 0, 62), armR=(16, 30, 0, 12), legL=(104, 10, 0, 112), legR=(22, 26, 0, 110), sink=0, foot=(0, 0, 0))            # the weight on the hand, a knee under him
     a.key(0, plantL=(.16, .46, -20), plantR=(-.04, -.12, -50), pitchR=40, pitchL=0, lift=0); a.key(1.16, fk=1); a.key(1.40, fk=0, pitchR=40)
-    a.key(1.46, hips=(.04, .50, .22), hr=(16, -34, -4), lean=32, turn=0, look=(14, -26, 0), armL=(56, 6, 0, 56), armR=(34, 14, 0, 30), wrR=(0, 0, 0), f='relax')
+    a.key(1.46, hips=(.04, .50, .22), hr=(16, -34, -4), lean=32, turn=0, look=(14, -26, 0), armL=(56, 36, 0, 56), armR=(34, 26, 0, 30), wrR=(0, 0, 0), f='relax')
     a.step('R', 1.60, 1.94, -.06, .36, -14, lift=.09, heel=44); a.key(1.84, hips=(.06, .78, .36), hr=(12, -18, 0), lean=26, look=(4, -12, 0), armL=(26, 14, 0, 46), armR=(14, 16, 0, 40))
     a.key(2.30, hips=(.04, .94, .40), hr=(0, -8, 0), lean=5, look=(0, -4, 0), armL=(4, 8, 0, 20), armR=(2, 8, 0, 20)); a.key(2.7, hips=(.04, .945, .40), hr=(0, -8, 0), lean=2, look=(2, -4, 0), armL=(1, 7, 0, 16), armR=(0, 7, 0, 16))
     return a

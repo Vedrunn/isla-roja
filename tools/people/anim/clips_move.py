@@ -98,7 +98,7 @@ def watch(sk):
     """Looks at his watch (it is on the left wrist), shakes the sleeve off it first, and then up the street."""
     a = stand(sk, 'idle_watch', 4.6); a.lag = {'look': (3, .8)}
     a.key(.15, armL=(1, 7, -6, 17), look=(1, 2, 0), fL='relax'); a.key(.5, armL=(34, 18, -8, 70), look=(12, 8, 0)); a.key(.62, armL=(40, 12, -16, 84)); a.key(.75, armL=(37, 15, -12, 78))
-    a.key(1.0, armL=(50, 6, -36, 100), look=(30, 16, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6)); a.key(1.9, armL=(51, 6, -37, 102), look=(31, 17, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6))
+    a.key(1.0, armL=(50, 16, -36, 100), look=(30, 16, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6)); a.key(1.9, armL=(51, 16, -37, 102), look=(31, 17, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6))
     a.key(2.35, look=(-2, 34, 0), armL=(40, 9, -26, 84), lean=2, turn=0); a.key(2.8, armL=(3, 8, -6, 20), wrL=(0, 0, 0), look=(-3, 42, 0), fL='relax', clL=(0, 0)); a.key(3.3, look=(-2, 38, -1), armL=(1, 7, -6, 16)); a.key(4.0, look=(0, 6, 0))
     return a
 
@@ -119,7 +119,7 @@ def stretch(sk):
     w = [(.75, 0), (1.15, 1), (2.4, 1), (2.8, 0)]
     for t, k in w: a.key(t, ikR=k)
     a.key(0, oriR=0, poleR=(1.2, .15, .25)); a.key(.75, oriR=0); a.key(1.15, oriR=.8); a.key(2.4, oriR=.8); a.key(2.8, oriR=0)
-    a.key(.75, handR=(-.16, 1.50, .10), eR=(.5, .8, -.2), nR=(.5, 0, -.9)); a.key(1.2, handR=(-.085, 1.515, -.075), eR=(.85, .35, -.4), nR=(.45, -.1, .9)); a.key(1.6, handR=(-.075, 1.48, -.085)); a.key(2.0, handR=(-.09, 1.53, -.07)); a.key(2.35, handR=(-.085, 1.49, -.08), eR=(.85, .35, -.4), nR=(.45, -.1, .9)); a.key(2.8, handR=(-.22, 1.40, .12), eR=(.3, .9, .1), nR=(.6, 0, -.6))
+    a.key(.75, handR=(-.16, 1.50, .10), eR=(.5, .8, -.2), nR=(.5, 0, -.9)); a.key(1.0, handR=(-.18, 1.62, -.05)); a.key(1.2, handR=(-.07, 1.53, -.165), eR=(.85, .35, -.4), nR=(.45, -.1, .9)); a.key(1.6, handR=(-.06, 1.50, -.17)); a.key(2.0, handR=(-.075, 1.55, -.178)); a.key(2.35, handR=(-.07, 1.515, -.18), eR=(.85, .35, -.4), nR=(.45, -.1, .9)); a.key(2.58, handR=(-.21, 1.54, -.09)); a.key(2.8, handR=(-.24, 1.40, .12), eR=(.3, .9, .1), nR=(.6, 0, -.6))      # (out to the side first, off the neck)
     a.key(2.9, armR=(50, 26, 0, 70), look=(0, 0, 4), clR=(6, 0), fR='relax'); a.key(3.3, armR=(0, 10, -8, 18), clL=(13, -6), clR=(13, -6), lean=-1); a.key(3.7, clL=(2, -10), clR=(0, -10), lean=1); a.key(4.1, clL=(-2, 2), clR=(-3, 0), look=(1, 2, 0))
     return a
 
@@ -177,11 +177,11 @@ def build(cal, ppl):
     w.append(gait(cal, 'stride', 2.5, .80, .54, y=.906, bob=.022, low=.03, lean=7, arm=34, armc=4, elbow=(26, 64), hipyaw=10, chest=11, list_=4, heel=52, strike=-22, width=.07, reach=.45, f='loose', lift=.075))
     w.append(gait(cal, 'run', 5.6, .66, .28, y=.872, bob=.036, low=.14, lean=13, arm=44, armc=-4, elbow=(74, 96), hipyaw=13, chest=13, list_=5, heel=56, strike=-6, kick=1.55, lift=.30, when=.36, width=.05, reach=.43, f='loose', out=12, armtw=-6, sway=.012, lag=.03, clsw=8, pitchh=6))
     w.append(gait(cal, 'back', 2.0, .80, .58, way=180, y=.905, bob=.015, low=.05, lean=-4, arm=14, elbow=(26, 40), back=True, hipyaw=6, chest=4, reach=.5, lift=.05, when=.5, width=.10, pitchh=-3))
-    w.append(gait(cal, 'left', 2.2, .78, .56, way=90, hip=36, toes=44, y=.90, bob=.016, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
-    w.append(gait(cal, 'right', 2.2, .78, .56, way=-90, hip=-36, toes=-44, y=.90, bob=.016, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
+    w.append(gait(cal, 'left', 2.2, .78, .56, way=90, hip=50, toes=50, y=.90, bob=.016, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.24, knee=10, reach=.5, strike=-8, heel=34, lift=.05))
+    w.append(gait(cal, 'right', 2.2, .78, .56, way=-90, hip=-50, toes=-50, y=.90, bob=.016, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.24, knee=10, reach=.5, strike=-8, heel=34, lift=.05))
     w.append(gait(cal, 'cwalk', 1.4, .92, .62, y=.60, lean=20, heel=40, strike=-8, reach=.52, lift=.05, **CR))
     w.append(gait(cal, 'cback', 1.4, .92, .62, way=180, back=True, y=.60, lean=-20, reach=.5, lift=.05, when=.5, **{**CR, 'pitchh': -14}))
-    for n, s in (('cleft', 1), ('cright', -1)): w.append(gait(cal, n, 1.4, .92, .6, way=90 * s, hip=34 * s, toes=40 * s, y=.60, lean=3, heel=30, strike=-4, reach=.5, lift=.05, **{**CR, 'width': .16}))
+    for n, s in (('cleft', 1), ('cright', -1)): w.append(gait(cal, n, 1.4, .92, .6, way=90 * s, hip=48 * s, toes=48 * s, y=.60, lean=3, heel=30, strike=-4, reach=.5, lift=.05, **{**CR, 'width': .22}))
     for a in w:
         if a.name in ('cleft', 'cright'): a.key(0, lean=20)
     return w

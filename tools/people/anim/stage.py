@@ -159,7 +159,12 @@ def export(arms, path, fps=30):
             J = np.array([2 * math.atan2(qg(rest['jaw'] @ Quaternion([F[('pose.bones["jaw"].rotation_quaternion', x)][i] for x in range(4)]) @ rest['jaw'].inverted()).x, 1) for i in range(n)])
             if abs(J).max() > 0.01: c['jaw'] = [round(float(x), 3) for x in J]
         c.update(m); clips[act.name] = c
-    js = json.dumps(dict(fps=fps, clips=clips), separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
+    try:
+        from clips_combat import ALIASES      # the library's names for clips made under the game's own names
+    except ImportError:
+        ALIASES = {}
+    aliases = {k: v for k, v in ALIASES.items() if v in clips}
+    js = json.dumps(dict(fps=fps, clips=clips, aliases=aliases), separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
     with open(path, 'wb') as f: f.write(b'CLIP' + struct.pack('<II', 1, len(js)) + js + bytes(blob))
     print(f"EXPORT {len(clips)} clips, {os.path.getsize(path) // 1024} KB (json {len(js) // 1024})")
 
