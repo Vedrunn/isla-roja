@@ -293,7 +293,7 @@ G.putOnFoot = (x, z, h) => {
   const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { G.player.walk = null; if (G.dying?.board) endDying(); G.combat.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
@@ -587,7 +587,7 @@ function spareDriver() {
   return true;
 }
 function endDying() {
-  G.player.walk = null;
+  G.player.walk = null; G.player.speed = 0;
   if (G.driveby.sitter.dead) { G.driveby.sitter.dead = false; G.driveby.release(); }
   if (!G.dying) return;
   G.dying.death?.release();
@@ -828,7 +828,7 @@ function toggleCar() {
     if (c.spec.bike && sp < 2.5 && stepOff(c)) return;          // the same for a motorbike that stands
     const lx = Math.cos(c.heading), lz = -Math.sin(c.heading), fx = Math.sin(c.heading), fz = Math.cos(c.heading);
     // he steps out behind the open door (the door swings out ahead of him, so he stands a little back from it)
-    p.x = c.x + lx * 1.75 - fx * 0.35; p.z = c.z + lz * 1.75 - fz * 0.35;
+    p.speed = 0; p.x = c.x + lx * 1.75 - fx * 0.35; p.z = c.z + lz * 1.75 - fz * 0.35;
     if (grid.pointIn(p.x, p.z)) { p.x = c.x - lx * 2; p.z = c.z - lz * 2; } // blocked on the driver's side: out of the other door, no animation
     else G.doors.open(c, 0.85);
     p.heading = c.heading; c.driver = null; c.throttle = 0; c.auto = true; c.gear = 1; p.inCar = null; p.sync();

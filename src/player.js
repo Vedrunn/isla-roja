@@ -32,11 +32,13 @@ export function pushOutOfCar(p, car, r) {
   const d = carPush(p.x, p.z, car, r);
   if (d) { p.x += d[0]; p.z += d[1]; }
 }
+const GAIN = 17, LOSE = 15, REST = 4;   // m/s²: walking after a sixth of a second, running after a third. Stopping, the last of it goes into the step that brings his feet together
 export class Player {
   constructor(scene) {
     this.x = 0; this.z = 0; this.heading = 0; this.speed = 0; this.inCar = null; this.phase = 0; this.walk = null;
     this.human = createHuman('calvin', 0); // animated every frame by combat.js, which knows what the hands hold
     const g = (this.mesh = this.human.group);
+    this.vx = 0; this.vz = 0;       // how he moves over the ground (m/s): he gathers speed, and takes a step or two to lose it
     this.y = 0; this.vy = 0; this.crouching = false; this.crouch = 0; this.aiming = false; this.moveSign = 1; this.faceLock = 0;
     scene.add(g);
   }
@@ -74,11 +76,12 @@ export class Player {
     const face = this.aiming ? rig.yaw : dir; // an armed player faces where the camera looks
     const lock = this.faceLock > 0;                  // in the middle of a blow he keeps his eyes on the man and hardly moves (combat.js)
     if (lock) this.faceLock -= dt;
-    else if (moving || this.aiming) this.heading += angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt));
-    this.speed = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.4 : run ? 5.6 : 2.5) * (lock ? 0.3 : 1) * easeIn;
+    else if (moving || this.aiming) { const most = this.aiming ? Infinity : 10 * dt, a = angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt)); this.heading += Math.max(-most, Math.min(most, a)); }   // (10 rad/s: turning right round takes him a third of a second)
+    const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.4 : run ? 5.6 : 2.5) * (lock ? 0.3 : 1) * easeIn;
+    this.drive(want, dir, aw || lock ? Infinity : want ? GAIN : this.speed > 1.2 ? LOSE : REST, dt);
     const ox = this.x, oz = this.z;
-    this.x += Math.sin(dir) * this.speed * dt;
-    this.z += Math.cos(dir) * this.speed * dt;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
     if (ground.blocked(this.x, this.z)) { this.x = ox; this.z = oz; } // no swimming
     this.moveSign = Math.cos(dir - this.heading) < -0.3 ? -1 : 1; // walking backwards while aiming
     for (const c of circleContacts(grid, this.x, this.z, 0.35, tmp)) {
@@ -92,6 +95,14 @@ export class Player {
     }
     this.crouch = damp(this.crouch, this.crouching ? 1 : 0, 14, dt);
     this.sync();
+  }
+  /** Change how he moves towards `want` m/s along `dir`, by at most `rate` (m/s each second). */
+  drive(want, dir, rate, dt) {
+    const had = Math.hypot(this.vx, this.vz), k = had > 0.01 ? Math.abs(this.speed) / had : 0;   // (something else set his speed meanwhile: stopped him, put him somewhere)
+    if (Math.abs(k - 1) > 0.01) { this.vx *= k; this.vz *= k; }
+    const dx = Math.sin(dir) * want - this.vx, dz = Math.cos(dir) * want - this.vz, d = Math.hypot(dx, dz), most = rate * dt;
+    if (d <= most) { this.vx += dx; this.vz += dz; this.speed = want; return; }
+    this.vx += (dx / d) * most; this.vz += (dz / d) * most; this.speed = Math.hypot(this.vx, this.vz);
   }
   sync() {
     if (this.inCar) { this.y = 0; this.vy = 0; this.crouching = false; this.crouch = 0; this.aiming = false; }

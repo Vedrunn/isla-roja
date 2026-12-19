@@ -6,6 +6,7 @@
 // - sway: long hair and skirts lag behind the body when it speeds up, slows down or turns, and stir in the wind (a damped spring per
 //   person; the people shader moves the free ends by it, so the 21-bone skeleton stays as it is)
 import * as THREE from 'three';
+import { legTo } from './footlock.js';
 import { B } from './rig.js';
 import { ground } from './ground.js';
 import { surface } from './fx.js';
@@ -31,10 +32,10 @@ export class Motion {
     this.roll = 0; this.tilt = 0;
     this.vx = 0; this.vz = 0; this.ax = 0; this.az = 0; this.turn = 0;
     this.sway = new THREE.Vector3(); this.swayV = new THREE.Vector3();
-    this.last = null; this.t = Math.random() * 10; this.own = true;
+    this.last = null; this.t = Math.random() * 10; this.own = true; this.lock = null;   // (lock: footlock.js, put there by humans.js for Calvin)
   }
   /** Forget the motion so far (after a jump in place: respawned, handed back from deaths.js). */
-  reset() { this.last = null; this.vx = this.vz = this.ax = this.az = this.turn = 0; this.sway.set(0, 0, 0); this.swayV.set(0, 0, 0); }
+  reset() { this.last = null; this.lock?.reset(); this.vx = this.vz = this.ax = this.az = this.turn = 0; this.sway.set(0, 0, 0); this.swayV.set(0, 0, 0); }
 
   /**
    * Before the bones are set: track how the body moves, and add the lean and the look to the composed pose (`pose`: Euler x, y, z per bone).
@@ -47,6 +48,7 @@ export class Motion {
     const x = g.position.x, z = g.position.z, head = g.rotation.y;
     const step = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
     const fresh = !this.last || (dt > 0 && (step > 3 || step > 15 * dt)); // (nobody on foot does 15 m/s: a respawn, out of a car)
+    this.fresh = fresh;
     if (fresh) { this.reset(); this.last = { x, z, head }; }
     else if (dt > 0) {
       const vx = (x - this.last.x) / dt, vz = (z - this.last.z) / dt, k = ease(10, dt);
@@ -102,6 +104,7 @@ export class Motion {
     // ---- feet. How far each foot's ground is above or below the body's own; the hips drop to the lower one, the higher foot is lifted
     const want = s.ik === false || dt <= 0 || !this.own ? 0 : (1 - w.air) * (1 - w.down);
     this.ikW += (want - this.ikW) * ease(10, dt);
+    if (h.moves && this.lock) this.lock.update(h, dt, this.ikW * (this.fresh ? 0 : 1), h.moves);   // (Calvin: a foot that is down stays where it is)
     if (this.ikW > 0.01) {
       // (from the ground under the body, not the group's own height: the crowd and the officers are placed at y 0)
       const base = ground.y(g.position.x, g.position.z) + this.lift, d = [0, 0];
@@ -123,7 +126,7 @@ export class Motion {
           const [side, f] = FEET[i], foot = list[f];
           foot.matrixWorld.decompose(_t, _q, _a);                   // the foot keeps the way it faced in the animation
           _t.setFromMatrixPosition(foot.matrixWorld); _t.y += this.raise[i];
-          reachFoot(h, side, _t, POLE, 1);
+          if (this.lock) legTo(list, side, _t); else reachFoot(h, side, _t, POLE, 1);
           foot.parent.matrixWorld.decompose(_a, _p, _v);
           foot.quaternion.copy(_p.invert().multiply(_q));
           foot.updateMatrixWorld(true);

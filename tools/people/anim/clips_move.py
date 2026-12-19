@@ -5,6 +5,7 @@ import math
 from mathutils import Vector
 from kit import Actor, SGN, ss, lerp, clamp
 from skel import E, D
+from stride import walks
 
 TAU = 2 * math.pi
 
@@ -21,8 +22,8 @@ def gait(sk, name, speed, T, duty, *, way=0, hip=0, toes=None, y=.945, bob=.02, 
          hipyaw=8, chest=9, list_=3.5, sway=.02, arm=30, armc=2, elbow=(22, 50), out=7, armtw=0, f='relax', look=0, knee=6, back=False, tiptoe=0.0, pitchh=4, hang=None, lag=.06, clsw=4):
     """One stride at `speed` (m/s) in T seconds, each foot down for `duty` of it. way: which way he goes relative to where he faces (degrees, to his left);
     hip, toes: how far pelvis and feet are turned that way. low: the phase (of a step) at which the hips are lowest."""
-    a = Actor(sk, name, T, loop=True); a.alive = .35; S = speed * T; toes = hip if toes is None else toes
-    a.meta.update(stride=round(S, 4), speed=speed)
+    a = Actor(sk, name, T, loop=True, fps=60); a.alive = .35; S = speed * T; toes = hip if toes is None else toes
+    a.meta.update(stride=round(S, 4), speed=speed, duty=duty)
     dirn = Vector((math.sin(way * D), 0, math.cos(way * D)))
     if hang: a.key(0, **hang)
 
@@ -68,38 +69,43 @@ def gait(sk, name, speed, T, duty, *, way=0, hip=0, toes=None, y=.945, bob=.02, 
     return a
 
 
-# what the arms and the trunk do when he goes crouched (a gun's own pose goes over it in the game)
+# Standing: the weight is on one leg, the knee of it straight and the hip over it pushed out and up; the other leg is slack, its foot a little ahead and turned
+# out. The shoulders lean back over the leg that stands and the arms simply hang.
+ON_R = dict(hips=(-.043, .9495, -.004), hr=(-1, 4, -3.6), lean=3, bend=3.0, turn=-5, look=(1, 2, 0), armL=(1, 5, -10, 15), armR=(-4, 6, -10, 11), clL=(-1, 0), clR=(-3, 0), wrL=(6, 0, 0), wrR=(4, 0, 0), kneeL=16, kneeR=3)
+ON_L = dict(hips=(.043, .9495, .000), hr=(-1, -4, 3.6), lean=2.5, bend=-3.0, turn=5, look=(1, -3, 0), armL=(-4, 6, -10, 11), armR=(2, 5, -10, 16), clL=(-3, 0), clR=(-1, 0), wrL=(4, 0, 0), wrR=(6, 0, 0), kneeL=3, kneeR=16)
+UNDER, OUT = (.088, -.018, 8), (.128, .062, 21)       # where a foot stands under him, and where the slack one does (left; the right one is its mirror image)
+foot = lambda s, p: (SGN[s] * p[0], p[1], SGN[s] * p[2])
+
+
 def idle(sk):
-    """Standing: the weight on the right leg, then over to the left, breathing, the head never quite still."""
-    a = Actor(sk, 'idle', 9, loop=True); a.alive = .8
-    A = dict(hips=(-.028, .937, 0), hr=(-1, 3, -2.2), lean=2, bend=1.6, turn=-3, look=(1, 2, 0), armL=(1, 7, -6, 17), armR=(-3, 8, -8, 14), clL=(0, 0), clR=(-2, 0), kneeL=14, kneeR=7)
-    a.key(0, **A); a.key(0, plantL=(.125, .045, 14), plantR=(-.095, -.015, -9), fL='relax', fR='relax')
-    a.key(3.4, **A); a.key(1.8, look=(0, 11, 1)); a.key(3.0, look=(1, -4, 0))
-    B = dict(hips=(.026, .936, .006), hr=(-1, -4, 2.2), lean=1, bend=-1.6, turn=4, look=(1, -3, 0), armL=(-3, 8, -8, 15), armR=(2, 7, -6, 19), clL=(-2, 0), clR=(0, 0), kneeL=7, kneeR=15)
-    a.key(4.4, **B); a.key(7.9, **B); a.key(6.0, look=(-1, -16, -1)); a.key(7.0, look=(2, -2, 0)); a.key(9, **A)
+    """Standing: the weight on the right leg, later over to the left and back (the slack foot comes in first, then he goes over onto it, then the other goes out),
+    breathing, now and then a look somewhere, the head never quite still."""
+    a = Actor(sk, 'idle', 16, loop=True); a.alive = .8; a.lag = {'arm': (1.1, .45), 'look': (2.6, .85)}
+    a.key(0, **ON_R, f='relax', plantL=foot('L', OUT), plantR=foot('R', UNDER)); a.key(6.5, **ON_R); a.key(7.7, **ON_L); a.key(13.8, **ON_L); a.key(15.0, **ON_R); a.key(16, **ON_R, plantL=foot('L', OUT), plantR=foot('R', UNDER))
+    for s, t0, p in (('L', 6.0, UNDER), ('R', 7.75, OUT), ('R', 13.3, UNDER), ('L', 15.05, OUT)): a.step(s, t0, t0 + .5, *foot(s, p), lift=.028, heel=15, strike=-3)
+    for t, x in ((0, (1, 2, 0)), (1.9, (1, 2, 0)), (2.4, (-1, 24, 1)), (3.9, (0, 27, 1)), (4.4, (2, 6, 0)), (6.5, (5, 2, 0)), (7.7, (1, -3, 0)), (9.1, (1, -4, 0)), (9.6, (-1, -31, -1)), (11.3, (-1, -26, -1)), (11.8, (2, -2, 0)), (13.8, (4, -2, 0)), (15, (1, 2, 0))): a.key(t, look=x)
 
     def breathe(t, v):
-        b = math.sin(TAU * t / 4.5 - 1.2); v['lean'][0] -= .9 * b
-        for s in 'LR': v['cl' + s][0] += 1.6 * b; v['arm' + s][1] += .7 * b
-        v['hips'][1] += .0015 * b
+        b = math.sin(TAU * t / 4); w = math.sin(TAU * t / 8 + 1)
+        v['lean'][0] -= .8 * b; v['look'][0] -= .25 * b; v['hips'][1] += .001 * b - .001; v['hips'][2] += .004 * w; v['lean'][0] -= .25 * w; v['turn'][0] += .06 * v['look'][1]
+        for s in 'LR': v['cl' + s][0] += 1.5 * b; v['arm' + s][1] += .6 * b
     a.hook.append(breathe); return a
 
 
 def base(a, t, **c):
-    c = {**dict(hips=(-.028, .937, 0), hr=(-1, 3, -2.2), lean=2, bend=1.6, turn=-3, look=(1, 2, 0), armL=(1, 7, -6, 17), armR=(-3, 8, -8, 14), clL=(0, 0), clR=(-2, 0), kneeL=14, kneeR=7, f='relax', wr=(0, 0, 0)), **c}
-    a.key(t, **c)
+    a.key(t, **{**ON_R, 'f': 'relax', **c})
 
 
 def stand(sk, name, dur):
-    a = Actor(sk, name, dur); a.alive = .8; base(a, 0); a.key(0, plantL=(.125, .045, 14), plantR=(-.095, -.015, -9)); base(a, dur); return a
+    a = Actor(sk, name, dur); a.alive = .8; base(a, 0); a.key(0, plantL=foot('L', OUT), plantR=foot('R', UNDER)); base(a, dur); return a
 
 
 def watch(sk):
     """Looks at his watch (it is on the left wrist), shakes the sleeve off it first, and then up the street."""
     a = stand(sk, 'idle_watch', 4.6); a.lag = {'look': (3, .8)}
-    a.key(.15, armL=(1, 7, -6, 17), look=(1, 2, 0), fL='relax'); a.key(.5, armL=(34, 18, -8, 70), look=(12, 8, 0)); a.key(.62, armL=(40, 12, -16, 84)); a.key(.75, armL=(37, 15, -12, 78))
-    a.key(1.0, armL=(50, 6, -36, 100), look=(30, 16, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6)); a.key(1.9, armL=(51, 6, -37, 102), look=(31, 17, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6))
-    a.key(2.35, look=(-2, 34, 0), armL=(40, 9, -26, 84), lean=2, turn=0); a.key(2.8, armL=(3, 8, -6, 20), wrL=(0, 0, 0), look=(-3, 42, 0), fL='relax', clL=(0, 0)); a.key(3.3, look=(-2, 38, -1), armL=(1, 7, -6, 16)); a.key(4.0, look=(0, 6, 0))
+    a.key(.15, armL=(1, 5, -10, 15), look=(1, 2, 0), fL='relax'); a.key(.5, armL=(20, 14, -10, 64), look=(12, 8, 0)); a.key(.62, armL=(25, 10, -18, 80)); a.key(.75, armL=(22, 12, -14, 74))
+    a.key(1.0, armL=(27, 5, -38, 98), look=(34, 16, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6)); a.key(1.9, armL=(28, 5, -39, 100), look=(35, 17, 6), wrL=(6, 0, 30), lean=5, turn=-6, fL='loose', clL=(2, 6))
+    a.key(2.35, look=(-2, 34, 0), armL=(22, 8, -26, 76), lean=2, turn=0); a.key(2.8, armL=(3, 8, -6, 20), wrL=(0, 0, 0), look=(-3, 42, 0), fL='relax', clL=(0, 0)); a.key(3.3, look=(-2, 38, -1), armL=(1, 7, -6, 16)); a.key(4.0, look=(0, 6, 0))
     return a
 
 
@@ -107,20 +113,15 @@ def look_round(sk):
     """Over one shoulder, then over the other, the body following the eyes."""
     a = stand(sk, 'idle_look', 5.2); a.lag = {'look': (2.8, .8)}
     a.key(.2, look=(1, 2, 0)); a.key(.75, look=(-2, 62, 2), turn=8, hr=(-1, 10, -2.2), bend=2); a.key(1.7, look=(-1, 70, 3), turn=14, hr=(-1, 13, -2), armR=(6, 8, -6, 20), armL=(-6, 9, -4, 14))
-    a.key(2.5, look=(0, -20, 0), turn=-6, hr=(-1, -2, 0), hips=(0, .938, 0)); a.key(3.0, look=(-2, -58, -2), turn=-16, hr=(-1, -9, 1.8), hips=(.02, .937, 0), bend=-1, armL=(7, 8, -6, 22), armR=(-6, 9, -4, 14)); a.key(3.9, look=(1, -64, -3), turn=-18, hr=(-1, -10, 2), hips=(.022, .937, 0), bend=-1)
+    a.key(2.5, look=(0, -20, 0), turn=-6, hr=(-1, -2, 0), hips=(-.012, .947, 0)); a.key(3.0, look=(-2, -58, -2), turn=-16, hr=(-1, -9, 1.8), hips=(.004, .945, 0), bend=-1, armL=(7, 8, -6, 22), armR=(-6, 9, -4, 14)); a.key(3.9, look=(1, -64, -3), turn=-18, hr=(-1, -10, 2), hips=(.006, .945, 0), bend=-1)
     return a
 
 
 def stretch(sk):
-    """Rolls his shoulders and works the stiffness out of his neck, a hand up to it."""
-    a = stand(sk, 'idle_neck', 4.8); a.lag = {'look': (2.8, .8)}
-    a.key(.2, armR=(-3, 8, -8, 14), clR=(-2, 0), fR='relax', clL=(0, 0)); a.key(.8, armR=(96, 40, 10, 112), look=(12, -6, -10), lean=4, clR=(12, 4), fR='open')
-    a.key(1.2, armR=(112, 52, 16, 132), look=(20, -10, -16), clR=(16, 0), fR=('relax', 'claw', .5), bend=3); a.key(1.6, armR=(108, 50, 16, 128), look=(22, 6, -20)); a.key(2.0, armR=(113, 53, 16, 133), look=(14, 14, 14)); a.key(2.35, armR=(110, 50, 16, 130), look=(-8, 8, 16), lean=0)
-    w = [(.75, 0), (1.15, 1), (2.4, 1), (2.8, 0)]
-    for t, k in w: a.key(t, ikR=k)
-    a.key(0, oriR=0, poleR=(1.2, .15, .25)); a.key(.75, oriR=0); a.key(1.15, oriR=.8); a.key(2.4, oriR=.8); a.key(2.8, oriR=0)
-    a.key(.75, handR=(-.16, 1.50, .10), eR=(.5, .8, -.2), nR=(.5, 0, -.9)); a.key(1.2, handR=(-.085, 1.515, -.075), eR=(.85, .35, -.4), nR=(.45, -.1, .9)); a.key(1.6, handR=(-.075, 1.48, -.085)); a.key(2.0, handR=(-.09, 1.53, -.07)); a.key(2.35, handR=(-.085, 1.49, -.08), eR=(.85, .35, -.4), nR=(.45, -.1, .9)); a.key(2.8, handR=(-.22, 1.40, .12), eR=(.3, .9, .1), nR=(.6, 0, -.6))
-    a.key(2.9, armR=(50, 26, 0, 70), look=(0, 0, 4), clR=(6, 0), fR='relax'); a.key(3.3, armR=(0, 10, -8, 18), clL=(13, -6), clR=(13, -6), lean=-1); a.key(3.7, clL=(2, -10), clR=(0, -10), lean=1); a.key(4.1, clL=(-2, 2), clR=(-3, 0), look=(1, 2, 0))
+    """Rolls his shoulders, one after the other, and works the stiffness out of his neck."""
+    a = stand(sk, 'idle_neck', 4.8); a.lag = {'look': (2.4, .8), 'arm': (1.3, .45)}
+    a.key(.3, look=(1, 2, 0), clL=(-1, 0), clR=(-3, 0)); a.key(.9, look=(10, -4, -20), bend=1.5); a.key(1.5, look=(17, 3, -9)); a.key(2.1, look=(9, 8, 19), bend=4); a.key(2.6, look=(-5, 3, 8)); a.key(3.1, look=(-1, 2, 0), bend=3)
+    a.key(2.5, clL=(-1, 0), clR=(-3, 0), lean=3); a.key(2.85, clL=(7, 9), clR=(5, 8)); a.key(3.2, clL=(15, 0), clR=(13, 0), lean=1); a.key(3.6, clL=(6, -11), clR=(5, -11), lean=-1, armL=(-5, 8, -4, 18), armR=(-8, 9, -4, 16)); a.key(4.1, clL=(-3, -2), clR=(-5, -2), lean=3, armL=(1, 5, -10, 15), armR=(-4, 6, -10, 11))
     return a
 
 
@@ -165,7 +166,7 @@ def land(sk, name, deep, dur):
     a.key(0, hips=(0, .925, 0), hr=(4, 0, 0), lean=8, look=(14, 0, 0), armL=(18, 38, 0, 40), armR=(14, 40, 0, 40), pitch=16, f='open', cl=(8, 0)); a.key(.05, pitch=0)
     a.key(.12 + .05 * deep, hips=(0, .925 - .20 - .20 * deep, -.05 - .04 * deep), hr=(10 + 8 * deep, 0, 0), lean=18 + 18 * deep, look=(12, 0, 0), armL=(26 + 24 * deep, 26, 0, 46), armR=(10 + 30 * deep, 30, 0, 50), cl=(-4, 4), hard=False)
     a.key(.24 + .16 * deep, hips=(0, .80 - .12 * deep, -.04), lean=16 + 10 * deep, armL=(30, 18, 0, 50), armR=(12, 20, 0, 46))
-    a.key(dur, hips=(0, .937, 0), hr=(-1, 2, 0), lean=2, look=(1, 0, 0), armL=(1, 7, -6, 17), armR=(-3, 8, -8, 14), f='relax', cl=(0, 0)); a.event(0, 'foot', side='L'); return a
+    a.key(dur, hips=(0, .943, 0), hr=(-1, 2, 0), lean=3, look=(1, 0, 0), armL=(1, 5, -10, 15), armR=(-4, 6, -10, 11), f='relax', cl=(0, 0)); a.event(0, 'foot', side='L'); return a
 
 
 CR = dict(hang=dict(armL=(46, 12, -10, 64), armR=(26, 14, -10, 64), f='loose'), bob=.012, hipyaw=5, chest=4, list_=2, width=.11, look=0, knee=10, pitchh=14)
@@ -173,12 +174,10 @@ CR = dict(hang=dict(armL=(46, 12, -10, 64), armR=(26, 14, -10, 64), f='loose'), 
 
 def build(cal, ppl):
     w = [idle(cal), watch(cal), look_round(cal), stretch(cal), crouch(cal), jump(cal), fall(cal), land(cal, 'land', 0, .5), land(cal, 'land_hard', 1, .95)]
-    w.append(gait(cal, 'walk', 1.45, 1.04, .61, y=.932, bob=.018, low=.02, lean=3, arm=20, elbow=(14, 32), hipyaw=6, chest=7, reach=.46))
-    w.append(gait(cal, 'stride', 2.5, .80, .54, y=.906, bob=.022, low=.03, lean=7, arm=34, armc=4, elbow=(26, 64), hipyaw=10, chest=11, list_=4, heel=52, strike=-22, width=.07, reach=.45, f='loose', lift=.075))
-    w.append(gait(cal, 'run', 5.6, .66, .28, y=.872, bob=.036, low=.14, lean=13, arm=44, armc=-4, elbow=(74, 96), hipyaw=13, chest=13, list_=5, heel=56, strike=-6, kick=1.55, lift=.30, when=.36, width=.05, reach=.43, f='loose', out=12, armtw=-6, sway=.012, lag=.03, clsw=8, pitchh=6))
-    w.append(gait(cal, 'back', 2.0, .80, .58, way=180, y=.905, bob=.015, low=.05, lean=-4, arm=14, elbow=(26, 40), back=True, hipyaw=6, chest=4, reach=.5, lift=.05, when=.5, width=.10, pitchh=-3))
-    w.append(gait(cal, 'left', 2.2, .78, .56, way=90, hip=36, toes=44, y=.90, bob=.016, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
-    w.append(gait(cal, 'right', 2.2, .78, .56, way=-90, hip=-36, toes=-44, y=.90, bob=.016, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
+    w += walks(cal)
+    w.append(gait(cal, 'back', 2.2, .66, .57, way=180, y=.888, bob=.011, low=.05, lean=-4, arm=14, elbow=(26, 40), back=True, hipyaw=6, chest=4, reach=.5, lift=.05, when=.5, width=.10, pitchh=-3))
+    w.append(gait(cal, 'left', 2.2, .64, .56, way=90, hip=40, toes=46, y=.870, bob=.012, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
+    w.append(gait(cal, 'right', 2.2, .64, .56, way=-90, hip=-40, toes=-46, y=.870, bob=.012, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
     w.append(gait(cal, 'cwalk', 1.4, .92, .62, y=.60, lean=20, heel=40, strike=-8, reach=.52, lift=.05, **CR))
     w.append(gait(cal, 'cback', 1.4, .92, .62, way=180, back=True, y=.60, lean=-20, reach=.5, lift=.05, when=.5, **{**CR, 'pitchh': -14}))
     for n, s in (('cleft', 1), ('cright', -1)): w.append(gait(cal, n, 1.4, .92, .6, way=90 * s, hip=34 * s, toes=40 * s, y=.60, lean=3, heel=30, strike=-4, reach=.5, lift=.05, **{**CR, 'width': .16}))
