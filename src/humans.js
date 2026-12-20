@@ -587,7 +587,8 @@ export class Crowd {
         const gy = ground.y(q.x, q.z);
         h.group.position.set(q.x, gy, q.z); h.group.rotation.y = q.heading; h.group.scale.setScalar(q.scale || 1);   // (everybody a little taller or shorter than the next)   // (on the terrain: at y 0 he stood inside any hill, and was never seen)
         // out of view and past the shadows' reach: not animated (the time is kept, so the walk carries on from where it would be)
-        if (view && !view.caster(q.x, gy + 0.9, q.z, 1.3, 1.9)) { h.skipT = (h.skipT || 0) + dt; return; }
+        if (view && !view.caster(q.x, gy + 0.9, q.z, 1.3, 1.9)) { h.skipT = (h.skipT || 0) + dt; h.mesh.visible = false; return; }   // (hidden: behind a wall, three.js would still draw him, in his old pose)
+        h.mesh.visible = true;
         const t = dt + Math.min(h.skipT || 0, 0.1); h.skipT = 0;
         // close by, some of them look at you as they pass (a hash of the slot picks who); the feet are fitted to the kerbs within 25 m
         const curious = (i * 0.618) % 1 < 0.6 && away < 7;

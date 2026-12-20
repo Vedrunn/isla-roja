@@ -1,7 +1,7 @@
 // 3D models of the seven weapons. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
 // (renderGunImages), and held in the hands of Calvin and the officers (weaponrig.js animates the moving parts).
 // Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z (the shooter's right).
-// The AK-47 and the Tommy gun are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
+// The pistol (a Beretta M70), the AK-47 and the Tommy gun are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
 // from shapes: silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
 // Every gun comes back as a group whose userData holds:
 //   parts    the pieces that move (slide, hammer, trigger, mag, cylinder, bolt, pump ...), each a group with its pivot at the origin of the part
@@ -16,8 +16,8 @@ import { loadMesh } from './meshbin.js';
 // assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
 // in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
 // colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
-let AK = null, TOM = null, MACH = null;   // (MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
-/** Fetch the scanned-quality guns (the AK-47 and the Tommy gun): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
+let AK = null, TOM = null, BER = null, MACH = null;   // (BER: the Beretta M70, assets/guns/beretta.bin: tools/beretta. MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
+/** Fetch the scanned-quality guns (the pistol, the AK-47 and the Tommy gun): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
 export function loadGunAssets() {
   const set = (name) => Promise.all(['diff', 'nor', 'arm'].map((k) => new THREE.ImageLoader().loadAsync(`assets/guns/${name}_${k}.jpg`))).then(([diff, nor, arm]) => ({ diff, nor, arm }));
   return (loadGunAssets.p ??= Promise.all([
@@ -25,6 +25,8 @@ export function loadGunAssets() {
       .catch((e) => console.warn('AK-47 model not loaded, the built one stands in:', e)),
     Promise.all([loadMesh('assets/guns/tommy.bin'), set('tommy'), set('tdrum')]).then(([mesh, body, drum]) => { TOM = mesh.parts; setGunScan('tommy', body); setGunScan('tdrum', drum); })
       .catch((e) => console.warn('Tommy gun model not loaded, the built one stands in:', e)),
+    Promise.all([loadMesh('assets/guns/beretta.bin'), set('beretta'), set('berettamag')]).then(([mesh, body, mag]) => { BER = mesh.parts; setGunScan('beretta', body); setGunScan('berettamag', mag); })
+      .catch((e) => console.warn('Beretta model not loaded, the built pistol stands in:', e)),
     Promise.all([loadMesh('assets/guns/machete.bin'), set('machete')]).then(([mesh, tex]) => { MACH = mesh.parts; setGunScan('machete', tex); })
       .catch((e) => console.warn('machete model not loaded, the built one stands in:', e)),
   ]));
@@ -101,7 +103,30 @@ function anchor(R, parent, name, x, y, z = 0) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the weapons
-function pistol(M) { // a 1911-style .45
+function pistol(M) { return BER && M.beretta && M.berettamag ? pistolModel(M) : pistolBuilt(M); }
+
+/**
+ * The Beretta M70 from assets/guns ("Beretta M70" by Wallenstain, CC BY 4.0, refinished in Blender with worn bluing and walnut grips: tools/beretta).
+ * It is already in the gun frame (cm, bore on y = 0, the rear of the slide at x = 0, muzzle at 16: a tenth over true size, for the people's big hands), in seven groups: 0 the frame with the barrel and the
+ * grips, 1 the magazine, 2 the slide, 3 the hammer, 4 the trigger, 5 and 6 the rounds in the magazine (brass, bullets). The points were measured on the mesh.
+ */
+function pistolModel(M) {
+  const R = root(), piece = (i, mat) => mesh(BER[i].clone(), mat); // (a copy, as with the AK-47)
+  const SL = part(R, R, 'slide'), HM = part(R, R, 'hammer', [0.7, -1.45, 0]), TR = part(R, R, 'trigger', [7.05, -2.75, 0]), MG = part(R, R, 'mag', [2.65, -6.05, 0]);
+  R.add(piece(0, M.beretta)); SL.add(piece(2, M.beretta)); HM.add(piece(3, M.beretta)); TR.add(piece(4, M.beretta));
+  MG.add(piece(1, M.berettamag), piece(5, M.brass), piece(6, M.copper));
+  anchor(R, R, 'muzzle', 16.0, 0); anchor(R, SL, 'eject', 8.8, 1.0, 0.45);                          // the slide is open on top: the case leaves upwards, to the right
+  anchor(R, SL, 'slideGrab', 3.0, -0.35, 0);                                                          // the serrations
+  anchor(R, R, 'support', 4.2, -7.2, -2.3); anchor(R, R, 'magwell', 1.0, -10.5, 0); anchor(R, MG, 'magGrab', 1.2, -10.4, 0);
+  R.userData.grip = [1.2, -7.2]; R.userData.gripOpen = [1.2, -5.2]; R.userData.front = 4.3;                                             // the middle of the grip; its front strap, where the fingers wrap (weaponrig.js)
+  R.userData.magAxis = [0.283, 0.959, 0];                                                            // the magazine leans with the grip
+  R.userData.hold = { mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0, 0, 2.6], spin: -0.15 } };   // the left hand closes round the foot of the fresh magazine, the rest of it standing out of the fist
+  R.userData.reloadAt = [0.0, -0.1, 0.2]; R.userData.belt = [0.15, 0.04, 0.12];                       // where he holds it to reload, and the pouch on his belt (weaponrig.js toChest)
+  R.userData.action = { tip: [-0.1, -0.42], run: 3.0, lock: 2.5, rack: 3.2, rest: 0, cock: 0.55, pull: 0.2 };            // cm the slide runs back when fired, is held open, is drawn by hand; radians of the hammer and trigger
+  return R;
+}
+
+function pistolBuilt(M) { // a 1911-style .45, built from shapes (only if the model above could not be loaded)
   const R = root(), add = (...m) => R.add(...m);
   const SL = part(R, R, 'slide'), HM = part(R, R, 'hammer', [-1.3, 0.3, 0]), TR = part(R, R, 'trigger', [7.9, -2.0, 0]), MG = part(R, R, 'mag'), SS = part(R, R, 'slideStop', [6.4, -0.6, 0]);
   const sl = (...m) => SL.add(...m);
@@ -395,7 +420,7 @@ export function cartridge(M, kind = 'pistol') {
 export function casing(M, kind = 'pistol') {
   const g = new THREE.Group();
   if (kind === 'shotgun') { g.add(cylX(-3.5, 2.6, 1.0, 0, 0, M.hull, 1.0, 10), cylX(-3.5, -2.6, 1.02, 0, 0, M.brass, 1.02, 10)); return g; }
-  const L = { pistol: [1.7, 0.55], revolver: [3.0, 0.45], rifle: [3.9, 0.58], sniper: [5.4, 0.62] }[kind] || [1.7, 0.55], [len, r] = L;
+  const L = { pistol: [1.7, 0.55], acp32: [1.6, 0.42], revolver: [3.0, 0.45], rifle: [3.9, 0.58], sniper: [5.4, 0.62] }[kind] || [1.7, 0.55], [len, r] = L;
   g.add(cylX(-len / 2, len / 2, r, 0, 0, M.brass, r * 0.85, 10), cylX(-len / 2 - 0.1, -len / 2, r * 1.12, 0, 0, M.brass, r * 1.12, 10));
   return g;
 }

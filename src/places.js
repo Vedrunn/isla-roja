@@ -17,7 +17,7 @@ const STOCK = [
 ];
 
 const DESC = {
-  pistol: 'Semi-automatic .45. Light, quick and dependable: your first gun.',
+  pistol: 'Beretta M70, 7.65 mm. Worn bluing, walnut grips. Light, quick and dependable: your first gun.',
   revolver: 'Six-shot magnum revolver. Slow, but every bullet counts.',
   smg: "The Chicago typewriter. Sprays a whole street, from a car too.",
   shotgun: 'Pump-action, eight pellets a shot. Terrible up close for the other fellow.',
