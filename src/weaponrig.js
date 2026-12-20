@@ -49,7 +49,7 @@ export const closedHands = (human) => HERO_RIGS[human.look]?.grip || !!ASSETS[hu
 // spring: the kick is a spring and damper instead of a fixed curve (shots in a burst stack into a climb that the spring holds, the gun shivers
 // and settles): w is its stiffness (rad/s), z the damping ratio; jitter throws the muzzle a little sideways at random.
 const SPEC = {
-  pistol:   { long: false, kick: [0.14, 0.032], eject: 0.02, brass: 'pistol', flash: 9, pouch: [-6, -40, -26] },
+  pistol:   { long: false, kick: [0.14, 0.032], eject: 0.02, brass: 'acp32', flash: 9, pouch: [-6, -40, -26] },
   revolver: { long: false, kick: [0.22, 0.04], eject: null, brass: 'revolver', flash: 13, pouch: [-6, -40, -26] },
   smg:      { long: true, kick: [0.05, 0.018], eject: 0.02, brass: 'pistol', flash: 12, pouch: [-8, -42, -26], spring: { w: 34, z: 0.66, wb: 44, zb: 0.8, jitter: 0.28 } },
   shotgun:  { long: true, kick: [0.26, 0.07], eject: 0.36, brass: 'shotgun', flash: 20, pouch: [-8, -42, -26] },
@@ -234,12 +234,28 @@ class GunRig {
    */
   shoulder(human, weight, st) {
     this.shouldered = false; this.placePalm();
-    const butt = this.model.userData.butt; if (!butt || weight < 0.002) return;
+    const butt = this.model.userData.butt; if (!butt && this.model.userData.reloadAt) this.toChest(human);
+    if (!butt || weight < 0.002) return;
     this.shouldered = true;
     this.kick.rotation.set(0, 0, 0); this.kick.position.set(0, 0, 0); this.palm.updateMatrixWorld(true);
     const A = ANIM[this.id]; CANT[0] = CANT[1] = 0;
     if (st.reloadU >= 0 && A.cant) A.cant(this, st.reloadU, st, CANT);
     toShoulder(human, this.model.localToWorld(V(butt[0], butt[1], 0)), weight, this.palm.quaternion, CANT, this.tune.rake);
+  }
+  /**
+   * A pistol that says where it is reloaded (userData.reloadAt: the right wrist from the middle between the shoulders, along the chest: x left, y up,
+   * z forward; m) is brought in there by IK, the hand keeping its turn, so that the left hand can really reach the magazine; and the fresh magazine
+   * comes from a pouch that stays on his belt (userData.belt: from the hips, m) however the gun is held.
+   */
+  toChest(human) {
+    const k = human.w.reload, U = this.model.userData, B = human.bones; if (k < 0.002) return;
+    const hand = B.RightHand, turn = hand.getWorldQuaternion(new THREE.Quaternion());
+    const to = V(...U.reloadAt).applyQuaternion(B.Chest.getWorldQuaternion(_qa)).add(V().setFromMatrixPosition(B.RightUpperArm.matrixWorld).add(V().setFromMatrixPosition(B.LeftUpperArm.matrixWorld)).multiplyScalar(0.5));
+    reachHand(human, -1, to, R_POLE, k);
+    human.group.updateMatrixWorld(true);
+    hand.quaternion.copy(hand.parent.getWorldQuaternion(_qa).invert().multiply(turn));
+    human.group.updateMatrixWorld(true);
+    if (U.belt) this.pouch.copy(this.model.worldToLocal(B.Hips.localToWorld(V(...U.belt))));
   }
   /** The spring kick: integrate it over dt (in small steps, so it is the same at any frame rate). */
   spring(dt) {
@@ -517,18 +533,23 @@ function tommyReload(r, u, st) {
   };
 }
 
+// How far the pistol's parts move (a model can give its own: userData.action): cm the slide runs when fired, is held open on an empty magazine and is drawn
+// by hand; radians of the hammer at rest (cocked) and pushed down by the slide, and of the trigger.
+const PISTOL_ACTION = { run: 2.6, lock: 2.4, rack: 4.5, rest: 0.22, cock: 0.5, pull: 0.32 };
+const pistolAction = (r) => r.model.userData.action || PISTOL_ACTION;
 const ANIM = {
   pistol: {
     fire(r, t, lock) {
-      const k = t < 0.03 ? t / 0.03 : t < 0.12 ? 1 - ss(0.03, 0.12, t) : 0;
-      r.pos('slide', -(lock && t > 0.05 ? 2.4 : 2.6 * k));
-      r.rot('hammer', 0, 0, 0.22 + 0.5 * k);
-      r.rot('trigger', 0, 0, -0.32 * (1 - ss(0, 0.12, t)));
+      const k = t < 0.03 ? t / 0.03 : t < 0.12 ? 1 - ss(0.03, 0.12, t) : 0, A = pistolAction(r), held = lock && t > 0.05;
+      r.pos('slide', -(held ? A.lock : A.run * k));
+      r.rot('hammer', 0, 0, A.rest + A.cock * (held ? 1 : k));
+      r.rot('trigger', 0, 0, -A.pull * (1 - ss(0, 0.12, t)));
       r.rot('slideStop', 0, 0, lock ? 0.22 : 0);
     },
     reload(r, u, st) {
-      const rk = rackOf('slideGrab', 'slide', 4.5, 2.4); Object.assign(rk, { hand: 0.78, pull: [0.82, 0.9], release: 0.9, back: 1 });
-      magReload(r, u, st, { pitch: -0.4, roll: -0.42, grip: [0.04, 0.14], out: [0.1, 0.15], drop: 0.16, pouchT: 0.32, grab: 0.34, carry: [0.34, 0.56], seat: [0.56, 0.68], slap: [0.68, 0.76], lift: 11, rack: rk });
+      const A = pistolAction(r), rk = rackOf('slideGrab', 'slide', A.rack, A.lock); Object.assign(rk, { hand: 0.78, pull: [0.82, 0.9], release: 0.9, back: 1 });
+      magReload(r, u, st, { pitch: A.tip?.[0] ?? -0.4, roll: A.tip?.[1] ?? -0.42, grip: [0.04, 0.14], out: [0.1, 0.15], drop: 0.16, pouchT: 0.32, grab: 0.34, carry: [0.34, 0.56], seat: [0.56, 0.68], slap: [0.68, 0.76], lift: 11, rack: rk });
+      r.live.hold = u > 0.3 && u < 0.7 ? 'mag' : null;   // (if the model says how the hand holds its magazine)
     },
   },
   smg: {
@@ -645,14 +666,15 @@ const STATIC = {};
  */
 export function staticGun(id, closed = false) {
   const M = gunMats();
-  if (!STATIC[id]) {
-    const built = MODELS[id](M), { grip, butt, front, rake, hold } = built.userData, s = built.userData.anchors?.support, twist = built.userData.twist ?? 1;
+  const key = closed ? id : id + ':open';   // (the built people's simple hands may hold it at another height: userData.gripOpen)
+  if (!STATIC[key]) {
+    const built = MODELS[id](M), { butt, front, rake, hold } = built.userData, grip = (!closed && built.userData.gripOpen) || built.userData.grip, s = built.userData.anchors?.support, twist = built.userData.twist ?? 1;
     built.updateMatrixWorld(true); const support = butt && s ? s.getWorldPosition(V()).toArray() : null; // (where the left hand goes, in gun cm)
     const model = consolidate(built, mergeGeometries);
     model.userData = {}; // (the parts and anchors are not needed, and cloning would copy them)
-    STATIC[id] = { model, grip, butt, support, front, twist, rake: rake || 0, hold: hold?.support || null, at: built.userData.handAt || [0, 0, 0] };
+    STATIC[key] = { model, grip, butt, support, front, twist, rake: rake || 0, hold: hold?.support || null, at: built.userData.handAt || [0, 0, 0] };
   }
-  const { model, grip, butt, support, front, twist, rake, hold, at } = STATIC[id], palm = new THREE.Group(), holder = new THREE.Group();
+  const { model, grip, butt, support, front, twist, rake, hold, at } = STATIC[key], palm = new THREE.Group(), holder = new THREE.Group();
   palm.rotation.x = Math.PI / 2 + rake; palm.position.set(...palmAt(id, grip, closed, front).map((v, i) => v + (closed ? at[i] * 0.01 : 0)));
   holder.rotation.y = -Math.PI / 2; holder.scale.setScalar(0.01); holder.position.set(0, -grip[1] * 0.01, -grip[0] * 0.01);
   holder.add(model.clone(true)); palm.add(holder);
