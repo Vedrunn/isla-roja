@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { NIGHT } from './city.js';
 import { view, showCount } from './viewcull.js';
+import { occluders } from './occlusion.js';
 import { SHADOW, BIG, shadowReach } from './shadows.js';
 import { HANGAR_MODELS } from './hangarmodels.js';
 
@@ -587,6 +588,11 @@ class Herd {
   }
 }
 
+// What hides things behind it (occlusion.js): each building's solid blocks, drawn 0.3 m smaller than the walls and no taller than OCC_TOP of
+// the model's height (the lowest house of a row is far lower than its tallest, and the model's own height is the tallest's), standing from
+// the pavement up. Not the ruins (their floors and roofs are gone, they are seen through) and not the hangars (open to their insides).
+const OCC_INSET = 0.3, OCC_TOP = 0.55, OCC_SKIP = new Set(['ruina', 'nave']);
+
 /**
  * Puts up every hero building of `sites` (streetfronts.js plans them: site.hero is the model with its look, flip and stretch k) and makes
  * each solid. El Balcón's copies come too when `b03` (building03.js building03Levels) is given. Returns { buildings: their outlines for
@@ -623,6 +629,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
     const [cx, cz] = W(L / 2, D / 2), look = (typeof h.look === 'object' ? h.look : LOOKS[h.look]) || LOOKS.cream;   // (reorganize.js hands a quarter's paint over as an object)
     herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB], h.H);
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
+    const hide = !h.noMap && !OCC_SKIP.has(MODELS[h.id]?.tex), hideTop = s.y + Math.max(5, h.H * OCC_TOP);   // (occlusion.js)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));
     const box = (x0, x1, y0, y1, hh = null) => {   // (hh: a box of its own height, a prop inside; low ones are small)
       const n = Math.max(1, Math.ceil(((y1 - y0) * Math.abs(ub)) / 0.8));
@@ -638,7 +645,11 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
           const [ox, oy, hl, hw, oa] = o, cx = flip ? L - ox * k : ox * k, cy = oy * kz, ang = flip ? Math.PI - oa : oa;
           const [px, pz] = W(cx, cy), [qx, qz] = W(cx + Math.cos(ang), cy + Math.sin(ang));
           grid.add({ cx: px, cz: pz, hx: hl * k, hz: hw * kz, a: -Math.atan2(qz - pz, qx - px), h: hh == null ? top : s.y + hh, small: hh != null && hh < 1.2 });
-        } else flip ? box(L - x1 * k, L - x0 * k, y0 * kz, y1 * kz, hh) : box(x0 * k, x1 * k, y0 * kz, y1 * kz, hh);
+        } else {
+          const [xa, xb] = flip ? [L - x1 * k, L - x0 * k] : [x0 * k, x1 * k];
+          box(xa, xb, y0 * kz, y1 * kz, hh);
+          if (hide && hh == null && xb - xa > 2 && (y1 - y0) * kz > 2) occluders.add([W(xa, y0 * kz), W(xb, y0 * kz), W(xb, y1 * kz), W(xa, y1 * kz)], s.y, hideTop, OCC_INSET);   // (not the piers: they are thin)
+        }
       }
       poly = [W(0, 0), W(L, 0), W(L, D), W(0, D)];
     } else if (h.solid) { // El Balcón: the walls' block (the balcony and the shoring over the pavement stay open to walk under)
@@ -651,6 +662,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
       box(0, cx0, cy0, D);
       poly = [W(L, 0), W(cx0, 0), W(0, cy0), W(0, D), W(L, D)];
     }
+    if (hide && !row) occluders.add(poly, s.y, hideTop, OCC_INSET);
     if (h.noMap) continue;   // (the hangars' yard: open ground on the map)
     const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
     buildings.push({ poly, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), style: 'habana', h: top, hero: h.id });
