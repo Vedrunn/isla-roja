@@ -1199,6 +1199,7 @@ setState('title');
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };
+G.view = view; // (G.view.occ.enabled = false turns the occlusion culling off, G.view.occ.stats says what it did last frame)
 G.title.hold(true); // the loading screen is up over the menu: the menu takes no keys and keeps its title back until it has gone
 await finish({ onStart: () => G.title?.unlockSound(true), onGone: () => G.title?.hold(false) });
 warmGunImages(); // the weapons' 3D pictures, drawn one by one on the title screen (gunicons.js)

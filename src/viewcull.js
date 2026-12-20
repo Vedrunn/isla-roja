@@ -4,10 +4,13 @@
 // every car is (thousands of matrices).
 // - The view is widened by `pad` on every side: 3° for what is decided in the frame it is drawn in (nothing can pop in: the camera is the one
 //   being drawn with), more for what is decided ahead (grass.js refills only after a turn).
+// - Behind a wall: `view.occ` (occlusion.js, the main view only) says a ball is wholly behind the buildings' blocks; sphere() then says no, so
+//   everything that asks (the cars, the crowd, the trees, the buildings) leaves it out like something out of view. Its shadow still counts (caster).
 // - In view OR casting a shadow into it (caster): a building or a tree behind the camera may still darken the street in front of it. Its
 //   shadow runs from it away from the light (the shadow cascades' direction, shadows.js) for as far as its height throws it; what neither it
 //   nor its shadow reaches is not drawn at all, not even into the shadow maps.
 import * as THREE from 'three';
+import { occluders } from './occlusion.js';
 
 const MAX_THROW = 260; // m: the longest shadow considered (shadows.js looks no further than that behind a cascade for its casters)
 
@@ -15,6 +18,7 @@ export class View {
   constructor(padDeg = 3) {
     this.pad = THREE.MathUtils.degToRad(padDeg);
     this.frustum = new THREE.Frustum(); this.cam = new THREE.PerspectiveCamera(); this.pos = new THREE.Vector3();
+    this.occ = null;     // the depth buffer of what is behind a wall (occlusion.js), or none: then only the frustum counts
     this.on = false;     // false: not set yet, or not a perspective camera; then everything counts as seen
     this.throwX = 0; this.throwZ = 0; this.shadows = false; // per metre of height, where a shadow falls (setLight)
     this._pv = new THREE.Matrix4(); this._inv = new THREE.Matrix4(); this._s = new THREE.Sphere();
@@ -23,6 +27,7 @@ export class View {
   set(cam, far = 0) {
     cam.updateMatrixWorld();
     this.pos.setFromMatrixPosition(cam.matrixWorld);
+    this.occ?.begin(cam);   // (from the camera itself, not the widened view)
     if (!cam.isPerspectiveCamera) { this.on = false; return this; }
     const v = THREE.MathUtils.degToRad(cam.fov) / 2, h = Math.atan(Math.tan(v) * cam.aspect);
     const v2 = Math.min(v + this.pad, 1.45), h2 = Math.min(h + this.pad, 1.45);
@@ -37,10 +42,15 @@ export class View {
     return this;
   }
   /** Is a ball of radius r round (x, y, z) in the view? */
-  sphere(x, y, z, r) { if (!this.on) return true; this._s.center.set(x, y, z); this._s.radius = r; return this.frustum.intersectsSphere(this._s); }
+  sphere(x, y, z, r) {
+    if (!this.on) return true;
+    this._s.center.set(x, y, z); this._s.radius = r;
+    return this.frustum.intersectsSphere(this._s) && !(this.occ && this.occ.hidden(x, y, z, r));
+  }
   /** Is a ball wholly inside the view (then all of what is in it is seen)? */
   inside(x, y, z, r) {
     if (!this.on) return true;
+    if (this.occ?.active && Math.hypot(x - this.pos.x, z - this.pos.z) < 400 + r) return false; // (near enough to hide something behind a wall: each one is tested)
     for (const p of this.frustum.planes) if (p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant < r) return false;
     return true;
   }
@@ -66,6 +76,8 @@ export class View {
 
 /** The view of the frame being drawn: main.js sets it (and the light) each frame once the camera is placed, before anything is culled. */
 export const view = new View(3);
+view.occ = occluders;
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('occlusion') === '0') occluders.enabled = false; // ?occlusion=0: off
 
 // Parking: something out of view is taken out of the scene, so that three.js neither draws it (nor its shadow) nor works out its parts'
 // matrices (hiding it does not spare that: the scene's matrix update goes through hidden things too), and put back where it was when it is seen.
