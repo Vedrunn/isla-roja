@@ -915,6 +915,7 @@ function updatePlay(dt) {
     const k = G.combat.lookScale, look = I.look(dt), s = k > 0 && k < 1 ? k * G.settings.aimK : k;
     const [lx, ly] = G.tank ? G.tank.steer(look.x * s, look.y * s) : [look.x * s, look.y * s];   // (in a tank the mouse moves the crosshair first: tankfire.js)
     G.rig.orbit(lx, ly);
+    G.combat.recoilView(dt);   // (the guns' recoil on the view, and its recovery: after the mouse, so a pull against the climb is counted; before the camera is placed)
   }
 
   const car = p.inCar;

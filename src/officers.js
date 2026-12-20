@@ -253,7 +253,7 @@ export class Officers {
     const fx = Math.sin(o.heading), fz = Math.cos(o.heading);
     const from = new THREE.Vector3(o.x + fx * 0.72 - fz * 0.1, surface.y(o.x, o.z) + 1.36, o.z + fz * 0.72 + fx * 0.1);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * miss * 2, aimY + (Math.random() - 0.5) * miss, P.z + (Math.random() - 0.5) * miss * 2);
-    this.combat.tracer(from, to);
+    this.combat.tracer(from, to, o.soldier ? 'rifle' : 'pistol');
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol', o.x, o.z);
     if (!hit) return;
     if (car) {
