@@ -253,7 +253,7 @@ class GunRig {
    */
   shoulder(human, weight, st) {
     this.shouldered = false; this.placePalm();
-    const butt = this.model.userData.butt; if (!butt && this.model.userData.reloadAt) this.toChest(human);
+    const { butt, reloadAt, reloadSeated } = this.model.userData; if (butt ? human.seated && reloadSeated : reloadAt) this.toChest(human);
     if (!butt || weight < 0.002) return;
     this.shouldered = true;
     this.kick.rotation.set(0, 0, 0); this.kick.position.set(0, 0, 0); this.palm.updateMatrixWorld(true);
@@ -267,7 +267,8 @@ class GunRig {
    * A pistol that says where it is reloaded (userData.reloadAt: the right wrist from the middle between the shoulders, along the chest: x left, y up,
    * z forward; m) is brought in there by IK, the hand keeping its turn, so that the left hand can really reach the magazine; and the fresh magazine
    * comes from a pouch that stays on his belt (userData.belt: from the hips, m) however the gun is held.  A long pistol has a place of its own for a man in a
-   * seat (userData.reloadSeated), or his arm would go through the steering wheel.
+   * seat (userData.reloadSeated), or his arm would go through the steering wheel; so has the Tommy gun, whose butt is not in the shoulder there: the left
+   * hand could not reach its drum.
    */
   toChest(human) {
     const k = human.w.reload, U = this.model.userData, B = human.bones; if (k < 0.002) return;
@@ -506,7 +507,7 @@ function akReload(r, u, st) {
 const Z_AXIS = V(0, 0, 1);
 
 // The Tommy gun's drum change (u is 0..1 over the reload). Moments: the left hand leaves the front grip for the drum, the catch is pressed, the old
-// drum slides out of the well and falls, the hand goes to the belt, takes a fresh one, brings it up under the well, slides it home, slaps it; an
+// drum slides out of the well to the left and falls, the hand goes to the belt, takes a fresh one, brings it up beside the well, slides it home, slaps it; an
 // empty gun is then cocked: the hand goes over the top to the knob, draws it back, lets it fly.
 const KNOB_RUN = 7;                         // how far the bolt (and the knob) runs when firing, cm
 const TR = { grip: 0.07, press: 0.16, out: [0.19, 0.29], drop: 0.29, pouch: 0.42, grab: 0.46, hook: 0.62, seat: [0.64, 0.76], slap: 0.79, leave: 0.84, over: 0.87, pull: [0.9, 0.935], release: 0.945 };
@@ -516,29 +517,30 @@ const TOM_CANT = {
 };
 // where the left hand passes (gun space, cm): off the grip and in to the drum; down to the belt; up from the belt with the new drum; over the receiver
 // to the knob; back round to the front grip
-const TP = { in: [38, -13, -7], down: [20, -28, -14], up: [24, -27, -9], over: [33, 9, 2.5], round: [41, -3, -8] };
-const DRUM_ROCK = 0.16;                     // the new drum goes into the well tipped a little forward and is rocked upright as it seats (rad)
+const TP = { in: [35, -16, -12], down: [21, -29, -19], up: [23, -27, -21], over: [33, 9, 2.5], round: [41, -3, -8] };
+const DRUM_ROCK = 0.16;                     // the new drum is carried tipped a little in its own plane and is straight before its neck meets the well (rad)
+const DRUM_OUT = 10;                        // how far the old one is drawn out to the left before it is let go: its neck clear of the receiver (cm)
 function tommyReload(r, u, st) {
   const part = r.parts.mag, pivot = part.userData.rest, axis = r.axis, empty = st.reloadEmpty, D = 9, lift = 15;
   r.dip = -0.012 * knock(u, TR.press, 0.01, 0.05) + 0.05 * knock(u, TR.seat[1], 0.012, 0.08) + 0.02 * knock(u, TR.slap, 0.01, 0.05) + (empty ? 0.03 * knock(u, TR.release + 0.01, 0.008, 0.06) : 0);
-  const grabAt = (rock, off, out) => out.copy(r.rest.magGrab).sub(pivot).applyAxisAngle(Z_AXIS, rock).add(pivot).addScaledVector(axis, off);
+  const grabAt = (rock, off, out) => out.copy(r.rest.magGrab).sub(pivot).applyAxisAngle(AXIS_X, rock).add(pivot).addScaledVector(axis, off);
   let rock = 0, off = 0, carry = null;
-  if (u < TR.drop) off = -6 * easeIn((u - TR.out[0]) / (TR.out[1] - TR.out[0])); // the old drum slides down out of the well
+  if (u < TR.grab) off = -DRUM_OUT * easeIn((u - TR.out[0]) / (TR.out[1] - TR.out[0])); // the old drum slides out of the well to the left
   r.once('drop', u >= TR.drop, () => { r.palm.updateMatrixWorld(true); r.fx.drop(part, r); part.visible = false; });
   if (u >= TR.grab) {
     part.visible = true;
-    if (u < TR.hook) { // in the hand, tipped, from the belt up to just under the well
+    if (u < TR.hook) { // in the hand, tipped, from the belt up to just left of the well
       rock = DRUM_ROCK;
       carry = r.path([[TR.grab, 'P'], [0.54, TP.up], [TR.hook, grabAt(DRUM_ROCK, -lift, V())]], u, V());
       off = null;
       part.position.copy(carry).sub(grabAt(DRUM_ROCK, 0, V())).add(pivot);
-    } else { // up into the well (slowing into the stop), the rock coming out as the catch takes it
+    } else { // straightened, and across into the well (slowing into the stop)
       const t = easeInOut((u - TR.hook) / (TR.seat[1] - TR.hook));
-      off = -lift * (1 - t); rock = DRUM_ROCK * (1 - easeIn(Math.min(1, (u - TR.seat[0]) / (TR.seat[1] - TR.seat[0]))));
+      off = -lift * (1 - t); rock = DRUM_ROCK * (1 - easeInOut((u - TR.hook) / 0.06));
     }
   }
   if (off !== null) part.position.copy(pivot).addScaledVector(axis, off);
-  part.rotation.z = rock;
+  part.rotation.x = rock;
   if (empty) { // the knob: eased back by hand, held, let go and driven home by the spring
     const [p0, p1] = TR.pull, c = u < TR.release ? easeInOut((u - p0) / (p1 - p0)) : 1 - easeIn((u - TR.release) / 0.014);
     r.pos('knob', -D * c);
@@ -883,7 +885,7 @@ export class WeaponRigs {
   drop(part, r) {
     const o = part.clone(true); part.updateWorldMatrix(true, false);
     part.matrixWorld.decompose(o.position, o.quaternion, o.scale); o.visible = true;
-    const lie = r.id === 'rifle' ? { flat: true, rad: 0.012 } : r.id === 'smg' && r.model.userData.butt ? { flat: true, rad: 0.032 } : { lie: Math.PI / 2, rad: r.id === 'smg' ? 0.03 : 0.012 }; // (the AK's curved magazine and the Tommy's drum land on their sides)
+    const lie = r.id === 'rifle' ? { flat: true, rad: 0.012 } : r.id === 'smg' && r.model.userData.butt ? { lie: Math.PI / 2, rad: 0.0245 } : { lie: Math.PI / 2, rad: r.id === 'smg' ? 0.03 : 0.012 }; // (the AK's curved magazine and the Tommy's drum land on their sides)
     this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3, ...lie });
   }
 

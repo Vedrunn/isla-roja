@@ -40,7 +40,7 @@ const ART = {
     steel('M92 21h46v8H92z'), steel('M98 17h3v16h-3zM106 17h3v16h-3zM114 17h3v16h-3zM122 17h3v16h-3z'),
     steel('M138 17h16v16h-16z'), dark('M142 20h2v10h-2zM147 20h2v10h-2z'),
     wood('M104 33h14v9h-3l-1 8h-7l-1-8h-4z'), wood('M48 33h12l-4 21H42z'),
-    steel('M56 33h30v8H56z'), ring(76, 47, 14, 'm'), ring(76, 47, 8.5, 'k'), ring(76, 47, 3.5, 'm'),
+    steel('M66 33h20v5H66z'), steel('M71 36h11v26H71z'), dark('M76 37h1.2v24H76z'), steel('M82 44h3v10h-3z'),
     guard('M60 33v6q0 5 6 5h8'),
   ],
   shotgun: [
