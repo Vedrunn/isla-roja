@@ -1016,6 +1016,7 @@ function updatePlay(dt) {
   if (!car && !G.dying && !p.walk) {   // (nobody climbs on a bike while he is flat on the road)
     const near = G.cars.find((c) => Math.abs(c.x - p.x) < 12 && Math.abs(c.z - p.z) < 12 && c.distTo(p.x, p.z) < 2.2);
     if (near) G.hud.prompt(kn('interact'), near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
+    if (G.combat.takedown.offer(dt)) G.hud.prompt(kn('reload'), 'SILENT KILL', I.raw('reload'));
   }
   G.missions.update(dt);
   G.places.update(dt); G.pins.update(dt, camera);

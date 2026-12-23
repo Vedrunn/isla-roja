@@ -46,7 +46,7 @@ const sm = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const MOVES = ['forward', 'back', 'left', 'right'], ACTS = ['fire', 'aim', 'jump', 'crouch', 'interact', 'wheel', 'reload'];
 
 export class Takedown {
-  constructor(combat) { this.c = combat; this.g = combat.g; this.s = null; this.want = 0; this.eat = false; this.n = 0; }
+  constructor(combat) { this.c = combat; this.g = combat.g; this.s = null; this.want = 0; this.eat = false; this.n = 0; this.can = false; this.askT = 0; }
   /** Is he at it: out of the player's hands? */
   get on() { return !!this.s; }
 
@@ -118,9 +118,20 @@ export class Takedown {
     return true;
   }
 
+  /** Is Calvin himself in a state to begin it? */
+  get free() {
+    const c = this.c, g = this.g, p = g.player;
+    return !(this.s || g.dying || p.walk || p.inCar || g.aircraft?.pilot || p.y > 0 || p.vy > 0 || !p.crouching || p.crouch < 0.5 || c.react || c.melee.id || c.wheelOpen);
+  }
+  /** Could he do it here and now? For the line on the screen (main.js, once a frame); looked up ten times a second. */
+  offer(dt) {
+    if (!this.free) { this.askT = 0; return (this.can = false); }
+    if ((this.askT -= dt) <= 0) { this.askT = 0.1; this.can = this.near() && !!this.find(); }
+    return this.can;
+  }
   begin() {
     const c = this.c, g = this.g, p = g.player;
-    if (g.dying || p.walk || p.inCar || g.aircraft?.pilot || p.y > 0 || p.vy > 0 || p.crouch < 0.5 || c.react || c.melee.id) return false;
+    if (!this.free) return false;
     const t = this.find(); if (!t) return false;
     const { q } = t, h = q.heading, z0 = clip(t.how.his).curve('rootz', 0), to = { x: q.x + Math.sin(h) * z0, z: q.z + Math.cos(h) * z0 }, turn = angleWrap(h - p.heading), way = dist(p.x, p.z, to.x, to.z), size = t.kind === 'ped' ? q.scale || 1 : 1;
     this.s = {

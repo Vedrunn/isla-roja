@@ -85,10 +85,26 @@ b { font-weight: 700; }
 #route-info small { font: 12px var(--type); letter-spacing: 0; opacity: .75; }
 #route-info span { font: 12px var(--type); letter-spacing: 0; opacity: .7; padding-left: 8px; border-left: 1px solid rgba(239,227,198,.4); }
 
-/* "F  enter the car": a line of text on a soft band, with the key in brass */
-#prompt { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); color: var(--parch); white-space: nowrap; padding: 6px 48px; font-size: 17px; letter-spacing: 2px;
-  background: linear-gradient(90deg, rgba(10,7,4,0), rgba(10,7,4,.55) 22%, rgba(10,7,4,.55) 78%, rgba(10,7,4,0)); }
-#prompt b { background: var(--brass-hi); color: #1b130c; border-radius: 2px; padding: 0 7px; margin-right: 10px; text-shadow: none; }
+/* "F  GET IN": the menu's ivory capitals, small and light, the key a round button with a hair-thin gold rim, over a breath of a gold line. No box: the city behind goes out of focus
+   with soft edges. It comes into focus and settles, and goes the same way (hud.js: .on); the button fills with light while its key is down (.down). All in em: one size to change.
+   (The parts fade, not the whole: an element that is see-through or filtered itself cannot blur what lies behind it.) */
+#prompt { --e: cubic-bezier(.16,.84,.3,1); position: absolute; bottom: clamp(72px, 11vh, 140px); left: 50%; display: flex; align-items: center; gap: .85em; padding: .8em 3.4em 1em; white-space: nowrap;
+  font: 500 clamp(10.5px, .61vw, 14.5px)/1 var(--display); letter-spacing: .3em; text-transform: uppercase; color: rgba(243,233,208,.96); text-shadow: 0 0 1px rgba(0,0,0,.8), 0 1px 3px rgba(0,0,0,.8), 0 0 10px rgba(0,0,0,.45);
+  visibility: hidden; transform: translate(-50%, 4px); transition: transform .5s ease-in-out, visibility 0s .4s; }
+#prompt.on { visibility: visible; transform: translate(-50%, 0); transition: transform .8s var(--e); }
+#prompt::before { content: ''; position: absolute; inset: -1.1em -1em; z-index: -1; background: rgba(6,4,3,.3); -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); opacity: 0; transition: opacity .38s ease-in-out;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 35%, transparent); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 35%, transparent); }
+#prompt::after { content: ''; position: absolute; left: 3.4em; right: 3.4em; bottom: .15em; height: 1px; background: linear-gradient(90deg, rgba(217,164,65,0), rgba(246,217,142,.5) 50%, rgba(217,164,65,0));
+  opacity: 0; transform: scaleX(0); transition: transform .4s ease-in-out, opacity .34s ease-in-out; }
+#prompt.on::before { opacity: 1; transition: opacity .6s var(--e); }
+#prompt.on::after { opacity: 1; transform: scaleX(1); transition: transform 1.1s var(--e) .08s, opacity .5s var(--e); }
+#prompt span, #prompt b { opacity: 0; filter: blur(3px); transition: opacity .34s ease-in-out, filter .34s ease-in-out, background .22s ease, color .22s ease, box-shadow .22s ease; }
+#prompt.on span, #prompt.on b { opacity: 1; filter: none; transition: opacity .55s var(--e), filter .5s var(--e), background .22s ease, color .22s ease, box-shadow .22s ease; }
+#prompt span { margin-right: -.3em; }                                 /* (the space after the last letter: the line is centred without it) */
+#prompt b { display: grid; place-items: center; min-width: 2em; height: 2em; padding: 0 .55em; box-shadow: inset 0 0 0 1px rgba(246,217,142,.5); border-radius: 99px; background: rgba(6,4,3,.28); color: #f6d98e;
+  font: 600 .92em/1 var(--display); letter-spacing: .04em; }
+#prompt.down b { background: #f0cf85; color: #1b130c; box-shadow: inset 0 0 0 1px #f0cf85, 0 0 12px rgba(242,193,78,.4); text-shadow: none; }
+#prompt b.sign { min-width: 0; padding: 0; box-shadow: none; background: none; font-size: 1.1em; }
 
 #toasts { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 520px; }
 .toast { color: var(--gold-hi); padding: 3px 46px 4px; font-size: 18px; letter-spacing: 3px; font-weight: 700; text-align: center; white-space: nowrap;
