@@ -34,7 +34,7 @@ FLOOR = 0.14
 # ground-floor openings, left to right: x centre, width, sill, springing; shop A = the bodega, B = the watchmaker
 OPS = [dict(x=1.75, w=1.8, z0=FLOOR, zs=2.7, kind='door', shop='A', open=True),
        dict(x=5.25, w=2.7, z0=0.82, zs=2.95, kind='win', shop='A'),
-       dict(x=8.95, w=1.9, z0=FLOOR, zs=2.75, kind='door', shop='B', open=False),
+       dict(x=8.95, w=1.9, z0=FLOOR, zs=2.75, kind='door', shop='B', open=84),
        dict(x=11.95, w=1.6, z0=0.9, zs=2.75, kind='win', shop='B'),
        dict(x=14.75, w=1.6, z0=0.9, zs=2.75, kind='win', shop='B')]
 PIERS = [(0.0, 0.42), (3.1, 3.44), (7.08, 7.52), (10.36, 10.7), (L - 0.5, L)]       # ground-floor pilasters (x from, x to)
@@ -193,7 +193,8 @@ def shop_door(WD, G, F, op, rnd, open_=False):
     lw = (op['u1'] - op['u0'] - 2 * fw) / 2
     lz0, lh = op['z0'] + 0.01, zs - 0.07 - op['z0'] - 0.01
     for side, hu in ((+1, op['u0'] + fw), (-1, op['u1'] - fw)):
-        ang = math.radians(rnd.uniform(70, 88)) if open_ else 0.0
+        # (open: True, each leaf at its own chance angle; a number, both at that angle, which leaves the chances after it as they were)
+        ang = 0.0 if not open_ else math.radians(rnd.uniform(70, 88) if open_ is True else open_)
         X = F.X * math.cos(ang) * side - F.N * math.sin(ang)
         N = F.N * math.cos(ang) + F.X * side * math.sin(ang)
         Lf = Frame(F(hu, -0.25, lz0), X, N)
@@ -421,6 +422,8 @@ def shell(IN, F, x0, x1, y0, y1, z0, z1, wall, ops):
     for i, op in enumerate(segs):
         ol = arch_outline(op['u0'], op['u1'], op['z0'], op['zs'], 'round')
         P._ring_rect(IN, F, [(cuts[i], z0), (cuts[i + 1], z0), (cuts[i + 1], z1), (cuts[i], z1)], ol, -y0 + 0.001, wall)
+        if op['z0'] > z0 + 0.01:          # the wall under a window
+            P.quad(IN, F, op['u0'], op['u1'], z0, op['z0'], wall, -y0 + 0.001)
 
 
 def floor_tiles(IN, F, x0, x1, y0, y1, z, ma, mb_, s=0.3):
@@ -531,7 +534,8 @@ def bodega(mb, F, rnd, gops):
     box(PR, Ft, 0.0, 0.36, -0.2, 0.2, 0.0, 0.18, 'i_till')
     box(PR, Ft, 0.04, 0.32, -0.2, 0.05, 0.18, 0.3, 'i_till')
     # sacks of rice and beans
-    for k, (xx, yy) in enumerate(((x0 + 0.45, 2.2), (x0 + 0.5, 2.85), (x0 + 1.05, 2.5), (x1 - 0.45, 1.7))):
+    # (the left end of the counter is left clear: the player goes behind it there; src/shops.js has the same places)
+    for k, (xx, yy) in enumerate(((x0 + 0.45, 2.0), (x1 - 0.5, 2.4), (x1 - 1.1, 2.1), (x1 - 0.45, 1.7))):
         Fk = Frame((xx, yy, z0), (1, 0, 0), (0, 1, 0))
         lathe(PR, Fk, [(0.0, 0.0), (0.24, 0.0), (0.3, 0.12), (0.3, 0.45), (0.25, 0.62), (0.16, 0.7), (0.17, 0.74), (0.0, 0.74)], 12, 'i_sack', sx=1.1, sy=0.85)
     # behind the shop window: a stepped display of tins and jars
@@ -768,8 +772,8 @@ def bodega_more(mb, rnd, x0, x1, y0, y1, z0, z1):
             PR.add([(x, yy, zz - 0.05), (x + 0.07, yy, zz - 0.05), (x + 0.07, yy, zz - 0.002), (x, yy, zz - 0.002)], [(0, 1, 2, 3)], 'i_paper')
             x += rnd.uniform(0.25, 0.55)
     # behind the counter: barrels, crates of bottles, a ladder against the shelves, a stool
-    barrel(PR, x0 + 0.75, 5.0, 0.85, 0.3)
-    barrel(PR, x0 + 1.45, 5.25, 0.75, 0.27)
+    barrel(PR, x0 + 0.4, 6.05, 0.85, 0.3)
+    barrel(PR, x0 + 1.05, 6.1, 0.75, 0.27)
     crate(PR, x1 - 1.0, 5.3, z0, rot=0.1)
     crate(PR, x1 - 1.0, 5.3, z0 + 0.3, rot=-0.05)
     crate(PR, x1 - 1.55, 5.45, z0, rot=0.3)
@@ -783,7 +787,7 @@ def bodega_more(mb, rnd, x0, x1, y0, y1, z0, z1):
         t = (k + 0.7) / 11
         yy, zz = 5.6 + (y1 - 0.42 - 5.6) * t, z0 + 3.2 * t
         P.tube(PR, [(lx - 0.22, yy, zz), (lx + 0.22, yy, zz)], 0.013, 'i_wood', 5)
-    Fs = Frame((x0 + 2.4, 4.9, z0), (1, 0, 0), (0, 1, 0))
+    Fs = Frame((x0 + 2.4, 4.5, z0), (1, 0, 0), (0, 1, 0))
     lathe(PR, Fs, [(0.0, 0.62), (0.17, 0.62), (0.17, 0.66), (0.0, 0.66)], 12, 'i_wood2')
     for a in (0.4, 2.0, 3.6, 5.2):
         P.tube(PR, [Fs(0.12 * math.cos(a), 0.12 * math.sin(a), 0.62), Fs(0.18 * math.cos(a), 0.18 * math.sin(a), 0.0)], 0.014, 'i_wood2', 4)
@@ -826,9 +830,9 @@ def bodega_more(mb, rnd, x0, x1, y0, y1, z0, z1):
     box(PR, Frame((x0 + 0.06, 1.05, z0 + 0.12), (0, 0, 1), (0, 1, 0), (1, 0, 0)), -0.12, 0.12, -0.12, 0.12, 0.0, 0.05, 'i_straw')
     box(PR, WF, 1.2, 2.3, y0 + 0.05, y0 + 0.65, z0 + 0.003, z0 + 0.015, 'i_sack')
     # open sacks: beans and rice heaped in their mouths, a brass scoop
-    for (xx, yy), m in (((x0 + 0.5, 2.85), 'i_beans'), ((x0 + 1.05, 2.5), 'i_rice')):
+    for (xx, yy), m in (((x1 - 0.5, 2.4), 'i_beans'), ((x1 - 1.1, 2.1), 'i_rice')):
         lathe(PR, Frame((xx, yy, z0), (1, 0, 0), (0, 1, 0)), [(0.0, 0.79), (0.2, 0.71), (0.24, 0.7), (0.0, 0.69)], 12, m, sx=1.1, sy=0.85)
-    lathe(PR, Frame((x0 + 1.05, 2.5, z0 + 0.8), (1, 0, 0), (0, 1, 0)), [(0.0, 0.0), (0.05, 0.0), (0.05, 0.07), (0.0, 0.07)], 8, 'brass')
+    lathe(PR, Frame((x1 - 1.1, 2.1, z0 + 0.8), (1, 0, 0), (0, 1, 0)), [(0.0, 0.0), (0.05, 0.0), (0.05, 0.07), (0.0, 0.07)], 8, 'brass')
     # the side walls: a clock, a calendar, a framed picture
     Fl = Frame((x0 + 0.012, 0, 0), (0, 1, 0), (1, 0, 0))
     wclock(PR, Fl, 3.4, 2.75, 0.17, rnd)
@@ -924,7 +928,7 @@ def reloj_more(mb, rnd, x0, x1, y0, y1, z0, z1, xa):
     LAMPS.append((cx0 + 0.31, cy + 0.32, zt + 0.3, 0.03, 0.22))
     # chairs for the customers and a rug in front of the counter
     chair(PR, 10.0, 2.65, 0.2)
-    chair(PR, 13.2, 2.7, -0.3)
+    chair(PR, 16.05, 1.15, -0.3)
     box(PR, WF, 9.2, 14.8, 2.05, 3.05, z0 + 0.003, z0 + 0.012, 'i_rug2')
     box(PR, WF, 9.3, 14.7, 2.15, 2.95, z0 + 0.012, z0 + 0.014, 'i_rug')
     for k in range(9):

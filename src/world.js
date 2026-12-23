@@ -410,11 +410,15 @@ export class Grid {
 }
 
 const qa = [];
-/** Circle vs every box nearby → [{nx,nz,pen}] (normal points out of the box). */
-export function circleContacts(grid, x, z, r, out) {
+/**
+ * Circle vs every box nearby → [{nx,nz,pen}] (normal points out of the box). A box marked `air` is over one's head (the floors above a shop one can
+ * walk into, shops.js): walked under, and met only by what asks for `all` (cars and helicopters).
+ */
+export function circleContacts(grid, x, z, r, out, all = false) {
   out.length = 0;
   grid.query(x - r, z - r, x + r, z + r, qa);
   for (const b of qa) {
+    if (b.air && !all) continue;
     const dx = x - b.cx, dz = z - b.cz, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
     const px = lx < -b.hx ? -b.hx : lx > b.hx ? b.hx : lx, pz = lz < -b.hz ? -b.hz : lz > b.hz ? b.hz : lz;
     const ex = lx - px, ez = lz - pz, d2 = ex * ex + ez * ez;
@@ -440,15 +444,15 @@ function slab(a, d, lo, hi) {
   if (t2 < tr[1]) tr[1] = t2;
   return tr[0] <= tr[1];
 }
-/** 3D segment vs boxes (y from 0..h). Returns first hit fraction in [0,1]; 1 = clear. */
-export function raycast(grid, ax, ay, az, bx, by, bz) {
+/** 3D segment vs boxes (y from 0..h, or from their own base y0 for what is overhead). Returns first hit fraction in [0,1]; 1 = clear. `low`: a shop's counters and furniture count too (the camera). */
+export function raycast(grid, ax, ay, az, bx, by, bz, low = false) {
   const dx = bx - ax, dy = by - ay, dz = bz - az; let best = 1;
   grid.query(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), qb);
   for (const b of qb) {
-    if (b.small) continue;
+    if (b.small && !(low && b.low)) continue;
     const ox = ax - b.cx, oz = az - b.cz, lax = ox * b.c - oz * b.s, laz = ox * b.s + oz * b.c, ldx = dx * b.c - dz * b.s, ldz = dx * b.s + dz * b.c;
     tr[0] = 0; tr[1] = 1;
-    if (slab(lax, ldx, -b.hx, b.hx) && slab(laz, ldz, -b.hz, b.hz) && slab(ay, dy, 0, b.h) && tr[0] < best) best = tr[0];
+    if (slab(lax, ldx, -b.hx, b.hx) && slab(laz, ldz, -b.hz, b.hz) && slab(ay, dy, b.y0 || 0, b.h) && tr[0] < best) best = tr[0];
   }
   return best;
 }

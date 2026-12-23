@@ -10,6 +10,7 @@ import { setCarGlow } from './car.js';
 import { setKitGlow, useSceneEnv } from './carkit.js';
 import { Sky } from './sky.js';
 import { fillLamps, fillCars } from './lampfield.js';
+import { inShop } from './shops.js';
 
 export const SUNRISE = 6, SUNSET = 20; // Havana in July: a long day
 export const START_HOUR = 9;
@@ -37,6 +38,7 @@ for (const s of STOPS) for (const k of COLORS) s[k] = new THREE.Color(s[k]);
 const ENV = { env: 1, hemi: 0.2, hemiNight: 1.05, sun: 1.25 };
 
 const WHITE = new THREE.Color('#fff3d0');
+const SHOP_I = 5, SHOP_REACH = 4;    // a lamp in a shop, on whoever is in there (candela), and how far it reaches (m)
 const LAMP_I = 70;                     // a street lamp's light (candela): a warm pool on the setts and the walls round it
 const BOUNCE = new THREE.Color('#c98f5c'); // sunlight after a bounce off sandstone, tar and ochre paint
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
@@ -224,6 +226,15 @@ export class DayNight {
     col.needsUpdate = true;
   }
 
+  /** In a shop one of the five lights him (the rooms' own light is baked into them): from over the camera's side of him, soft enough that nothing round him flares. */
+  shopLight(inside, P) {
+    const l = this.lampLights[this.lampLights.length - 1];
+    if (!inside) { if (this.inShop) { this.inShop = false; l.distance = 26; l.userData.lamp = -1; l.intensity = 0; this.lampT = 0; } return; }
+    this.inShop = true; l.distance = SHOP_REACH;
+    const cam = this.camera?.position ?? P, dx = cam.x - P.x, dz = cam.z - P.z, d = Math.hypot(dx, dz) || 1;
+    l.position.set(P.x + (dx / d) * 1.5, ground.y(P.x, P.z) + 2.3, P.z + (dz / d) * 1.5);
+    l.userData.lamp = -1; l.intensity = SHOP_I * (0.2 + 0.8 * this.lamps);
+  }
   // ---------------------------------------------------------------- lights after dark
   nightLights(P) {
     const g = this.g, car = g.player.inCar, on = this.lamps > 0.03;
@@ -244,6 +255,7 @@ export class DayNight {
     }
     const level = this.city.lampLevel || (() => 1); // a lamp that flickers or is knocked down (lamps.js)
     for (const l of this.lampLights) l.intensity = on && l.userData.lamp >= 0 ? LAMP_I * this.lamps * level(l.userData.lamp) : 0;
+    this.shopLight(!car && inShop(P.x, P.z), P);
     // the next lamps out, in the world's own shaders (lampfield.js)
     this.fieldT = (this.fieldT ?? 0) - 1 / 60;
     if (this.fieldT <= 0 || (!on && this.fieldOn)) {
