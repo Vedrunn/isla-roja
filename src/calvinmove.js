@@ -238,7 +238,7 @@ export class CalvinMove {
         if (!(this.rName === 'COMBAT_Knockdown' && r.id === 'COMBAT_Recovery')) { if (this.rName && this.rK > 0) mixFrame(o, rFrame, this.rK); this.rIn = 0; }   // (one clip into another: from where the last one had him)
         this.rName = r.id;
       }
-      this.rIn = Math.min(1, this.rIn + dt / 0.08); this.rLock = r.lock;
+      this.rIn = Math.min(1, this.rIn + dt / (r.fade || 0.08)); this.rLock = r.lock;
       c.sample(r.t, rFrame); rFrame.hips[0] -= c.curve('rootx', r.t); rFrame.hips[2] -= c.curve('rootz', r.t);
       this.rK = sm(this.rIn);
     } else if (this.rName) { this.rK -= dt / 0.18; if (this.rK <= 0) { this.rName = null; this.rK = 0; this.fresh = true; return; } }   // (fresh: footlock.js takes his feet up from where the clip left them)

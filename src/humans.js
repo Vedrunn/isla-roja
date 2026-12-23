@@ -364,7 +364,7 @@ export function createHuman(look = 'calvin', level = 1) {
       if (clipped && CalvinMove.ready) {
         for (const a of add) a[0] = a[1] = a[2] = 0;
         const up = this.motion.before(this, dt, s, add), f = (this.frame = this.moves.update(dt, this, s, pose, add));
-        poseBones(list, f); list[0].position.y += up;
+        poseBones(list, f); list[0].position.y += up; s.react?.fit?.(this, up);
         mesh.rotation.x = 0; mesh.position.y = 0;
         this.motion.after(this, dt, s);
         return;

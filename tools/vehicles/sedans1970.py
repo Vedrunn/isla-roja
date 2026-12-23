@@ -323,9 +323,28 @@ def thin(pts, step=0.07):
     return out
 
 
+def straighten(pts, tol):
+    """The fewest of the points that keep the line within `tol` of where it ran (Ramer-Douglas-Peucker): a straight stretch needs only its ends."""
+    if len(pts) < 3:
+        return pts
+    a, b = pts[0], pts[-1]
+    ab = b - a
+    far, at = -1.0, 0
+    for i in range(1, len(pts) - 1):
+        u = max(0.0, min(1.0, (pts[i] - a).dot(ab) / ab.length_squared)) if ab.length_squared > 1e-12 else 0.0
+        d = (pts[i] - (a + ab * u)).length
+        if d > far:
+            far, at = d, i
+    if far <= tol:
+        return [a, b]
+    return straighten(pts[:at + 1], tol)[:-1] + straighten(pts[at:], tol)
+
+
 def tube_mesh(name, pts, r, mat, sides=5, lod='near'):
-    """A lean round pipe along the points."""
-    pts = [V(p) for p in pts]
+    """A lean round pipe along the points. (Every one of them is a ring of triangles in every car in the street: no more than the line needs.)"""
+    pts = straighten([V(p) for p in pts], 0.0025)
+    if r < 0.01:
+        sides = 3
     bm = bmesh.new()
     rows = []
     n = len(pts)
@@ -374,7 +393,7 @@ def put_on(ob, p, n=(0, 1, 0), lod='both'):
 
 
 def box(name, size, loc, mat, bev=0.01, rot=(0, 0, 0), lod='near'):
-    return tag(K.box(name, size, loc, K.MATS[mat], bev=bev, rot=rot), lod)
+    return tag(K.box(name, size, loc, K.MATS[mat], bev=bev, bsegs=1 if max(size) < 0.2 else 2, rot=rot), lod)
 
 
 def blade(name, pts, h, t, mat, lod='both'):
@@ -555,8 +574,8 @@ def stations(a, b, step, ends=0.0):
 
 
 def lower_shell(C, S, far):
-    subs = [1] * 11 if far else [1, 2, 3, 3, 3, 3, 4, 2, 3, 3, 4]
-    ys = stations(C['nose'], C['tail'], 0.30 if far else 0.07, ends=0.0 if far else 0.3)
+    subs = [1] * 11 if far else [1, 1, 2, 2, 2, 2, 3, 2, 2, 2, 3]
+    ys = stations(C['nose'], C['tail'], 0.34 if far else 0.11, ends=0.0 if far else 0.3)
     bm = bmesh.new()
 
     def ring(y, scale=1.0):
@@ -590,7 +609,7 @@ def arch_cut(C, ob):
     bm = bmesh.new()
     for ax, (rl, rh) in zip((C['axle_f'], C['axle_r']), C['arch']):
         for s in (1, -1):
-            made = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=40, radius1=1.0, radius2=1.0, depth=0.5,
+            made = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=28, radius1=1.0, radius2=1.0, depth=0.5,
                                          matrix=Matrix.Translation((s * (C['hub_x'] + 0.10), ax, C['R'])) @ Matrix.Rotation(math.pi / 2, 4, 'Y'))
             for v in made['verts']:
                 v.co.y = ax + (v.co.y - ax) * rl
@@ -639,9 +658,9 @@ def open_cabin(C, S, ob):
 
 
 def glasshouse(C, S, far):
-    subs = [1] * 5 if far else [4, 4, 2, 3, 5]
+    subs = [1] * 5 if far else [3, 3, 2, 2, 3]
     cab_r, cab_f = C['cab']
-    ys = stations(cab_f, cab_r, 0.20 if far else 0.055)
+    ys = stations(cab_f, cab_r, 0.20 if far else 0.085)
     bm = bmesh.new()
     rows = []
     for y in ys:
@@ -1344,15 +1363,15 @@ def lathe_x(name, prof, segs, mat, outward=False, smooth_angle=50):
 
 
 def build_wheel(name, C, far=False):
-    segs = 16 if far else 36
+    segs = 10 if far else 24
     R, w = C['R'], C['tyre_w'] / 2
     k = R / 0.33
     rim_r = 0.205 * k
     if far:
         sec = [(w * 0.6, rim_r), (w, 0.265 * k), (w * 0.6, R - 0.004), (-w * 0.6, R - 0.004), (-w, 0.265 * k), (-w * 0.6, rim_r), (w * 0.6, rim_r)]
     else:
-        half = [(w * 0.62, rim_r), (w * 0.94, rim_r + 0.02 * k), (w * 1.02, 0.262 * k), (w * 0.98, 0.292 * k), (w * 0.86, 0.316 * k), (w * 0.68, R - 0.002),
-                (w * 0.55, R), (w * 0.42, R), (w * 0.36, R - 0.007), (w * 0.22, R - 0.007), (w * 0.16, R), (0.0, R)]
+        half = [(w * 0.62, rim_r), (w * 0.94, rim_r + 0.02 * k), (w * 1.02, 0.262 * k), (w * 0.92, 0.305 * k), (w * 0.68, R - 0.002),
+                (w * 0.42, R), (w * 0.36, R - 0.007), (w * 0.22, R - 0.007), (w * 0.16, R), (0.0, R)]
         sec = half + [(-x, r) for (x, r) in reversed(half[:-1])] + [(w * 0.62, rim_r)]
     parts = [lathe_x('wheel_tyre', sec, segs, 'tyre')]
     face = w * 0.62
@@ -1457,7 +1476,13 @@ def tris(groups):
 def export_one(name):
     C = build(name)
     dg = bpy.context.evaluated_depsgraph_get()
-    near, far, wheel, wfar = (collect(k, dg) for k in ('near', 'far', 'wheel', 'wheel_far'))
+    near, wheel, wfar = (collect(k, dg) for k in ('near', 'wheel', 'wheel_far'))
+    # seen from 28 m and more, the chrome and lamps that both models carry are a few pixels each: the far one takes a third of their triangles
+    for ob in bpy.data.objects:
+        if ob.type == 'MESH' and ob.get('lod') == 'both':
+            ob.modifiers.new('far', 'DECIMATE').ratio = 0.3
+    bpy.context.view_layer.update()
+    far = collect('far', bpy.context.evaluated_depsgraph_get())
     d, st = C['driver'], C['steer']
     pal = ','.join('0x%06x' % c for c in PALETTE)
     js = f"""// {tris(near)} triangles close up, {tris(far)} at a distance, plus wheels.

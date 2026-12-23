@@ -13,6 +13,7 @@ import { gunMaterials } from './guntex.js';
 import { reachHand, STOCK_TWIST } from './humans.js';
 import { ASSETS } from './people.js';
 import { HERO_RIGS } from './herorig.js';
+import { surface } from './fx.js';
 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const pulse = (x, a, b, c) => ss(a, b, x) - ss(b, c, x);
@@ -27,7 +28,7 @@ const BOLT_LEAN = 0.6;                     // working a bolt, how far the hand t
 const BOLT_POLE = V(-0.6, -1, 0.1);        // and working a bolt: well down, so that in first person the forearm stays out of the eye
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();
 const _pr = V();
-const FLOOR = 0.03;
+const _at = V(), _box = new THREE.Box3(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
 
 // Where the gun sits in the hand. People modelled in Blender have their fingers closed round the grip (handgrip.js), so the grip goes through the
 // fist: the front strap of each grip (x in the gun's frame, cm) is where the fingers wrap, which fixes how far down the hand the gun goes.
@@ -91,30 +92,43 @@ function keyed(keys, u, out) {
 /** Spent cases, dropped magazines and shells: thrown, tumbling, bouncing and then lying on the ground until they are cleared. */
 class Props {
   constructor(scene) { this.scene = scene; this.list = []; }
-  /** lie: the turn (about its length) it comes to rest at; flat: it comes to rest on its broad side instead (a magazine), rad then being half its thickness. */
-  add(obj, v, w, { life = 6, bounce = 0.32, lie = 0, rad = 0.01, flat = false } = {}) {
+  /** A thing comes to rest on its broad side, whatever its shape: its box (turned straight) gives the thin way through it, the long way and its middle. */
+  add(obj, v, w, { life = 6, bounce = 0.32 } = {}) {
+    const p = obj.position.clone(), q = obj.quaternion.clone(); obj.position.set(0, 0, 0); obj.quaternion.identity();
+    _box.setFromObject(obj, true); obj.position.copy(p); obj.quaternion.copy(q);
+    const size = _box.getSize(V()).toArray(), thin = size.indexOf(Math.min(...size)); let long = (thin + 1) % 3; if (size[(thin + 2) % 3] > size[long]) long = (thin + 2) % 3;
     this.scene.add(obj);
-    this.list.push({ obj, v, w, life, bounce, lie, rad, flat, rest: false });
+    this.list.push({ obj, v, w, life, bounce, half: size[thin] / 2, mid: _box.getCenter(V()), thin: V().setComponent(thin, 1), long: V().setComponent(long, 1), rest: false });
     if (this.list.length > 48) this.remove(this.list[0]);
   }
   remove(p) { this.scene.remove(p.obj); this.list.splice(this.list.indexOf(p), 1); }
   clear() { for (const p of [...this.list]) this.remove(p); }
+  /** Lays it down flat, along the slope of the ground, pointing the way it did (in the air its middle is at `at`). */
+  lay(p, at) {
+    const q = p.obj.quaternion, h = surface.y(at.x, at.z), rise = (x, z) => { const a = surface.y(at.x + x, at.z + z) - h, b = h - surface.y(at.x - x, at.z - z); return (Math.abs(a) < Math.abs(b) ? a : b) / 0.2; };
+    const up = V(-rise(0.2, 0), 1, -rise(0, 0.2)).normalize();   // (the gentler of the two sides: a kerb or the edge of a bridge beside it is no slope)
+    const l = p.long.clone().applyQuaternion(q).projectOnPlane(up); if (l.lengthSq() < 1e-4) l.set(1, 0, 0).projectOnPlane(up); l.normalize();
+    const n = up.clone().multiplyScalar(p.thin.clone().applyQuaternion(q).y < 0 ? -1 : 1);
+    q.setFromRotationMatrix(_m0.makeBasis(l, n, l.clone().cross(n)).multiply(_m1.makeBasis(p.long, p.thin, p.long.clone().cross(p.thin)).transpose()));
+    p.obj.position.copy(at).sub(_pr.copy(p.mid).applyQuaternion(q));
+  }
   update(dt) {
     for (const p of [...this.list]) {
       p.life -= dt;
       if (p.life <= 0) { this.remove(p); continue; }
       if (p.rest) continue;
       p.v.y -= 9.8 * dt;
-      p.obj.position.addScaledVector(p.v, dt);
-      p.obj.rotateX(p.w.x * dt); p.obj.rotateY(p.w.y * dt); p.obj.rotateZ(p.w.z * dt);
-      if (p.obj.position.y < FLOOR + p.rad) {
-        p.obj.position.y = FLOOR + p.rad;
-        if (Math.abs(p.v.y) < 0.9) { // it stops: lie flat
-          p.rest = true;
-          if (p.flat) { p.obj.rotation.set((Math.random() < 0.5 ? 1 : -1) * Math.PI / 2, p.obj.rotation.y, 0, 'YXZ'); p.obj.position.y = FLOOR + p.rad; }
-          else { p.obj.rotation.set(0, p.obj.rotation.y, p.lie); p.obj.position.y = FLOOR + (p.lie ? p.rad : 0.004); }
-        } else { p.v.y *= -p.bounce; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.6); p.hit = true; }
+      const o = p.obj, at = _at.copy(p.mid).applyQuaternion(o.quaternion).add(o.position), { x, y, z } = at;   // (the middle of it)
+      at.addScaledVector(p.v, dt);
+      let floor = surface.y(at.x, at.z) + p.half;   // (the road, the pavement or the open land under it)
+      if (y < floor - 0.05) { at.x = x; at.z = z; p.v.x *= -0.3; p.v.z *= -0.3; floor = surface.y(x, z) + p.half; }   // (against the side of a kerb: back off it)
+      o.rotateX(p.w.x * dt); o.rotateY(p.w.y * dt); o.rotateZ(p.w.z * dt);
+      if (at.y < floor) {
+        at.y = floor;
+        if (Math.abs(p.v.y) < 0.9) { p.rest = true; this.lay(p, at); continue; }   // (it stops)
+        p.v.y *= -p.bounce; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.6);
       }
+      o.position.copy(at).sub(_pr.copy(p.mid).applyQuaternion(o.quaternion));
     }
   }
 }
@@ -253,7 +267,7 @@ class GunRig {
    */
   shoulder(human, weight, st) {
     this.shouldered = false; this.placePalm();
-    const butt = this.model.userData.butt; if (!butt && this.model.userData.reloadAt) this.toChest(human);
+    const { butt, reloadAt, reloadSeated } = this.model.userData; if (butt ? human.seated && reloadSeated : reloadAt) this.toChest(human);
     if (!butt || weight < 0.002) return;
     this.shouldered = true;
     this.kick.rotation.set(0, 0, 0); this.kick.position.set(0, 0, 0); this.palm.updateMatrixWorld(true);
@@ -267,7 +281,8 @@ class GunRig {
    * A pistol that says where it is reloaded (userData.reloadAt: the right wrist from the middle between the shoulders, along the chest: x left, y up,
    * z forward; m) is brought in there by IK, the hand keeping its turn, so that the left hand can really reach the magazine; and the fresh magazine
    * comes from a pouch that stays on his belt (userData.belt: from the hips, m) however the gun is held.  A long pistol has a place of its own for a man in a
-   * seat (userData.reloadSeated), or his arm would go through the steering wheel.
+   * seat (userData.reloadSeated), or his arm would go through the steering wheel; so has the Tommy gun, whose butt is not in the shoulder there: the left
+   * hand could not reach its drum.
    */
   toChest(human) {
     const k = human.w.reload, U = this.model.userData, B = human.bones; if (k < 0.002) return;
@@ -506,7 +521,7 @@ function akReload(r, u, st) {
 const Z_AXIS = V(0, 0, 1);
 
 // The Tommy gun's drum change (u is 0..1 over the reload). Moments: the left hand leaves the front grip for the drum, the catch is pressed, the old
-// drum slides out of the well and falls, the hand goes to the belt, takes a fresh one, brings it up under the well, slides it home, slaps it; an
+// drum slides out of the well to the left and falls, the hand goes to the belt, takes a fresh one, brings it up beside the well, slides it home, slaps it; an
 // empty gun is then cocked: the hand goes over the top to the knob, draws it back, lets it fly.
 const KNOB_RUN = 7;                         // how far the bolt (and the knob) runs when firing, cm
 const TR = { grip: 0.07, press: 0.16, out: [0.19, 0.29], drop: 0.29, pouch: 0.42, grab: 0.46, hook: 0.62, seat: [0.64, 0.76], slap: 0.79, leave: 0.84, over: 0.87, pull: [0.9, 0.935], release: 0.945 };
@@ -516,29 +531,30 @@ const TOM_CANT = {
 };
 // where the left hand passes (gun space, cm): off the grip and in to the drum; down to the belt; up from the belt with the new drum; over the receiver
 // to the knob; back round to the front grip
-const TP = { in: [38, -13, -7], down: [20, -28, -14], up: [24, -27, -9], over: [33, 9, 2.5], round: [41, -3, -8] };
-const DRUM_ROCK = 0.16;                     // the new drum goes into the well tipped a little forward and is rocked upright as it seats (rad)
+const TP = { in: [35, -16, -12], down: [21, -29, -19], up: [23, -27, -21], over: [33, 9, 2.5], round: [41, -3, -8] };
+const DRUM_ROCK = 0.16;                     // the new drum is carried tipped a little in its own plane and is straight before its neck meets the well (rad)
+const DRUM_OUT = 10;                        // how far the old one is drawn out to the left before it is let go: its neck clear of the receiver (cm)
 function tommyReload(r, u, st) {
   const part = r.parts.mag, pivot = part.userData.rest, axis = r.axis, empty = st.reloadEmpty, D = 9, lift = 15;
   r.dip = -0.012 * knock(u, TR.press, 0.01, 0.05) + 0.05 * knock(u, TR.seat[1], 0.012, 0.08) + 0.02 * knock(u, TR.slap, 0.01, 0.05) + (empty ? 0.03 * knock(u, TR.release + 0.01, 0.008, 0.06) : 0);
-  const grabAt = (rock, off, out) => out.copy(r.rest.magGrab).sub(pivot).applyAxisAngle(Z_AXIS, rock).add(pivot).addScaledVector(axis, off);
+  const grabAt = (rock, off, out) => out.copy(r.rest.magGrab).sub(pivot).applyAxisAngle(AXIS_X, rock).add(pivot).addScaledVector(axis, off);
   let rock = 0, off = 0, carry = null;
-  if (u < TR.drop) off = -6 * easeIn((u - TR.out[0]) / (TR.out[1] - TR.out[0])); // the old drum slides down out of the well
+  if (u < TR.grab) off = -DRUM_OUT * easeIn((u - TR.out[0]) / (TR.out[1] - TR.out[0])); // the old drum slides out of the well to the left
   r.once('drop', u >= TR.drop, () => { r.palm.updateMatrixWorld(true); r.fx.drop(part, r); part.visible = false; });
   if (u >= TR.grab) {
     part.visible = true;
-    if (u < TR.hook) { // in the hand, tipped, from the belt up to just under the well
+    if (u < TR.hook) { // in the hand, tipped, from the belt up to just left of the well
       rock = DRUM_ROCK;
       carry = r.path([[TR.grab, 'P'], [0.54, TP.up], [TR.hook, grabAt(DRUM_ROCK, -lift, V())]], u, V());
       off = null;
       part.position.copy(carry).sub(grabAt(DRUM_ROCK, 0, V())).add(pivot);
-    } else { // up into the well (slowing into the stop), the rock coming out as the catch takes it
+    } else { // straightened, and across into the well (slowing into the stop)
       const t = easeInOut((u - TR.hook) / (TR.seat[1] - TR.hook));
-      off = -lift * (1 - t); rock = DRUM_ROCK * (1 - easeIn(Math.min(1, (u - TR.seat[0]) / (TR.seat[1] - TR.seat[0]))));
+      off = -lift * (1 - t); rock = DRUM_ROCK * (1 - easeInOut((u - TR.hook) / 0.06));
     }
   }
   if (off !== null) part.position.copy(pivot).addScaledVector(axis, off);
-  part.rotation.z = rock;
+  part.rotation.x = rock;
   if (empty) { // the knob: eased back by hand, held, let go and driven home by the spring
     const [p0, p1] = TR.pull, c = u < TR.release ? easeInOut((u - p0) / (p1 - p0)) : 1 - easeIn((u - TR.release) / 0.014);
     r.pos('knob', -D * c);
@@ -912,7 +928,7 @@ export class WeaponRigs {
       a.getWorldPosition(o.position); o.quaternion.copy(q);
       const right = V(0, 0, 1).applyQuaternion(q), up = V(0, 1, 0).applyQuaternion(q), fwd = V(1, 0, 0).applyQuaternion(q);
       const v = right.multiplyScalar(1.5 + Math.random() * 0.9).addScaledVector(up, 1.1 + Math.random() * 0.8).addScaledVector(fwd, -0.15 - Math.random() * 0.5);
-      this.fx.props.add(o, v, V((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 25 + Math.random() * 30), { life: 5, bounce: 0.35, lie: Math.PI / 2, rad: 0.006 });
+      this.fx.props.add(o, v, V((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 25 + Math.random() * 30), { life: 5, bounce: 0.35 });
     }
   }
   /** The revolver's cylinder is emptied: the cases fall out of the muzzle-up gun. */
@@ -921,21 +937,20 @@ export class WeaponRigs {
     for (let i = 0; i < n; i++) {
       const o = this.fx.casing('revolver').clone(); o.scale.setScalar(0.017); a.getWorldPosition(o.position); o.quaternion.copy(q);
       o.position.add(V((Math.random() - 0.5) * 0.04, 0, (Math.random() - 0.5) * 0.04));
-      this.fx.props.add(o, V((Math.random() - 0.5) * 0.6, -0.4, (Math.random() - 0.5) * 0.6), V((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 10 + Math.random() * 20), { life: 5, bounce: 0.35, lie: Math.PI / 2, rad: 0.006 });
+      this.fx.props.add(o, V((Math.random() - 0.5) * 0.6, -0.4, (Math.random() - 0.5) * 0.6), V((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 10 + Math.random() * 20), { life: 5, bounce: 0.35 });
     }
   }
   /** The empty strip of a clip (it hangs in `at`) is thrown aside. */
   toss(strip, at) {
     const o = strip.clone(true); at.updateWorldMatrix(true, true); strip.matrixWorld.decompose(o.position, o.quaternion, o.scale);
     const q = this.human.group.getWorldQuaternion(new THREE.Quaternion());
-    this.fx.props.add(o, V(0.9 + Math.random() * 0.5, 0.9, 0.3).applyQuaternion(q), V(4 + Math.random() * 6, (Math.random() - 0.5) * 6, 8 + Math.random() * 8), { life: 6, bounce: 0.35, lie: Math.PI / 2, rad: 0.005 });
+    this.fx.props.add(o, V(0.9 + Math.random() * 0.5, 0.9, 0.3).applyQuaternion(q), V(4 + Math.random() * 6, (Math.random() - 0.5) * 6, 8 + Math.random() * 8), { life: 6, bounce: 0.35 });
   }
   /** The old magazine (or drum) falls to the ground. */
   drop(part, r) {
     const o = part.clone(true); part.updateWorldMatrix(true, false);
     part.matrixWorld.decompose(o.position, o.quaternion, o.scale); o.visible = true;
-    const lie = r.id === 'rifle' ? { flat: true, rad: 0.012 } : r.id === 'smg' && r.model.userData.butt ? { flat: true, rad: 0.032 } : { lie: Math.PI / 2, rad: r.id === 'smg' ? 0.03 : 0.012 }; // (the AK's curved magazine and the Tommy's drum land on their sides)
-    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3, ...lie });
+    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3 });
   }
 
   /**

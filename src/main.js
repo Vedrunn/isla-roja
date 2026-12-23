@@ -897,10 +897,11 @@ function ranInto(car, o) {
 
 let recycleT = 0;
 function updatePlay(dt) {
-  const p = G.player; let heli = G.aircraft.pilot; const I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
+  const p = G.player; let heli = G.aircraft.pilot; let I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
   if (Input.hit('pause')) return setState('pause');
   if (G.dying) { G.dying.t += dt; if (!G.dying.thrown && store.get('deathSlow')) dt *= 0.45; } // the last seconds go by in slow motion
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
+  if (G.combat.takedown.on) I = IDLE;   // (the silent kill: only the view is still his)
   dt *= G.timeScale ?? 1;         // debugging: G.timeScale = 0.1 in the console plays the game in slow motion
   G.dtPlay = dt;                   // ... and the clock with it
   if (I.hit('map')) { G.hud.openMap($('bigmap-canvas'), G); setState('bigmap'); document.exitPointerLock?.(); return; }
@@ -918,7 +919,7 @@ function updatePlay(dt) {
 
   G.rig.free = !!document.pointerLockElement || Input.padActive;
   { // the mouse (sensitivity, inversion, smoothing) and the right stick; slower while aiming, by the aiming sensitivity
-    const k = G.combat.lookScale, look = I.look(dt), s = k > 0 && k < 1 ? k * G.settings.aimK : k;
+    const k = G.combat.lookScale, look = (G.combat.takedown.on ? Input : I).look(dt), s = k > 0 && k < 1 ? k * G.settings.aimK : k;
     const [lx, ly] = G.tank ? G.tank.steer(look.x * s, look.y * s) : [look.x * s, look.y * s];   // (in a tank the mouse moves the crosshair first: tankfire.js)
     G.rig.orbit(lx, ly);
     G.combat.recoilView(dt);   // (the guns' recoil on the view, and its recovery: after the mouse, so a pull against the climb is counted; before the camera is placed)
@@ -1015,13 +1016,14 @@ function updatePlay(dt) {
   if (!car && !G.dying && !p.walk) {   // (nobody climbs on a bike while he is flat on the road)
     const near = G.cars.find((c) => Math.abs(c.x - p.x) < 12 && Math.abs(c.z - p.z) < 12 && c.distTo(p.x, p.z) < 2.2);
     if (near) G.hud.prompt(kn('interact'), near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
+    if (G.combat.takedown.offer(dt)) G.hud.prompt(kn('reload'), 'SILENT KILL', I.raw('reload'));
   }
   G.missions.update(dt);
   G.places.update(dt); G.pins.update(dt, camera);
 
   G.hud.districtName = havana.districtAt(P.x, P.z); // a district of the city (or its river, sea, harbour), else the country's region
-  // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls
-  const first = G.rig.first && !G.dying && !G.aircraft.pilot && !G.combat.scopeFov && !(car && G.combat.driveBy);
+  // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls, nor in the silent kill (his eyes would be in the other man's back)
+  const first = G.rig.first && !G.dying && !G.combat.takedown.on && !G.aircraft.pilot && !G.combat.scopeFov && !(car && G.combat.driveBy);
   if (car) car.fpv = first; else if (G.playerCar) G.playerCar.fpv = false;
   p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {

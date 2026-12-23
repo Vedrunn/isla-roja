@@ -14,7 +14,7 @@ const tmp = [], qs = [];
  * a lamp post or a pole. The wall ray (world.js raycast) ignores those small things, but a dark trunk half a metre from the lens fills most of the screen
  * (a black band with the player hidden behind it), so the camera stops short of them. A pole the pivot itself stands beside does not count.
  */
-function smallClear(grid, px, pz, ux, uz, max, margin = 0.75, py = null, slope = 0) {
+export function smallClear(grid, px, pz, ux, uz, max, margin = 0.75, py = null, slope = 0) {
   let best = max;
   grid.query(Math.min(px, px + ux * max) - 1.5, Math.min(pz, pz + uz * max) - 1.5, Math.max(px, px + ux * max) + 1.5, Math.max(pz, pz + uz * max) + 1.5, qs);
   for (const b of qs) {

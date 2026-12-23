@@ -254,9 +254,10 @@ function revolverBuilt(M) { // a .357 with a six-inch barrel, built from shapes 
 function smg(M) { return TOM && M.tommy && M.tdrum ? smgModel(M) : smgBuilt(M); }
 
 /**
- * The Thompson M1928 from assets/guns (converted from the FBX the user sent: 17 000 triangles, two 2K PBR texture sets, one for the gun and one for
+ * The Thompson M1928 from assets/guns ("Tommy Gun" by lokeig, CC BY-NC 4.0, converted from the FBX the user sent: 17 000 triangles, two 2K PBR texture sets, one for the gun and one for
  * the drum). It is already in the gun frame (cm, bore on y = 0, the rear of the receiver at x = 0, muzzle at 63.3), in four groups: 0 the body,
- * 1 the 50-round drum with its neck, 2 the cocking knob, 3 the trigger. The anchors and the grips were measured on the mesh.
+ * 1 the 50-round drum with its neck (its faces to the front and the back: tools/tommy), 2 the cocking knob, 3 the trigger. The anchors and the grips
+ * were measured on the mesh.
  */
 function smgModel(M) {
   const R = root(), piece = (i, mat) => mesh(TOM[i].clone(), mat); // (a copy: consolidate() and the picture renderer dispose what they are given)
@@ -265,15 +266,16 @@ function smgModel(M) {
   anchor(R, R, 'muzzle', 63.4, 0); anchor(R, R, 'eject', 26.0, -0.8, 2.25);                         // the compensator; the ejection port, on the right of the receiver
   anchor(R, R, 'support', 40.4, -9.4, 0);                                                           // the vertical foregrip (the left hand's palm and fingers go round it)
   anchor(R, KN, 'knobGrab', 23.4, 2.4, 0);                                                           // the cocking knob on top of the receiver (it rides with the knob)
-  anchor(R, R, 'magwell', 26.3, -7.8, 0); anchor(R, DR, 'magGrab', 33.2, -8.7, -2.2);              // the well; the front rim of the drum (the hand carries it by that)
-  R.userData.grip = [14.6, -9.0]; R.userData.magAxis = [0, 1, 0];                                    // the middle of the pistol grip; the drum goes straight up into the well
+  anchor(R, R, 'magwell', 26.3, -7.8, 0); anchor(R, DR, 'magGrab', 26.4, -13.2, -4.5);             // the well; the drum's rim, low on the left (it rests in the hand there)
+  R.userData.grip = [14.6, -9.0]; R.userData.magAxis = [0, 0, 1];                                    // the middle of the pistol grip; the drum slides into the well from the left
   R.userData.front = 17.8;                                                                          // the front strap of the pistol grip, where the fingers wrap (weaponrig.js)
   R.userData.carrier = 11;                                                                          // how far the cocking knob can be drawn back
   R.userData.butt = [-18.0, -4.5];                                                                  // the part of the butt that goes into the right shoulder (the last 3 cm of the stock stand out behind it)
   R.userData.twist = 1.4;                                                                           // the longer gun is held more bladed, so that the left hand can reach the foregrip (humans.js)
   R.userData.pouch = [10, -40, -26];                                                                // where the spare drum is on the belt
+  R.userData.reloadSeated = [-0.14, 0.02, 0.16];                                                    // where he holds it to reload in a car or on a motorbike (weaponrig.js toChest)
   R.userData.handAt = [1, 1, 0.25];                                                                  // the pistol grip a little nearer the palm and up: where the fingers just close on it (cm, hand frame; fitted, see weaponrig.js placePalm)
-  R.userData.hold = { support: { f: [1, 0, 0], n: [0, 0, 1], d: [-1, 0, 0], spin: -0.3, tilt: 0.2 }, mag: { at: 'magGrab', f: [1, 0, 0], n: [0, 0, 1], d: [0, -0.5, -0.5], spin: 0.3 }, knob: { at: 'knobGrab', f: [1, 0, 0], n: [0, -1, 0], d: [0, -2.25, -0.25], spin: -0.15, tilt: 0.05 } };                       // the left hand grips the front grip from its left: the fingers go forward and round it (weaponrig.js leftHand)
+  R.userData.hold = { support: { f: [1, 0, 0], n: [0, 0, 1], d: [-1, 0, 0], spin: -0.3, tilt: 0.2 }, mag: { at: 'magGrab', f: [0.45, -0.63, 0.63], n: [0, 0.71, 0.71], d: [0, 0, 0] }, knob: { at: 'knobGrab', f: [1, 0, 0], n: [0, -1, 0], d: [0, -2.25, -0.25], spin: -0.15, tilt: 0.05 } };                       // the left hand grips the front grip from its left: the fingers go forward and round it (weaponrig.js leftHand)
   return R;
 }
 
@@ -300,12 +302,11 @@ function smgBuilt(M) { // a Thompson with a drum, built from shapes (only if the
   SW.add(ext([[17, 2.6], [19.2, 2.6], [19.2, 3.4], [17, 3.4]], 0.5, M.dull, { z: 2.1 }));                                                    // fire selector
   add(box(26.5, -6.0, 36.0, -1.6, 3.8, M.blue, { r: 0.4 }));                                                                                   // magazine well
   // the 50-round drum
-  DR.add(cylZ(31.0, -10.6, 6.2, -2.55, 2.55, M.blue, 64), cylZ(31.0, -10.6, 6.0, 2.5, 2.7, M.dull, 64), ring(31.0, -10.6, 6.0, 0.28, 2.58, M.steel), cylZ(31, -10.6, 1.2, 2.5, 2.9, M.steel, 24));
-  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2, m = mesh(new THREE.BoxGeometry(0.6, 3.6, 0.15), M.dull); m.position.set(31 + Math.cos(a) * 3.5, -10.6 + Math.sin(a) * 3.5, 2.72); m.rotation.z = a - Math.PI / 2; DR.add(m); }
+  DR.add(cylX(28.45, 33.55, 6.2, -10.6, 0, M.blue, 6.2, 64), cylX(33.5, 33.7, 6.0, -10.6, 0, M.dull, 6.0, 64), cylX(33.6, 34.0, 1.2, -10.6, 0, M.steel, 1.2, 24)); // (its faces to the front and the back)
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2, m = mesh(new THREE.BoxGeometry(0.15, 3.6, 0.6), M.dull); m.position.set(33.72, -10.6 + Math.cos(a) * 3.5, Math.sin(a) * 3.5); m.rotation.x = a; DR.add(m); }
   DR.add(box(28.4, -6.2, 33.6, -4.2, 2.8, M.blue, { r: 0.3 }));                                                                                // the drum's neck
-  stamp(DR, ['50 RDS', '.45 ACP'], 4.4, 1.6, 31, -10.6, 2.95, 1, { w: 256, h: 100, font: 'bold 30px "Courier New", monospace' });
   anchor(R, R, 'muzzle', 58.6, 0.8); anchor(R, R, 'eject', 28, 1.8, 2.0); anchor(R, R, 'support', 43.5, -6.5, -1.9); anchor(R, KN, 'knobGrab', 23.1, 4.2, 0);
-  anchor(R, R, 'magwell', 31, -4.5, 0); anchor(R, DR, 'magGrab', 31, -10.6, -2.9);
+  anchor(R, R, 'magwell', 31, -4.5, 0); anchor(R, DR, 'magGrab', 31, -10.6, -6.2);
   R.userData.grip = [16.6, -7.0]; R.userData.magAxis = [0, 1, 0];
   return R;
 }
