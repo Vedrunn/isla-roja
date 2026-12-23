@@ -133,6 +133,10 @@ export const MOVES = {
     ],
   },
 };
+// two blows that exist only as Blender clips (tools/people/anim/clips_combat.py), named by `clip`: the right hook that ends the combo's four, and the heavy
+// overhand right that is one of the finishers. Their keys (the cross's) only pose him if the clip file is missing.
+MOVES.hook_r = { len: 0.5, hit: 0.52, cancel: 0.7, dmg: 36, reach: 1.8, power: 0.9, lunge: 0.25, clip: 'COMBAT_Hook_Right', keys: [...MOVES.cross.keys] };
+MOVES.overhand = { len: 0.62, hit: 0.61, cancel: 0.8, dmg: 52, reach: 1.9, power: 1.25, lunge: 0.2, clip: 'COMBAT_Punch_Heavy', keys: [...MOVES.cross.keys] };
 // resolve every pose into a full array, and note which bones each move uses
 for (const m of Object.values(MOVES)) { m.keys = m.keys.map(([t, p, e]) => ({ t, p: dense(p, m.blade ? BLADE_GUARD : GUARD), out: e === 'out' })); }
 

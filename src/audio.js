@@ -366,7 +366,7 @@ export class Sound {
     } else if (kind === 'sniper') { // bolt up and back, the case, rounds in, bolt forward and down
       click(0.11, 1300, 0.1, 0.05); clunk(0.2, 190, 0.18); click(0.22, 1500, 0.12, 0.06);
       this.tink(t + 0.27 * d + 0.2, 4600, 0.012, 0.03);
-      for (let i = 0; i < 3; i++) { cloth(0.32 + i * 0.14, 0.04); click(0.42 + i * 0.14, 1900, 0.09, 0.03); }
+      for (let i = 0; i < 3; i++) { if (!i) cloth(0.32, 0.05); click(0.42 + i * 0.14, 1900, 0.09, 0.03); }
       clunk(0.84, 210, 0.22); click(0.85, 1100, 0.13, 0.07); click(0.92, 1600, 0.1, 0.04); clunk(0.93, 220, 0.2);
     }
   }

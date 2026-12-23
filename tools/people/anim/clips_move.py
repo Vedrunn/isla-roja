@@ -71,8 +71,8 @@ def gait(sk, name, speed, T, duty, *, way=0, hip=0, toes=None, y=.945, bob=.02, 
 
 # Standing: the weight is on one leg, the knee of it straight and the hip over it pushed out and up; the other leg is slack, its foot a little ahead and turned
 # out. The shoulders lean back over the leg that stands and the arms simply hang.
-ON_R = dict(hips=(-.043, .9495, -.004), hr=(-1, 4, -3.6), lean=3, bend=3.0, turn=-5, look=(1, 2, 0), armL=(1, 5, -10, 15), armR=(-4, 6, -10, 11), clL=(-1, 0), clR=(-3, 0), wrL=(6, 0, 0), wrR=(4, 0, 0), kneeL=16, kneeR=3)
-ON_L = dict(hips=(.043, .9495, .000), hr=(-1, -4, 3.6), lean=2.5, bend=-3.0, turn=5, look=(1, -3, 0), armL=(-4, 6, -10, 11), armR=(2, 5, -10, 16), clL=(-3, 0), clR=(-1, 0), wrL=(4, 0, 0), wrR=(6, 0, 0), kneeL=3, kneeR=16)
+ON_R = dict(hips=(-.043, .9495, -.004), hr=(-1, 4, -3.6), lean=3, bend=3.0, turn=-5, look=(1, 2, 0), armL=(2, 11, -10, 15), armR=(-3, 9, -10, 11), clL=(-1, 0), clR=(-3, 0), wrL=(6, 0, 0), wrR=(4, 0, 0), kneeL=16, kneeR=3)
+ON_L = dict(hips=(.043, .9495, .000), hr=(-1, -4, 3.6), lean=2.5, bend=-3.0, turn=5, look=(1, -3, 0), armL=(-3, 9, -10, 11), armR=(2, 11, -10, 16), clL=(-3, 0), clR=(-1, 0), wrL=(4, 0, 0), wrR=(6, 0, 0), kneeL=3, kneeR=16)
 UNDER, OUT = (.088, -.018, 8), (.128, .062, 21)       # where a foot stands under him, and where the slack one does (left; the right one is its mirror image)
 foot = lambda s, p: (SGN[s] * p[0], p[1], SGN[s] * p[2])
 
@@ -176,11 +176,11 @@ def build(cal, ppl):
     w = [idle(cal), watch(cal), look_round(cal), stretch(cal), crouch(cal), jump(cal), fall(cal), land(cal, 'land', 0, .5), land(cal, 'land_hard', 1, .95)]
     w += walks(cal)
     w.append(gait(cal, 'back', 2.2, .66, .57, way=180, y=.888, bob=.011, low=.05, lean=-4, arm=14, elbow=(26, 40), back=True, hipyaw=6, chest=4, reach=.5, lift=.05, when=.5, width=.10, pitchh=-3))
-    w.append(gait(cal, 'left', 2.2, .64, .56, way=90, hip=40, toes=46, y=.870, bob=.012, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
-    w.append(gait(cal, 'right', 2.2, .64, .56, way=-90, hip=-40, toes=-46, y=.870, bob=.012, low=.04, lean=4, arm=12, elbow=(28, 44), hipyaw=8, width=.15, reach=.5, strike=-8, heel=34, lift=.05))
+    w.append(gait(cal, 'left', 2.2, .64, .56, way=90, hip=40, toes=46, y=.870, bob=.012, low=.04, lean=4, arm=12, out=17, elbow=(28, 44), hipyaw=8, width=.23, knee=10, reach=.5, strike=-8, heel=34, lift=.05))
+    w.append(gait(cal, 'right', 2.2, .64, .56, way=-90, hip=-40, toes=-46, y=.870, bob=.012, low=.04, lean=4, arm=12, out=17, elbow=(28, 44), hipyaw=8, width=.23, knee=10, reach=.5, strike=-8, heel=34, lift=.05))
     w.append(gait(cal, 'cwalk', 1.4, .92, .62, y=.60, lean=20, heel=40, strike=-8, reach=.52, lift=.05, **CR))
     w.append(gait(cal, 'cback', 1.4, .92, .62, way=180, back=True, y=.60, lean=-20, reach=.5, lift=.05, when=.5, **{**CR, 'pitchh': -14}))
-    for n, s in (('cleft', 1), ('cright', -1)): w.append(gait(cal, n, 1.4, .92, .6, way=90 * s, hip=34 * s, toes=40 * s, y=.60, lean=3, heel=30, strike=-4, reach=.5, lift=.05, **{**CR, 'width': .16}))
+    for n, s in (('cleft', 1), ('cright', -1)): w.append(gait(cal, n, 1.4, .92, .6, way=90 * s, hip=48 * s, toes=48 * s, y=.60, lean=3, heel=30, strike=-4, reach=.5, lift=.05, **{**CR, 'width': .22}))
     for a in w:
         if a.name in ('cleft', 'cright'): a.key(0, lean=20)
     return w

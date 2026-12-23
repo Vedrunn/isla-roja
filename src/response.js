@@ -228,7 +228,7 @@ export class Response {
     const fx = Math.sin(h.heading), fz = Math.cos(h.heading);
     const from = new THREE.Vector3(h.x + fx * 3 + (h.army ? Math.cos(h.heading) * 1.3 * (h.burst % 2 ? 1 : -1) : 0), h.y - 0.9, h.z + fz * 3);
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * spread * 2, 1.0 + Math.random() * 0.5, P.z + (Math.random() - 0.5) * spread * 2);
-    g.combat.tracer(from, to);
+    g.combat.tracer(from, to, 'rifle');
     g.combat.bang(h.army ? 1500 : 1700, 0.5 * (1 - d / 140), 'smg', h.x, h.z);
     let chance = (h.army ? 0.08 : 0.045) * (g.wanted.level >= 5 ? 0.8 : 1);   // all-out war is fierce, but it is not meant to be hopeless
     if (car && car.speed > 12) chance *= 0.7;
@@ -261,7 +261,7 @@ export class Response {
     t.reload = g.wanted.level >= 5 ? 5 : 6;
     const from = new THREE.Vector3(car.x + Math.sin(t.aim) * 3.5, 2.1, car.z + Math.cos(t.aim) * 3.5), err = 2 + d * 0.05;
     const hx = P.x + P.vF * Math.sin(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2, hz = P.z + P.vF * Math.cos(P.heading) * 0.6 + (Math.random() - 0.5) * err * 2;
-    g.combat.tracer(from, new THREE.Vector3(hx, 1, hz));
+    g.combat.tracer(from, new THREE.Vector3(hx, 1, hz), 'shell');
     g.combat.bang(220, 1, undefined, from.x, from.z);
     this.puff(from.x, from.y, from.z, '#bdb6a8', 1.6, 1.2, 0.8);
     this.shells.push({ t: 0.35 + d / 260, x: hx, z: hz });

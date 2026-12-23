@@ -15,7 +15,7 @@ t0 = time.time(); stage.clean()
 arms = {cal.name: (cal, stage.character(cal, 1)), ppl.name: (ppl, stage.armature(ppl, 'People'))}
 for _, a in arms.values(): a['size'] = 1.0
 first = None
-for m in ('clips_move', 'clips_fight', 'clips_blade', 'clips_car', 'clips_fall', 'clips_bike'):
+for m in ('clips_move', 'clips_fight', 'clips_combat', 'clips_blade', 'clips_car', 'clips_fall', 'clips_bike'):
     if not os.path.exists(os.path.join(HERE, m + '.py')): continue
     for a in importlib.import_module(m).build(cal, ppl):
         act = stage.write_action(arms[a.sk.name][1], a.sk, a, a.bake())

@@ -85,7 +85,7 @@ def shape(s):
 
 # ---------------------------------------------------------------- controls
 DEF = dict(hips=(0, None, 0), hr=(0, 0, 0), spin=0, lean=0, bend=0, turn=0, look=(0, 0, 0), lookw=1, k=1, jaw=0, ground=1, sink=0, lay=0)
-SIDE = dict(arm=(-2, 5, 0, 12), ik=0, hand=(0, 0, 0), e=(0, -1, 0), n=(1, 0, 0), ori=0, wr=(0, 0, 0), pole=(0.6, -1, -0.5), cl=(0, 0), f=SHAPES['relax'],
+SIDE = dict(arm=(-2, 5, 0, 12), ik=0, ride=0, hand=(0, 0, 0), e=(0, -1, 0), n=(1, 0, 0), ori=0, wr=(0, 0, 0), pole=(1, -1, -0.2), cl=(0, 0), f=SHAPES['relax'],
             plant=None, pitch=0, rollf=0, lift=0, toe=0, knee=8, fk=0, leg=(0, 4, 0, 4), foot=(0, 0, 0))
 SGN = {'L': 1, 'R': -1}
 NM = {'L': 'Left', 'R': 'Right'}
@@ -97,7 +97,7 @@ class Actor:
         self.tr, self.lag, self.events, self.curves, self.meta = {}, {}, [], {}, {}
         self.hook = []          # functions (t, values) that may change the sampled controls (a hand on a thing that moves)
         self.alive = 1.0        # how much the small restless movements show
-        self.seed = sum(map(ord, name))
+        self.seed = sum(map(ord, name)); self.ride_ref = None
         for c, v in DEF.items():
             if c == 'hips': v = (0, sk.rest[0].y - 0.012, 0)
             self._set(0, c, v)
@@ -159,7 +159,27 @@ class Actor:
             v[c] = tr.at(t) if not lag else self._lagged(c, t, lag)
         if self.alive: self._breathe(t, v)
         for h in self.hook: h(t, v)
+        self._clear_feet(t, v)
         return v
+
+    FOOT_CLEAR = 0.2       # (how near the swinging foot may come to the standing one: closer, and the shins and the feet go through each other)
+
+    def _clear_feet(self, t, v):
+        """A foot in the air goes round the other one, not through it: pushed off its straight path, across the way it travels, away from the other
+        foot, as far as it is short of FOOT_CLEAR; the push fades as it comes down, so it lands where it was put."""
+        for s, o in (('L', 'R'), ('R', 'L')):
+            lift = v['lift' + s][0]
+            if lift < 0.002 or v['fk' + s][0] > 0.5 or v['fk' + o][0] > 0.5: continue
+            x, z, yaw = v['plant' + s]; ox, oz = v['plant' + o][0], v['plant' + o][1]
+            dx, dz = x - ox, z - oz; d = math.hypot(dx, dz)
+            if d >= self.FOOT_CLEAR: continue
+            P = self.tr['plant' + s]; a, b = P.at(max(0, t - 0.03)), P.at(min(self.dur, t + 0.03)); vx, vz = b[0] - a[0], b[1] - a[1]
+            nx, nz = -vz, vx; n = math.hypot(nx, nz)
+            if n < 1e-5: nx, nz, n = dx, dz, max(d, 1e-5)
+            nx, nz = nx / n, nz / n
+            if nx * dx + nz * dz < 0: nx, nz = -nx, -nz
+            push = (self.FOOT_CLEAR - d) * clamp(lift / 0.025, 0, 1)
+            v['plant' + s] = [x + nx * push, z + nz * push, yaw]
 
     def _lagged(self, c, t, lag):
         """Follow-through: the control swings after its key track like a weight on a spring (lag: frequency in Hz, damping)."""
@@ -236,8 +256,8 @@ class Actor:
             f, o, tw, kn = v['leg' + s]; a = E(-f, sg * tw, sg * o); b = E(kn, 0, 0); c = E(v['foot' + s][0], sg * v['foot' + s][1], sg * v['foot' + s][2])
             q = {'T': a, 'S': b, 'F': c} if not q else {'T': q['T'].slerp(a, fk), 'S': q['S'].slerp(b, fk), 'F': q['F'].slerp(c, fk)}
         L[N + 'Thigh'], L[N + 'Shin'], L[N + 'Foot'] = q['T'], q['S'], q['F']
-        down = v['pitch' + s][0]; flat = clamp(1 - v['lift' + s][0] / 0.05, 0, 1) * (1 - fk)
-        L[N + 'ToeBase'] = E(clamp(-down, -42, 0) * flat + v['toe' + s][0], 0, 0)
+        down = v['pitch' + s][0]; flat = ss(v['lift' + s][0], 0.13, 0.0) * (1 - fk)
+        L[N + 'ToeBase'] = E(clamp(-down, -56, 0) * flat + v['toe' + s][0], 0, 0)
 
     def _two(self, L, hips, par, u, l, e, target, pole, knee=False):
         """Two-bone IK: local turns of u and l so that e reaches target, the middle joint towards pole. The limb's hinge stays a hinge: the upper bone takes the roll."""
@@ -282,6 +302,12 @@ class Actor:
             hw = (M1 @ M0.inverted()).to_quaternion()
         if ik > 0.001:
             tgt = Vector(v['hand' + s])
+            rw = v['ride' + s][0]
+            if rw > 0.001 and self.ride_ref:      # (ride: the target turns with the chest, from where it sits in the stance self.ride_ref; a guard hand keeps
+                ref = self.ride_ref               #  to the chin as the trunk winds up and throws the other one, and the trunk never turns into it)
+                R0 = E(*ref['hr']) @ E(ref['lean'] * 0.48, ref['turn'] * 0.42, ref['bend'] * 0.5) @ E(ref['lean'] * 0.52, ref['turn'] * 0.58, ref['bend'] * 0.5)
+                q = (L['Hips'] @ L['Spine'] @ L['Chest']) @ R0.inverted()
+                tgt = tgt.lerp(Vector(v['hips']) + q @ (tgt - Vector(ref['hips'])), rw)    # (and goes where the hips go)
             if v['ori' + s][0] > 0.5: tgt = tgt - hw @ Vector((0, -sk.palm, 0))       # (the target is the middle of the palm)
             px, py, pz = v['pole' + s]; pole = (L['Hips'] @ L['Spine'] @ L['Chest']) @ Vector((sg * px, py, pz))
             best = None
