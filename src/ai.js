@@ -1,9 +1,10 @@
-// Traffic drivers, pedestrians and police — kept simple on purpose.
+// Traffic drivers and pedestrians — kept simple on purpose. (The police: police.js on wheels, officers.js on foot.)
 import { CIVILIANS } from './looks.js';
 import * as THREE from 'three';
 import { clamp, dist } from './util.js';
 import { now } from './deaths.js';
-import { circleContacts, lineOfSight } from './world.js';
+import { circleContacts } from './world.js';
+import { roundSteps } from './shops.js';
 import { Crowd } from './humans.js';
 import { DRIVE } from './config.js';
 
@@ -55,6 +56,7 @@ export class AIDriver {
     this.from = 0; this.to = 0; this.next = -1;
     this.goal = -1; this.goals = []; this.goalField = null; this.stopAtGoal = false; this.finished = false;
     this.chase = null; this.stuckT = 0; this.reverseT = 0; this.blockedT = 0; this.ignoreT = 0; this.waitT = 0; this.yieldT = 0; this.yieldOffT = 0; this.stillT = 0;
+    this.urgent = false;   // a siren on: it does not give way at junctions and corners faster (police.js)
     this.exitV = 0; this.detourT = 0; this.detourK = 0; this.blocker = null;
     car.driver = this; car.steerMul = 1.45; // traffic can lock the wheels round further, so it takes tight corners
   }
@@ -139,6 +141,7 @@ export class AIDriver {
     const c = this.car, P = DRIVE;
     if (c.health <= 0 || this.waitT > 0) { this.waitT -= dt; c.setControls(0, 1, 0, false, dt, true); return; }
     const fx = Math.sin(c.heading), fz = Math.cos(c.heading), vF = c.vF;
+    const hurry = this.urgent ? 1.2 : 1;                             // (a siren on: brisker round the corners)
     let tx, tz, target = this.cruise, steerLaw = null;
 
     if (this.chase) {
@@ -169,14 +172,14 @@ export class AIDriver {
       // pass the middle of the corner (or the end of a straight lane): on to the next lane
       const passed = cor?.arc ? tgt.index >= 1 + cor.mid : cor?.turnaround ? t > L.len - 1 : L2 && t > L.len - 1;
       if (passed) {
-        this.exitV = cor?.arc ? CORNER_V(Math.min(L.w, L2.w)) : 0; // keep the corner speed until the car has straightened up
+        this.exitV = cor?.arc ? CORNER_V(Math.min(L.w, L2.w)) * hurry : 0; // keep the corner speed until the car has straightened up
         this.from = this.to; this.to = this.next; this.next = -1;
         L = this.graph.lane(this.from, this.to); t = (c.x - L.sx) * L.dx + (c.z - L.sz) * L.dz; cor = null; L2 = null;
         tgt = follow([[L.sx - L.dx * 10, L.sz - L.dz * 10], [L.sx + L.dx * L.len, L.sz + L.dz * L.len]], c.x, c.z, look);
       }
       tx = tgt.x; tz = tgt.z; steerLaw = 'pursuit';
-      if (L.w < 9) target = Math.min(target, 7.5);
-      if (cor?.arc) target = Math.min(target, Math.sqrt(CORNER_V(Math.min(L.w, L2.w)) ** 2 + 6.4 * Math.max(0, cor.t0 - t)));
+      if (L.w < 9) target = Math.min(target, this.urgent ? 11 : 7.5);
+      if (cor?.arc) target = Math.min(target, Math.sqrt((CORNER_V(Math.min(L.w, L2.w)) * hurry) ** 2 + 6.4 * Math.max(0, cor.t0 - t)));
       else if (cor?.turnaround) target = Math.min(target, 3 + (L.len - t) * 0.3);
       if (this.exitV) { if (t < 14) target = Math.min(target, this.exitV + Math.max(0, t) * 0.3); else this.exitV = 0; }
       // a car (or a wreck) stopped in the lane: go round it through the other lane once the road is clear
@@ -185,7 +188,8 @@ export class AIDriver {
       this.detourK += (want - this.detourK) * Math.min(1, dt * 1.6);
       if (this.detourK > 0.01) { tx += L.dz * 3.4 * this.detourK; tz -= L.dx * 3.4 * this.detourK; }
       if (this.finished) target = Math.min(target, Math.max(0, (L.len - 4 - t) * 0.5));
-      if (this.yieldOffT <= 0) {
+      if (this.urgent) this.yieldT = 0;
+      else if (this.yieldOffT <= 0) {
         const stop = this.junction(w, L, t, left);
         if (stop < Infinity) {
           target = Math.min(target, Math.sqrt(7 * stop));
@@ -226,7 +230,7 @@ export class AIDriver {
 // ---------------------------------------------------------------- pedestrians (walk around block sidewalks)
 const CLOTHES = ['#f2efe6', '#e9e2cf', '#c8102e', '#3f8f8a', '#d9a441', '#596037', '#8aa7c4', '#e8a598', '#4a4a4a'];
 const SKIN = ['#8d5a3b', '#c08a62', '#e0b48c', '#5c3a24', '#a8714c'];
-const pc = [];
+const pc = [], rs = [0, 0];
 // how fast each of the looks (looks.js civ0 …) walks, against an ordinary stroll: the old and the stout go slowly, the young briskly
 const PACE = { civ0: 0.75, civ5: 0.65, civ13: 0.7, civ17: 0.6, civ18: 0.85, civ12: 0.85, civ3: 0.95, civ1: 1.1, civ8: 1.2, civ9: 1.1, civ11: 1.2, civ14: 1.15, civ15: 1.05, civ19: 1.1,
   civ20: 0.7, civ21: 1.15, civ22: 1.2, civ23: 0.8, civ24: 1.0, civ25: 1.1, civ26: 1.25, civ27: 0.95, civ28: 1.0, civ29: 0.85, civ30: 1.05, civ31: 1.15, civ32: 0.65, civ33: 1.0 };
@@ -282,7 +286,7 @@ export class Pedestrians {
     }
     if (p.b) { const l = p.b.peds, k = l.indexOf(p); if (k >= 0) l.splice(k, 1); }
     b.peds.push(p);
-    Object.assign(p, { b, s, dir: Math.random() < 0.5 ? 1 : -1, speed: (1 + Math.random() * 0.7) * (PACE[CIVILIANS[p.i % CIVILIANS.length]] ?? 1), ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0, jit: (Math.random() - 0.5) * 0.2, scale: 0.94 + Math.random() * 0.12 });
+    Object.assign(p, { b, s, dir: Math.random() < 0.5 ? 1 : -1, speed: (1 + Math.random() * 0.7) * (PACE[CIVILIANS[p.i % CIVILIANS.length]] ?? 1), ox: 0, oz: 0, down: false, dead: false, hp: 100, fleeT: 0, life: (p.life || 0) + 1, jit: (Math.random() - 0.5) * 0.2, scale: 0.94 + Math.random() * 0.12 });
     [p.x, p.z] = this.ring(b, p.s, LANE * p.dir);
   }
   /** Returns peds knocked down this frame by `car` objects: [{ped, car}] */
@@ -303,6 +307,7 @@ export class Pedestrians {
     for (const p of this.list) {
       const dd = p.b ? dist(p.x, p.z, px, pz) : Infinity;
       if (dd > this.R + 10) { this.respawn(p, px, pz, dd > this.R * 1.8 ? 8 : this.R * 0.52, this.R); if (!p.b) continue; }   // (those that wander out of range come back at its far side; after a jump across the island they fill in all round)
+      if (p.held > 0) { p.held -= dt; continue; }   // (somebody is right behind him: takedown.js)
       if (p.down) { p.downT -= dt; if (p.downT <= 0) { if (p.dead) this.respawn(p, px, pz, this.R * 0.52, this.R); else { p.down = false; p.fleeT = 2; } } }
       else {
         for (const c of cars) {
@@ -330,6 +335,7 @@ export class Pedestrians {
       }
       const [bx, bz] = this.ring(p.b, p.s, LANE * p.dir + p.jit);
       let x = bx + p.ox, z = bz + p.oz;
+      if (roundSteps(x, z, rs)) [x, z] = rs;                    // (round the steps of a shop's door)
       for (const c of circleContacts(this.grid, x, z, 0.3, pc)) { x += c.nx * c.pen; z += c.nz * c.pen; }
       p.ox = x - bx; p.oz = z - bz;
       const mx = x - p.x, mz = z - p.z;
@@ -344,54 +350,3 @@ export class Pedestrians {
   }
   near(x, z, r) { let n = 0; for (const p of this.list) if (!p.down && dist(p.x, p.z, x, z) < r) n++; return n; }
 }
-
-// ---------------------------------------------------------------- police: patrol → tail → pursue → search
-export class Police {
-  constructor() { this.cops = []; }
-  add(car, driver) { this.cops.push({ car, driver, state: 'patrol', lostT: 99, lastX: 0, lastZ: 0, arrestT: 0, repath: 0 }); }
-  remove(car) { this.cops = this.cops.filter((c) => c.car !== car); }
-  update(dt, g, P) {
-    const s = g.susp.value, L = g.wanted.level; let seeing = 0, nearest = Infinity, arrested = false;
-    for (const cop of this.cops) {
-      const c = cop.car, d = dist(P.x, P.z, c.x, c.z); nearest = Math.min(nearest, d);
-      let sees = false;
-      if (d < 60 && c.health > 0 && !g.hidden) {
-        const cos = ((P.x - c.x) * Math.sin(c.heading) + (P.z - c.z) * Math.cos(c.heading)) / (d || 1);
-        if (d < 18 || cos > 0.35) sees = lineOfSight(g.grid, c.x, c.z, P.x, P.z);
-      }
-      cop.sees = sees;
-      if (sees) { seeing++; cop.lastX = P.x; cop.lastZ = P.z; cop.lostT = 0; } else cop.lostT += dt;
-      // a car sent to the player (main.js spawnTraffic) knows where they are for a while, and drives to them by the streets
-      if (cop.respond > 0) { cop.respond -= dt; if (!g.hidden && L >= 1) { cop.lastX = P.x; cop.lastZ = P.z; cop.lostT = Math.min(cop.lostT, 2); } }
-
-      // one star: they follow you; two and up: they chase; four stars and the army always knows where you are
-      if (g.hidden) cop.state = 'patrol'; // the player is in a hideout
-      else if (cop.respond > 0 && L >= 1) cop.state = 'pursue';
-      else if (L >= 4 || (cop.car.army && L >= 3)) { cop.state = 'pursue'; cop.lastX = P.x; cop.lastZ = P.z; }
-      else if (L >= 2 && (sees || cop.lostT < (L >= 3 ? 10 : 6))) cop.state = 'pursue';
-      else if (L >= 1 && sees) cop.state = d < 45 ? 'pursue' : 'tail';           // one star: a patrol that has you in sight and close gives chase, one further off closes in
-      else if (L === 1 && cop.state === 'pursue' && cop.lostT < 4) cop.state = 'pursue'; // ... and does not give up at the first corner
-      else if (cop.state !== 'patrol') cop.state = cop.lostT < 14 && s >= 25 ? 'search' : 'patrol';
-      if (cop.car.army && L < 4) cop.state = 'patrol'; // the army goes home
-
-      const drv = cop.driver, wasChasing = !!drv.chase;
-      if (cop.state === 'pursue' || cop.state === 'tail') {
-        const tail = cop.state === 'tail';
-        drv.cruise = tail ? 21 : L === 1 ? 26 : 30;
-        const stand = tail ? 12 : cop.car.armyKind === 'tank' ? 34 : cop.car.army ? 11 : 3;
-        if (sees && d < 45 || (cop.car.army && d < 80 && cop.sees)) drv.chase = { x: P.x, z: P.z, standoff: stand, speed: P.speed, car: g.player.inCar };
-        else { drv.chase = null; cop.repath -= dt; if (cop.repath <= 0) { drv.setGoal(g.graph.nearest(cop.lastX, cop.lastZ)); cop.repath = 1; } }
-      } else if (cop.state === 'search') {
-        drv.chase = null; drv.cruise = 15; drv.setGoal(g.graph.nearest(cop.lastX, cop.lastZ));
-      } else { drv.chase = null; drv.cruise = 11; drv.clearGoal(); }
-      if (wasChasing && !drv.chase) drv.resync();
-      c.siren = cop.state === 'pursue';
-
-      // with the guns out nobody is arrested any more
-      if (cop.state === 'pursue' && !g.wanted.armed && d < 8 && P.speed < 2.5) cop.arrestT += dt; else cop.arrestT = 0;
-      if (cop.arrestT > 2.2) arrested = true;
-    }
-    return { seeing, nearest, arrested };
-  }
-}
-

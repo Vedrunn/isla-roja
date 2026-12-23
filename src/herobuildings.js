@@ -17,6 +17,7 @@ import { view, showCount } from './viewcull.js';
 import { occluders } from './occlusion.js';
 import { SHADOW, BIG, shadowReach } from './shadows.js';
 import { HANGAR_MODELS } from './hangarmodels.js';
+import { openShops, buildShopfronts, updateShopfronts } from './shops.js';
 
 /** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
 const SHADOW_ONLY = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, depthWrite: false });
@@ -53,7 +54,8 @@ export const MODELS = {
   // the ground floor, a bodega and a watchmaker's shop furnished behind clear glass, small barred windows above, a hipped tile roof;
   // its own coursed-ashlar texture and the dressed stone of the cut stones (TEXTURES.ashlar). Never repainted: it is bare stone.
   building06: { name: 'Los Arcos', kind: 'row', LA: 16.8, LB: 12.0, H: 11.5, flat: 3.5, tex: 'ashlar',
-    boxes: [[0, 16.8, 0, 12]], side: [6.6, 3.6, 2.5, 6.6], tallEnd: 0 },
+    boxes: [[0, 16.8, 0, 12]],   // (whole; in the game its two shops are open to walk into: shops.js cuts them out of it)
+    side: [6.6, 3.6, 2.5, 6.6], tallEnd: 0 },
   // La Calle de Colores (the user's photo of a Cuban street of narrow pastel houses): five whole houses in a row, each its own paint
   // (pink, white, turquoise, yellow, azure), blue dados, thick red and blue painted door and window surrounds, tall panelled doors,
   // barred windows, iron balconies on painted slabs with coloured consoles, flat roofs behind painted parapets; peeled, stained, cracked,
@@ -603,7 +605,7 @@ const OCC_INSET = 0.3, OCC_TOP = 0.55, OCC_SKIP = new Set(['ruina', 'nave']);
  *    up mirrored end to end; h.k stretches it along the street (a row fitted between two corners).
  *  y = the pavement's height there.
  */
-export function buildHeroes(scene, grid, sites, b03 = null) {
+export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
   const root = new THREE.Group(); root.name = 'hero buildings'; scene.add(root);
   const herds = {};
   for (const id of LOAD_IDS) {
@@ -614,6 +616,15 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
   }
   if (b03) herds.building03 = new Herd('building03', b03.levels, b03.dist);
   const buildings = [], list = [], T = new THREE.Matrix4();
+  // is a building other than `own` at (x, z)? (its lot, a parallelogram; `near`: the ones worth asking, for the shops one can walk into)
+  const lots = sites.filter((s) => herds[s.hero.id] && !s.hero.noMap).map((s) => {
+    const h = s.hero, [ux, uz] = s.u, [bx, bz] = s.b || [uz * (s.m || 1), -ux * (s.m || 1)];
+    return { s, ux, uz, bx, bz, L: h.LA * (h.k || 1), D: h.LB * (h.kz || 1), x: s.corner[0], z: s.corner[1], det: ux * bz - uz * bx };
+  });
+  const builtRound = (own) => {
+    const near = lots.filter((q) => q.s !== own && Math.abs(q.x - own.corner[0]) < 70 && Math.abs(q.z - own.corner[1]) < 70);
+    return (x, z) => near.some((q) => { const dx = x - q.x, dz = z - q.z, a = (dx * q.bz - dz * q.bx) / q.det, d = (q.ux * dz - q.uz * dx) / q.det; return a > 0 && a < q.L && d > 0 && d < q.D; });
+  };
   for (const s of sites) {
     const h = s.hero, herd = herds[h.id]; if (!herd) continue;
     const row = h.kind === 'row', k = h.k || 1, kz = h.kz || 1, L = h.LA * k, D = h.LB * kz;
@@ -631,16 +642,24 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
     const hide = !h.noMap && !OCC_SKIP.has(MODELS[h.id]?.tex), hideTop = s.y + Math.max(5, h.H * OCC_TOP);   // (occlusion.js)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));
-    const box = (x0, x1, y0, y1, hh = null) => {   // (hh: a box of its own height, a prop inside; low ones are small)
+    const box = (x0, x1, y0, y1, hh = null, more = null) => {   // (hh: a box of its own height, a prop inside; low ones are small)
       const n = Math.max(1, Math.ceil(((y1 - y0) * Math.abs(ub)) / 0.8));
       for (let i = 0; i < n; i++) {
         const ya = y0 + ((y1 - y0) * i) / n, yb = y0 + ((y1 - y0) * (i + 1)) / n, [bcx, bcz] = W((x0 + x1) / 2, (ya + yb) / 2);
-        grid.add({ cx: bcx, cz: bcz, hx: (x1 - x0) / 2, hz: ((yb - ya) * sin) / 2, a: -a, h: hh == null ? top : s.y + hh, small: hh != null && hh < 1.2 });
+        grid.add({ cx: bcx, cz: bcz, hx: (x1 - x0) / 2, hz: ((yb - ya) * sin) / 2, a: -a, h: hh == null ? top : s.y + hh, small: hh != null && hh < 1.2, ...more });
       }
     };
     let poly;
     if (row) {
-      for (const [x0, x1, y0, y1, hh, ...o] of h.boxes) {
+      // (its shops, if one can walk into them: the walls round them, what is in them, and the storey over them)
+      const at = (x, y) => W(flip ? L - x * k : x * k, y * kz), shops = land && Math.abs(ub) < 0.03 ? openShops(h.id, { at, y: s.y, k, kz, b: [bx, bz], built: builtRound(s), ...land }) : null;
+      if (shops) {
+        const span = (x0, x1) => (flip ? [L - x1 * k, L - x0 * k] : [x0 * k, x1 * k]);
+        for (const [x0, x1, y0, y1, hh] of shops.low) box(...span(x0, x1), y0 * kz, y1 * kz, hh, { low: hh < 1.2 });
+        for (const [x0, x1, y0, y1, from, hh] of shops.air) box(...span(x0, x1), y0 * kz, y1 * kz, hh ?? null, { y0: s.y + from, air: true });
+        if (hide) occluders.add([at(0, 0), at(h.LA, 0), at(h.LA, 6.8), at(0, 6.8)], s.y + 4.7, hideTop, OCC_INSET);
+      }
+      for (const [x0, x1, y0, y1, hh, ...o] of shops ? shops.boxes : h.boxes) {
         if (o.length === 5 && !ub) { // a turned box (the hangars' props set at an angle: hangar13.py Box.obb): collided with as it is, not the square round it
           const [ox, oy, hl, hw, oa] = o, cx = flip ? L - ox * k : ox * k, cy = oy * kz, ang = flip ? Math.PI - oa : oa;
           const [px, pz] = W(cx, cy), [qx, qz] = W(cx + Math.cos(ang), cy + Math.sin(ang));
@@ -669,6 +688,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
     list.push([cx, cz, s.y, L, D * sin, h.H, a]);
   }
   for (const herd of Object.values(herds)) herd.build(root);
+  if (herds.building06) buildShopfronts(root, materials(MODELS.building06.tex)[7]);
   // the hangars: their glass (vertex alpha 0.05, export13.py) casts no shadow, so the sun falls through the windows and the skylights
   // in bright patches on the floor inside
   for (const [id, herd] of Object.entries(herds)) {
@@ -681,6 +701,7 @@ export function buildHeroes(scene, grid, sites, b03 = null) {
     /** Each frame, once main.js has set the view (viewcull.js) for the camera: every copy in its level for it. */
     update(cam, far = 3000) {
       for (const herd of all) herd.update(cam.position, view, far);
+      updateShopfronts(cam, view);
     },
   };
 }

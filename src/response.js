@@ -1,5 +1,5 @@
-// The state's answer to a shootout. Three stars bring a helicopter, four bring the army (soldiers, trucks, a gunship),
-// five bring tanks and a second gunship. Also: wrecks smoke, and explosions hurt whatever is near them.
+// The heavy end of the state's answer (what each star brings is in wantedconfig.js RESPONSE): helicopters, the army's vehicles and soldiers. Like the police
+// they go by what they see and by where you were last known (wanted.js). Also: wrecks smoke, and explosions hurt whatever is near them.
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { ground } from './ground.js';
@@ -23,9 +23,6 @@ export function topAt(grid, x, z, r = 30) {
 
 const HELI_HP = 110, GUNSHIP_HP = 170; // (a magazine or two brings one down: they used to take four or five)
 const ARMY = { truck: 'armytruck', jeep: 'jeep', tank: 'tank' };
-const WANT = { // army vehicles wanted at each star level: [trucks, jeeps, tanks]
-  4: [2, 1, 0], 5: [2, 2, 1],
-};
 
 const mats = {};
 const M = (color, o = {}) => { const k = color + JSON.stringify(o); return (mats[k] ??= new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.2, ...o })); };
@@ -66,8 +63,8 @@ export function spinRotors(h, dt, speed) {
 
 export class Response {
   constructor(g) {
-    this.g = g; this.helis = []; this.effects = []; this.shells = []; this.seeing = 0;
-    this.heliT = 6; this.armyT = 3; this.soldierT = 4; this.smokeT = 0;
+    this.g = g; this.helis = []; this.effects = []; this.shells = [];
+    this.heliT = 6; this.refuel = false; this.armyT = 3; this.soldierT = 4; this.smokeT = 0;
     this.shadow = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.32, depthWrite: false });
     this.puffGeo = new THREE.SphereGeometry(1, 8, 6);
     this.flashGeo = new THREE.SphereGeometry(1, 12, 10);
@@ -77,7 +74,7 @@ export class Response {
     for (const h of this.helis) this.g.scene.remove(h.group, h.blob);
     this.helis = []; this.shells = [];
     for (const e of this.effects) this.g.scene.remove(e.mesh);
-    this.effects = []; this.g.carfire?.clear(); this.heliT = 6; this.armyT = 3; this.soldierT = 4;
+    this.effects = []; this.g.carfire?.clear(); this.heliT = 6; this.refuel = false; this.armyT = 3; this.soldierT = 4;
     for (const cop of [...this.g.police.cops]) if (cop.car.army) this.g.removeAI(cop.car);
     this.sound(0);
   }
@@ -108,9 +105,13 @@ export class Response {
     }
   }
 
-  /** Blast at (x, z): hurts the player, cars, bystanders and officers within `radius`. `own`: the car whose tank it is (carfire.js throws its debris and chars it). */
-  explode(x, y, z, radius, damage, own = null) {
+  /**
+   * Blast at (x, z): hurts the player, cars, bystanders and officers within `radius`. `own`: the car whose tank it is (carfire.js throws its debris and chars it).
+   * `mine`: the player's doing (his shell, a car he shot up). Only then are the blast and those it kills his crimes: the army's shells are its own affair.
+   */
+  explode(x, y, z, radius, damage, own = null, mine = false) {
     const g = this.g, P = g.playerPos();
+    if (mine) g.wanted.crime('explosion', { x, z });
     if (g.carfire) g.carfire.boom(x, y, z, radius / 7, own); // the fireball (simulated in Blender), sparks, debris, the flash on the street
     else {
       this.flash(x, y + 1, z, radius * 0.55);
@@ -128,26 +129,27 @@ export class Response {
     }
     for (const c of g.cars) {
       const dc = dist(x, z, c.x, c.z); if (dc > radius || c === g.player.inCar) continue;
+      if (c.health > 0) { c.hurtByPlayer = mine; if (mine) c.crewed = !!(c.police || c.army) && !!c.driver; }
       c.health = Math.max(0, c.health - (damage * (1 - dc / radius)) / Math.sqrt(c.mass));
       const k = (1 - dc / radius) * 6 / Math.sqrt(c.mass), nx = (c.x - x) / (dc || 1), nz = (c.z - z) / (dc || 1);
       c.vx += nx * k * 4; c.vz += nz * k * 4;
     }
     const thrown = (q) => { const dq = dist(x, z, q.x, q.z) || 1; return { kind: 'blast', power: 1.5, dx: (q.x - x) / dq, dz: (q.z - z) / dq, time: now.t }; }; // away from the centre
-    for (const p of g.peds.list) if (p.b && !p.down && dist(x, z, p.x, p.z) < radius * 0.8) { hurtPed(g, p, 200, thrown(p)); g.fx?.hit(p.x, 1.2, p.z, { x: 0, y: 1, z: 0 }, 1.3, false); }
+    for (const p of g.peds.list) if (p.b && !p.down && dist(x, z, p.x, p.z) < radius * 0.8) { if (hurtPed(g, p, 200, thrown(p)) && mine) g.wanted.crime('murder', { x: p.x, z: p.z, victim: p }); g.fx?.hit(p.x, 1.2, p.z, { x: 0, y: 1, z: 0 }, 1.3, false); }
     for (const o of g.combat.officers.list) if (o.mode !== 'down' && dist(x, z, o.x, o.z) < radius * 0.8) {
       g.combat.officers.damage(o, damage * 1.5, thrown(o));
-      if (o.mode === 'down') g.wanted.kill(o.soldier ? 'soldier' : true);
+      if (o.mode === 'down' && mine) g.wanted.crime(o.soldier ? 'killArmy' : 'killPolice', { x: o.x, z: o.z, victim: o });
     }
   }
 
   // ---------------------------------------------------------------- helicopters
   spawnHeli(army, slot) {
-    const P = this.g.playerPos(), a = Math.random() * Math.PI * 2, built = buildHeli(army);
+    const K = this.g.wanted.known, a = Math.random() * Math.PI * 2, built = buildHeli(army);
     const blob = new THREE.Mesh(new THREE.CircleGeometry(5.5, 16).rotateX(-Math.PI / 2), this.shadow); blob.position.y = 0.06;
-    const sx = P.x + Math.cos(a) * 330, sz = P.z + Math.sin(a) * 330;
+    const sx = K.x + Math.cos(a) * 330, sz = K.z + Math.sin(a) * 330;
     const h = {
       ...built, blob, army, slot, mode: 'arrive', hp: army ? GUNSHIP_HP : HELI_HP, x: sx, z: sz, y: topAt(this.g.grid, sx, sz, 40) + 70,
-      vx: 0, vy: 0, vz: 0, heading: 0, pitch: 0, roll: 0, theta: a, dir: slot % 2 ? -1 : 1, fireT: 3 + Math.random() * 2, burst: 0, t: 0, spin: 0, seesT: 0,
+      vx: 0, vy: 0, vz: 0, heading: 0, pitch: 0, roll: 0, theta: a, dir: slot % 2 ? -1 : 1, fireT: 3 + Math.random() * 2, burst: 0, t: 0, spin: 0, sees: false, aware: 0,
     };
     this.g.scene.add(h.group, blob);
     this.helis.push(h);
@@ -159,7 +161,7 @@ export class Response {
     h.hp -= damage * 1.4; // helicopters are not armoured
     if (h.hp <= 0) {
       h.mode = 'wreck'; h.spin = 3 + Math.random() * 3; h.vy = 0;
-      this.g.wanted.addHeat(5); this.g.hud.toast('HELICOPTER DOWN', '', true);
+      this.g.wanted.crime('downHeli', { x: h.x, z: h.z, victim: h }); this.g.hud.toast('HELICOPTER DOWN', '', true);
       this.g.sound.ding();
     }
   }
@@ -176,21 +178,25 @@ export class Response {
       const floor = topAt(g.grid, h.x, h.z, 3);
       if (h.y <= floor + 1.4) { this.explode(h.x, floor, h.z, 15, 95); h.mode = 'gone'; }
     } else {
-      const want = h.army ? level >= 4 : level >= 3;
+      const want = h.army ? level >= 4 : level >= 3, W = g.wanted, K = W.known;
+      // where it goes: round him while they have him; else round the places they search, one after another
+      if (W.state === 'search') { if (!h.spot || (h.spotT -= dt) <= 0 || h.spot.age > K.age + 0.5) { h.spot = !h.spot || h.spot.age > K.age + 0.5 ? { x: K.x, z: K.z } : g.police.place(W, 0.4 + Math.random() * 0.5); h.spotT = 9; } h.spot.age = Math.max(h.spot.age ?? 0, K.age); } else h.spot = null;
+      const T = h.spot || K, lead = h.spot ? 0 : 0.7;
       if (h.mode !== 'leave' && !want) { h.mode = 'leave'; h.t = 0; }
-      const arriving = h.mode === 'arrive' && dist(h.x, h.z, P.x, P.z) > 90;
-      if (h.mode === 'arrive' && !arriving) h.mode = 'hunt';
+      const arriving = h.mode === 'arrive' && dist(h.x, h.z, T.x, T.z) > 90;
+      if (h.mode === 'arrive' && !arriving) { h.mode = 'hunt'; h.fuel = W.response.fuel[0]; }
+      if (h.mode === 'hunt' && (h.fuel -= dt) <= 0) { h.mode = 'leave'; h.t = 0; this.refuel = true; }   // (back for fuel: a chance to get away)
       // (slow, heavy machines: they climb to the chase and swing after a car in wide curves instead of darting after it)
       // (its height is over what is under it and what lies ahead: the ground, a hill, the top of a tall building; high in the sky, not a few metres up)
       let gx, gy, gz, k = 1.35, vmax = 24;
-      const here = topAt(g.grid, h.x, h.z, 36), ahead = topAt(g.grid, h.x + h.vx * 3, h.z + h.vz * 3, 36), safe = Math.max(here, ahead, ground.y(P.x, P.z));
-      if (h.mode === 'leave') { const away = Math.atan2(h.x - P.x, h.z - P.z); gx = h.x + Math.sin(away) * 200; gz = h.z + Math.cos(away) * 200; gy = safe + 95; vmax = 22; if (h.t > 26) h.mode = 'gone'; }
-      else if (h.mode === 'arrive') { gx = P.x; gz = P.z; gy = safe + 60; vmax = 30; }
+      const here = topAt(g.grid, h.x, h.z, 36), ahead = topAt(g.grid, h.x + h.vx * 3, h.z + h.vz * 3, 36), safe = Math.max(here, ahead, ground.y(T.x, T.z));
+      if (h.mode === 'leave') { const away = Math.atan2(h.x - K.x, h.z - K.z); gx = h.x + Math.sin(away) * 200; gz = h.z + Math.cos(away) * 200; gy = safe + 95; vmax = 22; if (h.t > 26) h.mode = 'gone'; }
+      else if (h.mode === 'arrive') { gx = T.x; gz = T.z; gy = safe + 60; vmax = 30; }
       else {
         // circle the player, keeping a little ahead of a moving target
         const R = 34 + h.slot * 10;
         h.theta += (h.dir * 0.36 * dt) * (30 / R);
-        gx = P.x + P.vF * Math.sin(P.heading) * 0.7 + Math.cos(h.theta) * R; gz = P.z + P.vF * Math.cos(P.heading) * 0.7 + Math.sin(h.theta) * R;
+        gx = T.x + K.vx * lead + Math.cos(h.theta) * R; gz = T.z + K.vz * lead + Math.sin(h.theta) * R;
         gy = safe + 34 + h.slot * 7 + Math.sin(h.t * 0.7) * 2.5; // in the sky, over the roofs, but near enough to shoot from
       }
       const ax = (gx - h.x) * k - h.vx * 2.4, ay = (gy - h.y) * 1.6 - h.vy * 2.2, az = (gz - h.z) * k - h.vz * 2.4;
@@ -198,16 +204,16 @@ export class Response {
       const sp = Math.hypot(h.vx, h.vz); if (sp > vmax) { h.vx *= vmax / sp; h.vz *= vmax / sp; }
       h.x += h.vx * dt; h.y += h.vy * dt; h.z += h.vz * dt;
       h.y = Math.max(h.y, Math.max(here, topAt(g.grid, h.x, h.z, 12)) + 18);   // (never lower than that, whatever the climb: nothing underground, nothing through a roof)
-      const face = h.mode === 'leave' || h.mode === 'arrive' ? Math.atan2(h.vx, h.vz) : Math.atan2(P.x - h.x, P.z - h.z);
+      const face = h.mode === 'leave' || h.mode === 'arrive' ? Math.atan2(h.vx, h.vz) : Math.atan2(T.x - h.x, T.z - h.z);
       h.heading += angleWrap(face - h.heading) * (1 - Math.exp(-1.8 * dt));
       h.pitch += (clamp(sp * 0.014, 0, 0.3) - h.pitch) * Math.min(1, dt * 3);
       h.roll += (clamp(-(ax * Math.cos(h.heading) - az * Math.sin(h.heading)) * 0.02, -0.4, 0.4) - h.roll) * Math.min(1, dt * 3);
 
       // the crew look for you, and fire when they have a clear shot
       const d = dist(h.x, h.z, P.x, P.z);
-      const clear = h.mode === 'hunt' && !g.hidden && d < 110 && raycast(g.grid, h.x, h.y - 1, h.z, P.x, ground.y(P.x, P.z) + 1.2, P.z) >= 0.97;
-      if (clear) {
-        this.seeing++; h.seesT = 0;
+      const clear = h.mode === 'hunt' && W.look(h, 'heli', h.x, h.z, null, P, dt, h.y - 1) && h.aware >= 1;
+      if (h.mode === 'hunt') W.arrive(h.x, h.z);
+      if (clear && W.lethal) {
         h.fireT -= dt;
         if (h.fireT <= 0 && g.combat.health > 0) {
           h.burst++;
@@ -215,7 +221,7 @@ export class Response {
           if (h.burst >= size) { h.burst = 0; h.fireT = (h.army ? 3.4 + Math.random() * 1.2 : 5.2 + Math.random() * 2) * (level >= 5 ? 1.25 : 1); } else h.fireT = 0.11;
           this.fireHeli(h, P, d);
         }
-      } else h.seesT += dt;
+      }
     }
     h.group.position.set(h.x, h.y, h.z);
     h.group.rotation.set(h.mode === 'wreck' ? 0.3 : h.pitch, h.heading, h.mode === 'wreck' ? 0.4 : h.roll, 'YXZ');
@@ -240,7 +246,7 @@ export class Response {
 
   // ---------------------------------------------------------------- the army on the ground
   spawnArmy(kind) {
-    const g = this.g, P = g.playerPos(), e = g.randomEdgeNear(P.x, P.z, 130, 235, true);   // (from a street the player cannot see, not in front of them)
+    const g = this.g, K = g.wanted.known, e = g.randomEdgeNear(K.x, K.z, 130, 235, true);   // (from a street the player cannot see, not in front of them)
     if (!e) return;
     const jeep = kind === 'jeep';
     const { car, ai } = g.spawnAI({ model: ARMY[kind], colors: jeep ? ['#4a5a2c', '#4a5a2c'] : null, cruise: 18, from: e[0], to: e[1] });
@@ -252,11 +258,11 @@ export class Response {
   updateTank(car, cop, dt, P) {
     const g = this.g, t = car.tank, d = dist(car.x, car.z, P.x, P.z);
     const turret = car.body.userData.turret;
-    const want = Math.atan2(P.x - car.x, P.z - car.z);
+    const want = cop.state === 'pursue' ? Math.atan2(g.wanted.known.x - car.x, g.wanted.known.z - car.z) : car.heading;
     t.aim += angleWrap(want - t.aim) * (1 - Math.exp(-2.2 * dt));
     if (turret) turret.rotation.y = t.aim - car.heading;
     t.reload -= dt;
-    if (t.reload > 0 || car.health <= 0 || cop.state !== 'pursue' || d > 100 || d < 8 || g.hidden || g.combat.health <= 0) return;
+    if (t.reload > 0 || car.health <= 0 || cop.state !== 'pursue' || !cop.sees || cop.aware < 1 || d > 100 || d < 8 || g.combat.health <= 0) return;
     if (raycast(g.grid, car.x, ground.y(car.x, car.z) + 2.2, car.z, P.x, ground.y(P.x, P.z) + 1.2, P.z) < 0.97) return;
     t.reload = g.wanted.level >= 5 ? 5 : 6;
     const from = new THREE.Vector3(car.x + Math.sin(t.aim) * 3.5, 2.1, car.z + Math.cos(t.aim) * 3.5), err = 2 + d * 0.05;
@@ -282,13 +288,13 @@ export class Response {
 
   // ---------------------------------------------------------------- per frame
   update(dt, P) {
-    const g = this.g, level = g.wanted.level;
-    this.seeing = 0;
+    const g = this.g, W = g.wanted, level = W.level, R = W.response;
 
     // helicopters
-    const target = g.wanted.helicopters;
+    const target = R.helis;
     const live = this.helis.filter((h) => h.mode !== 'leave' && h.mode !== 'wreck' && h.mode !== 'gone');
     this.heliT -= dt;
+    if (this.refuel) { if (live.length) this.heliT = Math.max(this.heliT, 1); else { this.refuel = false; this.heliT = R.fuel[1]; } }   // (they come and go as one flight: while one is away for fuel the others are not relieved)
     if (live.length < target && this.heliT <= 0) {
       const slot = [0, 1, 2].find((s) => !live.some((h) => h.slot === s));
       this.spawnHeli(slot > 0 || level >= 4, slot ?? 0);
@@ -302,7 +308,7 @@ export class Response {
     this.sound(Math.max(this.helis.length ? clamp(1 - nearest / 220, 0, 1) * 0.7 : 0, g.aircraft?.noise || 0));   // (and the rotor of one the player is flying)
 
     // army vehicles and soldiers
-    const want = WANT[level];
+    const want = R.army;
     if (want) {
       this.armyT -= dt;
       if (this.armyT <= 0) {
@@ -311,10 +317,10 @@ export class Response {
         for (const [i, kind] of ['truck', 'jeep', 'tank'].entries()) if (have(kind) < want[i]) { this.spawnArmy(kind); break; }
       }
       this.soldierT -= dt;
-      if (this.soldierT <= 0 && g.combat.officers.alert) { this.soldierT = level >= 5 ? 3.5 : 6; g.combat.officers.spawnBackup(P, true); }
+      if (this.soldierT <= 0 && W.state === 'pursuit' && W.onFoot) { this.soldierT = R.soldierEvery; g.combat.officers.spawnBackup(P, true); }
     } else {
       for (const cop of [...g.police.cops]) { // the army pulls out
-        if (cop.car.army && dist(cop.car.x, cop.car.z, P.x, P.z) > 100) g.removeAI(cop.car);
+        if (cop.car.army && dist(cop.car.x, cop.car.z, P.x, P.z) > 70 && g.unseen(cop.car.x, cop.car.z)) g.removeAI(cop.car);
       }
     }
     for (const cop of g.police.cops) if (cop.car.tank) this.updateTank(cop.car, cop, dt, P);
@@ -336,8 +342,9 @@ export class Response {
           if (c === g.player.inCar && !c.warned) { c.warned = true; g.hud.toast('CAR ON FIRE', 'Get out before it blows up (F)', true); }
           if ((c.burnT || 0) > BURN_TIME) {
             c.burned = true;                                // (a wreck from now on: brakes locked, nobody gets in, R does not move it)
-            const inside = c === g.player.inCar;
-            this.explode(c.x, c.group.position.y, c.z, 7, 60, c); // (spares him: he is thrown out, below)
+            const inside = c === g.player.inCar, mine = !!c.hurtByPlayer;
+            if (mine && c.crewed) W.crime('destroyPolice', { x: c.x, z: c.z, victim: c });
+            this.explode(c.x, c.group.position.y, c.z, 7, 60, c, mine); // (spares him: he is thrown out, below)
             if (inside) g.blownOut?.(c);                     // the blast throws him out of the door, badly burnt
             if (!g.carfire) this.burnOutCar(c);
           }

@@ -456,7 +456,7 @@ export class Car {
     let worst = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
     for (const off of s.offs) {
       const ox = fx * off, oz = fz * off;
-      for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts)) {
+      for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts, true)) {
         this.x += c.nx * c.pen; this.z += c.nz * c.pen;
         const pvx = this.vx + this.yaw * oz, pvz = this.vz - this.yaw * ox;
         const vn = pvx * c.nx + pvz * c.nz;

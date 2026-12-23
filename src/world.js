@@ -410,11 +410,15 @@ export class Grid {
 }
 
 const qa = [];
-/** Circle vs every box nearby → [{nx,nz,pen}] (normal points out of the box). */
-export function circleContacts(grid, x, z, r, out) {
+/**
+ * Circle vs every box nearby → [{nx,nz,pen}] (normal points out of the box). A box marked `air` is over one's head (the floors above a shop one can
+ * walk into, shops.js): walked under, and met only by what asks for `all` (cars and helicopters).
+ */
+export function circleContacts(grid, x, z, r, out, all = false) {
   out.length = 0;
   grid.query(x - r, z - r, x + r, z + r, qa);
   for (const b of qa) {
+    if (b.air && !all) continue;
     const dx = x - b.cx, dz = z - b.cz, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
     const px = lx < -b.hx ? -b.hx : lx > b.hx ? b.hx : lx, pz = lz < -b.hz ? -b.hz : lz > b.hz ? b.hz : lz;
     const ex = lx - px, ez = lz - pz, d2 = ex * ex + ez * ez;
@@ -440,15 +444,15 @@ function slab(a, d, lo, hi) {
   if (t2 < tr[1]) tr[1] = t2;
   return tr[0] <= tr[1];
 }
-/** 3D segment vs boxes (y from 0..h). Returns first hit fraction in [0,1]; 1 = clear. */
-export function raycast(grid, ax, ay, az, bx, by, bz) {
+/** 3D segment vs boxes (y from 0..h, or from their own base y0 for what is overhead). Returns first hit fraction in [0,1]; 1 = clear. `low`: a shop's counters and furniture count too (the camera). */
+export function raycast(grid, ax, ay, az, bx, by, bz, low = false) {
   const dx = bx - ax, dy = by - ay, dz = bz - az; let best = 1;
   grid.query(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), qb);
   for (const b of qb) {
-    if (b.small) continue;
+    if (b.small && !(low && b.low)) continue;
     const ox = ax - b.cx, oz = az - b.cz, lax = ox * b.c - oz * b.s, laz = ox * b.s + oz * b.c, ldx = dx * b.c - dz * b.s, ldz = dx * b.s + dz * b.c;
     tr[0] = 0; tr[1] = 1;
-    if (slab(lax, ldx, -b.hx, b.hx) && slab(laz, ldz, -b.hz, b.hz) && slab(ay, dy, 0, b.h) && tr[0] < best) best = tr[0];
+    if (slab(lax, ldx, -b.hx, b.hx) && slab(laz, ldz, -b.hz, b.hz) && slab(ay, dy, b.y0 || 0, b.h) && tr[0] < best) best = tr[0];
   }
   return best;
 }
@@ -534,12 +538,23 @@ export class RoadGraph {
   field(goal) {
     let d = this.cache.get(goal); if (d) return d;
     if (this.cache.size > 80) this.cache.clear();
-    const N = this.nodes.length; d = new Float32Array(N).fill(Infinity); const done = new Uint8Array(N); d[goal] = 0;
-    for (;;) {
-      let u = -1, best = Infinity;
-      for (let i = 0; i < N; i++) if (!done[i] && d[i] < best) { best = d[i]; u = i; }
-      if (u < 0) break; done[u] = 1;
-      for (const e of this.nodes[u].adj) if (best + e.len < d[e.to]) d[e.to] = best + e.len;
+    // (a binary heap of [node, distance]: the police ask for a new goal every second or so, and the plain search over all the crossings took 10 ms each)
+    const N = this.nodes.length; d = new Float32Array(N).fill(Infinity); d[goal] = 0;
+    const id = [goal], key = [0];
+    while (id.length) {
+      const u = id[0], best = key[0], li = id.pop(), lk = key.pop(), n = id.length;
+      if (n) { // the last one down from the top
+        let i = 0;
+        for (;;) { let m = i * 2 + 1; if (m >= n) break; if (m + 1 < n && key[m + 1] < key[m]) m++; if (key[m] >= lk) break; id[i] = id[m]; key[i] = key[m]; i = m; }
+        id[i] = li; key[i] = lk;
+      }
+      if (best > d[u] + 1e-3) continue; // (a shorter way was found since)
+      for (const e of this.nodes[u].adj) {
+        const v = best + e.len; if (v >= d[e.to] - 1e-4) continue;
+        d[e.to] = v; let i = id.length; id.push(e.to); key.push(v);
+        while (i > 0) { const q = (i - 1) >> 1; if (key[q] <= v) break; id[i] = id[q]; key[i] = key[q]; i = q; }
+        id[i] = e.to; key[i] = v;
+      }
     }
     this.cache.set(goal, d); return d;
   }

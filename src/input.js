@@ -92,7 +92,7 @@ addEventListener('keydown', (e) => {
   if (capture && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); const f = capture; capture = null; f(e.code); return; }
   if (!down.has(e.code)) pressed.add(e.code);
   down.add(e.code);
-  if (BLOCK.includes(e.code) || e.code === 'F3' || (e.ctrlKey && /^(Key|Digit)/.test(e.code) && e.code !== 'KeyR')) e.preventDefault();
+  if (BLOCK.includes(e.code) || e.code === 'F3' || (e.ctrlKey && /^(Key|Digit)/.test(e.code) && (e.code !== 'KeyR' || document.pointerLockElement))) e.preventDefault();   // (crouched on Ctrl, R is the game's: the page is not to load again)
 }, true);
 addEventListener('keyup', (e) => down.delete(e.code));
 addEventListener('blur', () => { down.clear(); });

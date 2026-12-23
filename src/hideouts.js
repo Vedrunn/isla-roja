@@ -1,10 +1,10 @@
-// Safe places. Stay inside a green REFUGIO and the police lose track of you and calm down.
+// Safe places. Get inside a green REFUGIO without being seen and the police lose track of you: the search winds down fast (wanted.js SEARCH.hideRate).
+// It is no use while they have you in sight: they saw where you went.
 import * as THREE from 'three';
 import { dist } from './util.js';
 import { ground } from './ground.js';
 
 const RADIUS = 9;
-const COOL = 22;       // suspicion lost per second while hidden
 const AFTER_SHOT = 4;  // seconds after firing before a hideout works again
 
 export const HIDEOUTS = [
@@ -51,21 +51,20 @@ export class Hideouts {
 
   /** Before the police look: is the player out of their reach this frame? */
   check(P) {
-    const h = this.at(P);
-    this.current = h && this.g.combat.shotT > AFTER_SHOT ? h : null;
+    const h = this.at(P), W = this.g.wanted;
+    this.near = h;
+    this.current = h && this.g.combat.shotT > AFTER_SHOT && !W.contact ? h : null;   // (what they see him do in there gives it away too)
     return !!this.current;
   }
 
-  /** After suspicion has been updated: calm the city down while hidden. */
-  cool(dt) {
+  /** What the player is told about it, and the glow. */
+  show(dt) {
     this.t += dt;
     this.glow.opacity = 0.14 + Math.sin(this.t * 2.5) * 0.05;
-    const g = this.g, s = g.susp;
+    const g = this.g, wanted = g.wanted.level > 0;
+    if (wanted && this.near && !this.current) g.hud.prompt('★', 'THEY CAN SEE YOU: LOSE THEM FIRST');
     if (!this.current) { this.was = false; return; }
-    if (!this.was) { this.was = true; if (s.value > s.floor + 1) g.hud.toast('HIDDEN', 'The police are losing interest'); }
-    if (s.value > s.floor) {
-      s.value = Math.max(s.floor, s.value - COOL * dt); s.rising = 0;
-      g.hud.prompt('★', 'HIDING · LIE LOW');
-    }
+    if (!this.was) { this.was = true; if (wanted) g.hud.toast('HIDDEN', 'Nobody saw you come in: the search is winding down'); }
+    if (wanted) g.hud.prompt('★', 'HIDING · LIE LOW');
   }
 }

@@ -194,7 +194,7 @@ function mauserModel(M) {
   anchor(R, R, 'support', 0.8, -8.8, -2.3);
   R.userData.kind = 'mauser';
   R.userData.grip = [-1.1, -8.8]; R.userData.front = 0.9;                                            // the top of the broom handle; its front, where the fingers wrap (weaponrig.js)
-  R.userData.reloadAt = [-0.02, -0.17, 0.35]; R.userData.belt = [0.15, 0.04, 0.12];                   // where he holds it to reload (well in front of him: a long gun, and in first person it must not touch the eye), and the pouch on his belt (weaponrig.js toChest)
+  R.userData.reloadAt = [-0.02, -0.17, 0.35]; R.userData.reloadSeated = [0.06, -0.06, 0.2]; R.userData.belt = [0.15, 0.04, 0.12];                   // where he holds it to reload (well in front of him: a long gun, and in first person it must not touch the eye), where in a seat (nearer and to the left, beside the steering wheel and not through it), and the pouch on his belt (weaponrig.js toChest)
   R.userData.hold = { clip: { f: [0.15, -0.25, 1], n: [0, -1, -0.25], d: [0, 0, 0] }, bolt: { f: [0.1, -0.2, 1], n: [0.2, -1, -0.2], d: [0, 0, 0] } }; // the left hand reaches over from the left, the palm down
   R.userData.action = { run: 2.67, fall: 0.8, pull: 0.22 };                                          // cm the bolt runs; radians the hammer falls, and of the trigger
   R.userData.clip = () => clipOfTen(M);

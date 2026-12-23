@@ -1,4 +1,6 @@
-// Police on foot. Beat officers patrol the sidewalks; once you are wanted they run at you and open fire.
+// Police and soldiers on foot. Beat officers patrol the sidewalks. Once you are wanted, those near you go after you: to put you in a cell, or, when the
+// wanted level lets them (wanted.js lethal), with their guns out. Like the cars (police.js) they act on what they see, or on where you were last known.
+//   patrol  on the beat · chase  after him · search  looking round where he was last known · leave  walking off · down
 import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
@@ -6,13 +8,17 @@ import { createHuman, LOOKS } from './humans.js';
 import { staticGun, closedHands, shoulderGun } from './weaponrig.js';
 import { popTyre } from './ballistics.js';
 import { ground } from './ground.js';
+import { ARREST } from './wantedconfig.js';
 import { surface } from './fx.js';
 
 const BEAT = 2;        // officers patrolling around the player
-const CROWD = 6;       // most officers around at once
+const HEAR = 95;       // officers on foot this near where you were last known join in (m)
 const tmp = [];
 
 // The army (looks.js: soldier0-2) wears olive drab and carries a rifle.
+
+/** A police or army vehicle with one of their own at the wheel. */
+const ours = (c) => !!(c.police || c.army) && !!c.driver && c.driver !== 'player';
 
 function buildOfficer(soldier, look) {
   const human = createHuman(look && LOOKS[look] ? look : soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);
@@ -24,14 +30,13 @@ function buildOfficer(soldier, look) {
 export class Officers {
   constructor(g, combat) {
     this.g = g; this.combat = combat; this.list = []; this.alert = false; this.beatT = 0; this.backupT = 0;
-    this.unseenT = 0; this.last = { x: 0, z: 0 }; // where the police last saw you
   }
 
   add(x, z, extra = {}) {
     const mesh = buildOfficer(extra.soldier, extra.look);
     const o = {
       x, z, heading: Math.random() * 6.28, hp: extra.soldier ? 140 : 100, mode: 'patrol', b: null, s: 0, dir: Math.random() < 0.5 ? 1 : -1,
-      fireT: 0.3 + Math.random(), aimT: 0, way: -1, stuckT: 0, downT: 0, phase: Math.random() * 6, mesh, burst: 0, ...extra,
+      fireT: 0.3 + Math.random(), aimT: 0, sees: false, aware: 0, spot: null, spotT: 0, goT: 0, goal: -1, way: -1, stuckT: 0, downT: 0, phase: Math.random() * 6, mesh, burst: 0, ...extra,
     };
     this.g.scene.add(mesh.group);
     this.list.push(o);
@@ -55,40 +60,41 @@ export class Officers {
     return null;
   }
 
-  /** Reinforcements come on foot from a block or two away, from a corner the player cannot see, and walk to them by the streets. None appear in front of the player: if no such corner is near, none come yet. */
+  /** Reinforcements come on foot from a block or two away from where you were last known, from a corner you cannot see, and walk there by the streets. None appear in front of you: if no such corner is near, none come yet. */
   spawnBackup(P, soldier = false) {
+    const K = this.g.wanted.known;
     if (soldier ? this.soldiers >= this.soldierCap : this.cops >= this.crowd) return;
-    const near = this.g.graph.nodes.filter((n) => { const d = dist(n.x, n.z, P.x, P.z); return d > 60 && d < 125; });
-    if (!near.length) return;
-    const hidden = near.filter((n) => (this.g.unseen ? this.g.unseen(n.x, n.z) : !lineOfSight(this.g.grid, n.x, n.z, P.x, P.z)));
-    if (!hidden.length) { this.backupT = 1.5; return; }
-    const list = hidden, n = list[Math.floor(Math.random() * list.length)];
+    const list = this.g.graph.nodes.filter((n) => { const d = dist(n.x, n.z, K.x, K.z); return d > 60 && d < 125 && dist(n.x, n.z, P.x, P.z) > 55; }).filter((n) => this.g.unseen(n.x, n.z));
+    if (!list.length) { if (!soldier) this.backupT = 1.5; return; }
+    const n = list[Math.floor(Math.random() * list.length)];
     this.add(n.x + Math.random() * 2 - 1, n.z + Math.random() * 2 - 1, { mode: 'chase', soldier });
   }
 
-  /** A pursuing patrol car (or army truck) that gets close stops, and its crew jump out. */
+  /** A pursuing patrol car (or army truck) that gets close stops, and its crew jump out: with a man to shoot at, or to run down one who is on foot. */
   deploy(P) {
+    const W = this.g.wanted, R = W.response, onFoot = !this.g.player.inCar;
     for (const cop of this.g.police.cops) {
-      const c = cop.car, d = dist(c.x, c.z, P.x, P.z), army = !!c.army;
-      if (cop.deployed && (!this.alert || d > 45)) { cop.driver.waitT = 0; if (!this.alert || d > 70) cop.deployed = false; }
-      if (!this.alert || cop.deployed || cop.state !== 'pursue' || d > 28 || c.health <= 0 || c.speed > 14) continue;
+      const c = cop.car, d = dist(c.x, c.z, P.x, P.z), army = !!c.army, wanted = this.alert || (W.level > 0 && onFoot);
+      if (cop.role === 'block' && !this.alert) continue;
+      if (cop.deployed && (!wanted || d > 45)) { if (cop.role !== 'block') cop.driver.waitT = 0; if (!wanted || d > 70) cop.deployed = false; }
+      if (!wanted || cop.deployed || !cop.sees || (cop.state !== 'pursue' && cop.state !== 'block') || d > (this.alert ? 28 : 18) || c.speed > 14) continue;
       if (army ? this.soldiers >= this.soldierCap : this.cops >= this.crowd) continue;
-      const crew = army ? (c.armyKind === 'truck' ? 4 : c.armyKind === 'jeep' ? 2 : 0) : 2;
+      const crew = army ? (c.armyKind === 'truck' ? 4 : c.armyKind === 'jeep' ? 2 : 0) : R.crew;
       cop.deployed = true; if (!crew) continue;
-      cop.driver.waitT = army ? 6 : 15;
+      if (cop.role !== 'block') cop.driver.waitT = army ? 6 : 15;
       const lx = Math.cos(c.heading), lz = -Math.sin(c.heading), off = c.spec.r + 0.6;
       for (let i = 0; i < crew; i++) {
         const side = i % 2 ? -1 : 1, back = (i >> 1) * 1.6 - 0.8;
         const x = c.x + lx * off * side + Math.sin(c.heading) * back, z = c.z + lz * off * side + Math.cos(c.heading) * back;
-        if (!this.g.grid.pointIn(x, z)) this.add(x, z, { mode: 'chase', soldier: army });
+        if (!this.g.grid.pointIn(x, z)) this.add(x, z, { mode: 'chase', soldier: army, heading: c.heading, aware: 1 });
       }
     }
   }
 
   get cops() { return this.list.reduce((n, o) => n + (o.soldier ? 0 : 1), 0); }
   get soldiers() { return this.list.reduce((n, o) => n + (o.soldier ? 1 : 0), 0); }
-  get crowd() { return [6, 6, 6, 7, 8, 9][this.g.wanted?.level || 0]; }
-  get soldierCap() { return [0, 0, 0, 0, 10, 14][this.g.wanted?.level || 0]; } // four stars brings the army
+  get crowd() { return this.g.wanted.response.foot; }   // most officers around at once
+  get soldierCap() { return this.g.wanted.response.soldiers; }
 
   /** `info` says how he was hit (see ballistics.hitInfo), so he can fall the right way. */
   damage(o, amount, info = null) {
@@ -105,39 +111,29 @@ export class Officers {
 
   update(dt, P) {
     this.dt = dt;
-    const g = this.g;
-    const hidden = !!g.hidden; // in a hideout: nobody can see you and they give up
-    if (hidden || !g.wanted.armed) this.alert = false;
-    else if (!this.alert) {
-      this.alert = true; this.backupT = 3; this.unseenT = 0; this.last = { x: P.x, z: P.z };
-      g.hud.toast('POLICE ARE ARMED', 'Lose them, or hide at a green REFUGIO', true);
-    }
+    const g = this.g, W = g.wanted, R = W.response, K = W.known, hidden = !!g.hidden;
+    if (!W.lethal) this.alert = false;                                // `alert`: the guns are out
+    else if (!this.alert) { this.alert = true; this.backupT = 3; W.emit('armed', {}); }
 
     this.beatT -= dt;
     if (this.beatT <= 0) { this.beatT = 0.7; if (this.list.filter((o) => o.b && o.mode !== 'down').length < BEAT) this.spawnBeat(P); }
-    if (this.alert) {
-      this.backupT -= dt;
-      const stars = g.wanted.level;
-      const active = this.list.filter((o) => o.mode === 'chase' && !o.soldier && dist(o.x, o.z, P.x, P.z) < 75).length;
-      // No reinforcements once they have lost track of you.
-      if (this.backupT <= 0) {
-        this.backupT = [9, 9, 8, 6, 5, 4.8][stars];
-        if (this.unseenT < 8 && active < [0, 0, 2, 4, 5, 5][stars]) this.spawnBackup(P);
-      }
+    if (this.alert && R.backup && (this.backupT -= dt) <= 0) {        // (none are sent once they have lost track of you)
+      this.backupT = R.backup;
+      if (W.state === 'pursuit' && W.onFoot && this.list.filter((o) => o.mode === 'chase' && !o.soldier && dist(o.x, o.z, K.x, K.z) < 75).length < R.backupMax) this.spawnBackup(P);
     }
     this.deploy(P);
 
-    let seeing = 0, nearest = Infinity;
     for (const o of this.list) {
       const dx = P.x - o.x, dz = P.z - o.z, d = Math.hypot(dx, dz);
+      if (o.mode === 'down' && o.rises) { if (o.death && !o.death.done) continue; o.death?.release(); o.death = null; o.rises = false; o.mode = o.b ? 'patrol' : 'leave'; }   // (he tore himself loose: takedown.js)
       if (o.mode === 'down') { o.downT -= dt; if (o.downT <= 0) this.remove(o); else this.draw(o, 0); continue; }
       if (d > 170) { this.remove(o); continue; }
-      nearest = Math.min(nearest, d);
-      const sight = !hidden && d < 55 && lineOfSight(g.grid, o.x, o.z, P.x, P.z);
-      const facing = Math.cos(angleWrap(Math.atan2(dx, dz) - o.heading));
-      if (sight && (this.alert ? d < 45 : d < 8 || (d < 28 && facing > 0.4))) seeing++;
-      if (this.alert && d < 85) { o.mode = 'chase'; }
-      else if (!this.alert && o.mode === 'chase') o.mode = o.b ? 'patrol' : 'leave';
+      if (o.held > 0) { o.held -= dt; this.draw(o, 0); continue; }   // (somebody is right behind him, and he has not noticed: takedown.js)
+      const sight = W.look(o, o.soldier ? 'soldier' : 'officer', o.x, o.z, o.heading, P, dt), sure = sight && o.aware >= 1;
+      const dk = dist(o.x, o.z, K.x, K.z), army = !o.soldier || !!R.army, was = o.mode;
+      if (W.level && army && (o.mode === 'chase' || o.mode === 'search' || sure || dk < HEAR)) o.mode = W.state === 'pursuit' ? 'chase' : 'search';
+      else if (o.mode === 'chase' || o.mode === 'search') o.mode = o.b ? 'patrol' : 'leave';
+      if (o.mode !== was) { o.spot = null; o.goT = 0; o.way = -1; }
 
       let speed = 0, tx = o.x, tz = o.z;
       if (o.mode === 'patrol') {
@@ -151,12 +147,19 @@ export class Officers {
         tx = o.x - dx; tz = o.z - dz; speed = 1.6;
       } else if (sight) {
         o.way = -1; tx = P.x; tz = P.z;
-        speed = d > 20 ? 5.2 : d > 10 ? 3.2 : 0;
-      } else {
-        // Head for you while the radio is fresh, then for the last place you were seen.
-        const goal = this.unseenT < 5 ? P : this.last;
-        if (dist(o.x, o.z, goal.x, goal.z) > 3) { [tx, tz] = this.route(o, goal); speed = 5.2; }
+        // guns out, they keep their distance; to arrest him they have to get to him. Not sure yet that it is him: a closer look
+        speed = !sure ? 1.8 : this.alert ? (d > 20 ? 5.2 : d > 10 ? 3.2 : 0) : d > ARREST.foot * 0.7 ? 5.6 : 0;
+      } else if (o.mode === 'chase') { // out of his own sight, but the others have him, or had a moment ago
+        if (dk > 3) { [tx, tz] = this.route(o, K, dt); speed = 5.2; }
+      } else { // search: first where he was last known, then round it, and on to the next place
+        o.spotT -= dt;
+        if (!o.spot || o.spotT <= 0 || dist(o.x, o.z, o.spot.x, o.spot.z) < 2.5) {
+          const s = o.spot ? g.police.place(W, 0.2 + Math.random() * 0.5) : { x: K.x + Math.random() * 8 - 4, z: K.z + Math.random() * 8 - 4 };
+          o.spot = s; o.spotT = 12; o.goT = 0; o.way = -1;
+        }
+        [tx, tz] = this.route(o, o.spot, dt); speed = dk > 30 ? 4.6 : 2.6;
       }
+      if (o.mode === 'chase' || o.mode === 'search') { W.arrive(o.x, o.z); W.arrestBy(o, d, g.player.inCar ? ARREST.foot + 1.2 : ARREST.foot, P); }
 
       const toward = Math.atan2(tx - o.x, tz - o.z);
       if (speed > 0) {
@@ -168,10 +171,10 @@ export class Officers {
         if (o.stuckT > 1) { o.stuckT = 0; o.way = -1; o.x += Math.cos(toward) * 0.5 * o.dir; o.z -= Math.sin(toward) * 0.5 * o.dir; this.collide(o); }
         o.phase += step * 4;
       }
-      const look = o.mode === 'chase' && sight ? Math.atan2(dx, dz) : speed > 0 ? toward : o.heading;
+      const look = o.mode !== 'patrol' && o.mode !== 'leave' && sight ? Math.atan2(dx, dz) : speed > 0 ? toward : o.heading;
       o.heading = angleWrap(o.heading + angleWrap(look - o.heading) * (1 - Math.exp(-10 * dt)));
 
-      if (o.mode === 'chase' && sight && d < (o.soldier ? 55 : 32) && this.combat.health > 0) {
+      if (this.alert && o.mode === 'chase' && sure && d < (o.soldier ? 55 : 32) && this.combat.health > 0) {
         o.aimT += dt; o.fireT -= dt;
         if (o.aimT > (o.soldier ? 0.4 : 0.7) && o.fireT <= 0) {
           // soldiers fire three-round bursts, officers single shots
@@ -182,20 +185,22 @@ export class Officers {
 
       for (const c of g.cars) {
         if (Math.abs(c.x - o.x) > 8 || Math.abs(c.z - o.z) > 8 || c.speed < 4 || c.distTo(o.x, o.z) > 0.4) continue;
+        if (ours(c)) { this.collide(o); continue; }                  // (he jumps clear of his own side's cars)
         this.knockDown(o);
-        if (c === g.player.inCar) { this.combat.wanted(55, o.soldier ? 'RAN OVER A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.kill(o.soldier ? 'soldier' : true); }
+        if (c === g.player.inCar) W.crime(o.soldier ? 'killArmy' : 'killPolice', { x: o.x, z: o.z, victim: o });
         break;
       }
       this.draw(o, speed);
     }
     this.list = this.list.filter((o) => !o.gone);
-    if (seeing || g.copInfo.seeing) { this.unseenT = 0; this.last = { x: P.x, z: P.z }; } else this.unseenT += dt;
-    return { seeing, nearest };
   }
 
-  /** No line of sight: follow the street grid towards the player. */
-  route(o, P) {
-    const graph = this.g.graph, goal = graph.nearest(P.x, P.z);
+  /** By the street grid towards `P` (which crossing that is, is worked out twice a second). */
+  route(o, P, dt) {
+    if (dist(o.x, o.z, P.x, P.z) < 45 && (o.wayT = (o.wayT ?? 0) - dt) <= 0) { o.wayT = 0.4; o.straight = lineOfSight(this.g.grid, o.x, o.z, P.x, P.z); }   // (near, and nothing in between: across)
+    if (o.straight && dist(o.x, o.z, P.x, P.z) < 45) { o.way = -1; return [P.x, P.z]; }
+    const graph = this.g.graph; if ((o.goT -= dt) <= 0 || o.goal < 0) { o.goT = 0.5; o.goal = graph.nearest(P.x, P.z); }
+    const goal = o.goal;
     if (o.way < 0) o.way = graph.nearest(o.x, o.z);
     let n = graph.nodes[o.way];
     if (dist(o.x, o.z, n.x, n.z) < 1.5) {
@@ -211,7 +216,7 @@ export class Officers {
   collide(o) {
     for (const c of circleContacts(this.g.grid, o.x, o.z, 0.36, tmp)) { o.x += c.nx * c.pen; o.z += c.nz * c.pen; }
     for (const c of this.g.cars) {
-      if (c.speed >= 4 || Math.abs(c.x - o.x) > c.spec.len || Math.abs(c.z - o.z) > c.spec.len) continue;
+      if ((c.speed >= 4 && !ours(c)) || Math.abs(c.x - o.x) > c.spec.len || Math.abs(c.z - o.z) > c.spec.len) continue;
       for (const off of c.spec.offs) {
         const dx = o.x - c.x - Math.sin(c.heading) * off, dz = o.z - c.z - Math.cos(c.heading) * off, d = Math.hypot(dx, dz), r = c.spec.r + 0.36;
         if (d < r && d > 1e-4) { o.x += (dx / d) * (r - d); o.z += (dz / d) * (r - d); }
@@ -267,10 +272,10 @@ export class Officers {
   }
 
   draw(o, speed) {
-    const { group, human, gun } = o.mesh, dt = this.dt || 0, chasing = o.mode === 'chase';
+    const { group, human, gun } = o.mesh, dt = this.dt || 0, chasing = (o.mode === 'chase' || o.mode === 'search') && this.alert;   // (the gun stays in its holster while they only want to arrest him)
     if (o.death && !o.death.gone) return; // falling or lying: deaths.js poses him
     group.position.set(o.x, ground.y(o.x, o.z), o.z); group.rotation.y = o.heading;   // (on the terrain, not at sea level)
-    gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat
+    gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat, and to make an arrest
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
     const hold = o.soldier ? 'long' : chasing ? 'pistol' : null;
     human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down', stock: !!gun.userData.butt, twist: gun.userData.twist ?? 1 });

@@ -109,7 +109,7 @@ export class TankGun {
     g.combat.bang(220, 1, undefined, muzzle.x, muzzle.z);
     g.rig.shake = Math.max(g.rig.shake, 0.55);
     tank.vx -= fx * 0.35; tank.vz -= fz * 0.35;                                    // the recoil pushes the whole tank back a little
-    g.combat.wanted(45, 'TANK FIRE'); g.wanted.addHeat(0.3);
+    g.wanted.crime('tankFire', { x: tank.x, z: tank.z });
   }
 
   flyShells(dt) {
@@ -118,7 +118,7 @@ export class TankGun {
       s.t += dt;
       const k = clamp(s.t / s.T, 0, 1);
       s.mesh.position.copy(s.from).addScaledVector(s.dir, s.len * k);
-      if (k >= 1) { g.scene.remove(s.mesh); s.done = true; g.response.explode(s.hit.x, s.hit.y, s.hit.z, 9, 90); }
+      if (k >= 1) { g.scene.remove(s.mesh); s.done = true; g.response.explode(s.hit.x, s.hit.y, s.hit.z, 9, 90, null, true); }
     }
     if (this.shells.some((s) => s.done)) this.shells = this.shells.filter((s) => !s.done);
   }

@@ -183,7 +183,7 @@ export const SETTINGS = [
 
   // ---------------------------------------------------------------- GAMEPLAY
   { id: 'difficulty', tab: 'gameplay', group: 'CHALLENGE', label: 'Difficulty', type: 'choice', def: 'normal', options: [['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']],
-    desc: 'How much damage Calvin takes and how quickly people grow suspicious of him.', tip: 'Easy: 60% damage, 75% suspicion · Normal: 100% · Hard: 140% damage, 125% suspicion.' },
+    desc: 'How much damage Calvin takes, and how quickly the police make him out and witnesses call them.', tip: 'Easy: 60% damage, 75% as quick · Normal: 100% · Hard: 140% damage, 125% as quick.' },
   { id: 'transmission', tab: 'gameplay', group: 'DRIVING', label: 'Gearbox', type: 'choice', def: 'car', also: ['access'], options: [['car', 'EACH CAR\'S OWN'], ['auto', 'ALWAYS AUTOMATIC'], ['manual', 'ALWAYS MANUAL']],
     desc: 'Every car comes with its own gearbox; half of them are manual (E / Q to shift). Always automatic takes the clutch work away.' },
   { id: 'units', tab: 'gameplay', group: 'DRIVING', label: 'Units', type: 'choice', def: 'metric', also: ['interface'], options: [['metric', 'KM/H · METRES'], ['imperial', 'MPH · FEET']], desc: 'Speedometer, route distances and the map scale.' },
@@ -209,7 +209,7 @@ export const SETTINGS = [
   { id: 'hudShow', tab: 'interface', group: 'HUD', label: 'Show HUD', type: 'toggle', def: true, desc: 'The whole heads-up display. Turn it off for screenshots or a cinematic run.' },
   { id: 'hudScale', tab: 'interface', group: 'HUD', label: 'HUD size', type: 'slider', def: 100, min: 70, max: 150, step: 5, fmt: pct, also: ['access'], desc: 'The clock, the minimap, the panels and the speedometer, on top of the screen\'s own size.' },
   { id: 'hudOpacity', tab: 'interface', group: 'HUD', label: 'HUD opacity', type: 'slider', def: 100, min: 30, max: 100, step: 5, fmt: pct, desc: 'How see-through the HUD is.' },
-  { id: 'hudSusp', tab: 'interface', group: 'HUD', label: 'Suspicion meter', type: 'toggle', def: true, desc: 'The eye at the top of the screen and how suspicious people are.' },
+  { id: 'hudSusp', tab: 'interface', group: 'HUD', label: 'Wanted stars', type: 'toggle', def: true, desc: 'The five stars, and how much of a search is left.' },
   { id: 'hudObj', tab: 'interface', group: 'HUD', label: 'Mission objectives', type: 'toggle', def: true, desc: 'The operation card with the current objective and its timer.' },
   { id: 'hudPrompts', tab: 'interface', group: 'HUD', label: 'Interaction prompts', type: 'toggle', def: true, desc: '"F  GET IN" and the other button prompts.' },
   { id: 'hudToasts', tab: 'interface', group: 'HUD', label: 'Notifications', type: 'toggle', def: true, desc: 'The short messages on the side: wanted stars, crashes, money, graphics changes. Important warnings are always shown.' },

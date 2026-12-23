@@ -14,11 +14,11 @@ const tmp = [], qs = [];
  * a lamp post or a pole. The wall ray (world.js raycast) ignores those small things, but a dark trunk half a metre from the lens fills most of the screen
  * (a black band with the player hidden behind it), so the camera stops short of them. A pole the pivot itself stands beside does not count.
  */
-function smallClear(grid, px, pz, ux, uz, max, margin = 0.75, py = null, slope = 0) {
+export function smallClear(grid, px, pz, ux, uz, max, margin = 0.75, py = null, slope = 0) {
   let best = max;
   grid.query(Math.min(px, px + ux * max) - 1.5, Math.min(pz, pz + uz * max) - 1.5, Math.max(px, px + ux * max) + 1.5, Math.max(pz, pz + uz * max) + 1.5, qs);
   for (const b of qs) {
-    if (!b.small || b.hx > 1.5 || b.hz > 1.5) continue;          // (the invisible walls at the edge of the world are small too, and huge)
+    if (!b.small || b.air || b.low || b.hx > 1.5 || b.hz > 1.5) continue;          // (the invisible walls at the edge of the world are small too, and huge)
     const rx = b.cx - px, rz = b.cz - pz, along = rx * ux + rz * uz, perp = Math.abs(rx * uz - rz * ux), R = Math.max(b.hx, b.hz) + margin;
     if (perp >= R || Math.hypot(rx, rz) < R) continue;
     const entry = along - Math.sqrt(R * R - perp * perp);          // where the way back enters the circle round it
@@ -64,17 +64,17 @@ export class CameraRig {
     // in a vehicle the camera slides over his shoulder as he leans out (t.shoulder is the eased 0..1 of that move), so the gun stays in view
     const armed = !!t.aim, side = t.inCar ? 0.95 * (t.shoulder || 0) : !armed ? 0.5 : t.zoom ? 0.62 : 0.78, py = (t.inCar ? 2.6 : 1.86 + lift) + (t.ground || 0);
     const back = (t.inCar ? (t.zoom ? 5.4 : 7.4) * store.get('camDistCar') : (!armed ? (this.far ? 5.4 : 3.6) : t.zoom ? 2.1 : 3.1) * store.get('camDistFoot')) / 100; // unarmed on foot uses the same camera as armed, a little further back
-    const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side);
+    const open = raycast(grid, t.x, py, t.z, t.x - fz * side, py, t.z + fx * side, true);
     const k = open >= 1 ? 1 : Math.max(0, open - 0.25);
     const px = t.x - fz * side * k, pz = t.z + fx * side * k;
-    const hit = raycast(grid, px, py, pz, px - dir.x * back, py - dir.y * back, pz - dir.z * back);
+    const hit = raycast(grid, px, py, pz, px - dir.x * back, py - dir.y * back, pz - dir.z * back, true);
     const flat = Math.hypot(dir.x, dir.z) || 1;
     let d = Math.max(0.5, Math.min(back * hit - 0.3, smallClear(grid, px, pz, -dir.x / flat, -dir.z / flat, back * flat, 0.75, py, -dir.y / flat) / flat));
     // (it comes in at once when something is in the way, and goes back out gently when the way is clear again: no hopping as a pole slides across the view)
     this.dA = this.dA === undefined || d <= this.dA || dt <= 0 ? d : damp(this.dA, d, 7, dt); d = this.dA;
     let cx = px - dir.x * d, cz = pz - dir.z * d;
     const cy = Math.max(ground.y(cx, cz) + 0.35, py - dir.y * d);
-    for (const c of circleContacts(grid, cx, cz, 0.3, tmp)) { cx += c.nx * c.pen; cz += c.nz * c.pen; }
+    for (const c of circleContacts(grid, cx, cz, 0.3, tmp)) { if (c.box.low) continue; /* (over a counter: the ray stopped short of its sides) */ cx += c.nx * c.pen; cz += c.nz * c.pen; }
     this.cur = d;
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const s = this.shake * this.shake * 0.25 * store.get('camShake') / 100;

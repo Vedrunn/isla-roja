@@ -319,7 +319,7 @@ html.hc .sm-row.cur::before { background: #333; border-left-color: #ff0; }
 
 /* ---- what the interface settings change (settings.js sets these classes and variables on <html>) ---- */
 html.hud-off #hud > :not(#lowhp):not(#bloodfx):not(#cues):not(#crosshair):not(#scope) { visibility: hidden !important; }
-html.no-susp #suspicion, html.no-susp #heat { display: none !important; }
+html.no-susp #heat { display: none !important; }
 html.no-obj #mission-card { display: none !important; }
 html.no-prompts #prompt { display: none !important; }
 html.no-speedo #gauge { display: none !important; }

@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { wearTexture } from './surfaces.js';
 import { WIND, tickWind } from './foliage.js';
+import { inShop } from './shops.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const SEA_LEVEL = -0.6; // islandData.js SEA
@@ -197,7 +198,7 @@ export class Weather {
     // the environment (reflections, sky light) is redone when the sky has changed enough
     if (clock?.sky && Math.abs(this.rain - this.envRain) > 0.06) { this.envRain = this.rain; clock.sky.dirty = true; }
     const s = this.streaks, cam = this.camera;
-    s.lines.visible = this.rain > 0.01;
+    s.lines.visible = this.rain > 0.01 && !inShop(cam.position.x, cam.position.z);   // (the drops fall round the camera: none under a shop's roof)
     if (s.lines.visible) {
       s.u.uCam.value.copy(cam.position); s.u.uTime.value = this.time; s.u.uRain.value = this.rain;
       const light = clamp(1 - (clock?.night ?? 0) * 0.75, 0.25, 1); s.u.uColor.value.set('#aab4c0').multiplyScalar(light);

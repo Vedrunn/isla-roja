@@ -6,6 +6,7 @@ import { ROMAN } from './util.js';
 import { OX, OZ, GW, GH, SCALE, K, MARKS } from './nmdata.js';
 import { Navigator } from './route.js';
 import { store } from './prefs.js';
+import { SIGHT } from './wantedconfig.js';
 import { ATLAS, RADAR, drawWorld, drawAtlasLabels, blip, terrain } from './atlas.js';
 import { drawPin } from './pins.js';
 
@@ -25,7 +26,7 @@ export class HUD {
     if (this.island) { terrain(this.island, ATLAS); terrain(this.island, RADAR); } // the map's and the radar's land, made once while loading
     this.city = city;
     this.el = {
-      hud: $('hud'), tier: $('susp-tier'), tierEn: $('susp-en'), fill: $('susp-fill'), susp: $('suspicion'),
+      hud: $('hud'),
       card: $('mission-card'), num: $('mc-num'), title: $('mc-title'), obj: $('mc-obj'), objEn: $('mc-obj-en'),
       extra: $('mc-extra'), timer: $('mc-timer'), day: $('day'), pesos: $('pesos'), passFill: $('pass-fill'), district: $('district'),
       prompt: $('prompt'), toasts: $('toasts'), route: $('route-info'), mapRoute: $('map-route'),
@@ -280,11 +281,7 @@ export class HUD {
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
 
   update(g, dt) {
-    const s = g.susp, el = this.el, P = g.playerPos();
-    el.fill.style.width = s.value + '%';
-    const t = s.tier;
-    if (el.tier.textContent !== t.es) { el.tier.textContent = t.es; el.tierEn.textContent = t.en; }
-    el.susp.className = `tier-${Math.min(4, Math.floor(s.value / 25))}${s.rising > 0 ? ' rising' : ''}${g.copInfo.seeing ? ' seen' : ''}`;
+    const el = this.el, P = g.playerPos();
     el.day.textContent = Math.min(7, g.save.done + 1);
     el.pesos.textContent = '$' + g.save.pesos;
     el.passFill.style.width = Math.min(100, (g.save.pesos / (g.passage || 6500)) * 100) + '%';
@@ -362,6 +359,38 @@ export class HUD {
     while (this.el.toasts.children.length > 4) this.el.toasts.firstChild.remove();
   }
 
+  /**
+   * What the police can see, on the minimap: a cone ahead of every unit (red: after you, amber: searching, blue: on its beat), the area they search while they
+   * have lost you, and a witness who is calling them (a ringing dot: he can still be stopped). The cones are the ones they really look with (wantedconfig.js SIGHT).
+   */
+  drawPolice(ctx, to, m, phi, R, g) {
+    const W = g.wanted, cone = (x0, z0, heading, S, color) => {
+      const [x, y] = to(x0, z0), r = (W.level ? S.range : S.calm) * m; if (!r || Math.hypot(x - R, y - R) > R + r) return;
+      const a = heading === null ? 0 : Math.PI / 2 - heading + phi, h = heading === null ? Math.PI : Math.acos(S.cos);   // (a heading runs from +z towards +x; the map's y is z)
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${color},${heading === null ? 0.18 : 0.32})`); gr.addColorStop(1, `rgba(${color},.04)`);
+      ctx.fillStyle = gr; ctx.beginPath(); if (heading !== null) ctx.moveTo(x, y); ctx.arc(x, y, r, a - h, a + h); ctx.closePath(); ctx.fill();
+    };
+    if (W.level && W.state === 'search') {
+      const [x, y] = to(W.known.x, W.known.z);
+      ctx.fillStyle = 'rgba(217,130,43,.12)'; ctx.strokeStyle = 'rgba(242,193,78,.55)'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.arc(x, y, W.radius * m, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    }
+    const col = (s) => (s === 'pursue' || s === 'chase' || s === 'block' ? '200,16,46' : s === 'search' ? '242,160,60' : '90,130,220');
+    for (const u of g.police.cops) cone(u.car.x, u.car.z, u.car.heading, u.car.army ? SIGHT.army : SIGHT.car, col(u.state));
+    for (const o of g.combat.officers.list) if (o.mode !== 'down') cone(o.x, o.z, o.heading, o.soldier ? SIGHT.soldier : SIGHT.officer, col(o.mode));
+    for (const h of g.response.helis) if (h.mode === 'hunt') {
+      const [x, y] = to(h.x, h.z); cone(h.x, h.z, null, SIGHT.heli, col(W.state === 'search' ? 'search' : 'pursue'));
+      if (Math.hypot(x - R, y - R) > R + 8) continue;
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5); ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); ctx.stroke();
+    }
+    for (const c of W.calls) for (const w of c.who || []) {
+      if (w.away) continue;
+      const [x, y] = to(w.p.x, w.p.z), k = (W.time * 1.6) % 1;
+      ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(255,226,122,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4 + k * 9, 0, 7); ctx.stroke();
+    }
+  }
+
   drawMini(g, P, dt = 0.016) {
     // the faster the car, the further the minimap looks ahead (about 120 m across on foot, about 210 m at 30 m/s)
     const car = g.player.inCar, want = (0.9 - Math.min(1, (car ? Math.abs(car.vF) : 0) / 30) * 0.4) * store.get('miniZoom') / 100; // (and the minimap zoom setting)
@@ -380,21 +409,20 @@ export class HUD {
     if (gps) this.drawGoalRoute(ctx, to, P, 5); // the way to the next mark, or to the mission objective (unless the GPS route is turned off)
     for (const h of g.hideouts.list) { // hideouts, pinned to the rim when far away
       let [x, y] = to(h.x, h.z); const dx = x - R, dy = y - R, dd = Math.hypot(dx, dy);
-      if (dd > R - 12) { if (g.susp.value < 50) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
+      if (dd > R - 12) { if (!g.wanted.level) continue; x = R + (dx / dd) * (R - 12); y = R + (dy / dd) * (R - 12); }
       refuge(ctx, x, y, 7);
     }
+    this.drawPolice(ctx, to, m, phi, R, g);
     for (const o of g.combat.officers.list) { // police on foot
       if (o.mode === 'down') continue;
       const [x, y] = to(o.x, o.z);
-      ctx.fillStyle = o.mode === 'chase' ? '#c8102e' : '#1f4f9a';
+      ctx.fillStyle = o.mode === 'chase' ? '#c8102e' : o.mode === 'search' ? '#d9822b' : '#1f4f9a';
       ctx.fillRect(x - 3, y - 3, 6, 6);
     }
     for (const cop of g.police.cops) {
       const [x, y] = to(cop.car.x, cop.car.z);
       if (Math.hypot(x - R, y - R) > R + 60) continue;
-      ctx.fillStyle = cop.state === 'pursue' ? 'rgba(200,16,46,.18)' : 'rgba(40,70,160,.13)';
-      ctx.beginPath(); ctx.arc(x, y, 55 * m, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = cop.state === 'pursue' ? '#c8102e' : '#1f4f9a';
+      ctx.fillStyle = cop.state === 'pursue' || cop.state === 'block' ? '#c8102e' : cop.state === 'search' ? '#d9822b' : '#1f4f9a';
       ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
     }
     const tg = g.missions.target;

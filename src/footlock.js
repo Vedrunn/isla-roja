@@ -21,8 +21,10 @@ const _o = new THREE.Vector3(), _n = new THREE.Vector3(), _d = new THREE.Vector3
  * pointing where it pointed, the legs keep their twist, and for the point where the ankle is already nothing changes (so it can come and go without a jerk).
  * The foot turns along: give it its own direction back afterwards.
  */
-export function legTo(list, side, target) {
-  const [, u, l, e] = SIDES[side > 0 ? 0 : 1], U = list[u], L = list[l], E = list[e];
+export function legTo(list, side, target) { const [, u, l, e] = SIDES[side > 0 ? 0 : 1]; limbTo(list, u, l, e, target); }
+/** The same for any limb of two bones: upper, lower and end, by their numbers (an arm: takedown.js). */
+export function limbTo(list, u, l, e, target) {
+  const U = list[u], L = list[l], E = list[e];
   U.updateWorldMatrix(true, true); _o.setFromMatrixPosition(U.matrixWorld); _n.setFromMatrixPosition(L.matrixWorld); _e.setFromMatrixPosition(E.matrixWorld);
   const l1 = _o.distanceTo(_n), l2 = _n.distanceTo(_e); _d.copy(target).sub(_o);
   const d = clamp(_d.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3), x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), y = Math.sqrt(Math.max(0, l1 * l1 - x * x)); _d.normalize();

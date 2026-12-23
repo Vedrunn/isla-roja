@@ -419,6 +419,7 @@ export const now = { t: 0 };
 
 class Death {
   /**
+   * o.plan: clips of his own instead of a fall (takedown.js), with size (his scale), clock() (whose time it runs on), wound (the bone that bleeds) and dry (it does not bleed yet).
    * o: { x, z, heading, lethal, lie (seconds until a knocked-down man gets up), instant (skip to the end), info: { dx, dz (which way he is pushed), power, head, kind: 'bullet'|'blast'|'car'|'melee', speed }, vx, vz }
    */
   constructor(deaths, human, o) {
@@ -430,23 +431,26 @@ class Death {
     let dx = info.dx ?? Math.sin(o.heading + PI), dz = info.dz ?? Math.cos(o.heading + PI); const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
     const rel = angleWrap(Math.atan2(dx, dz) - o.heading), front = Math.abs(rel) > HP;  // |rel| > 90°: the push goes against the way he faces
     let name;
-    if (o.fall && (FALLS[o.fall] || performs(human, o.fall))) name = o.fall;                    // chosen by the owner (falling off a bike)
+    if (o.plan) name = 'held';
+    else if (o.fall && (FALLS[o.fall] || performs(human, o.fall))) name = o.fall;                    // chosen by the owner (falling off a bike)
     else if (!o.lethal) name = 'tumble';
     else if (info.kind === 'car') name = 'car';
     else if (info.kind === 'blast' || (power > 1.25 && front && Math.random() < 0.6)) name = 'fly';
     else if (info.head && Math.random() < 0.7) name = 'headshot';
     else { const pool = front ? FRONT_HIT : BACK_HIT; name = pool[(Math.random() * pool.length) | 0]; }
-    if (g.deathForce && FALLS[g.deathForce] && (o.lethal || g.deathForce === 'tumble')) name = g.deathForce; // debugging: G.deathForce = 'plant' in the console
+    if (g.deathForce && !o.plan && FALLS[g.deathForce] && (o.lethal || g.deathForce === 'tumble')) name = g.deathForce; // debugging: G.deathForce = 'plant' in the console
     this.name = name;
     // line him up with the push: the ones that fall backwards put their back to it, the ones that go face first their front
     const d = front ? 1 : -1, toPush = Math.atan2(dx, dz);
     this.align = ['topple', 'clutch', 'sit', 'fly', 'car'].includes(name) ? angleWrap(toPush + (d > 0 ? PI : 0) - o.heading) : name === 'plant' ? angleWrap(toPush - o.heading) : 0;
-    const acts = performs(human, name);                            // Calvin: a Blender clip (calvinacts.js) instead of the keyframes below
+    this.size = o.size || 1; this.clock = o.clock || null; this.wound = o.wound || 'Chest'; this.dry = !!o.dry;
+    const acts = !!o.plan || performs(human, name);                            // Calvin: a Blender clip (calvinacts.js) instead of the keyframes below
     const K = new Keys(start, hips0, o.k0 ?? 1, o.root), c = {
       K, sp: q, s, side: o.side, d, power, lie: o.lie ?? 9, y0: hips0, speed: o.speed || Math.hypot(o.vx || 0, o.vz || 0), lethal: this.lethal, zOut: o.zOut || 0,
       stepX: o.stepX || 0, stepZ: o.stepZ || 0, seatY: o.seatY ?? hips0, kSeat: o.kSeat ?? 0.95,
     };
-    if (acts) this.plan = perform(name, o, this, capture(human, o.x, surface.y(o.x, o.z), o.z, o.heading));
+    if (o.plan) this.plan = o.plan;
+    else if (acts) this.plan = perform(name, o, this, capture(human, o.x, surface.y(o.x, o.z), o.z, o.heading));
     else FALLS[name](c);
     this.ride = name.startsWith('ride') || name === 'carBail';
     // a man who jumps out of a car (or off a bike) is a solid thing: he may not go through any car, the one he leaves included once he is out of its door
@@ -459,7 +463,7 @@ class Death {
     let push = { bullet: 0.1 + power * 0.5, melee: 0.5, blast: 5.5 + power * 2, car: Math.min(10, 2 + (info.speed || 8) * 0.55) }[info.kind || 'bullet'] ?? 0.5;
     if (name === 'tumble') push = Math.min(push, 0.45); // he gets up where he fell
     if (this.ride) push = Math.min(push, 0.6);
-    if (c.calm) push = 0;                                  // getting in or out of a car: nobody pushes him
+    if (c.calm || o.plan) push = 0;                                  // getting in or out of a car: nobody pushes him
     const carry = o.carry ?? 0.3;                         // how much of the speed he had (a rider: nearly all of it) he keeps
     this.vx = dx * push + (o.vx || 0) * carry; this.vz = dz * push + (o.vz || 0) * carry;
     this.fly = name === 'fly' || name === 'car' || this.ride;
@@ -473,7 +477,7 @@ class Death {
   }
   /** Where the blood collects: under the chest. */
   poolSpot() {
-    this.human.bones.Chest.getWorldPosition(_v);
+    this.human.bones[this.wound].getWorldPosition(_v);
     return [_v.x, _v.z];
   }
   get lying() { return this.landed; }
@@ -495,11 +499,18 @@ class Death {
     if (this.gone) return;
     if (this.plan) { // (walking goes on from the pose he ends in, and from where he is, not from where the clip was laid)
       const f = standing(this.plan.out), yaw = this.yaw;
-      if (!this.lethal) this.human.moves.resume(f);
+      if (!this.lethal) this.human.moves?.resume(f);
       this.gone = true; this.group.position.set(this.px, this.gy, this.pz); this.group.rotation.set(0, yaw, 0); this.group.scale.set(1, 1, 1); poseBones(this.human.list, f); this.human.motion.reset(this.gy - ground.y(this.px, this.pz));
       return;
     }
     this.gone = true; this.group.quaternion.identity(); this.group.rotation.set(0, this.heading, 0); this.group.scale.set(1, 1, 1); this.human.list[0].position.y = HIP;
+  }
+
+  /** The clips are cut short and another fall takes over from the pose he is in: the body as the keyframes above expect it, upright on its hips. */
+  quit() {
+    this.gone = true; const { list } = this.human;
+    list.forEach((b) => { if (b !== list[0] && !BONES.includes(b.name)) b.quaternion.identity(); });
+    list[0].quaternion.identity(); list[0].position.set(0, HIP, 0);
   }
 
   /**
@@ -532,7 +543,7 @@ class Death {
   update(dt) {
     if (this.gone) return;
     this.t += dt;
-    if (this.stall > 0) this.stall -= dt; else this.tc = Math.max(0, this.tc + dt * (this.back ? -2 : 1));   // (back: he thinks better of getting in, main.js cancelBoarding)
+    if (this.clock) this.tc = this.clock(); else if (this.stall > 0) this.stall -= dt; else this.tc = Math.max(0, this.tc + dt * (this.back ? -2 : 1));   // (back: he thinks better of getting in, main.js cancelBoarding)
     const g = this.g, fx = g.fx, t = this.tc;
     for (const e of this.events) if (!e.done && t >= e.t) { e.done = true; this.impact(e.s); }
     if (this.car && this.exitT > 0 && !this.freed) { // still in the grip of the machine he is leaving: he goes along with it exactly, and only then flies on
@@ -558,11 +569,11 @@ class Death {
       }
     }
     // blood: a trail while he is still going down, and a slow drip from the wound afterwards
-    if (this.lethal && fx && t < this.track.end + 1.5) {
+    if (this.lethal && !this.dry && fx && t < this.track.end + 1.5) {
       this.bleedT -= dt;
       if (this.bleedT <= 0) {
         this.bleedT = t < this.track.end * 0.8 ? 0.09 : 0.35;
-        this.human.bones.Chest.getWorldPosition(_v);
+        this.human.bones[this.wound].getWorldPosition(_v);
         fx.drops.emit({ x: _v.x, y: _v.y, z: _v.z, vx: rnd(-0.6, 0.6) + this.vx * 0.5, vy: rnd(0, 0.8), vz: rnd(-0.6, 0.6) + this.vz * 0.5, life: 1.5, s0: rnd(0.02, 0.04), a: 0.95, r: 0.4, g: 0.03, b: 0.04, grav: 9.8, drag: 0.5, kind: 1, spin: 0 });
       }
     }
@@ -640,12 +651,12 @@ class Death {
 
   /** The clip pose of this moment, on the ground where he is. */
   applyPlan(dt) {
-    const f = this.plan.sample(this.tc), h = this.human, yaw = this.heading + this.align * ease(this.t / 0.3), s = Math.sin(yaw), c = Math.cos(yaw), k = f.k || 1;
-    this.px = this.bx + c * f.hips[0] + s * f.hips[2]; this.pz = this.bz - s * f.hips[0] + c * f.hips[2];
+    const f = this.plan.sample(this.tc), h = this.human, yaw = this.heading + this.align * ease(this.t / 0.3), s = Math.sin(yaw), c = Math.cos(yaw), k = f.k || 1, z = this.size;   // (z: a man a little taller or shorter than the clip's)
+    this.px = this.bx + z * (c * f.hips[0] + s * f.hips[2]); this.pz = this.bz + z * (c * f.hips[2] - s * f.hips[0]);
     const atCar = this.plan.calm && (!this.exitT || this.tc < this.exitT);      // (at the car's door or in its seat he is on the car's height, not on the land's, which lies lower)
     this.gy += (surface[atCar ? 'car' : 'y'](this.px, this.pz) - this.gy) * (dt ? 1 - Math.exp(-(this.plan.calm ? 7 : 16) * dt) : this.atOnce ? 1 : 0);   // (from the height he stood at, over a moment)
     this.yawNow = angleWrap(yaw - this.heading + facing(f));
-    this.group.rotation.set(0, yaw, 0); this.group.scale.setScalar(k); this.group.position.set(this.bx, this.gy, this.bz);
+    this.group.rotation.set(0, yaw, 0); this.group.scale.setScalar(k * z); this.group.position.set(this.bx, this.gy, this.bz);
     h.frame = f; poseBones(h.list, f, [f.hips[0] / k, f.hips[1] / k, f.hips[2] / k]);
     this.ring(dt);
     SPRING.forEach((n, i) => { const x = this.spring[i].x; if (x[0] || x[2]) h.bones[n].quaternion.multiply(_q.setFromEuler(_e.set(x[0], 0, x[2]))); });
