@@ -320,10 +320,9 @@ function shotgun(M) { return REM && M.remington ? shotgunModel(M) : shotgunBuilt
  */
 function shotgunModel(M) {
   const R = root(), piece = (i) => mesh(REM[i].clone(), M.remington); // (a copy, as with the AK-47)
-  const PU = part(R, R, 'pump'), BO = part(R, R, 'bolt'), TR = part(R, R, 'trigger', [2.6, -4.4, 0]), LI = part(R, R, 'lifter', [9.9, -4.0, 0]), RO = part(R, R, 'round', [20.6, 0, 0]);
-  RO.visible = false;                                                                                // (in the chamber, inside the closed action)
+  const PU = part(R, R, 'pump'), BO = part(R, R, 'bolt'), TR = part(R, R, 'trigger', [2.6, -4.4, 0]), LI = part(R, R, 'lifter', [9.9, -4.0, 0]), RO = part(R, R, 'round');
   const inside = (i) => mesh(REM[i].clone(), M.hollow); // (its pieces are thin shells: black from inside, through the open port, and in first person, where the lens cuts into the receiver)
-  R.add(piece(0), inside(0)); PU.add(piece(1), inside(1)); BO.add(piece(2), inside(2)); TR.add(piece(3)); LI.add(piece(4), inside(4)); RO.add(cartridge(M, 'shotgun'));
+  R.add(piece(0), inside(0)); PU.add(piece(1), inside(1)); BO.add(piece(2), inside(2)); TR.add(piece(3)); LI.add(piece(4), inside(4)); const shell = cartridge(M, 'shotgun'); shell.position.x = 20.6; RO.add(shell); R.userData.parts.round.visible = false; // (in the chamber, out of sight until the action opens)
   R.add(cylX(19.2, 19.3, 1.4, 0, 0, M.dark), cylX(19.2, 19.3, 1.2, -3.0, 0, M.dark));                // (and no daylight through the barrel and the magazine tube)
   anchor(R, R, 'muzzle', 67.9, 0); anchor(R, R, 'eject', 13.2, 0, 1.7);                            // the port on the right
   anchor(R, PU, 'support', 31, -3.6, -1.5); anchor(R, PU, 'pumpGrab', 31, -3.6, -1.5);         // the left hand round the back half of the forend (it rides with it)
