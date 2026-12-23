@@ -43,13 +43,11 @@ const ART = {
     steel('M56 33h30v8H56z'), ring(76, 47, 14, 'm'), ring(76, 47, 8.5, 'k'), ring(76, 47, 3.5, 'm'),
     guard('M60 33v6q0 5 6 5h8'),
   ],
-  shotgun: [
-    wood('M2 25l32-6 14 4v12l-14 6L2 43z'), line('M8 28l30-4M8 36l28-2'),
-    steel('M46 19h30v14H46z'), dark('M54 22h14v3H54z'), steel('M48 33h24v4H48z'),
-    steel('M76 20h78v6H76z'), dark('M76 23h78v1.4H76z'), steel('M150 16h6v4h-6z'),
-    steel('M76 28h68v5H76z'), steel('M142 26h6v8h-6z'),
-    wood('M96 27h32v10H96z'), line('M102 29v6M108 29v6M114 29v6M120 29v6'),
-    wood('M54 37h12l-3 18H48z'), guard('M64 35v6q0 5 5 5h8'),
+  shotgun: [ // (the Remington 31)
+    wood('M2 27l30-4 10 1 12-7v11l-9 13-8 1-3-4L4 50z'), dark('M2 27h2v23H2z'), line('M8 31l24-4M8 38l22-4'),
+    steel('M54 17q8-3 32-3v16H54z'), dark('M70 17h12v5H70z'), guard('M57 30v4q0 5 5 5h7q4 0 4-4v-5'), steel('M61 31h2v6h-2z'),
+    steel('M86 15h70v5H86z'), dark('M86 18h70v1H86z'), steel('M152 13h3v2h-3z'), steel('M86 22h46v5H86z'), steel('M129 20h3v9h-3z'),
+    wood('M97 21h31v9H97z'), line('M103 22v7M108 22v7M113 22v7M118 22v7M123 22v7'),
   ],
   rifle: [
     wood('M2 20l30 2 8 5v14l-8 4L2 40z'), line('M8 24l24 3M8 33l24 3'),

@@ -325,7 +325,7 @@ export class Sound {
     const snap = (at, f, level, len = 0.03) => this.burst(at, { type: 'bandpass', freq: f, level: level * l, length: len, q: 4, to: f * 0.7 });
     if (G.action === 'clack') { clunk(t + 0.012, 170, 0.05); snap(t + 0.012, 1500, 0.04); }       // bolt or slide going back and forward
     if (G.action === 'pump') {                                                                    // chk-chk
-      clunk(t + 0.5, 140, 0.18); snap(t + 0.5, 1100, 0.12, 0.05); clunk(t + 0.72, 120, 0.2); snap(t + 0.72, 900, 0.12, 0.05);
+      clunk(t + 0.33, 140, 0.18); snap(t + 0.33, 1100, 0.12, 0.05); clunk(t + 0.58, 120, 0.2); snap(t + 0.58, 900, 0.12, 0.05); // (timed with the shotgun's fire() in weaponrig.js)
     }
     if (G.action === 'bolt') {                                                                    // lift, back, forward, down
       snap(t + 0.75, 1300, 0.1, 0.05); clunk(t + 0.82, 190, 0.12); clunk(t + 1.05, 210, 0.14); snap(t + 1.05, 1000, 0.1, 0.05); snap(t + 1.25, 1600, 0.08);
@@ -360,9 +360,9 @@ export class Sound {
       cloth(0.32); this.tink(t + 0.34 * d, 3400, 0.01, 0.03); clunk(0.505, 320, 0.13); click(0.51, 2200, 0.11, 0.03);
       for (let i = 0; i < 9; i++) click(0.56 + i * 0.0155, 1500 + i * 70 + r() * 120, 0.075, 0.022);
       clunk(0.7, 210, 0.14); click(0.76, 2500, 0.06, 0.03); clunk(0.808, 240, 0.25); click(0.81, 1800, 0.16, 0.05); this.tink(t + 0.84 * d + 0.45, 4300 + r() * 500, 0.012, 0.03);
-    } else if (kind === 'shotgun') { // shells go in one by one, then the pump
-      for (let i = 0; i < 4; i++) { const b = 0.1 + i * 0.19; cloth(b + 0.05, 0.04); click(b + 0.17, 1500, 0.1); clunk(b + 0.175, 210, 0.13); }
-      click(0.9, 1200, 0.16, 0.06); clunk(0.9, 170, 0.22); click(0.94, 1000, 0.14, 0.06); clunk(0.94, 150, 0.26);
+    } else if (kind === 'shotgun') { // a handful of shells from the belt, in one by one; an empty gun is pumped
+      cloth(empty ? 0.32 : 0.12); for (let i = 0; i < 4; i++) { const b = empty ? 0.47 + i * 0.115 : 0.29 + i * 0.18; click(b, 1500, 0.1); clunk(b + 0.005, 210, 0.13); } // (timed with RR in weaponrig.js)
+      if (empty) { click(0.915, 1200, 0.16, 0.06); clunk(0.92, 170, 0.22); click(0.955, 1000, 0.14, 0.06); clunk(0.96, 150, 0.26); }
     } else if (kind === 'sniper') { // bolt up and back, the case, rounds in, bolt forward and down
       click(0.11, 1300, 0.1, 0.05); clunk(0.2, 190, 0.18); click(0.22, 1500, 0.12, 0.06);
       this.tink(t + 0.27 * d + 0.2, 4600, 0.012, 0.03);

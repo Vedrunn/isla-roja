@@ -570,6 +570,49 @@ const KAR_CANT = [[0, 0, 0], [0.12, -0.3, -0.25], [0.3, -0.45, -0.35], [0.74, -0
 // strip out: that lets the bolt fly shut. The strip is thrown away.
 const MR = { bolt: 0.09, back: 0.17, pouch: 0.32, grab: 0.34, over: 0.45, set: 0.51, press: [0.54, 0.7], take: 0.755, out: 0.8, toss: 0.84 };
 const MAU_CANT = [[0, 0, 0], [0.12, 0.05, -0.3], [0.32, 0.1, -0.2], [0.5, 0.2, -0.42], [0.78, 0.2, -0.42], [0.9, 0.05, -0.15], [1, 0, 0]];   // [u, pitch (muzzle up < 0), roll]
+/**
+ * The Remington 31's action, k 0 (shut) .. 1 (the pump right back): the pump moves a little before the bolt comes along, and the bolt sinks as it unlocks.
+ * shell: the one in the action, which rides on the face of the bolt: 0 down on the lifter .. 1 up in line with the barrel; -1: none.
+ */
+function pumpAction(r, k, shell) {
+  const A = r.model.userData.action, back = A.run * Math.min(1, Math.max(0, (k * A.pump - A.slack) / (A.pump - A.slack)));
+  r.pos('pump', -A.pump * k); r.pos('bolt', -back, -A.sink * Math.min(1, back / 1.5));
+  r.vis('round', shell >= 0 && back > 0.3);
+  r.pos('round', -back, -3.4 * (1 - Math.max(0, shell)));
+}
+// The Remington's reload (u is 0..1 over the reload; timed with the sound in audio.js): the gun is rolled over so that the loading port underneath comes up
+// to the left hand, which takes a handful of shells from the belt and thumbs them in one after the other (each home at `in`). After the last shot he first
+// throws the hull out (the pump stroke of the shot itself, fire()), and at the end pumps a shell into the chamber.
+const RR = {
+  tac: { go: 0.02, pouch: 0.12, grab: 0.14, in: [0.29, 0.47, 0.65, 0.83], hand: 0.93 },
+  empty: { go: 0.25, pouch: 0.32, grab: 0.335, in: [0.47, 0.585, 0.7, 0.815], hand: 0.875, back: 0.92, shut: 0.965 },
+};
+const REM_CANT = {   // [u, pitch (muzzle up < 0), roll]
+  tac: [[0, 0, 0], [0.13, -0.12, 0.35], [0.27, -0.2, 0.55], [0.84, -0.2, 0.55], [0.93, -0.06, 0.1], [1, 0, 0]],
+  empty: [[0, 0, 0], [0.25, -0.05, 0.05], [0.34, -0.12, 0.35], [0.46, -0.2, 0.55], [0.82, -0.2, 0.55], [0.89, -0.1, 0.12], [0.96, -0.06, 0.05], [1, 0, 0]],
+};
+function remingtonReload(r, u, st) {
+  const A = r.model.userData.action, empty = st.reloadEmpty, R = empty ? RR.empty : RR.tac, port = V(...A.port), over = V(...A.over), tube = V(...A.tube), last = R.in[3], gap = 0.4 * (R.in[1] - R.in[0]);
+  // which shell is on its way, and how far: up to the port in the hand (h), then under the thumb past the lifter and forward into the tube (p)
+  let n = 0; while (n < 3 && u > R.in[n] + 0.02) n++;
+  const at = R.in[n], from = n ? R.in[n - 1] + gap : R.grab, h = easeInOut((u - from) / (at - 0.045 - from)), p = easeInOut((u - at + 0.045) / 0.045);
+  r.ammo.visible = u >= from && u < at;
+  if (r.ammo.visible) { r.ammo.position.copy(port).lerp(tube, p); if (h < 1) r.ammo.position.set(0, 0, 0); }
+  r.ammo.rotation.set(0, 0, 0.25 * (1 - p));
+  r.rot('lifter', 0, 0, A.lift * knock(u, at - 0.05, 0.03, 0.05));
+  r.dip = -0.02 * R.in.reduce((s, x) => s + knock(u, x - 0.012, 0.01, 0.05), 0) + (empty ? 0.04 * knock(u, R.shut - 0.01, 0.01, 0.04) : 0);
+  // the pump
+  if (empty && u > R.hand) pumpAction(r, easeInOut((u - R.hand - 0.005) / (R.back - R.hand - 0.005)) - easeInOut((u - R.back) / (R.shut - R.back)), u < R.back ? -1 : 1);
+  // the left hand
+  r.live.hold = u < R.go ? 'support' : u > R.grab - 0.02 && u < last + 0.005 ? 'shell' : u > R.hand - 0.02 ? 'support' : null;
+  r.live.pending = () => {
+    const H = r.handM, below = V(0, -0.9, 0), pin = port.clone().add(below), thumb = port.clone().add(V(2.2, -0.7, 0)), keys = [[0, 'support'], [R.go, 'support'], [R.pouch, 'P'], [R.grab, 'P']];
+    R.in.forEach((x, i) => { if (i) keys.push([R.in[i - 1] + gap, over]); keys.push([x - 0.045, pin], [x - 0.04, pin], [x, thumb]); });
+    keys.push([R.hand, 'support'], [1, 'support']);
+    r.path(keys, u, H);
+    if (r.ammo.visible && h < 1) r.ammo.position.copy(H).sub(below);   // (in the hand)
+  };
+}
 const ANIM = {
   mauser: {
     fire(r, t, lock, st) {
@@ -684,11 +727,19 @@ const ANIM = {
     },
   },
   shotgun: {
-    fire(r, t) {
+    fire(r, t, lock, st) {
+      const A = r.model.userData.action;
+      if (A) { // the Remington 31: the pump is drawn back (the bolt comes along, the hull on its face, and it flies out) and pushed forward again (the next shell goes in)
+        const k = ss(0.2, 0.36, t) - ss(0.44, 0.62, t); pumpAction(r, k, t < 0.36 ? 1 : st.clip > 0 ? ss(0.36, 0.44, t) : -1);
+        r.rot('trigger', 0, 0, -0.3 * (1 - ss(0.1, 0.2, t)));
+        return;
+      }
       const back = ss(0.2, 0.36, t) - ss(0.44, 0.62, t); r.pos('pump', -11 * back);
       r.rot('trigger', 0, 0, -0.3 * (t < 0.15 ? 1 : 0));
     },
+    cant(r, u, st, out) { if (!r.model.userData.butt) return false; keyed(st.reloadEmpty ? REM_CANT.empty : REM_CANT.tac, u, out); return true; },
     reload(r, u, st) {
+      if (r.model.userData.action) return remingtonReload(r, u, st);
       r.cant(u, -0.35, 1.0, [0, 0.1, 0.9, 1]);
       const N = 4, t0 = 0.1, span = 0.19, keys = [[0, 'support'], [0.08, [9, -7, -5]]];
       let shell = false;
@@ -857,7 +908,7 @@ export class WeaponRigs {
     const q = r.model.getWorldQuaternion(new THREE.Quaternion()), a = r.anchors.eject, kind = r.spec.brass;
     if (kind === 'revolver' || !a) return;
     for (let i = 0; i < n; i++) {
-      const o = this.fx.casing(kind).clone(); o.scale.setScalar(kind === 'shotgun' ? 0.013 : kind === 'sniper' ? 0.0115 : kind === 'mauser' ? 0.012 : 0.016);
+      const o = this.fx.casing(kind).clone(); o.scale.setScalar(kind === 'shotgun' ? (r.model.userData.action ? 0.0102 : 0.013) : kind === 'sniper' ? 0.0115 : kind === 'mauser' ? 0.012 : 0.016);
       a.getWorldPosition(o.position); o.quaternion.copy(q);
       const right = V(0, 0, 1).applyQuaternion(q), up = V(0, 1, 0).applyQuaternion(q), fwd = V(1, 0, 0).applyQuaternion(q);
       const v = right.multiplyScalar(1.5 + Math.random() * 0.9).addScaledVector(up, 1.1 + Math.random() * 0.8).addScaledVector(fwd, -0.15 - Math.random() * 0.5);

@@ -1,7 +1,7 @@
 // 3D models of the seven weapons. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
 // (renderGunImages), and held in the hands of Calvin and the officers (weaponrig.js animates the moving parts).
 // Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z (the shooter's right).
-// The pistol (a Beretta M70), the Mauser C96, the AK-47, the Tommy gun and the sniper rifle (a scoped Kar98k) are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
+// The pistol (a Beretta M70), the Mauser C96, the AK-47, the Tommy gun, the shotgun (a Remington 31) and the sniper rifle (a scoped Kar98k) are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
 // from shapes: silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
 // Every gun comes back as a group whose userData holds:
 //   parts    the pieces that move (slide, hammer, trigger, mag, cylinder, bolt, pump ...), each a group with its pivot at the origin of the part
@@ -16,8 +16,8 @@ import { loadMesh } from './meshbin.js';
 // assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
 // in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
 // colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
-let AK = null, TOM = null, BER = null, MAU = null, KAR = null, MACH = null;   // (MAU: the Mauser C96, assets/guns/mauser.bin: tools/mauser. BER: the Beretta M70, assets/guns/beretta.bin: tools/beretta. KAR: the Kar98k, assets/guns/kar98k.bin: tools/kar98k. MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
-/** Fetch the scanned-quality guns (the pistol, the Mauser, the AK-47, the Tommy gun and the Kar98k): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
+let AK = null, TOM = null, BER = null, MAU = null, REM = null, KAR = null, MACH = null;   // (MAU: the Mauser C96, assets/guns/mauser.bin: tools/mauser. BER: the Beretta M70, assets/guns/beretta.bin: tools/beretta. REM: the Remington 31, assets/guns/remington.bin: tools/remington. KAR: the Kar98k, assets/guns/kar98k.bin: tools/kar98k. MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
+/** Fetch the scanned-quality guns (the pistol, the Mauser, the AK-47, the Tommy gun, the Remington 31 and the Kar98k): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
 export function loadGunAssets() {
   const set = (name) => Promise.all(['diff', 'nor', 'arm'].map((k) => new THREE.ImageLoader().loadAsync(`assets/guns/${name}_${k}.jpg`))).then(([diff, nor, arm]) => ({ diff, nor, arm }));
   return (loadGunAssets.p ??= Promise.all([
@@ -29,6 +29,8 @@ export function loadGunAssets() {
       .catch((e) => console.warn('Beretta model not loaded, the built pistol stands in:', e)),
     Promise.all([loadMesh('assets/guns/mauser.bin'), set('mauser')]).then(([mesh, tex]) => { MAU = mesh.parts; setGunScan('mauser', tex); })
       .catch((e) => console.warn('Mauser model not loaded, the built revolver stands in:', e)),
+    Promise.all([loadMesh('assets/guns/remington.bin'), set('remington')]).then(([mesh, tex]) => { REM = mesh.parts; setGunScan('remington', tex); })
+      .catch((e) => console.warn('Remington model not loaded, the built shotgun stands in:', e)),
     Promise.all([loadMesh('assets/guns/kar98k.bin'), set('kar98k')]).then(([mesh, tex]) => { KAR = mesh.parts; setGunScan('kar98k', tex); })
       .catch((e) => console.warn('Kar98k model not loaded, the built sniper rifle stands in:', e)),
     Promise.all([loadMesh('assets/guns/machete.bin'), set('machete')]).then(([mesh, tex]) => { MACH = mesh.parts; setGunScan('machete', tex); })
@@ -308,7 +310,37 @@ function smgBuilt(M) { // a Thompson with a drum, built from shapes (only if the
   return R;
 }
 
-function shotgun(M) { // a pump gun
+function shotgun(M) { return REM && M.remington ? shotgunModel(M) : shotgunBuilt(M); }
+
+/**
+ * The Remington 31 from assets/guns ("Classic Shotgun - Remington M31" by minghauLoh, CC BY 4.0, cut into the pieces that move: tools/remington). In
+ * the gun frame (cm, bore on y = 0, the back of the receiver at x = 0, the butt plate at -33, the muzzle at 67.8), in five groups: 0 the body, 1 the
+ * pump with its action bar, 2 the bolt, 3 the trigger, 4 the lifter (the plate in the loading port underneath). `round` is a shell lying in the open
+ * action. The points were measured on the mesh.
+ */
+function shotgunModel(M) {
+  const R = root(), piece = (i) => mesh(REM[i].clone(), M.remington); // (a copy, as with the AK-47)
+  const PU = part(R, R, 'pump'), BO = part(R, R, 'bolt'), TR = part(R, R, 'trigger', [2.6, -4.4, 0]), LI = part(R, R, 'lifter', [9.9, -4.0, 0]), RO = part(R, R, 'round', [20.6, 0, 0]);
+  RO.visible = false;                                                                                // (in the chamber, inside the closed action)
+  const inside = (i) => mesh(REM[i].clone(), M.hollow); // (its pieces are thin shells: black from inside, through the open port, and in first person, where the lens cuts into the receiver)
+  R.add(piece(0), inside(0)); PU.add(piece(1), inside(1)); BO.add(piece(2), inside(2)); TR.add(piece(3)); LI.add(piece(4), inside(4)); RO.add(cartridge(M, 'shotgun'));
+  R.add(cylX(19.2, 19.3, 1.4, 0, 0, M.dark), cylX(19.2, 19.3, 1.2, -3.0, 0, M.dark));                // (and no daylight through the barrel and the magazine tube)
+  anchor(R, R, 'muzzle', 67.9, 0); anchor(R, R, 'eject', 13.2, 0, 1.7);                            // the port on the right
+  anchor(R, PU, 'support', 31, -3.6, -1.5); anchor(R, PU, 'pumpGrab', 31, -3.6, -1.5);         // the left hand round the back half of the forend (it rides with it)
+  anchor(R, R, 'gate', 13.2, -4.2, 0);                                                              // the loading port, underneath
+  R.userData.grip = [-4.0, -3.4]; R.userData.front = -2.5;                                          // the wrist of the stock, just behind the trigger; its underside, where the fingers wrap (weaponrig.js)
+  R.userData.butt = [-32.8, -8.5];                                                                   // the part of the butt plate that goes into the shoulder
+  R.userData.rake = 0.25; R.userData.handAt = [0.2, 0.6, 3.4];
+  R.userData.elbow = [-1, -0.3, -0.1];                                                               // (as with the Kar98k: a stock's wrist is held with the elbow out)
+  R.userData.twist = 1.7;                                                                            // bladed a little more than the other long guns: the forend is far out, and the left hand has to reach it
+  R.userData.carry = [0.12, 0.4, 0.2];                                                               // a long barrel: the muzzle carried higher (as the Kar98k's)
+  R.userData.hold = { support: { f: [0, -0.53, 0.848], n: [0, 0.848, 0.53], d: [2.75, 3, 0], spin: -0.15, tilt: -0.1 }, shell: { f: [0.35, 0.1, 1], n: [0, 1, 0], d: [0, 0, 0] } };   // (as on the AK; and from below, the palm up, a shell on the fingers)
+  R.userData.belt = [0.15, 0.04, 0.12];                                                              // the pouch on his belt (from the hips, m)
+  R.userData.action = { pump: 8.8, slack: 1.4, run: 7, sink: 0.5, face: 17.0, lift: 0.3, port: [13.2, -4.6, 0], over: [12, -12, -6], tube: [22, -3.0, 0] };   // cm the pump runs, how much of that before the bolt comes along, cm the bolt runs and sinks, where its face is when shut; radians the lifter gives; where a shell is pressed in, where the hand comes from, and the magazine tube
+  return R;
+}
+
+function shotgunBuilt(M) { // a pump gun built from shapes (only if the model above could not be loaded)
   const R = root(), add = (...m) => R.add(...m);
   const PU = part(R, R, 'pump'), TR = part(R, R, 'trigger', [6.4, -2.4, 0]), SH = part(R, R, 'safety');
   add(box(0, -2.5, 14.5, 3.4, 3.4, M.blue, { r: 0.7 }));                                                                                      // receiver
