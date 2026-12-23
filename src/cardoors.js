@@ -14,7 +14,7 @@ export class Doors {
    */
   open(car, hold = 1) {
     const d = car.door; if (!d) return false;
-    if (d.target <= 0 && d.angle < 0.05) this.g.sound.door?.(true);
+    if (d.target <= 0 && d.angle < 0.05) this.g.sound.door?.(true, 1, car);
     d.target = d.max; d.hold = hold; d.shut = false; d.held = false;
     this.active.add(car);
     return true;
@@ -24,8 +24,8 @@ export class Doors {
   drive(car, k) {
     const d = car.door; if (!d) return;
     const was = d.angle, a = clamp(k, 0, 1) * d.max;
-    if (was < 0.02 && a >= 0.02) this.g.sound.door?.(true);
-    if (was > 0.02 && a <= 0.02) this.g.sound.door?.(false, 0.7);
+    if (was < 0.02 && a >= 0.02) this.g.sound.door?.(true, 1, car);
+    if (was > 0.02 && a <= 0.02) this.g.sound.door?.(false, 0.7, car);
     d.angle = a; d.vel = 0; d.target = 0; d.slam = a < 0.05; d.held = true; d.pivot.rotation.y = -a; this.active.add(car);
   }
   free(car, hold = 0.4) {
@@ -63,10 +63,10 @@ export class Doors {
         d.vel += (K * (d.target - d.angle) - C * d.vel) * h;
         d.angle += d.vel * h;
         const stop = d.max * 1.03;
-        if (d.angle > stop) { d.angle = stop; if (d.vel > 0.6) this.g.sound.thud?.(0.25); d.vel = -d.vel * STOP_BOUNCE; }
+        if (d.angle > stop) { d.angle = stop; d.vel = -d.vel * STOP_BOUNCE; }
         if (d.angle < 0) { // the latch: a hard slam rings once, then the door settles in its frame
           const hit = -d.vel; d.angle = 0;
-          if (hit > 0.7 && d.slam !== true) { this.g.sound.door?.(false, clamp(hit / 4, 0.35, 1)); d.slam = true; }
+          if (hit > 0.7 && d.slam !== true) { this.g.sound.door?.(false, clamp(hit / 4, 0.35, 1), car); d.slam = true; }
           d.vel = hit > 0.5 ? hit * LATCH_BOUNCE : 0;
           if (d.target < 0) d.target = 0;
         }

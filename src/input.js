@@ -44,6 +44,7 @@ export const ACTIONS = [
   { id: 'wheelie', ctx: 'vehicle', label: 'Wheelie (motorbikes)', keys: ['ControlLeft', 'ControlRight'], pad: 'Pad2' },
   { id: 'vehAim', ctx: 'vehicle', label: 'Lean out and aim', keys: ['Mouse2'], pad: 'Pad4', mode: 'aimMode' },
   { id: 'vehFire', ctx: 'vehicle', label: 'Shoot from the car', keys: ['Mouse0'], pad: 'Pad5' },
+  { id: 'horn', ctx: 'vehicle', label: 'Horn', keys: ['KeyH'] },
   { id: 'radio', ctx: 'vehicle', label: 'Car radio: next station', keys: ['KeyT'], pad: 'Pad15' },
   { id: 'song', ctx: 'vehicle', label: 'Car radio: next song', keys: ['KeyY'], pad: 'Pad10' },
 ];
