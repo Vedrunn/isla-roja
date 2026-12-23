@@ -3,7 +3,7 @@
 //     bounces on the ground; the gun kicks up and back about the grip; a muzzle flash blooms.
 //   - Reloading: a timed choreography per gun. The gun comes in to the chest, the LEFT hand is put on the gun by two-bone IK (humans.js reachHand):
 //     it takes the old magazine out (which falls to the ground), goes to the belt for a fresh one, seats it, slaps it home and racks the action; the
-//     revolver swings its cylinder out, dumps the cases and loads six rounds; the shotgun takes shells one at a time; the bolt gun works its bolt.
+//     Mauser is filled from above with a clip of ten; the shotgun takes shells one at a time; the bolt gun works its bolt.
 //   - Carrying: pistols are held at the low ready, long guns across the body with the left hand under the forend.
 // All hand paths are written in the gun's own space (centimetres), so they stay right however the gun is turned.
 import * as THREE from 'three';
@@ -53,6 +53,7 @@ export const closedHands = (human) => HERO_RIGS[human.look]?.grip || !!ASSETS[hu
 const SPEC = {
   pistol:   { long: false, kick: [0.14, 0.032], eject: 0.02, brass: 'acp32', flash: 9, pouch: [-6, -40, -26] },
   revolver: { long: false, kick: [0.22, 0.04], eject: null, brass: 'revolver', flash: 13, pouch: [-6, -40, -26] },
+  mauser:   { long: false, kick: [0.17, 0.034], eject: 0.02, brass: 'mauser', flash: 12, pouch: [-6, -40, -26] },   // (in the revolver's place: a model says itself that it is of another kind, userData.kind)
   smg:      { long: true, kick: [0.05, 0.018], eject: 0.02, brass: 'pistol', flash: 12, pouch: [-8, -42, -26], spring: { w: 34, z: 0.66, wb: 44, zb: 0.8, jitter: 0.28 } },
   shotgun:  { long: true, kick: [0.26, 0.07], eject: 0.36, brass: 'shotgun', flash: 20, pouch: [-8, -42, -26] },
   rifle:    { long: true, kick: [0.07, 0.028], eject: 0.018, brass: 'rifle', flash: 15, pouch: [-8, -42, -26], spring: { w: 30, z: 0.68, wb: 42, zb: 0.8, jitter: 0.3 } },
@@ -149,8 +150,8 @@ function makeFlash(T, size) {
 // ------------------------------------------------------------------------------------------------------------- one gun
 class GunRig {
   constructor(id, M, hand, fx, closed = false) {
-    this.id = id; this.fx = fx; this.spec = SPEC[id];
-    const model = this.model = consolidate(MODELS[id](M), mergeGeometries);
+    this.id = id; this.fx = fx;
+    const model = this.model = consolidate(MODELS[id](M), mergeGeometries), kind = this.kind = model.userData.kind || id; this.spec = SPEC[kind];
     this.parts = model.userData.parts; this.anchors = model.userData.anchors;
     const [gx, gy] = model.userData.grip;
     // hand -> palm (gun frame: barrel +z, up +y, left +x) -> kick (turns about the grip) -> holder (model cm to metres, muzzle +x to +z) -> model
@@ -167,14 +168,15 @@ class GunRig {
     this.sinceShot = 9; this.drawT = 9; this.flashT = 0; this.ejected = true; this.reloading = false; this.ev = new Set(); this.spin = 0; this.spinTo = 0;
     this.cantPitch = this.cantRoll = this.dip = 0; this.handM = V(); this.live = {};
     this.rk = { a: 0, va: 0, y: 0, vy: 0, r: 0, vr: 0, b: 0, vb: 0 }; // the spring kick (spec.spring): rise, yaw, roll (radians) and push back (metres)
-    if (id === 'revolver') { // six rounds in the cylinder, visible from behind
+    if (kind === 'revolver') { // six rounds in the cylinder, visible from behind
       const { x, y } = model.userData.cylinder, inner = this.parts.spin.children[0]; this.rounds = [];
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2 + Math.PI / 2, round = fx.proto('revolver').clone();
         round.position.set(x - 0.65, y + Math.sin(a) * 1.3, Math.cos(a) * 1.3); inner.add(round); this.rounds.push(round);
       }
     }
-    if (id === 'shotgun' || id === 'sniper' || id === 'revolver') { // the loose ammunition the left hand carries
+    if (model.userData.clip) { this.ammo = model.userData.clip(); this.ammo.visible = false; model.add(this.ammo); }   // (a clip of rounds)
+    if (id === 'shotgun' || id === 'sniper' || kind === 'revolver') { // the loose ammunition the left hand carries
       this.ammo = id === 'revolver' ? new THREE.Group() : fx.proto(id === 'shotgun' ? 'shotgun' : 'sniper').clone();
       if (id === 'revolver') for (let i = 0; i < 6; i++) { const c = fx.proto('revolver').clone(); c.position.set(0, Math.sin(i * 1.05) * 0.9, Math.cos(i * 1.05) * 0.9); this.ammo.add(c); }
       this.ammo.visible = false; model.add(this.ammo);
@@ -255,7 +257,7 @@ class GunRig {
     if (!butt || weight < 0.002) return;
     this.shouldered = true;
     this.kick.rotation.set(0, 0, 0); this.kick.position.set(0, 0, 0); this.palm.updateMatrixWorld(true);
-    const A = ANIM[this.id]; CANT[0] = CANT[1] = 0;
+    const A = ANIM[this.kind]; CANT[0] = CANT[1] = 0;
     if (st.reloadU >= 0 && A.cant) A.cant(this, st.reloadU, st, CANT);
     const up = this.model.userData.carry, w = human.w; if (up) CANT[0] -= (up[0] + up[1] * w.crouch + up[2] * w.run) * (1 - w.aim) * (1 - w.reload);
     toShoulder(human, this.model.localToWorld(V(butt[0], butt[1], 0)), weight, this.palm.quaternion, CANT, this.tune.rake, this.model.userData.elbow);
@@ -295,7 +297,7 @@ class GunRig {
 
   /** The gun was fired (called on the frame of the shot). */
   fired(st) {
-    this.sinceShot = 0; this.flashT = 0.05; this.ejected = this.spec.eject === null; if (this.id === 'revolver') this.spinTo += Math.PI / 3;
+    this.sinceShot = 0; this.flashT = 0.05; this.ejected = this.spec.eject === null; if (this.kind === 'revolver') this.spinTo += Math.PI / 3;
     this.last = st.clip <= 0;
     const S = this.spec.spring;
     if (S) { // a blow to the spring, sized so that one shot peaks at spec.kick; each round a little different, and a little to the side
@@ -308,14 +310,14 @@ class GunRig {
 
   /** One frame: pose the parts, kick the gun, and put the left hand where it belongs. */
   step(dt, st, human) {
-    const spec = this.spec, fx = this.fx, A = ANIM[this.id], reloading = st.reloadU >= 0;
+    const spec = this.spec, fx = this.fx, A = ANIM[this.kind], reloading = st.reloadU >= 0;
     this.sinceShot += dt; this.drawT += dt; this.dt = dt;
     if (reloading && !this.reloading) this.startReload();
     if (!reloading && this.reloading) this.endReload();
     this.reloading = reloading;
     this.palm.visible = true; this.live.pending = null; this.live.hold = undefined; this.live.work = 0;
     this.resetParts();
-    const lock = this.id === 'pistol' && (reloading ? st.reloadEmpty && st.reloadU < 0.9 : st.clip <= 0);
+    const lock = (this.kind === 'pistol' || this.kind === 'mauser') && (reloading ? st.reloadEmpty && st.reloadU < 0.9 : st.clip <= 0);
     A.fire(this, this.sinceShot, lock, st);
     // a case leaves the gun
     if (!this.ejected && this.sinceShot >= spec.eject) { this.ejected = true; fx.eject(this); }
@@ -562,7 +564,53 @@ const pistolAction = (r) => r.model.userData.action || PISTOL_ACTION;
 const BOLT_ACTION = { run: 9, lift: 1.5, load: [3.2, 3.0, 0.4], over: [4, 1.5, -4], round: [1.5, 0.2, 0.9] };
 const boltAction = (r) => r.model.userData.action || BOLT_ACTION;
 const KAR_CANT = [[0, 0, 0], [0.12, -0.3, -0.25], [0.3, -0.45, -0.35], [0.74, -0.45, -0.35], [0.88, -0.25, -0.2], [1, 0, 0]];   // [u, pitch (muzzle up < 0), roll]
+// The Mauser's reload (u is 0..1 over the reload; timed with the sound in audio.js). An empty gun waits with its bolt back; with rounds left the left hand
+// draws it back first. Then the hand goes to the belt for a clip, stands it in the action, presses the rounds down into the magazine, and pulls the empty
+// strip out: that lets the bolt fly shut. The strip is thrown away.
+const MR = { bolt: 0.09, back: 0.17, pouch: 0.32, grab: 0.34, over: 0.45, set: 0.51, press: [0.54, 0.7], take: 0.755, out: 0.8, toss: 0.84 };
+const MAU_CANT = [[0, 0, 0], [0.12, 0.05, -0.3], [0.32, 0.1, -0.2], [0.5, 0.2, -0.42], [0.78, 0.2, -0.42], [0.9, 0.05, -0.15], [1, 0, 0]];   // [u, pitch (muzzle up < 0), roll]
 const ANIM = {
+  mauser: {
+    fire(r, t, lock, st) {
+      // the hammer falls and the bolt, thrown back at once, cocks it again; the bolt stays back on an empty magazine
+      const A = r.model.userData.action, back = t < 0.02 ? easeOut(t / 0.02) : t < 0.035 || lock ? 1 : 1 - easeIn((t - 0.035) / 0.06), off = A.run * back;
+      r.pos('bolt', -off); r.vis('round', off > 0.8 && st.clip > 0);
+      r.rot('hammer', 0, 0, -A.fall * (t < 0.014 ? 1 - t / 0.014 : 0));
+      r.rot('trigger', 0, 0, -A.pull * (1 - ss(0, 0.14, t)));
+    },
+    cant(r, u, st, out) { keyed(MAU_CANT, u, out); return true; },
+    reload(r, u, st) {
+      const run = r.model.userData.action.run, empty = st.reloadEmpty, clip = r.ammo, { strip, rounds, pitch } = clip.userData, n = Math.min(rounds.length, Math.max(1, rounds.length - st.clip));
+      const open = u >= MR.out ? 1 - easeIn((u - MR.out) / 0.012) : empty ? 1 : easeInOut((u - MR.bolt - 0.01) / (MR.back - MR.bolt - 0.01));
+      r.pos('bolt', -run * open);
+      r.dip = 0.03 * knock(u, MR.set - 0.01, 0.012, 0.05) + 0.02 * knock(u, MR.press[1], 0.01, 0.05) - 0.035 * knock(u, MR.out + 0.008, 0.008, 0.06);
+      // the clip: from the belt, over the action, down into its guides; the rounds go down out of it one after the other
+      const port = r.rest.port, over = V(port.x, port.y + 5, port.z - 1.5), pushed = n * easeInOut((u - MR.press[0]) / (MR.press[1] - MR.press[0])), top = (k) => V(port.x - 0.3, port.y + Math.max(1.0, k * pitch + 0.3), port.z - 0.4);
+      const grip = V(0, n * pitch * 0.72, -0.6);                                                       // where on the clip the hand has it
+      clip.visible = u >= MR.grab && u < MR.toss; let hand = null;
+      if (clip.visible) {
+        if (u < MR.set) hand = r.path([[MR.grab, 'P'], [MR.over, over.clone().add(grip)], [MR.set, port.clone().add(grip)]], u, V());
+        clip.position.copy(hand ? hand.clone().sub(grip) : port);
+        if (u >= MR.take) clip.position.y = port.y + 9 * easeIn((u - MR.take) / (MR.toss - MR.take));
+        clip.rotation.set(0, 0, -0.5 * (1 - easeInOut((u - MR.grab) / (MR.over - MR.grab))));
+        rounds.forEach((m, i) => { const k = i - pushed; m.position.y = Math.max(0, k) * pitch; m.visible = i < n && k > -0.35; });
+      }
+      r.vis('round', open > 0.4 && (u >= MR.press[0] + 0.02 || st.clip > 0));
+      r.once('toss', u >= MR.toss, () => r.fx.toss(strip, clip));
+      r.live.hold = !empty && u > MR.bolt - 0.03 && u < MR.back + 0.01 ? 'bolt' : u > MR.grab - 0.02 && u < MR.toss ? 'clip' : null;
+      r.live.pending = () => {
+        const H = r.handM;
+        if (hand) return H.copy(hand);
+        if (u < MR.grab) return r.path(empty ? [[0, 'support'], [0.05, 'support'], [MR.pouch - 0.02, 'P'], [MR.grab, 'P']] : [[0, 'support'], [0.02, 'support'], [MR.bolt, 'boltGrab'], [MR.back, 'boltGrab'], [MR.pouch, 'P'], [MR.grab, 'P']], u, H);
+        if (u < MR.press[0]) return H.copy(port).add(grip).lerp(top(n), easeInOut((u - MR.set) / (MR.press[0] - MR.set)));   // up to the last round
+        if (u < MR.press[1]) return H.copy(top(n - pushed));                                                                  // the thumb presses them down
+        const hold = V(port.x - 1.5, port.y + 6.5, port.z - 0.6);                                                             // then the strip itself, and out with it
+        if (u < MR.take) return H.copy(top(0)).lerp(hold, easeInOut((u - MR.press[1]) / (MR.take - MR.press[1])));
+        if (u < MR.toss) return H.copy(hold).add(V(0, clip.position.y - port.y, 0));
+        return r.path([[MR.toss, hold.clone().add(V(0, 9, 0))], [0.9, [8, 1, -9]], [1, 'support']], u, H);
+      };
+    },
+  },
   pistol: {
     fire(r, t, lock) {
       const k = t < 0.03 ? t / 0.03 : t < 0.12 ? 1 - ss(0.03, 0.12, t) : 0, A = pistolAction(r), held = lock && t > 0.05;
@@ -785,10 +833,11 @@ export class WeaponRigs {
     fx.eject = (r) => this.eject(r);
     fx.drop = (part, r) => this.drop(part, r);
     fx.dump = (r, n) => this.dump(r, n);
+    fx.toss = (strip, at) => this.toss(strip, at);
     this.rigs = {};
     const hand = human.bones.RightHand;
     const closed = closedHands(human);
-    for (const id of Object.keys(SPEC)) this.rigs[id] = new GunRig(id, this.M, hand, fx, closed);
+    for (const id of Object.keys(SPEC)) if (MODELS[id]) this.rigs[id] = new GunRig(id, this.M, hand, fx, closed);
     this.rigs.machete = new BladeRig(this.M, hand, closed);
     this.env = null;
   }
@@ -807,7 +856,7 @@ export class WeaponRigs {
     const q = r.model.getWorldQuaternion(new THREE.Quaternion()), a = r.anchors.eject, kind = r.spec.brass;
     if (kind === 'revolver' || !a) return;
     for (let i = 0; i < n; i++) {
-      const o = this.fx.casing(kind).clone(); o.scale.setScalar(kind === 'shotgun' ? 0.013 : kind === 'sniper' ? 0.0115 : 0.016);
+      const o = this.fx.casing(kind).clone(); o.scale.setScalar(kind === 'shotgun' ? 0.013 : kind === 'sniper' ? 0.0115 : kind === 'mauser' ? 0.012 : 0.016);
       a.getWorldPosition(o.position); o.quaternion.copy(q);
       const right = V(0, 0, 1).applyQuaternion(q), up = V(0, 1, 0).applyQuaternion(q), fwd = V(1, 0, 0).applyQuaternion(q);
       const v = right.multiplyScalar(1.5 + Math.random() * 0.9).addScaledVector(up, 1.1 + Math.random() * 0.8).addScaledVector(fwd, -0.15 - Math.random() * 0.5);
@@ -822,6 +871,12 @@ export class WeaponRigs {
       o.position.add(V((Math.random() - 0.5) * 0.04, 0, (Math.random() - 0.5) * 0.04));
       this.fx.props.add(o, V((Math.random() - 0.5) * 0.6, -0.4, (Math.random() - 0.5) * 0.6), V((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 10 + Math.random() * 20), { life: 5, bounce: 0.35, lie: Math.PI / 2, rad: 0.006 });
     }
+  }
+  /** The empty strip of a clip (it hangs in `at`) is thrown aside. */
+  toss(strip, at) {
+    const o = strip.clone(true); at.updateWorldMatrix(true, true); strip.matrixWorld.decompose(o.position, o.quaternion, o.scale);
+    const q = this.human.group.getWorldQuaternion(new THREE.Quaternion());
+    this.fx.props.add(o, V(0.9 + Math.random() * 0.5, 0.9, 0.3).applyQuaternion(q), V(4 + Math.random() * 6, (Math.random() - 0.5) * 6, 8 + Math.random() * 8), { life: 6, bounce: 0.35, lie: Math.PI / 2, rad: 0.005 });
   }
   /** The old magazine (or drum) falls to the ground. */
   drop(part, r) {

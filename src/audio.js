@@ -13,7 +13,7 @@ const GUNS = {
   // crack: [highpass Hz, length s, level]   blast: [lowpass Hz at the start, at the end, length s, level]   thump: [Hz at the start, at the end, length s, level]
   // rumble: [lowpass Hz, length s, level]   drive: how hard the clipper is hit   len: sample length s   gain: loudness   echo: send to the room   pan: stereo-ish spread is not used
   pistol:   { crack: [2200, 0.0022, 1.00], blast: [6500, 900, 0.030, 0.95], thump: [200, 75, 0.045, 0.45], rumble: [520, 0.13, 0.24], drive: 2.1, len: 1.0, gain: 0.80, echo: 0.9, casing: 'brass', action: null },
-  revolver: { crack: [1600, 0.0030, 1.00], blast: [6000, 700, 0.050, 1.05], thump: [150, 52, 0.075, 0.62], rumble: [430, 0.24, 0.32], drive: 2.5, len: 1.3, gain: 0.92, echo: 1.1, casing: null, action: null },
+  revolver: { crack: [2100, 0.0030, 1.10], blast: [6400, 800, 0.042, 1.02], thump: [165, 56, 0.062, 0.56], rumble: [470, 0.20, 0.30], drive: 2.4, len: 1.2, gain: 0.90, echo: 1.05, casing: 'brass', action: null }, // (the Mauser C96: a small, very fast round)
   smg:      { crack: [1900, 0.0022, 0.95], blast: [5200, 820, 0.026, 0.95], thump: [165, 62, 0.040, 0.42], rumble: [480, 0.10, 0.20], drive: 2.0, len: 0.8, gain: 0.72, echo: 0.7, casing: 'brass', action: 'clack' },
   shotgun:  { crack: [1000, 0.0050, 0.80], blast: [4400, 420, 0.062, 1.25], thump: [115, 40, 0.060, 0.80], rumble: [390, 0.30, 0.40], drive: 3.0, len: 1.7, gain: 1.00, echo: 1.3, casing: 'hull', action: 'pump' },
   rifle:    { crack: [2600, 0.0030, 1.25], blast: [7000, 1100, 0.040, 1.00], thump: [145, 56, 0.058, 0.56], rumble: [620, 0.27, 0.30], drive: 2.8, len: 1.3, gain: 0.98, echo: 1.0, casing: 'brass', action: 'clack' },
@@ -355,11 +355,11 @@ export class Sound {
       click(0.17, 1200, 0.12, 0.05); clunk(0.27, 210, 0.12); land(0.29, 0.13); cloth(0.44); click(0.47, 1300, 0.05, 0.03);
       click(0.66, 1500, 0.1, 0.03); clunk(0.76, 310, 0.24); click(0.765, 1800, 0.12);
       if (empty) { click(0.877, 1300, 0.06, 0.02); click(0.9, 1100, 0.15, 0.06); clunk(0.915, 200, 0.14); clunk(0.952, 220, 0.26); click(0.952, 1500, 0.14, 0.05); }
-    } else if (kind === 'revolver') { // cylinder out, rod, cases fall, rounds in one by one, cylinder shut and spun
-      click(0.12, 1400, 0.11, 0.05); clunk(0.2, 240, 0.12); click(0.34, 1800, 0.1, 0.03);
-      for (let i = 0; i < 5; i++) this.tink(t + 0.34 * d + 0.18 + i * 0.07 + r() * 0.04, 4200 + r() * 1400, 0.01 * (1 - i * 0.12), 0.03);
-      cloth(0.48); for (let i = 0; i < 6; i++) click(0.62 + i * 0.025, 2100 - i * 90, 0.07, 0.025);
-      clunk(0.85, 230, 0.22); click(0.86, 1700, 0.14, 0.05); for (let i = 0; i < 8; i++) click(0.88 + i * 0.015, 2400 + i * 40, 0.04, 0.012);
+    } else if (kind === 'revolver') { // the Mauser (timed with MR in weaponrig.js): the bolt drawn back if there were rounds left, the belt, the clip into its guides, ten rounds pressed down, the strip pulled out and the bolt flying shut
+      if (!empty) { click(0.1, 1400, 0.09, 0.04); clunk(0.17, 230, 0.16); click(0.17, 1700, 0.11, 0.04); }
+      cloth(0.32); this.tink(t + 0.34 * d, 3400, 0.01, 0.03); clunk(0.505, 320, 0.13); click(0.51, 2200, 0.11, 0.03);
+      for (let i = 0; i < 9; i++) click(0.56 + i * 0.0155, 1500 + i * 70 + r() * 120, 0.075, 0.022);
+      clunk(0.7, 210, 0.14); click(0.76, 2500, 0.06, 0.03); clunk(0.808, 240, 0.25); click(0.81, 1800, 0.16, 0.05); this.tink(t + 0.84 * d + 0.45, 4300 + r() * 500, 0.012, 0.03);
     } else if (kind === 'shotgun') { // shells go in one by one, then the pump
       for (let i = 0; i < 4; i++) { const b = 0.1 + i * 0.19; cloth(b + 0.05, 0.04); click(b + 0.17, 1500, 0.1); clunk(b + 0.175, 210, 0.13); }
       click(0.9, 1200, 0.16, 0.06); clunk(0.9, 170, 0.22); click(0.94, 1000, 0.14, 0.06); clunk(0.94, 150, 0.26);
