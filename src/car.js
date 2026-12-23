@@ -280,6 +280,7 @@ export class Car {
   /** Give wheel `i`'s tyre its own material that can be pressed flat at the bottom (tyreflat.js). Done once, when the tyre first needs it. */
   prepTyre(i) {
     if (this.tyreU[i] || this.spec.tank) return;
+    this.fusion?.split(i);   // (the rubber alone is pressed flat, not the hubcap: carfuse.js)
     const t = findTyre(this.wheels[i]);
     if (!t) return;
     const src = t.mesh.material; t.mesh.material = src.clone(); t.mesh.material.onBeforeCompile = src.onBeforeCompile; t.mesh.material.customProgramCacheKey = src.customProgramCacheKey;   // (the clone keeps the surface texture)
@@ -287,6 +288,12 @@ export class Car {
   }
   /** Where wheel `i` is in the world (into `v`). */
   wheelAt(i, v) { if (this.offView) this.place(); return this.wheels[i].getWorldPosition(v); } // (out of view the body is not kept in place: main.js cullCars)
+  /** Standing as it was built: never driven off, nobody in it, wheels straight, door shut, nothing broken. (Then it is drawn as one mesh and its parts are left alone: carfuse.js.) */
+  get atRest() {
+    const B = this.body, D = this.door;
+    return !this.driver && !this.slumped && !this.wreck && this.health > 0 && Math.abs(this.spin) < 0.01 && Math.abs(this.steerAngle) < 0.002 && this.flatMax < 0.001
+      && !(D && (Math.abs(D.pivot.rotation.y) > 0.001 || D.target > 0)) && Math.abs(B.rotation.x) < 0.001 && Math.abs(B.rotation.z) < 0.001 && Math.abs(B.position.y) < 0.002;
+  }
   /** How many of its tyres are flat. */
   get flats() { let n = 0; for (const f of this.flatTo) n += f; return n; }
   /** Distance from (x,z) to the car's outline (≤0 means inside). */
@@ -567,6 +574,7 @@ export class Car {
       this.lights[0].material.emissiveIntensity = this.siren ? (on ? 3 : 0.2) : 0;
       this.lights[1].material.emissiveIntensity = this.siren ? (on ? 0.2 : 3) : 0;
     }
+    this.fusion?.rest(this.atRest);
   }
   remove(scene) { forget(this.group); scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
 }

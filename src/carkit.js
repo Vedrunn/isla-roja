@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVERIES } from './livery.js';
 import { RIM } from './wheelgrip.js';
+import { Fusion, finish, fuse, fuseWhole, kitted, setGlow, tagged } from './carfuse.js';
 
 const FAR = 28; // metres from the camera where the simpler model takes over
 const IMAGE_KEYS = ['plate', 'taxi', 'flag', 'policia', 'pnr', 'polplate']; // draw groups 10+
@@ -33,6 +34,7 @@ function shared() {
     std({ vertexColors: true, roughness: 0.15, metalness: 0.2, emissive: '#fff0b0', emissiveIntensity: 0.45 }),
     std({ vertexColors: true, roughness: 0.2, metalness: 0.2, emissive: '#ff2020', emissiveIntensity: 0.35 }),
   ];
+  setGlow(common[3], common[4]);
   return common;
 }
 
@@ -49,6 +51,7 @@ export function setKitGlow(k) {
   if (!common) return;
   common[3].emissiveIntensity = 0.45 + 2.4 * k; common[4].emissiveIntensity = 0.35 + 1.1 * k;
   common[0].envMapIntensity = 0.1 * (1 - 0.9 * k); common[1].envMapIntensity = 1.15 * (1 - 0.88 * k); common[2].envMapIntensity = 1 - 0.9 * k;
+  setGlow(common[3], common[4]); // (the fused meshes' lamps: carfuse.js)
   for (const [from, copy] of twins) { copy.envMapIntensity = from.envMapIntensity; copy.emissiveIntensity = from.emissiveIntensity; } // the doors' two-sided copies
 }
 
@@ -62,6 +65,19 @@ const paint = (color) => cache(paints, color, () => {
   const m = new THREE.MeshPhysicalMaterial({ color, roughness: old ? 0.62 : 0.45, metalness: 0.05, clearcoat: old ? 0.35 : 1, clearcoatRoughness: old ? 0.35 : 0.06, envMap: env, envMapIntensity: 1 });
   reflective.add(m); return m;
 });
+
+/** The one material of a car in these two paints: every finish of it but the glass and the pictures (carfuse.js). */
+const kitPaints = new Map();
+const kitPaint = (c1, c2) => cache(kitPaints, `${c1}|${c2}`, () => {
+  const [matte, chrome, , head, tail] = shared(), p1 = paint(c1), p2 = paint(c2);
+  const m = kitted(new THREE.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, envMap: env, envMapIntensity: 1 }), [p1, p2, matte, chrome, null, head, tail].map((x) => x && finish(x)), [p1.color, p2.color]);
+  reflective.add(m); return m;
+});
+/** One mesh in each of the materials that only a car taken apart is drawn with (Fusion.split): wreck.js builds their programs ahead of time, or the first step into a car in first person would wait for them. */
+export function looseMeshes(geo) {
+  const p = paint('#777777'), all = [...shared().filter((m) => !m.transparent), p, both(p)];
+  return all.map((m) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = false; return o; });
+}
 
 /** 1970 paint, the way Mafia II shows it: the palettes in car.js are bright, so every body colour is pulled back to a dusty, slightly darker, warm tone.
  *  Saturation is roughly halved (greys, creams and blacks barely move), highlights come down, and a tenth of warm grey is mixed in. Hex in, hex out, cached. */
@@ -164,8 +180,9 @@ const carved = new Map(), twoSided = new Map(), twins = [];
  * out from the car the paint is swapped for its two-sided twin (the inside is painted too, as it was on the real ones).
  */
 export function cabinView(car, on) {
-  if (!car.body || car.cabin === on) return;
+  if (!car.body || car.cabin === on || car.wreck) return; // (a wreck has been taken apart and burnt: wreck.js)
   car.cabin = on;
+  car.fusion?.split('body', on);
   const lod = car.body.children[0]; if (!lod) return;
   const coats = new Set(paints.values());
   lod.traverse((o) => {
@@ -305,6 +322,16 @@ function splitWheel(parts, w, key) {
 const KEPT_APART = (group) => group === 5 || group === 6 || group >= 10;
 const farGeos = new WeakMap(), F_M = new THREE.Matrix4(), F_Q = new THREE.Quaternion(), F_V = new THREE.Vector3(), F_S = new THREE.Vector3(), F_UP = new THREE.Vector3(0, 1, 0);
 let farMat = null;
+/** The far model's one material, lamps included: the paint, trim and darkened glass share one finish (farMaterial's), the lamps have their own and glow at night. */
+let farKit = null;
+const farKitMaterial = () => {
+  if (!farKit) {
+    const [, , , head, tail] = shared(), f = finish(farMaterial());
+    farKit = kitted(new THREE.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, envMap: env, envMapIntensity: 1 }), [f, f, f, f, f, finish(head), finish(tail)], null);
+    reflective.add(farKit);
+  }
+  return farKit;
+};
 const farMaterial = () => {
   if (!farMat) { // between the polished and the tired paints (see paint())
     farMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.08, clearcoat: 0.75, clearcoatRoughness: 0.14, envMap: env, envMapIntensity: 1 });
@@ -312,13 +339,15 @@ const farMaterial = () => {
   }
   return farMat;
 };
-function farShape(data, c1, c2, livery = null) {
+/** `lamps`: with the head and tail lamps, for farKitMaterial; without, for farMaterial (a wreck's lamps burn out their own way). */
+function farShape(data, c1, c2, livery = null, lamps = true) {
   let byPaint = farGeos.get(data);
   if (!byPaint) farGeos.set(data, (byPaint = new Map()));
-  return cache(byPaint, c1 + '|' + c2 + '|' + livery, () => {
+  return cache(byPaint, c1 + '|' + c2 + '|' + livery + '|' + lamps, () => {
     const out = [], paintRGB = [new THREE.Color(c1), new THREE.Color(c2)], lv = livery ? LIVERIES[livery] : null;
     const add = ({ group, geo }, matrix) => {
-      if (KEPT_APART(group)) return;
+      const lamp = group === 5 || group === 6;
+      if (KEPT_APART(group) && !(lamp && lamps)) return;
       const n = geo.attributes.position.count, col = new Float32Array(n * 3), g = new THREE.BufferGeometry();
       if (group < 2) for (let i = 0; i < n; i++) paintRGB[group].toArray(col, i * 3);
       else { col.set(geo.attributes.color.array); if (group === 4) for (let i = 0; i < col.length; i++) col[i] *= 0.2; }
@@ -329,7 +358,7 @@ function farShape(data, c1, c2, livery = null) {
       g.setAttribute('position', geo.attributes.position.clone()); g.setAttribute('normal', geo.attributes.normal.clone());
       g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(Array.from(geo.index.array));
       if (matrix) g.applyMatrix4(matrix);
-      out.push(g);
+      out.push(lamps ? tagged(g, lamp ? group : 0) : g);
     };
     for (const part of unpack(data.palette, data.far)) add(part, null);
     for (const [x, z] of [[data.hubX, data.axleF], [-data.hubX, data.axleF], [data.hubX, data.axleR], [-data.hubX, data.axleR]]) {
@@ -339,13 +368,21 @@ function farShape(data, c1, c2, livery = null) {
     const geo = mergeGeometries(out, false); geo.computeBoundingSphere(); return geo;
   });
 }
-/** The body's detail levels; the near wheels follow the body's level, so a wheel is never shown twice or missing at the switch. */
+/** The body's detail levels; the near wheels follow the body's level, so a wheel is never shown twice or missing at the switch. A parked car's near
+ *  level is `whole`, everything in one mesh (carfuse.js), in place of the body and the wheels. */
 class CarLOD extends THREE.LOD {
-  constructor() { super(); this.wheels = []; }
-  update(camera) { super.update(camera); const near = this.getCurrentLevel() === 0; for (const w of this.wheels) w.visible = near; }
+  constructor() { super(); this.wheels = []; this.whole = null; this.parked = false; }
+  update(camera) {
+    super.update(camera);
+    const near = this.getCurrentLevel() === 0, parked = this.parked && !!this.whole;
+    if (this.whole) this.whole.visible = near && parked;
+    if (parked) this.levels[0].object.visible = false;
+    for (const w of this.wheels) w.visible = near && !parked;
+  }
 }
+const wholes = new WeakMap(); // a car's data -> its parked shape (carfuse.js fuseWhole)
 
-/** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }. */
+/** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }, and `fusion`: its meshes joined into one per piece (carfuse.js). */
 export function makeCar(data, c1, c2, o = null) {
   c1 = vintage(c1); c2 = vintage(c2);
   const [matte, chrome, glass, head, tail] = shared();
@@ -362,38 +399,52 @@ export function makeCar(data, c1, c2, o = null) {
   };
   const wheelAt = data.driver ? WHEELS[`${data.driver.x},${data.driver.y},${data.driver.z}`] : null;
   let helm = null;
-  const meshes = (packed, cut = null, w = null) => {
-    const g = new THREE.Group(), add = (parent, { group, geo }, material) => {
-      const m = new THREE.Mesh(geo, material); m.castShadow = group !== 4; parent.add(m); return m;
-    };
+  const group = new THREE.Group(), body = new THREE.Group();
+  const fusion = new Fusion(group), one = kitPaint(c1, c2), same = (m) => m, all = [];   // (all: every piece and where it stands, for the parked shape)
+  const standing = (parts, x, y, z, both = false) => all.push({ parts, both, matrix: new THREE.Matrix4().makeTranslation(x, y, z) });
+  const mesh = (parent, { group, geo }, material) => { const m = new THREE.Mesh(geo, material); m.castShadow = group !== 4 && group !== 10 && group !== 15; parent?.add(m); return m; }; // (not the glass, nor the number plates: they lie flat on the body)
+  /** The parts of one piece of the car (`at`: see Fusion) into `parent`: one mesh for all that can be, and the rest. `side`: the material to use for a material (the door's are two-sided); `off`: where the piece's own frame starts. */
+  const piece = (at, parent, parts, side = same, off = undefined) => {
+    const f = fuse(parts, !lv);
+    for (const part of f.rest) mesh(parent, part, side(materialFor(part.group, off)));
+    if (!f.geo) return;
+    const m = new THREE.Mesh(f.geo, side(one)); m.castShadow = true; parent.add(m);
+    fusion.add(at, parent, m, () => f.take.map((part) => mesh(null, part, side(materialFor(part.group, off)))));
+  };
+  const meshes = (at, packed, cut = null, w = null) => {
+    const g = new THREE.Group();
     const cutOut = cut ? carve(data.palette, packed, cut) : null;
     let parts = cutOut ? cutOut.body : unpack(data.palette, packed);
     if (w) { // the steering wheel, on a pivot at its hub that turns about the column: leaning back by `tilt`, its top away from the driver
       const s = splitWheel(parts, w, packed + (cut ? 'c' : 'u')), pivot = new THREE.Group(), spin = new THREE.Group();
       parts = s.rest; pivot.position.set(w.x, w.y, w.z); pivot.add(spin); g.add(pivot);
-      for (const part of s.wheel) add(spin, part, materialFor(part.group));
+      piece('helm', spin, s.wheel); standing(s.wheel, w.x, w.y, w.z);
       const sn = Math.sin(w.tilt), cs = Math.cos(w.tilt);
       helm = { pivot, spin, Rc: w.R - TUBE, u: new THREE.Vector3(0, cs, sn), n: new THREE.Vector3(0, -sn, cs), angle: 0,
         turn(a) { this.angle = a; spin.quaternion.setFromAxisAngle(this.n, a); spin.updateMatrix(); } };
     }
-    for (const part of parts) add(g, part, materialFor(part.group));
+    piece(at, g, parts); if (at === 'body') standing(parts, 0, 0, 0);
     if (!cut) return g;
     const { door: panel, xh } = cutOut;
     // the door: hinged at its front edge, swinging outwards (negative turn about the vertical axis)
     const pivot = new THREE.Group(); pivot.position.set(xh, 0, cut.zf); g.add(pivot);
-    for (const part of panel) add(pivot, part, both(materialFor(part.group, [xh, 0, cut.zf])));   // (the door's meshes are in its own frame: the hinge is where it starts)
+    piece('door', pivot, panel, both, [xh, 0, cut.zf]); standing(panel, xh, 0, cut.zf, true);   // (the door's meshes are in its own frame: the hinge is where it starts)
     // (no stand-in cabin behind the hole: through it you see the car's own seats, dashboard and far door card, like in the real thing. The brown box that
     // used to be drawn there showed up through every window.)
     door = { pivot, max: cut.max, angle: 0, vel: 0, target: 0, hold: 0, x: xh, z: cut.zf, len: cut.zf - cut.zr, y0: cut.y0, top: cut.top };
     return g;
   };
-  // past FAR the car is one merged mesh (wheels included) plus its lamps and pictures: ~4 draws instead of ~20
-  const lod = new CarLOD(), far = new THREE.Group(), whole = new THREE.Mesh(farShape(data, c1, c2, o?.livery), farMaterial());
+  // past FAR the car is one merged mesh (wheels and lamps included) plus its pictures: ~2 draws
+  const lod = new CarLOD(), far = new THREE.Group(), whole = new THREE.Mesh(farShape(data, c1, c2, o?.livery), farKitMaterial());
   whole.castShadow = true; far.add(whole);
-  for (const part of unpack(data.palette, data.far)) if (KEPT_APART(part.group)) far.add(new THREE.Mesh(part.geo, materialFor(part.group)));
-  lod.addLevel(meshes(data.body, spec, wheelAt), 0); lod.addLevel(far, FAR, 0.08);
+  const farParts = unpack(data.palette, data.far), lamp = (part) => part.group === 5 || part.group === 6;
+  for (const part of farParts) if (part.group >= 10) far.add(new THREE.Mesh(part.geo, materialFor(part.group)));
+  fusion.add('far', far, whole, () => {
+    const m = new THREE.Mesh(farShape(data, c1, c2, o?.livery, false), farMaterial()); m.castShadow = true;
+    return [m, ...farParts.filter(lamp).map((part) => new THREE.Mesh(part.geo, materialFor(part.group)))];
+  });
+  lod.addLevel(meshes('body', data.body, spec, wheelAt), 0); lod.addLevel(far, FAR, 0.08);
 
-  const group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
   body.add(lod);
   const seat = driverFigure(data.driver); body.add(seat);
@@ -411,9 +462,19 @@ export function makeCar(data, c1, c2, o = null) {
     const pivot = new THREE.Group(); pivot.position.set(x, data.hubY, z); group.add(pivot);
     const spin = new THREE.Group(); pivot.add(spin);
     const flip = new THREE.Group(); flip.rotation.y = x > 0 ? Math.PI : 0; flip.scale.x = z < 0 ? data.rearWidth : 1; spin.add(flip);
-    const near = meshes(data.wheel); flip.add(near); lod.wheels.push(near); // hidden while the far model (which has its own wheels) is shown
+    const near = meshes(wheels.length, data.wheel); flip.add(near); lod.wheels.push(near); // hidden while the far model (which has its own wheels) is shown
+    all.push({ parts: unpack(data.palette, data.wheel), both: false, matrix: new THREE.Matrix4().compose(pivot.position, flip.quaternion, flip.scale) });
     wheels.push(spin);
     if (z > 0) pivots.push(pivot);
   }
-  return { group, body, wheels, pivots, lights, seat, door, helm };
+  fusion.lod = lod;
+  if (!lv) fusion.build = () => {
+    if (!wholes.has(data)) wholes.set(data, fuseWhole(all));
+    const s = wholes.get(data), g = new THREE.Group();
+    if (s.geo) mesh(g, { group: 0, geo: s.geo }, one);
+    for (const p of s.panes) mesh(g, { group: 4, geo: p.geo }, glass).applyMatrix4(p.matrix);
+    for (const part of s.rest) mesh(g, part, materialFor(part.group));
+    return g;
+  };
+  return { group, body, wheels, pivots, lights, seat, door, helm, fusion };
 }
