@@ -22,7 +22,7 @@ const DESC = {
   smg: "The Chicago typewriter. Sprays a whole street, from a car too.",
   shotgun: 'Pump-action, eight pellets a shot. Terrible up close for the other fellow.',
   rifle: 'Soviet assault rifle. Loud, rugged, fully automatic, long reach.',
-  sniper: 'Scoped bolt-action rifle. Hold the right mouse button to look through it.',
+  sniper: 'Kar98k, a scoped bolt-action Mauser. Hold the right mouse button to look through it.',
 };
 
 const CSS = GUN_CSS + `

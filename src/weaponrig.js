@@ -23,6 +23,7 @@ const POCKET = [0.04, -0.04, 0.09];      // the pocket of the right shoulder fro
 const POCKET_AIM = [0.035, 0.05, 0.07];  // aimed, the butt goes up to the top of the shoulder so that the sights come up to the eye
 const POCKET_RELOAD = [0.045, -0.092, 0.08]; // reloading, the butt drops in to the front of the shoulder, so the tilt of the gun does not lift the right hand and elbow
 const R_POLE = V(-1, -0.9, -0.15);       // the right elbow, a gun in the shoulder: out and down
+const BOLT_POLE = V(-0.35, -1.2, 0.1);     // and working a bolt: well down, so that in first person the forearm stays out of the eye
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();
 const _pr = V();
 const FLOOR = 0.03;
@@ -54,7 +55,7 @@ const SPEC = {
   smg:      { long: true, kick: [0.05, 0.018], eject: 0.02, brass: 'pistol', flash: 12, pouch: [-8, -42, -26], spring: { w: 34, z: 0.66, wb: 44, zb: 0.8, jitter: 0.28 } },
   shotgun:  { long: true, kick: [0.26, 0.07], eject: 0.36, brass: 'shotgun', flash: 20, pouch: [-8, -42, -26] },
   rifle:    { long: true, kick: [0.07, 0.028], eject: 0.018, brass: 'rifle', flash: 15, pouch: [-8, -42, -26], spring: { w: 30, z: 0.68, wb: 42, zb: 0.8, jitter: 0.3 } },
-  sniper:   { long: true, kick: [0.2, 0.055], eject: 0.55, brass: 'sniper', flash: 18, pouch: [-8, -42, -26] },
+  sniper:   { long: true, kick: [0.1, 0.05], eject: 0.55, brass: 'sniper', flash: 18, pouch: [-8, -42, -26] },
 };
 
 // ------------------------------------------------------------------------------------------------------------- smooth motion
@@ -225,7 +226,22 @@ class GunRig {
     return out.set(herm(a.x, b.x, ma.x, mb.x, s, span), herm(a.y, b.y, ma.y, mb.y, s, span), herm(a.z, b.z, ma.z, mb.z, s, span));
   }
   /** Where the gun sits in the hand: moved by tune.p (cm, in the hand's frame), leaning tune.rake about the grip. */
-  placePalm() { const t = this.tune, o = this.palm0; this.palm.position.set(o.x + t.p[0] * 0.01, o.y + t.p[1] * 0.01, o.z + t.p[2] * 0.01); this.palm.rotation.x = Math.PI / 2 + t.rake; }
+  placePalm() { const t = this.tune, o = this.palm0; this.palm.position.set(o.x + t.p[0] * 0.01, o.y + t.p[1] * 0.01, o.z + t.p[2] * 0.01); this.palm.rotation.set(Math.PI / 2 + t.rake, 0, 0); }
+  /**
+   * The right hand leaves the grip to work the bolt (a gun whose userData.action says so: `hand`): it goes to the knob (anchor boltGrab) by IK and
+   * rides with it, k 0..1 of the way, turning a little as the handle lifts; the gun stays where the shoulder and the left hand hold it.
+   */
+  workBolt(human, k) {
+    const hand = human.bones.RightHand, palm = this.palm; human.group.updateMatrixWorld(true);
+    const gun = palm.matrixWorld.clone(), wrist = V().setFromMatrixPosition(hand.matrixWorld), turn = hand.getWorldQuaternion(new THREE.Quaternion());
+    const along = V(1, 0, 0).applyQuaternion(this.model.getWorldQuaternion(_qa)); turn.premultiply(_qb.setFromAxisAngle(along, this.parts.boltTurn.rotation.x * 0.45 * k));
+    const c = V(...(HERO_RIGS[human.look]?.grip.R || RIGHT_C)).applyQuaternion(turn);
+    reachHand(human, -1, wrist.lerp(this.anchors.boltGrab.getWorldPosition(V()).sub(c), k), R_POLE.clone().lerp(BOLT_POLE, k), 1);
+    human.group.updateMatrixWorld(true);
+    hand.quaternion.copy(hand.parent.getWorldQuaternion(_qa).invert().multiply(turn)); hand.updateMatrixWorld(true);
+    gun.premultiply(new THREE.Matrix4().copy(hand.matrixWorld).invert()).decompose(palm.position, palm.quaternion, V()); // (it hangs on the hand's bone: held still in the world)
+    human.group.updateMatrixWorld(true);
+  }
   /**
    * A gun with a true-length stock (the AK: userData.butt) goes into the shoulder: the right arm is bent by IK so that the butt sits in the pocket
    * of the right shoulder, and the hand keeps its turn in the world, so the gun keeps the direction the animation gave it (carried at the low
@@ -240,7 +256,9 @@ class GunRig {
     this.kick.rotation.set(0, 0, 0); this.kick.position.set(0, 0, 0); this.palm.updateMatrixWorld(true);
     const A = ANIM[this.id]; CANT[0] = CANT[1] = 0;
     if (st.reloadU >= 0 && A.cant) A.cant(this, st.reloadU, st, CANT);
+    const up = this.model.userData.carry, w = human.w; if (up) CANT[0] -= (up[0] + up[1] * w.crouch + up[2] * w.run) * (1 - w.aim) * (1 - w.reload);
     toShoulder(human, this.model.localToWorld(V(butt[0], butt[1], 0)), weight, this.palm.quaternion, CANT, this.tune.rake);
+    const belt = this.model.userData.belt; if (belt && st.reloadU >= 0) this.pouch.copy(this.model.worldToLocal(human.bones.Hips.localToWorld(V(...belt)))); // (a pouch that stays on his belt)
   }
   /**
    * A pistol that says where it is reloaded (userData.reloadAt: the right wrist from the middle between the shoulders, along the chest: x left, y up,
@@ -294,7 +312,7 @@ class GunRig {
     if (reloading && !this.reloading) this.startReload();
     if (!reloading && this.reloading) this.endReload();
     this.reloading = reloading;
-    this.palm.visible = true; this.live.pending = null; this.live.hold = undefined;
+    this.palm.visible = true; this.live.pending = null; this.live.hold = undefined; this.live.work = 0;
     this.resetParts();
     const lock = this.id === 'pistol' && (reloading ? st.reloadEmpty && st.reloadU < 0.9 : st.clip <= 0);
     A.fire(this, this.sinceShot, lock, st);
@@ -330,6 +348,7 @@ class GunRig {
       leftHand(human, this.model, this.handM, spec2, this.holdK, weight, spec2?.at ? this.anchors[spec2.at] : this.model);
       if (hs) this.holdLast = hs;
     }
+    if (this.live.work > 0.002 && this.shouldered && this.model.userData.action?.hand) this.workBolt(human, this.live.work * w.long * w.hold);
   }
 }
 
@@ -537,6 +556,11 @@ function tommyReload(r, u, st) {
 // by hand; radians of the hammer at rest (cocked) and pushed down by the slide, and of the trigger.
 const PISTOL_ACTION = { run: 2.6, lock: 2.4, rack: 4.5, rest: 0.22, cock: 0.5, pull: 0.32 };
 const pistolAction = (r) => r.model.userData.action || PISTOL_ACTION;
+// The bolt rifle (a model can give its own: userData.action): cm its bolt runs, radians the handle lifts; in the gun's space (cm) where the left hand
+// presses a round into the open action, where it comes in from, and where the round lies from the hand; hand: the right hand works the bolt.
+const BOLT_ACTION = { run: 9, lift: 1.5, load: [3.2, 3.0, 0.4], over: [4, 1.5, -4], round: [1.5, 0.2, 0.9] };
+const boltAction = (r) => r.model.userData.action || BOLT_ACTION;
+const KAR_CANT = [[0, 0, 0], [0.12, -0.3, -0.25], [0.3, -0.45, -0.35], [0.74, -0.45, -0.35], [0.88, -0.25, -0.2], [1, 0, 0]];   // [u, pitch (muzzle up < 0), roll]
 const ANIM = {
   pistol: {
     fire(r, t, lock) {
@@ -633,24 +657,34 @@ const ANIM = {
     },
   },
   sniper: {
-    fire(r, t) {
+    fire(r, t, lock, st) {
+      const A = boltAction(r);
+      r.vis('rounds', st.clip > 0);
       const lift = ss(0.28, 0.42, t) - ss(0.84, 0.97, t), slide = ss(0.42, 0.56, t) - ss(0.64, 0.78, t);
-      r.rot('boltTurn', -1.5 * lift, 0, 0); r.pos('bolt', -9 * slide); r.rot('trigger', 0, 0, -0.3 * (t < 0.15 ? 1 : 0));
+      r.rot('boltTurn', -A.lift * lift, 0, 0); r.pos('bolt', -A.run * slide); r.rot('trigger', 0, 0, -0.3 * (t < 0.15 ? 1 : 0));
+      r.live.work = ss(0.13, 0.28, t) - ss(0.95, 1.09, t);                        // the right hand is on the knob meanwhile
     },
+    // the Kar98k (with its stock, in the shoulder) tips like the AK, its open action turned to the left hand; the butt stays where it is
+    cant(r, u, st, out) { if (!r.model.userData.butt) return false; keyed(KAR_CANT, u, out); return true; },
     reload(r, u, st) {
-      r.cant(u, -0.3, 0.25, [0, 0.1, 0.9, 1]);
+      const A = boltAction(r), over = A.over, load = A.load;
+      if (!r.model.userData.butt) r.cant(u, -0.3, 0.25, [0, 0.1, 0.9, 1]);
       const lift = ss(0.06, 0.16, u) - ss(0.88, 0.96, u), slide = ss(0.16, 0.28, u) - ss(0.78, 0.88, u);
-      r.rot('boltTurn', -1.5 * lift, 0, 0); r.pos('bolt', -9 * slide);
-      r.once('case', u >= 0.26, () => r.fx.eject(r));
-      const keys = [[0, 'support'], [0.28, 'support']]; let round = false;
-      for (let i = 0; i < 3; i++) {
-        const b = 0.3 + i * 0.14;
-        keys.push([b, 'P'], [b + 0.01, 'P'], [b + 0.08, [4, 1.5, -4]], [b + 0.12, [3.2, 3.0, 0.4]]);
-        if (u > b + 0.01 && u < b + 0.12) round = true;
+      r.rot('boltTurn', -A.lift * lift, 0, 0); r.pos('bolt', -A.run * slide);
+      r.vis('rounds', u >= 0.42 || (u < 0.9 && st.clip > 0));
+      r.once('case', u >= 0.26, () => { if (r.sinceShot > 1.2) r.fx.eject(r); });   // (straight after a shot its case is already on its way: step)
+      r.live.work = ss(0, 0.06, u) - ss(0.27, 0.34, u) + ss(0.71, 0.78, u) - ss(0.95, 1, u);   // the right hand draws the bolt back, holds the gun, and shuts the bolt again
+      r.live.hold = u < 0.24 || u > 0.8 ? 'support' : u > 0.3 && u < 0.74 ? 'round' : null;
+      // the left hand: once to the pouch on the belt for a handful of rounds, then they are pressed into the open action one by one (timed with the sound)
+      const keys = [[0, 'support'], [0.25, 'support'], [0.325, 'P'], [0.335, 'P'], [0.39, over], [0.42, load]]; let round = u > 0.335 && u < 0.42;
+      for (let i = 1; i < 3; i++) {
+        const b = 0.42 + i * 0.14;
+        keys.push([b - 0.125, load], [b - 0.07, over], [b, load]);
+        if (u > b - 0.07 && u < b) round = true;
       }
-      keys.push([0.78, [4, 1.5, -4]], [0.96, 'support']);
+      keys.push([0.72, load], [0.83, 'support']);
       r.ammo.visible = round;
-      r.live.pending = () => { r.track(keys, u, r.handM); r.ammo.position.copy(r.handM).add(V(1.5, 0.2, 0.9)); };
+      r.live.pending = () => { r.track(keys, u, r.handM); r.ammo.position.copy(r.handM).add(V(...A.round)); };
     },
   },
 };
@@ -772,7 +806,7 @@ export class WeaponRigs {
     const q = r.model.getWorldQuaternion(new THREE.Quaternion()), a = r.anchors.eject, kind = r.spec.brass;
     if (kind === 'revolver' || !a) return;
     for (let i = 0; i < n; i++) {
-      const o = this.fx.casing(kind).clone(); o.scale.setScalar(kind === 'shotgun' ? 0.013 : 0.016);
+      const o = this.fx.casing(kind).clone(); o.scale.setScalar(kind === 'shotgun' ? 0.013 : kind === 'sniper' ? 0.0115 : 0.016);
       a.getWorldPosition(o.position); o.quaternion.copy(q);
       const right = V(0, 0, 1).applyQuaternion(q), up = V(0, 1, 0).applyQuaternion(q), fwd = V(1, 0, 0).applyQuaternion(q);
       const v = right.multiplyScalar(1.5 + Math.random() * 0.9).addScaledVector(up, 1.1 + Math.random() * 0.8).addScaledVector(fwd, -0.15 - Math.random() * 0.5);

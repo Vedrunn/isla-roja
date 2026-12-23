@@ -1,7 +1,7 @@
 // 3D models of the seven weapons. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
 // (renderGunImages), and held in the hands of Calvin and the officers (weaponrig.js animates the moving parts).
 // Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z (the shooter's right).
-// The pistol (a Beretta M70), the AK-47 and the Tommy gun are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
+// The pistol (a Beretta M70), the AK-47, the Tommy gun and the sniper rifle (a scoped Kar98k) are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
 // from shapes: silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
 // Every gun comes back as a group whose userData holds:
 //   parts    the pieces that move (slide, hammer, trigger, mag, cylinder, bolt, pump ...), each a group with its pivot at the origin of the part
@@ -16,8 +16,8 @@ import { loadMesh } from './meshbin.js';
 // assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
 // in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
 // colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
-let AK = null, TOM = null, BER = null, MACH = null;   // (BER: the Beretta M70, assets/guns/beretta.bin: tools/beretta. MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
-/** Fetch the scanned-quality guns (the pistol, the AK-47 and the Tommy gun): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
+let AK = null, TOM = null, BER = null, KAR = null, MACH = null;   // (BER: the Beretta M70, assets/guns/beretta.bin: tools/beretta. KAR: the Kar98k, assets/guns/kar98k.bin: tools/kar98k. MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
+/** Fetch the scanned-quality guns (the pistol, the AK-47, the Tommy gun and the Kar98k): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
 export function loadGunAssets() {
   const set = (name) => Promise.all(['diff', 'nor', 'arm'].map((k) => new THREE.ImageLoader().loadAsync(`assets/guns/${name}_${k}.jpg`))).then(([diff, nor, arm]) => ({ diff, nor, arm }));
   return (loadGunAssets.p ??= Promise.all([
@@ -27,6 +27,8 @@ export function loadGunAssets() {
       .catch((e) => console.warn('Tommy gun model not loaded, the built one stands in:', e)),
     Promise.all([loadMesh('assets/guns/beretta.bin'), set('beretta'), set('berettamag')]).then(([mesh, body, mag]) => { BER = mesh.parts; setGunScan('beretta', body); setGunScan('berettamag', mag); })
       .catch((e) => console.warn('Beretta model not loaded, the built pistol stands in:', e)),
+    Promise.all([loadMesh('assets/guns/kar98k.bin'), set('kar98k')]).then(([mesh, tex]) => { KAR = mesh.parts; setGunScan('kar98k', tex); })
+      .catch((e) => console.warn('Kar98k model not loaded, the built sniper rifle stands in:', e)),
     Promise.all([loadMesh('assets/guns/machete.bin'), set('machete')]).then(([mesh, tex]) => { MACH = mesh.parts; setGunScan('machete', tex); })
       .catch((e) => console.warn('machete model not loaded, the built one stands in:', e)),
   ]));
@@ -349,7 +351,33 @@ function rifleBuilt(M) { // the AK built from shapes (only if the model above co
   return R;
 }
 
-function sniper(M) { // a bolt-action with a scope and a folded bipod
+function sniper(M) { return KAR && M.kar98k ? sniperModel(M) : sniperBuilt(M); }
+
+/**
+ * The scoped Kar98k from assets/guns ("Kar98k" by Kvark025, CC BY 4.0, its bolt closed and cut into the pieces that move: tools/kar98k). True to
+ * size, already in the gun frame (cm, bore on y = 0, the butt plate at x = -39, the muzzle at 72), in five groups: 0 the body, 1 the bolt's cocking
+ * piece, safety and extractor (they slide), 2 the bolt with its handle (it turns and slides), 3 the trigger, 4 the rounds in the magazine.
+ * The points were measured on the mesh.
+ */
+function sniperModel(M) {
+  const R = root(), piece = (i) => mesh(KAR[i].clone(), M.kar98k); // (a copy, as with the AK-47)
+  const BS = part(R, R, 'bolt'), BT = part(R, BS, 'boltTurn'), TR = part(R, R, 'trigger', [-2.0, -5.6, 0]), RN = part(R, R, 'rounds');
+  R.add(piece(0)); BS.add(piece(1)); BT.add(piece(2)); TR.add(piece(3)); RN.add(piece(4));
+  anchor(R, R, 'muzzle', 72.2, 0); anchor(R, R, 'eject', 6.5, 1.0, 1.1);                          // the case leaves to the right, under the scope
+  anchor(R, R, 'support', 19.5, -2.6, -1.5);                                                       // the left hand under the fore-end, ahead of the magazine
+  anchor(R, BT, 'boltGrab', -0.1, -2.6, 3.0); anchor(R, R, 'magwell', 6.8, 0.9, 0);                // the bolt's knob; the open action, where the rounds are pressed in
+  R.userData.grip = [-7.5, -4.6]; R.userData.front = -6.0;                                         // the wrist of the stock, just behind the trigger; its underside, where the fingers wrap (weaponrig.js)
+  R.userData.butt = [-38.5, -7.5];                                                                  // the part of the butt plate that goes into the shoulder: high, so that the scope comes up to the eye
+  R.userData.rake = -0.4; R.userData.handAt = [0.6, 0, 1.25];                                       // the wrist of the stock slopes: the hand leans with it, the thumb over the top, the fingers round from below (fitted)
+  R.userData.twist = 1.4;                                                                           // bladed like the AK and the Tommy gun
+  R.userData.carry = [0.12, 0.45, 0.2];                                                             // a long barrel: the muzzle carried this much higher (radians) standing, and more crouched and running, so that it stays off the ground
+  R.userData.hold = { support: { f: [0, -0.53, 0.848], n: [0, 0.848, 0.53], d: [2.75, 3, 0], spin: -0.15, tilt: -0.1 }, round: { f: [0.15, -0.25, 1], n: [0, -1, -0.25], d: [0, 0, 0] } };   // (as on the AK; and reaching in under the scope from the left, the palm down, a round in the fingers)
+  R.userData.belt = [0.15, 0.04, 0.12];                                                            // the cartridge pouch on his belt (from the hips, m: weaponrig.js)
+  R.userData.action = { hand: true, run: 10.38, lift: Math.PI / 2, load: [6.8, 1.6, -3.4], over: [6, 2.2, -9], round: [0, -0.4, 2.2] };   // cm the bolt runs, radians its handle lifts; where the left hand presses a round in, where it comes from, the round from the hand; and the right hand works the bolt (weaponrig.js workBolt)
+  return R;
+}
+
+function sniperBuilt(M) { // a bolt-action with a scope and a folded bipod, built from shapes (only if the model above could not be loaded)
   const R = root(), add = (...m) => R.add(...m);
   const BS = part(R, R, 'bolt'), BT = part(R, BS, 'boltTurn', [0, 3.4, 0.7]), TR = part(R, R, 'trigger', [6.2, -3.6, 0]);
   add(box(-2, 0.2, 14.5, 4.4, 3.2, M.blue, { r: 0.5 }));                                                                                      // receiver
@@ -403,14 +431,14 @@ function machete(M) {
 export const MODELS = { fists, pistol, revolver, smg, shotgun, rifle, sniper, machete };
 
 // ---------------------------------------------------------------------------------------------------------------- cartridges
-/** A loose round, in cm, nose towards +x and centred on the origin: pistol, revolver (.357), rifle (7.62×39), sniper (7.62×54) or shotgun (a 12 gauge shell). */
+/** A loose round, in cm, nose towards +x and centred on the origin: pistol, revolver (.357), rifle (7.62×39), sniper (7.92×57) or shotgun (a 12 gauge shell). */
 export function cartridge(M, kind = 'pistol') {
   const g = new THREE.Group();
   if (kind === 'shotgun') {
     g.add(cylX(-3.5, 2.6, 1.0, 0, 0, M.hull, 1.0, 14), cylX(-3.5, -2.6, 1.02, 0, 0, M.brass, 1.02, 14), cylX(-3.55, -3.45, 1.1, 0, 0, M.brass, 1.1, 14), cylX(2.6, 3.2, 0.92, 0, 0, M.hull, 0.82, 14));
     return g;
   }
-  const L = { pistol: [2.3, 0.55, 1.3], revolver: [3.3, 0.45, 1.7], rifle: [3.9, 0.58, 2.2], sniper: [5.6, 0.62, 3.0] }[kind] || [2.3, 0.55, 1.3];
+  const L = { pistol: [2.3, 0.55, 1.3], revolver: [3.3, 0.45, 1.7], rifle: [3.9, 0.58, 2.2], sniper: [8.0, 0.6, 5.7] }[kind] || [2.3, 0.55, 1.3];
   const [len, r, caseLen] = L, x0 = -len / 2;
   g.add(cylX(x0, x0 + caseLen, r, 0, 0, M.brass, r * (kind === 'rifle' || kind === 'sniper' ? 0.8 : 0.96), 12), cylX(x0 - 0.1, x0, r * 1.12, 0, 0, M.brass, r * 1.12, 12));
   g.add(cylX(x0 + caseLen, x0 + len, r * 0.88, 0, 0, kind === 'pistol' || kind === 'revolver' ? M.lead : M.copper, r * 0.45, 12));
@@ -420,7 +448,7 @@ export function cartridge(M, kind = 'pistol') {
 export function casing(M, kind = 'pistol') {
   const g = new THREE.Group();
   if (kind === 'shotgun') { g.add(cylX(-3.5, 2.6, 1.0, 0, 0, M.hull, 1.0, 10), cylX(-3.5, -2.6, 1.02, 0, 0, M.brass, 1.02, 10)); return g; }
-  const L = { pistol: [1.7, 0.55], acp32: [1.6, 0.42], revolver: [3.0, 0.45], rifle: [3.9, 0.58], sniper: [5.4, 0.62] }[kind] || [1.7, 0.55], [len, r] = L;
+  const L = { pistol: [1.7, 0.55], acp32: [1.6, 0.42], revolver: [3.0, 0.45], rifle: [3.9, 0.58], sniper: [5.7, 0.6] }[kind] || [1.7, 0.55], [len, r] = L;
   g.add(cylX(-len / 2, len / 2, r, 0, 0, M.brass, r * 0.85, 10), cylX(-len / 2 - 0.1, -len / 2, r * 1.12, 0, 0, M.brass, r * 1.12, 10));
   return g;
 }
