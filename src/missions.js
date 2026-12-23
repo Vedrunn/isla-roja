@@ -197,7 +197,7 @@ export class MissionRunner {
         }
         break;
       case 'wait': {
-        const inside = d < s.r && P.speed < 2.5;
+        const inside = d < s.r && P.speed < (g.player.inCar ? 2.5 : 1.8);   // (stopped: slower than he walks)
         if (inside) this.waitT += dt;
         else if (d >= s.r) extra = 'Return to the marker';
         else extra = 'Stop the car';

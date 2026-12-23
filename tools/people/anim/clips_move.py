@@ -5,7 +5,7 @@ import math
 from mathutils import Vector
 from kit import Actor, SGN, ss, lerp, clamp
 from skel import E, D
-from stride import walks
+from mocap import walks
 
 TAU = 2 * math.pi
 

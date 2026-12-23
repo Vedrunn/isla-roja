@@ -91,6 +91,6 @@ export const SIGHT = {
 };
 
 /** An arrest: how near an officer or a car has to be, how slow you are, and for how long. Only while nobody has permission to shoot. */
-export const ARREST = { foot: 2.8, car: 7, speed: 2.5, time: 2.2, resist: 2.5 };
+export const ARREST = { foot: 2.8, car: 7, speed: 2.5, walk: 1.8, time: 2.2, resist: 2.5 };
 /** Reckless driving in front of the police: how fast is too fast (m/s), and how long they watch before they mind. */
 export const TRAFFIC = { speed: 22, walk: 4, slip: 5, time: 2.4, crash: 5 };

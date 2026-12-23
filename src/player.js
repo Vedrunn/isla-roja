@@ -79,7 +79,7 @@ export class Player {
     const lock = this.faceLock > 0;                  // in the middle of a blow he keeps his eyes on the man and hardly moves (combat.js)
     if (lock) this.faceLock -= dt;
     else if (!this.busy && (moving || square)) { const most = this.aiming ? Infinity : 10 * dt, a = angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt)); this.heading += Math.max(-most, Math.min(most, a)); }   // (10 rad/s: turning right round takes him a third of a second)
-    const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.4 : this.guard ? 1.1 : run ? 5.6 : 2.5) * (lock ? 0.3 : 1) * easeIn;
+    const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.2 : this.guard ? 1.1 : run ? 5.6 : 2) * (lock ? 0.3 : 1) * easeIn;
     this.drive(want, dir, aw || lock ? Infinity : want ? GAIN : this.speed > 1.2 ? LOSE : REST, dt);
     const ox = this.x, oz = this.z;
     this.x += this.vx * dt;
