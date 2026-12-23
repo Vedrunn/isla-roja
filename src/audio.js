@@ -1,4 +1,5 @@
 // Synthesized sound: engine, tyre screech, crash, siren and the guns. No assets.
+// (The cars have sounds of their own, carsound.js, doors and crashes too: the engine made here is the motorbikes' and the tank's alone.)
 //
 // A real gunshot is, in this order:
 //   crack    - the muzzle snap and, for rifles, the bullet's own supersonic crack: a few thousandths of a second of bright noise
@@ -9,6 +10,7 @@
 // sample. Every weapon has its own recipe (GUNS) and three slightly different takes, so a burst never sounds like a loop.
 // Around the sample: a soft, smeared echo off the buildings that melts into a dark tail (one impulse response, quiet next to the
 // shot), the casing dropping and bouncing on the pavement, and for the shotgun and the sniper rifle the pump and the bolt.
+import { CarSounds } from './carsound.js';
 const GUNS = {
   // crack: [highpass Hz, length s, level]   blast: [lowpass Hz at the start, at the end, length s, level]   thump: [Hz at the start, at the end, length s, level]
   // rumble: [lowpass Hz, length s, level]   drive: how hard the clipper is hit   len: sample length s   gain: loudness   echo: send to the room   pan: stereo-ish spread is not used
@@ -161,6 +163,7 @@ export class Sound {
     const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320;
     this.murmur = C.createGain(); this.murmur.gain.value = 0.06; noiseSrc().connect(lp).connect(this.murmur).connect(this.bus.ambient);
     this.buildRoom(C);
+    this.cars = new CarSounds(this);
     setTimeout(() => this.warm(), 1500);
   }
 
@@ -234,16 +237,17 @@ export class Sound {
   update(car, sirenLevel) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, v = car ? Math.abs(car.vF) : 0;
+    const own = !!car && !!this.cars?.covers(car);                                    // (this car has its own sounds: carsound.js)
     const big = car && car.spec.len > 6;
     const rpm = car && car.health > 0 ? car.rpm / car.spec.redline : 0;
     const f = (big ? 22 : 32) + rpm * (big ? 60 : 105) + (car && car.limiter ? Math.sin(t * 90) * 8 : 0);
     this.o1.frequency.setTargetAtTime(f, t, 0.03); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
     this.ef.frequency.setTargetAtTime(250 + rpm * 1000 + (car ? car.throttle * 500 : 0), t, 0.05);
-    this.eg.gain.setTargetAtTime(car && car.health > 0 ? 0.08 + car.throttle * 0.06 : 0, t, 0.1);
-    this.sg.gain.setTargetAtTime(car && car.slip > 4 && v > 6 ? Math.min(0.12, (car.slip - 4) * 0.02) : 0, t, 0.05);
+    this.eg.gain.setTargetAtTime(car && !own && car.health > 0 ? 0.08 + car.throttle * 0.06 : 0, t, 0.1);
+    this.sg.gain.setTargetAtTime(car && !own && car.slip > 4 && v > 6 ? Math.min(0.12, (car.slip - 4) * 0.02) : 0, t, 0.05);
     this.so.frequency.setTargetAtTime(700 + Math.sin(t * 4) * 220, t, 0.02);
     this.sir.gain.setTargetAtTime(sirenLevel * 0.05, t, 0.2);
-    const fl = car ? car.flatMax || 0 : 0;                                            // a flat tyre rattles round on its rim
+    const fl = car && !own ? car.flatMax || 0 : 0;                                            // a flat tyre rattles round on its rim
     this.rim.gain.setTargetAtTime(fl > 0.3 && v > 1.5 ? Math.min(0.12, 0.03 + v * 0.0035) * fl : 0, t, 0.06);
     if (car) this.rimLfo.frequency.setTargetAtTime(Math.max(1, v / (6.283 * car.spec.wheelR)), t, 0.05);
   }
@@ -452,14 +456,7 @@ export class Sound {
     this.tone(t + 0.07, { type: 'triangle', from: 2093, to: 2080, level: 0.1, length: 0.3 });
     this.burst(t, { type: 'bandpass', freq: 5200, level: 0.05, length: 0.05, q: 6 });
   }
-  crash(strength) {
-    if (!this.ctx) return;
-    const C = this.ctx, s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
-    s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = 700;
-    g.gain.setValueAtTime(Math.min(0.6, strength * 0.03), C.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, C.currentTime + 0.4);
-    s.connect(f).connect(g).connect(this.dst); s.start(); s.stop(C.currentTime + 0.5);
-  }
+  crash(strength, car) { if (this.ctx && car) this.cars?.crash(car, strength); }
   /** A body hitting the ground: a dull thump and a rustle of cloth (`s` is how hard, 0..1.5). */
   thud(s = 1) {
     if (!this.ctx) return;
@@ -476,19 +473,7 @@ export class Sound {
     this.tone(t + 0.19, { type: 'sine', from: 70, to: 40, level: v * 0.72, length: 0.14 });
   }
   /** A car door: `open` with a latch click and a creak, otherwise a solid slam. */
-  door(open = true, force = 1) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    if (open) {
-      this.burst(t, { type: 'bandpass', freq: 2800, level: 0.09, length: 0.025, q: 4, to: 1800 });
-      this.tone(t + 0.02, { type: 'triangle', from: 190, to: 120, level: 0.1, length: 0.06 });
-      this.tone(t + 0.07, { type: 'sawtooth', from: 330, to: 410, level: 0.012, length: 0.28 }); // the hinge
-    } else {
-      this.tone(t, { type: 'sine', from: 150, to: 52, level: 0.34 * force, length: 0.17 });
-      this.burst(t, { type: 'lowpass', freq: 1500, to: 260, level: 0.26 * force, length: 0.13, q: 0.6 });
-      this.burst(t + 0.015, { type: 'bandpass', freq: 3200, level: 0.1 * force, length: 0.03, q: 3 });
-    }
-  }
+  door(open = true, force = 1, car = null) { if (this.ctx && car) this.cars?.door(car, open, force); }
   /** Night is quieter in the street: the murmur follows the time of day. */
   /**
    * The hum of a failing street lamp near you (lamps.js), `level` 0..1 with the distance in it: the 120 Hz buzz of a magnetic ballast on
