@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { surface } from './fx.js';
 import { inheritFlat, makeFlattenable } from './tyreflat.js';
+import { looseMeshes } from './carkit.js';
 
 const NOISE_N = 32; // the noise texture is NOISE_N³ random values that tile
 const NOISE = /* glsl */ `
@@ -152,6 +153,7 @@ export function warmWrecks(renderer, scene, camera, shadows, post) {
   const group = new THREE.Group(), geo = new THREE.BoxGeometry(0.01, 0.01, 0.01);
   for (const m of mats) { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; group.add(o); }
   const [sg, sm] = scorch(); group.add(new THREE.Mesh(sg, sm)); // the scorch on the road (shared by every wreck, never disposed)
+  for (const o of looseMeshes(geo)) { if (shadows?.on) shadows.patchAll(o); group.add(o); } // and the finishes of a car taken apart (carkit.js: these materials are the game's own, and stay)
   // the scene is drawn into the post-processing chain's buffers, not the screen, and three.js builds a slightly different program for each
   // (tone mapping and colour space are done at the end of the chain): build them for the same kind of target
   const prev = renderer.getRenderTarget();
@@ -207,6 +209,7 @@ export function burnOut(car, scene) {
   if (car.wreck) return car.wreck;
   const ember = { value: 1 }, made = new Map(), fresh = [], wheelMeshes = new Set();
   let roomRef = null;
+  car.fusion?.split();   // (each finish burns its own way: the car's separate meshes are put back, carfuse.js)
   if (!car.spec.tank) for (let i = 0; i < car.wheels.length; i++) car.prepTyre(i); // (before the materials are swapped, so the burnt tyres can go flat)
   for (const w of car.squash || []) w.traverse((o) => wheelMeshes.add(o));
   const detailed = !!car.seat && !car.spec.bike;                  // the finely modelled cars have real glass over a real cabin
@@ -216,6 +219,7 @@ export function burnOut(car, scene) {
     let kind = 0;
     if (src.transparent && src.opacity < 0.9) kind = 6;                                             // glass
     else if (src.emissive && src.emissive.getHex() !== 0) kind = 4;                                 // lamps (a glow colour; every lit material has an emissiveIntensity)
+    else if (src.userData.coat) kind = wheel ? 3 : 0;                                               // a downloaded model's painted texture
     else if (src.metalness > 0.7) kind = 1;                                                         // chrome
     else if (src.vertexColors || src.map) kind = wheel ? 3 : 2;                                     // trim, rubber, upholstery
     else if (wheel) kind = 3;

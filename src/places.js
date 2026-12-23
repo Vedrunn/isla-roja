@@ -13,16 +13,16 @@ const TREAT = 25;    // what it costs to have wounds treated
 
 // What the gun shop sells: [weapon id, price, rounds per box, price of a box]
 const STOCK = [
-  ['pistol', 0, 12, 12], ['revolver', 140, 6, 12], ['smg', 320, 50, 45], ['shotgun', 210, 8, 16], ['rifle', 480, 30, 42], ['sniper', 650, 5, 35],
+  ['pistol', 0, 12, 12], ['revolver', 140, 10, 20], ['smg', 320, 50, 45], ['shotgun', 210, 8, 16], ['rifle', 480, 30, 42], ['sniper', 650, 5, 35],
 ];
 
 const DESC = {
   pistol: 'Beretta M70, 7.65 mm. Worn bluing, walnut grips. Light, quick and dependable: your first gun.',
-  revolver: 'Six-shot magnum revolver. Slow, but every bullet counts.',
+  revolver: 'Mauser C96, the broomhandle. Ten rounds from a clip on top, slow and heavy, but every bullet counts.',
   smg: "The Chicago typewriter. Sprays a whole street, from a car too.",
   shotgun: 'Pump-action, eight pellets a shot. Terrible up close for the other fellow.',
   rifle: 'Soviet assault rifle. Loud, rugged, fully automatic, long reach.',
-  sniper: 'Scoped bolt-action rifle. Hold the right mouse button to look through it.',
+  sniper: 'Kar98k, a scoped bolt-action Mauser. Hold the right mouse button to look through it.',
 };
 
 const CSS = GUN_CSS + `

@@ -148,6 +148,7 @@ export const SETTINGS = [
   { id: 'volVehicles', tab: 'audio', group: 'VOLUME', label: 'Vehicles', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Engines, tyres skidding, crashes, flat tyres, car doors, the helicopter\'s rotor.' },
   { id: 'volWeapons', tab: 'audio', group: 'VOLUME', label: 'Weapons & combat', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Gunshots and their echo down the street, reloads, casings, punches, bodies falling.' },
   { id: 'volAmbience', tab: 'audio', group: 'VOLUME', label: 'City & sirens', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The murmur of the city, humming and flickering street lamps, police sirens.' },
+  { id: 'volRadio', tab: 'audio', group: 'VOLUME', label: 'Car radio', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The music and the news in the car. T (D-pad right) turns the dial.' },
   { id: 'volUI', tab: 'audio', group: 'VOLUME', label: 'Interface & alerts', type: 'slider', def: 100, min: 0, max: 100, step: 5, fmt: off0(), desc: 'Wanted-star chimes, hit markers, the heartbeat at low health, the shop till, the route chime.' },
   { id: 'menuAmb', tab: 'audio', group: 'MAIN MENU', label: 'Menu ambience', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The evening behind the main menu: the sea breeze and the leaves, the surf far below, the hum of the city, the crickets after dark, the sirens crossing Havana.' },
   { id: 'menuFx', tab: 'audio', group: 'MAIN MENU', label: 'Menu effects', type: 'slider', def: 80, min: 0, max: 100, step: 5, fmt: off0(), desc: 'The helicopter over the hill, the blasts in the city, and the menu\'s own sounds.' },
@@ -272,7 +273,7 @@ export const LAYOUTS = {
   wasd: { label: 'WASD (DEFAULT)', map: {} },
   esdf: { label: 'ESDF', map: { forward: ['KeyE', 'ArrowUp'], back: ['KeyD', 'ArrowDown'], left: ['KeyS', 'ArrowLeft'], right: ['KeyF', 'ArrowRight'],
     accelerate: ['KeyE', 'ArrowUp'], brake: ['KeyD', 'ArrowDown'], steerLeft: ['KeyS', 'ArrowLeft'], steerRight: ['KeyF', 'ArrowRight'],
-    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], map: ['KeyM'] } },
+    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], map: ['KeyM'], radio: ['KeyB'] } },
   arrows: { label: 'ARROWS + RIGHT HAND', map: { forward: ['ArrowUp', null], back: ['ArrowDown', null], left: ['ArrowLeft', null], right: ['ArrowRight', null],
     accelerate: ['ArrowUp', null], brake: ['ArrowDown', null], steerLeft: ['ArrowLeft', null], steerRight: ['ArrowRight', null],
     sprint: ['ShiftRight', null], jump: ['Numpad0', null], crouch: ['ControlRight', null], handbrake: ['Numpad0', null], wheelie: ['ControlRight', null],
@@ -314,6 +315,10 @@ function validBindings(raw, problems) {
     else if (r.keys !== undefined) problems.push(`binding for ${a.label} was invalid`);
     if (r.pad === null || (typeof r.pad === 'string' && /^Pad\d{1,2}$/.test(r.pad))) b[a.id].pad = r.pad;
     if (a.lock) b[a.id].keys[0] = a.lock;
+  }
+  // an action newer than the file: where the player has already put something else on its default, it starts unbound there
+  for (const a of ACTIONS) if (!raw[a.id]) for (const { a: x, b: y, code } of conflicts(b)) if (x === a.id || y === a.id) {
+    b[a.id].keys = b[a.id].keys.map((k) => (k === code ? null : k)); if (b[a.id].pad === code) b[a.id].pad = null;
   }
   // conflicting pairs (a hand-edited file, an old version): the later action goes back to its default, and if that clashes too, all do
   let c = conflicts(b);

@@ -31,7 +31,7 @@ export const WEAPONS = [
   { id: 'pistol', name: 'PISTOL', damage: 34, rate: 0.28, range: 80, clip: 12, spare: 108, spread: 0.01, reload: 1.1, tone: 1500,
     recoil: { up: 0.016, side: 0.0045, lean: 0.2, climb: 0.2, peak: 3, sustain: 0.9, max: 0.085, punch: 0.006, attack: 48, recover: 7.5, delay: 0.06, body: 0.7 },
     tracer: { speed: 360, width: 0.011, alpha: 0.5, wake: 0.07 } },
-  { id: 'revolver', name: 'REVOLVER', damage: 60, rate: 0.55, range: 90, clip: 6, spare: 48, spread: 0.007, reload: 1.8, tone: 1100,
+  { id: 'revolver', name: 'MAUSER C96', damage: 60, rate: 0.55, range: 90, clip: 10, spare: 50, spread: 0.007, reload: 2.3, tone: 1100,
     recoil: { up: 0.034, side: 0.008, lean: 0.35, max: 0.11, punch: 0.012, attack: 36, recover: 5.2, delay: 0.1, body: 1 },
     tracer: { speed: 420, width: 0.013, alpha: 0.6, wake: 0.08 } },
   { id: 'smg', name: 'TOMMY GUN', damage: 17, rate: 0.085, auto: true, range: 60, clip: 50, spare: 250, spread: 0.03, reload: 2.1, tone: 1800, bloom: 0.45, // (a heavy gun on a fast bolt: a slow climb that wanders)
@@ -43,7 +43,7 @@ export const WEAPONS = [
   { id: 'rifle', name: 'AK-47', damage: 30, rate: 0.11, auto: true, range: 130, clip: 30, spare: 180, spread: 0.013, reload: 1.9, tone: 1300, bloom: 0.6, // (it climbs, and pulls to the right)
     recoil: { up: 0.0105, side: 0.0055, lean: 0.45, climb: 0.5, peak: 5, sustain: 0.6, wander: 0.8, max: 0.12, punch: 0.0038, attack: 34, recover: 4.8, delay: 0.09, body: 0.5 },
     tracer: { speed: 715, width: 0.014, alpha: 0.62, wake: 0.09, warm: 0.6 } },
-  { id: 'sniper', name: 'SNIPER', damage: 120, rate: 1.1, range: 320, clip: 5, spare: 35, spread: 0.06, reload: 2.6, tone: 800,
+  { id: 'sniper', name: 'KAR98K', damage: 120, rate: 1.1, range: 320, clip: 5, spare: 35, spread: 0.06, reload: 2.6, tone: 800,
     recoil: { up: 0.042, side: 0.009, lean: 0.2, max: 0.1, punch: 0.012, attack: 26, recover: 3.4, delay: 0.18, body: 1 },
     tracer: { speed: 850, width: 0.016, alpha: 0.75, wake: 0.14, wakeLife: 0.32 } },
   { id: 'machete', name: 'MACHETE', damage: 55, rate: 0.5, range: 2.4 }, // (last, so that on the wheel it lies next to the fists; key 1 changes between the two)

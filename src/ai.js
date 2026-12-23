@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp, dist } from './util.js';
 import { now } from './deaths.js';
 import { circleContacts } from './world.js';
+import { roundSteps } from './shops.js';
 import { Crowd } from './humans.js';
 import { DRIVE } from './config.js';
 
@@ -229,7 +230,7 @@ export class AIDriver {
 // ---------------------------------------------------------------- pedestrians (walk around block sidewalks)
 const CLOTHES = ['#f2efe6', '#e9e2cf', '#c8102e', '#3f8f8a', '#d9a441', '#596037', '#8aa7c4', '#e8a598', '#4a4a4a'];
 const SKIN = ['#8d5a3b', '#c08a62', '#e0b48c', '#5c3a24', '#a8714c'];
-const pc = [];
+const pc = [], rs = [0, 0];
 // how fast each of the looks (looks.js civ0 …) walks, against an ordinary stroll: the old and the stout go slowly, the young briskly
 const PACE = { civ0: 0.75, civ5: 0.65, civ13: 0.7, civ17: 0.6, civ18: 0.85, civ12: 0.85, civ3: 0.95, civ1: 1.1, civ8: 1.2, civ9: 1.1, civ11: 1.2, civ14: 1.15, civ15: 1.05, civ19: 1.1,
   civ20: 0.7, civ21: 1.15, civ22: 1.2, civ23: 0.8, civ24: 1.0, civ25: 1.1, civ26: 1.25, civ27: 0.95, civ28: 1.0, civ29: 0.85, civ30: 1.05, civ31: 1.15, civ32: 0.65, civ33: 1.0 };
@@ -333,6 +334,7 @@ export class Pedestrians {
       }
       const [bx, bz] = this.ring(p.b, p.s, LANE * p.dir + p.jit);
       let x = bx + p.ox, z = bz + p.oz;
+      if (roundSteps(x, z, rs)) [x, z] = rs;                    // (round the steps of a shop's door)
       for (const c of circleContacts(this.grid, x, z, 0.3, pc)) { x += c.nx * c.pen; z += c.nz * c.pen; }
       p.ox = x - bx; p.oz = z - bz;
       const mx = x - p.x, mz = z - p.z;

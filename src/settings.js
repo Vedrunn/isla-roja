@@ -11,7 +11,7 @@
 import { store, DEF } from './prefs.js';
 import { Input } from './input.js';
 
-const BUS = { volVehicles: 'vehicle', volWeapons: 'weapon', volAmbience: 'ambient', volUI: 'ui' };
+const BUS = { volVehicles: 'vehicle', volWeapons: 'weapon', volAmbience: 'ambient', volUI: 'ui', volRadio: 'radio' };
 const LOOK = new Set(['gamma', 'contrast', 'saturation', 'chromatic', 'grain', 'vignette', 'sharpen', 'grade', 'colorblind', 'cbStrength', 'bloomInt', 'motionBlur']);
 const MOUSE = new Set(['mouseSens', 'mouseX', 'mouseY', 'invertX', 'invertY', 'mouseSmooth', 'padOn', 'padSens', 'padInvertY', 'padDead', 'rumble']);
 const CLASSES = { // setting → [class on <html>, set when the value is...]

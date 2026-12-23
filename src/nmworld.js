@@ -10,6 +10,7 @@ import { ground } from './ground.js';
 import { Sea } from './water.js';
 import { lawnMaterial, grassField } from './grass.js';
 import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
+import { shopFloor, shopLift } from './shops.js';
 import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT, LAND_Y, roadNear } from './nmroads.js';
 import { WALK_Y } from './sidewalks.js';
 import { buildLandmarks } from './nmlandmarks.js';
@@ -146,6 +147,7 @@ export function buildWorld(scene, grid, data) {
   // ---- the ground hook: heights (or a bridge deck, or a pier), slopes, deep water
   const decks = [];
   const deckAt = (x, z) => {
+    const shop = shopFloor(x, z); if (shop !== null) return shop;   // (inside a shop, or on the steps to its door)
     for (const d of decks) {
       if (d.pad) { // (a turned pad: the villa's terrace)
         const dx = x - d.cx, dz = z - d.cz, lx = d.a ? dx * d.c - dz * d.s : dx, lz = d.a ? dx * d.s + dz * d.c : dz;
@@ -305,7 +307,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the buildings (the hero buildings alone: herobuildings.js draws every copy instanced), the roads and their lamps
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
-  const heroes = data.heroes ? buildHeroes(scene, grid, heroSites, building03Levels()) : { buildings: [], list: [], update() {} };
+  const heroes = data.heroes ? buildHeroes(scene, grid, heroSites, building03Levels(), { hAt, walk: LIFT.main + WALK_Y }) : { buildings: [], list: [], update() {} };
   const props = yard ? buildProps(scene, yard.sites) : null;   // the user's models in the hangars and their yard (props.js)
   const houses = { buildings: heroes.buildings, list: heroes.list };
   // the placeholders: the new civil buildings of the quarters and El Morro's installation, merged per 250 m square
@@ -475,6 +477,7 @@ export function buildWorld(scene, grid, data) {
   const laid = new Grid(16); for (const b of capitolio.paved) laid.add({ ...b, small: true });
   const under = roadNear(lines);
   const drawn = (x, z) => {
+    if (shopFloor(x, z) !== null) return shopLift(x, z);
     const h = hAt(x, z), d = decks.length ? deckAt(x, z) : null; if (d !== null && d > h - 1) return 0;   // (a bridge, a terrace, a yard: exactly their own height)
     const p = laid.pointIn(x, z); if (p) return p.h - h;
     const r = under(x, z); if (r !== null) return r;

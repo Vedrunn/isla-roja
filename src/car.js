@@ -10,6 +10,8 @@ import { clamp, damp } from './util.js';
 import { seatDriver } from './humans.js';
 import { buildTaxi, buildCabrio } from './taxi.js';
 import { buildCoupe, buildSedan } from './classics.js';
+import { buildChevy } from './sedans1970.js';
+import { buildVolga } from './imported1970.js';
 import { buildMuscle } from './muscle.js';
 import { buildCruiser } from './cruiser.js';
 import { buildChopper, buildRoadster } from './vehicles.js';
@@ -37,6 +39,11 @@ export const MODELS = {
              colors: [['#e6d36a', '#e6d36a'], ['#7db3c9', '#7db3c9'], ['#d0473b', '#d0473b'], ['#f0ece0', '#f0ece0']] },
   pickup:  { label: 'PICKUP', len: 5.0, wid: 2.0, mass: 1750, torque: 320, redline: 4200, ratios: [2.9, 1.7, 1.0], top: 37, wheelR: 0.38, brake: 8, latMax: 8, grip: 7.5, cda: 1.3,
              colors: [['#6e8f5a', '#6e8f5a'], ['#a8442c', '#a8442c'], ['#4f6f8f', '#4f6f8f'], ['#d8c9a3', '#d8c9a3']] },
+  // the saloons of 1970: the Volga is a downloaded model (imported1970.js; its paints are the copies of its texture), the Chevrolet is sedans1970.js
+  volga:   { label: 'VOLGA GAZ-21', len: 4.81, wid: 1.8, mass: 1460, torque: 170, redline: 4800, ratios: [3.5, 2.26, 1.45, 1.0], top: 36, wheelR: 0.364, wheelbase: 2.67, brake: 7.8, latMax: 8, grip: 7.5, cda: 1.0,
+             colors: [['#7c1517', '#c9b48c'], ['#1b1d21', '#1b1d21'], ['#3a7590', '#ded8c4'], ['#41614a', '#d8cdae']] },
+  chevy:   { label: "'53 CHEVROLET", len: 4.98, wid: 1.91, mass: 1540, torque: 280, redline: 4200, ratios: [2.94, 1.68, 1.0], top: 40, wheelR: 0.36, wheelbase: 2.92, brake: 8, latMax: 8, grip: 7.2, cda: 1.15,
+             colors: [['#6fb1c9', '#f1ede0'], ['#2f6b52', '#f1ede0'], ['#b3202a', '#f1ead8'], ['#8fd0b8', '#f4ecdc'], ['#17181b', '#17181b'], ['#e3b44a', '#f4ecdc'], ['#31496f', '#aeb4b8']] },
   jeep:    { label: 'KAISER M715', len: 5.45, wid: 2.1, mass: 2600, torque: 300, redline: 4200, ratios: [3.4, 1.9, 1.0], top: 31, wheelR: 0.5, wheelbase: 3.38, brake: 8, latMax: 7, grip: 7.5, cda: 1.8, lampY: 1.15,
              colors: [['#565c42', '#565c42']] },
   bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
@@ -69,7 +76,7 @@ for (const s of Object.values(MODELS)) {
   const n = Math.max(2, Math.round(s.len / 2));
   s.offs = Array.from({ length: n }, (_, i) => -(s.len / 2 - s.r) + (i * (s.len - 2 * s.r)) / (n - 1));
 }
-export const TRAFFIC_MIX = [['sedan', 22], ['coupe', 18], ['cabrio', 18], ['muscle', 14], ['taxi', 10], ['roadster', 6], ['chopper', 4]];
+export const TRAFFIC_MIX = [['sedan', 22], ['coupe', 18], ['cabrio', 18], ['muscle', 14], ['taxi', 10], ['volga', 12], ['chevy', 16], ['roadster', 6], ['chopper', 4]];
 export function randomModel() {
   let t = Math.random() * TRAFFIC_MIX.reduce((sum, [, w]) => sum + w, 0);
   for (const [m, w] of TRAFFIC_MIX) if ((t -= w) < 0) return m;
@@ -195,7 +202,8 @@ const BUILD = {
   },
 };
 
-const DETAILED = { chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildCruiser };
+const DETAILED = { chopper: buildChopper, roadster: buildRoadster, taxi: buildTaxi, cabrio: buildCabrio, sedan: buildSedan, coupe: buildCoupe, muscle: buildMuscle, police: buildCruiser,
+  volga: buildVolga, chevy: buildChevy };
 
 // The driver's door of each detailed model, in car coordinates (+x is the driver's side): it is cut out of the close-up mesh between the front edge zf
 // (the hinge) and the rear edge zr, from the sill y0 to the roof line, and swings up to `max` radians. Bikes and the box-built cars have none.
@@ -206,6 +214,8 @@ const DOORS = {
   taxi: { x0: 0.5, zf: 0.88, zr: -0.44, y0: 0.36, top: 1.3, max: 1.1 },
   muscle: { x0: 0.5, zf: 0.67, zr: -0.49, y0: 0.33, top: 1.2, max: 1.0 },
   police: { x0: 0.5, zf: 0.92, zr: -0.3, y0: 0.4, top: 1.45, max: 1.2 },   // (the patrol car is the '57 sedan: cruiser.js)
+  volga: { x0: 0.65, zf: 0.8, zr: -0.12, y0: 0.45, top: 1.58, max: 1.1 },   // (the saloons' doors, read off their side views)
+  chevy: { x0: 0.6, zf: 0.93, zr: -0.125, y0: 0.33, top: 1.58, max: 1.1 },
 };
 
 const BLENDER = new Set(['tank', 'jeep', 'armytruck', 'truck']);   // (the tank is the AMX-30; the jeep and both trucks are the M715)
@@ -280,6 +290,7 @@ export class Car {
   /** Give wheel `i`'s tyre its own material that can be pressed flat at the bottom (tyreflat.js). Done once, when the tyre first needs it. */
   prepTyre(i) {
     if (this.tyreU[i] || this.spec.tank) return;
+    this.fusion?.split(i);   // (the rubber alone is pressed flat, not the hubcap: carfuse.js)
     const t = findTyre(this.wheels[i]);
     if (!t) return;
     const src = t.mesh.material; t.mesh.material = src.clone(); t.mesh.material.onBeforeCompile = src.onBeforeCompile; t.mesh.material.customProgramCacheKey = src.customProgramCacheKey;   // (the clone keeps the surface texture)
@@ -287,6 +298,12 @@ export class Car {
   }
   /** Where wheel `i` is in the world (into `v`). */
   wheelAt(i, v) { if (this.offView) this.place(); return this.wheels[i].getWorldPosition(v); } // (out of view the body is not kept in place: main.js cullCars)
+  /** Standing as it was built: never driven off, nobody in it, wheels straight, door shut, nothing broken. (Then it is drawn as one mesh and its parts are left alone: carfuse.js.) */
+  get atRest() {
+    const B = this.body, D = this.door;
+    return !this.driver && !this.slumped && !this.wreck && this.health > 0 && Math.abs(this.spin) < 0.01 && Math.abs(this.steerAngle) < 0.002 && this.flatMax < 0.001
+      && !(D && (Math.abs(D.pivot.rotation.y) > 0.001 || D.target > 0)) && Math.abs(B.rotation.x) < 0.001 && Math.abs(B.rotation.z) < 0.001 && Math.abs(B.position.y) < 0.002;
+  }
   /** How many of its tyres are flat. */
   get flats() { let n = 0; for (const f of this.flatTo) n += f; return n; }
   /** Distance from (x,z) to the car's outline (≤0 means inside). */
@@ -439,7 +456,7 @@ export class Car {
     let worst = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
     for (const off of s.offs) {
       const ox = fx * off, oz = fz * off;
-      for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts)) {
+      for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts, true)) {
         this.x += c.nx * c.pen; this.z += c.nz * c.pen;
         const pvx = this.vx + this.yaw * oz, pvz = this.vz - this.yaw * ox;
         const vn = pvx * c.nx + pvz * c.nz;
@@ -567,6 +584,7 @@ export class Car {
       this.lights[0].material.emissiveIntensity = this.siren ? (on ? 3 : 0.2) : 0;
       this.lights[1].material.emissiveIntensity = this.siren ? (on ? 0.2 : 3) : 0;
     }
+    this.fusion?.rest(this.atRest);
   }
   remove(scene) { forget(this.group); scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
 }

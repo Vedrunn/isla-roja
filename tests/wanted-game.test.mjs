@@ -50,7 +50,8 @@ const tests = {
   'the screen and the state agree while everything changes at once': (T, G, W) => { for (let i = 0; i < 150; i++) { const n = (i * 7) % 6; if (n) { W.reset('x'); T.level(n); } else W.reset('x'); G.advance(1, 1 / 30); same(document.querySelectorAll('#stars .on').length, W.level, `step ${i}`); } },
 };
 
-export async function run(T, only = '') {
+/** `only`: the scenarios with this in their name; `part` of `of`: every so-manieth one, to share them out over several tabs. */
+export async function run(T, only = '', part = 0, of = 1) {
   const G = T.G, W = G.wanted, res = { passed: [], failed: [], notes: out };
   T.officer = (d) => { // one who stands `d` metres off, looking at him, with nothing in the way
     const P = G.playerPos();
@@ -62,7 +63,7 @@ export async function run(T, only = '') {
   T.alone = (sec, each) => T.run(sec, (t) => { for (const u of G.police.cops) { u.sees = false; u.lookT = 1; } for (const o of G.combat.officers.list) { o.sees = false; o.lookT = 1; } for (const h of G.response.helis) { h.sees = false; h.lookT = 1; } return each?.(t); });
   T.key = (code) => { dispatchEvent(new KeyboardEvent('keydown', { code, key: code })); G.advance(1, 1 / 30); dispatchEvent(new KeyboardEvent('keyup', { code, key: code })); G.advance(1, 1 / 30); };
   T.settle = () => { for (let i = 0; i < 5 && G.state === 'result'; i++) T.key('Enter'); };
-  for (const [name, fn] of Object.entries(tests)) {
+  for (const [name, fn] of Object.entries(tests).filter((_, i) => i % of === part)) {
     if (!name.includes(only)) continue;
     try { T.stop(); T.god = true; T.settle(); if (G.player.inCar) { G.player.inCar.driver = null; G.player.inCar = null; } T.put(G.graph.nodes[SPOT].x, G.graph.nodes[SPOT].z); T.clear(); T.run(0.5); await fn(T, G, W); res.passed.push(name); } catch (e) { res.failed.push(`${name}: ${e.message} | ${T.log.slice(-6).join('; ')}`); }
     await new Promise((r) => setTimeout(r, 0));

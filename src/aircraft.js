@@ -157,7 +157,7 @@ export class Aircraft {
     if (h.y < nf) { const hit = -h.vy; h.y = nf; if (hit > 7) this.hurt(h, (hit - 6) * 9); h.vy = Math.max(0, h.vy); }
     h.y = Math.min(h.y, ground.y(h.x, h.z) + MAX_UP);
     // buildings: no flying through a wall; a push out, the speed gone, a knock that hurts at speed
-    for (const c of circleContacts(g.grid, h.x, h.z, 3.4, tmp)) {
+    for (const c of circleContacts(g.grid, h.x, h.z, 3.4, tmp, true)) {
       if (c.box.small || c.box.h < h.y - SKID - 0.3) continue;
       h.x += c.nx * c.pen; h.z += c.nz * c.pen;
       const into = -(h.vx * c.nx + h.vz * c.nz);

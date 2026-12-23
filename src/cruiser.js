@@ -76,6 +76,7 @@ export function buildCruiser(c1, c2) {
   });
   car.lights = lights;
 
+  car.fusion.build = null;   // (its lettering and gear hang on the door and the body: it is never drawn as one parked mesh, carfuse.js)
   const near = body.children[0].levels[0].object;
   if (!blackWhite) {
     // ---- POLICÍA on the doors (the driver's door carries it as it swings open)

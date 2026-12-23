@@ -1,11 +1,12 @@
 // Scenery that never moves keeps its matrices. three.js works out every object's matrix again each frame it is drawn (its position,
 // rotation and scale into a matrix, then that times its parent's), and the scene itself, being "moved" each frame, made it redo every
 // world matrix below it too: thousands of street lamps, road signs, road pieces and buildings that have not moved since the island was
-// built, ~2.5 ms a frame. Here the scene stays put and each of the scenery's top-level objects is worked out once and then skipped.
+// built, ~2.5 ms a frame. Here the scene stays put and each of the scenery's top-level objects is worked out once and then skipped, with
+// all that is in it. (three.js's own matrixWorldAutoUpdate = false is not enough: it goes on to work out everything below the object.)
 //
 // What moves inside them moves through instance matrices (lamps and signs knocked over, the grass, the props, the buildings' copies) or by
-// being shown and hidden (streaming.js, viewcull.js), never by moving the objects themselves. Anything added under one of them later is
-// worked out when it is added (once the code that adds it has placed it).
+// being shown and hidden (streaming.js, viewcull.js), never by moving the objects themselves. When anything is added under one of them later
+// (the ground's tiles), all of it is worked out once more, in the next frame drawn. To move one after all: o.updateMatrixWorld(true).
 
 /** The top-level objects (by name) that are built once and never moved. */
 const STATIC = new Set([
@@ -13,15 +14,27 @@ const STATIC = new Set([
   'villa', 'villa terrace', 'quinta', 'quinta ground', 'quinta trees', 'bay bridge', 'docks', 'hangar yard ground', 'safehouse',
 ]);
 
+// What stands in for a held object's updateMatrixWorld: `once` works everything out and hands over to `still`, which does nothing unless forced.
+const workOut = (o) => Object.getPrototypeOf(o).updateMatrixWorld.call(o, true);
+function still(force) { if (force) workOut(this); }
+function once() { workOut(this); this.updateMatrixWorld = still; }
+
+/**
+ * Leaves the matrices of an object and all below it alone, once they have been worked out in the next frame that draws it: however long it is
+ * out of the scene until then (viewcull.js), they are right for where it stands. release() lets it move again.
+ */
+export function hold(o) { o.updateMatrixWorld = once; }
+export function release(o) { delete o.updateMatrixWorld; }
+
 const frozen = new WeakSet();
 
-/** Freezes one object (and all below it): its matrices are worked out now, and no longer every frame. */
+/** Freezes one object (and all below it) for good: its matrices are worked out now, and no longer every frame. */
 export function freeze(o) {
   if (frozen.has(o)) return;
   frozen.add(o);
-  o.updateMatrixWorld(true);
-  o.matrixWorldAutoUpdate = false;
-  o.addEventListener('childadded', () => queueMicrotask(() => o.updateMatrixWorld(true)));
+  const watch = (x) => x.traverse((c) => c.addEventListener('childadded', added)); // (however deep it is added)
+  const added = (e) => { watch(e.child); hold(o); };
+  watch(o); hold(o); o.updateMatrixWorld();
 }
 
 /** The scene stops being moved, and its static scenery is frozen. Call once the world is built; returns how many objects were frozen. */

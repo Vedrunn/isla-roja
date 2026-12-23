@@ -221,7 +221,7 @@ export function gunMaterials() {
       clearcoat: 0.16, clearcoatRoughness: 0.38, sheen: 0.25, sheenColor: new THREE.Color('#e88a70'), sheenRoughness: 0.55 }),
     cloth: phys({ color: '#ffffff', vertexColors: true, map: T(cloth.map, { repeat: [1, 1] }), normalMap: N(cloth.normal, [1, 1]), normalScale: new THREE.Vector2(0.9, 0.9), metalness: 0, roughness: 0.9,
       sheen: 0.7, sheenColor: new THREE.Color('#fff6e4'), sheenRoughness: 0.65, side: THREE.DoubleSide }),
-    ...scans, // ak47, tommy, tdrum, beretta, berettamag, machete (once loaded)
+    ...scans, // ak47, tommy, tdrum, beretta, berettamag, mauser, kar98k, machete (once loaded)
   };
 }
 

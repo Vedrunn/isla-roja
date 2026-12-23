@@ -29,6 +29,7 @@ import { CameraRig } from './camera.js';
 import { MissionRunner, MISSIONS, FAILS, PASSAGE } from './missions.js';
 import { HUD } from './hud.js';
 import { Sound } from './audio.js';
+import { Radio } from './radio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN, clamp, angleWrap } from './util.js';
 import { Combat } from './combat.js';
@@ -121,6 +122,7 @@ lightWorld(scene); // every street lamp in sight lights the world's own surfaces
 G.peds = new Pedestrians(scene, city.walks, grid, CROWD.medium); // people on the sidewalks of every Havana district (crowd density is no setting: always Medium)
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
+G.radio = new Radio(G); // the car radio (radio.js)
 G.nav = new Navigator(G); G.hud.nav = G.nav; // the player's map marks and the routes to them
 G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
@@ -251,7 +253,7 @@ function spawnTraffic(px, pz, min, max, police = false) {
 // Parked cars along the kerbs of the wide streets.
 {
   const N = G.graph.nodes, wide = G.graph.edges.filter(([a, b]) => !N[a].rural && !N[b].rural && G.graph.width(a, b) >= 11 && G.graph.width(a, b) < 17);
-  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'roadster', 'chopper'];
+  const PARK = ['sedan', 'coupe', 'cabrio', 'muscle', 'volga', 'chevy', 'roadster', 'chopper'];
   for (let i = 0, tries = 0; i < 48 && tries < 400; tries++) {
     let [a, b] = wide[(Math.random() * wide.length) | 0];
     if (Math.random() < 0.5) [a, b] = [b, a];
@@ -306,6 +308,7 @@ function setState(s) {
   G.state = s;
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop', 'settings']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
+  if (s !== 'play') G.radio?.pause();
   if (s !== 'play') G.releaseMouse?.();   // (pausing with P, or a shop, a briefing, the map: the mouse is needed for the screen, and was still captured)
 }
 G.setState = setState;
@@ -1031,6 +1034,7 @@ function updatePlay(dt) {
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
+  G.radio.update(I.hit('radio'), I.hit('song'));
   G.hud.update(G, dt);
   G.cues.update(dt);
 }
