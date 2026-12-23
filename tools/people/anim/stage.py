@@ -114,7 +114,7 @@ def write_action(ob, sk, actor, frames):
 
 
 def actor_meta(a):
-    return dict(dur=round(a.dur, 4), loop=a.loop, events=a.events, curves={k: [[round(x, 3) for x in (tr.at(i / a.fps))] for i in range(round(a.dur * a.fps) + 1)] for k, tr in a.curves.items()}, **a.meta)
+    return dict(dur=round(a.dur, 4), loop=a.loop, events=a.events, curves={k: [[round(x, 3) for x in (tr.at(i / 30))] for i in range(round(a.dur * 30) + 1)] for k, tr in a.curves.items()}, **a.meta)
 
 
 def export(arms, path, fps=30):

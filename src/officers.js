@@ -125,8 +125,10 @@ export class Officers {
 
     for (const o of this.list) {
       const dx = P.x - o.x, dz = P.z - o.z, d = Math.hypot(dx, dz);
+      if (o.mode === 'down' && o.rises) { if (o.death && !o.death.done) continue; o.death?.release(); o.death = null; o.rises = false; o.mode = o.b ? 'patrol' : 'leave'; }   // (he tore himself loose: takedown.js)
       if (o.mode === 'down') { o.downT -= dt; if (o.downT <= 0) this.remove(o); else this.draw(o, 0); continue; }
       if (d > 170) { this.remove(o); continue; }
+      if (o.held > 0) { o.held -= dt; this.draw(o, 0); continue; }   // (somebody is right behind him, and he has not noticed: takedown.js)
       const sight = W.look(o, o.soldier ? 'soldier' : 'officer', o.x, o.z, o.heading, P, dt), sure = sight && o.aware >= 1;
       const dk = dist(o.x, o.z, K.x, K.z), army = !o.soldier || !!R.army, was = o.mode;
       if (W.level && army && (o.mode === 'chase' || o.mode === 'search' || sure || dk < HEAR)) o.mode = W.state === 'pursuit' ? 'chase' : 'search';

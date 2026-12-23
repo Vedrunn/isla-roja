@@ -307,6 +307,7 @@ export class Pedestrians {
     for (const p of this.list) {
       const dd = p.b ? dist(p.x, p.z, px, pz) : Infinity;
       if (dd > this.R + 10) { this.respawn(p, px, pz, dd > this.R * 1.8 ? 8 : this.R * 0.52, this.R); if (!p.b) continue; }   // (those that wander out of range come back at its far side; after a jump across the island they fill in all round)
+      if (p.held > 0) { p.held -= dt; continue; }   // (somebody is right behind him: takedown.js)
       if (p.down) { p.downT -= dt; if (p.downT <= 0) { if (p.dead) this.respawn(p, px, pz, this.R * 0.52, this.R); else { p.down = false; p.fleeT = 2; } } }
       else {
         for (const c of cars) {

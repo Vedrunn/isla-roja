@@ -11,6 +11,7 @@ import { now } from './deaths.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 import { WeaponRigs } from './weaponrig.js';
 import { MOVES } from './melee.js';
+import { Takedown } from './takedown.js';
 import { clip } from './clips.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
@@ -133,7 +134,7 @@ export class Combat {
   constructor(g, camera) {
     this.g = g; this.camera = camera; this.wheelOpen = false;
     this.aimKick = new Recoil(); this.trails = new Tracers(g.scene); this.shots = []; this.bloomK = 1; // (the view's recoil, the bullet trails, this frame's rounds, the crosshair's size)
-    this.officers = new Officers(g, this);
+    this.officers = new Officers(g, this); this.takedown = new Takedown(this);   // (the silent kill: takedown.js)
     this.initArms();
     this.buildHUD(); this.buildArms(); this.listen();
     this.reset();
@@ -170,6 +171,7 @@ export class Combat {
   }
 
   reset() {
+    this.takedown.stop(true);
     this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.lastHit = null;
     this.melee = { id: null, t: 0, hitDone: false, combo: 0, queue: false, idle: 9, from: null, mix: 1, target: null, fightT: 0, block: false }; // the move that is going (see melee.js)
     this.react = null; this.burst = 0; this.burstT = 99; // a whole-body clip he is in (a dodge, a blow taken, a knockdown: see react()), and the damage of the last moment
@@ -204,6 +206,7 @@ export class Combat {
   /** Weapon wheel, selection, aiming and reload. Returns the game's time scale (the wheel slows time). */
   controls(dt, I) {
     const p = this.g.player, car = p.inCar;
+    if (this.takedown.input(dt, I)) return 1;                               // (his hands are full)
     let opened = false;
     if (!this.wheelOpen && I.hit('wheel')) { this.openWheel(); opened = true; if (store.get('wheelMode') === 'toggle') this.sticky = true; } // (toggle: it stays open until picked)
     if (this.wheelOpen) {
@@ -247,8 +250,8 @@ export class Combat {
     if (i !== undefined) this.select(i);
   }
 
-  select(i) {
-    if (i === this.index || !this.has(i)) return;
+  select(i, own = false) {
+    if (i === this.index || !this.has(i) || (this.takedown.on && !own)) return;
     this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
     if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; this.g.player.faceLock = 0; } // (a blow that is going stops)
     this.melee.combo = 0; this.melee.queue = false;
@@ -307,7 +310,7 @@ export class Combat {
     if (this.g.dying) { if (this.g.player.inCar && this.g.driveby.sitter.dead) { this.g.player.mesh.visible = !this.g.player.inCar.fpv; this.g.driveby.update(dt, false, {}); this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); } else if (this.g.dying.board) this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); this.trailShots(dt); this.drawHUD(dt); return; } // he is dying: deaths.js poses him
     const w = this.weapon, car = this.g.player.inCar, db = this.g.driveby;
     // from a vehicle he fires only once he has turned and leaned out aiming down the sights (driveby.js)
-    if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
+    if (!this.wheelOpen && !this.takedown.on && !this.takedown.eat && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
       const f = car ? 'vehFire' : 'fire';
       if (w.auto ? I.raw(f) : I.hit(f)) { if (w.clip) this.fire(); else this.swing(); }
       if (this.blade && !car && I.hit('aim')) this.swing('heavy');   // (the aim button: the machete's strong cut)
@@ -442,7 +445,7 @@ export class Combat {
     const guard = fists && (m.block || m.fightT > 0 || !!m.id) && !p.crouching;
     p.guard = guard && !this.react;
     if (guard && !this.react && !m.id && p.y === 0 && Math.abs(side) > 0.3 && I.hit('jump')) this.startReact(side > 0 ? 'COMBAT_Dodge_Left' : 'COMBAT_Dodge_Right', { lock: true }); // (side: + is left)
-    p.busy = !!this.react?.lock;
+    p.busy = !!this.react?.lock || this.takedown.on;
   }
   /** Begin whole-body clip `id` (clips.js): o.t where in it to start, o.lock whether he is out of the player's hands while it plays. */
   startReact(id, o = {}) {
@@ -459,7 +462,7 @@ export class Combat {
    * getting up, and at the end he is back in the guard where the clip left him.
    */
   stepReact(dt) {
-    const r = this.react; if (!r) return;
+    const r = this.react; if (!r || r.held) return;                          // (held: it runs on takedown.js's clock)
     const p = this.g.player, c = clip(r.id);
     if (!c || p.inCar || this.g.dying) { this.react = null; p.busy = false; return; }
     r.t = Math.min(r.dur, r.t + dt);
@@ -480,6 +483,7 @@ export class Combat {
    */
   flinch(amount, from) {
     const p = this.g.player;
+    if (this.takedown.on) return this.takedown.hurt();
     if (this.g.dying || p.inCar || this.health <= 0 || this.armed || p.walk) return;
     this.burst = (this.burstT < 0.8 ? this.burst : 0) + amount; this.burstT = 0;
     const r = this.react, id = r?.id;
@@ -543,6 +547,7 @@ export class Combat {
 
   /** Per-frame: officers and health recovery. */
   update(dt, P) {
+    this.takedown.update(dt);
     this.officers.update(dt, P);
     this.hurtT += dt; this.shotT += dt; this.burstT += dt;
     if ((this.saveT = (this.saveT || 0) + dt) > 20) { this.saveT = 0; this.saveArms(); }
@@ -611,7 +616,7 @@ export class Combat {
     const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
     if (!this.armed) this.stepMelee(dt); else if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; p.faceLock = 0; } // (put the gun away mid-move: the move stops)
     this.stepReact(dt);
-    const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0 || m.block || !!this.react), blade = this.blade && !p.inCar;
+    const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0 || m.block || (!!this.react && !this.react.held)), blade = this.blade && !p.inCar;
     const db = this.g.driveby, ride = !!p.inCar;
     if (!ride) {
       db.release();
