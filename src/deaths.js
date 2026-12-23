@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { angleWrap, clamp } from './util.js';
 import { circleContacts } from './world.js';
 import { surface } from './fx.js';
+import { ground } from './ground.js';
 import { carPush } from './player.js';
 import { newFrame, copyFrame, poseBones } from './clips.js';
 import { performs, perform, collapse, capture, standing, facing } from './calvinacts.js';
@@ -421,7 +422,7 @@ class Death {
    * o: { x, z, heading, lethal, lie (seconds until a knocked-down man gets up), instant (skip to the end), info: { dx, dz (which way he is pushed), power, head, kind: 'bullet'|'blast'|'car'|'melee', speed }, vx, vz }
    */
   constructor(deaths, human, o) {
-    const g = (this.g = deaths.g), info = o.info || {}, id = ++serial;
+    const g = (this.g = deaths.g), info = o.info || {}, id = ++serial; human.shade?.hide();
     Object.assign(this, { human, group: human.group, lethal: !!o.lethal, bx: o.x, bz: o.z, heading: o.heading, t: 0, tc: 0, stall: 0, gone: false, landed: false, id, bleedT: 0, twitchT: 0, slid: 0, dustT: 0, lieEnd: Infinity });
     const start = {}; for (const n of BONES) { const r = human.bones[n].rotation; start[n] = [r.x, r.y, r.z]; }
     const hips0 = o.hips ?? HIP, power = info.power ?? 0.6, s = o.side || sgn(), q = rnd(0.88, 1.15);
@@ -463,7 +464,7 @@ class Death {
     this.vx = dx * push + (o.vx || 0) * carry; this.vz = dz * push + (o.vz || 0) * carry;
     this.fly = name === 'fly' || name === 'car' || this.ride;
     this.spring = SPRING.map(() => ({ x: [0, 0, 0], v: [0, 0, 0] }));
-    this.gy = surface.y(o.x, o.z); this.power = power; this.look = o.look;
+    this.gy = surface.y(o.x, o.z); this.atOnce = !!o.instant || name === 'carExit' || this.ride; this.power = power; this.look = o.look;
     human.list[0].position.y = HIP;
     this.jolts = [0.35, 0.9, 1.7].map((j) => ({ t: this.track.end + j, done: !this.lethal }));
     if (o.instant) { this.tc = this.track.end + 5; this.landed = this.pooled = true; for (const e of this.events) e.done = true; for (const j of this.jolts) j.done = true; this.bx += dx * 0.4; this.bz += dz * 0.4; this.vx = this.vz = 0; }
@@ -495,7 +496,7 @@ class Death {
     if (this.plan) { // (walking goes on from the pose he ends in, and from where he is, not from where the clip was laid)
       const f = standing(this.plan.out), yaw = this.yaw;
       if (!this.lethal) this.human.moves.resume(f);
-      this.gone = true; this.group.position.set(this.px, this.gy, this.pz); this.group.rotation.set(0, yaw, 0); this.group.scale.set(1, 1, 1); poseBones(this.human.list, f); this.human.motion.reset();
+      this.gone = true; this.group.position.set(this.px, this.gy, this.pz); this.group.rotation.set(0, yaw, 0); this.group.scale.set(1, 1, 1); poseBones(this.human.list, f); this.human.motion.reset(this.gy - ground.y(this.px, this.pz));
       return;
     }
     this.gone = true; this.group.quaternion.identity(); this.group.rotation.set(0, this.heading, 0); this.group.scale.set(1, 1, 1); this.human.list[0].position.y = HIP;
@@ -641,7 +642,8 @@ class Death {
   applyPlan(dt) {
     const f = this.plan.sample(this.tc), h = this.human, yaw = this.heading + this.align * ease(this.t / 0.3), s = Math.sin(yaw), c = Math.cos(yaw), k = f.k || 1;
     this.px = this.bx + c * f.hips[0] + s * f.hips[2]; this.pz = this.bz - s * f.hips[0] + c * f.hips[2];
-    this.gy += (surface.y(this.px, this.pz) - this.gy) * (dt ? 1 - Math.exp(-16 * dt) : 1);
+    const atCar = this.plan.calm && (!this.exitT || this.tc < this.exitT);      // (at the car's door or in its seat he is on the car's height, not on the land's, which lies lower)
+    this.gy += (surface[atCar ? 'car' : 'y'](this.px, this.pz) - this.gy) * (dt ? 1 - Math.exp(-(this.plan.calm ? 7 : 16) * dt) : this.atOnce ? 1 : 0);   // (from the height he stood at, over a moment)
     this.yawNow = angleWrap(yaw - this.heading + facing(f));
     this.group.rotation.set(0, yaw, 0); this.group.scale.setScalar(k); this.group.position.set(this.bx, this.gy, this.bz);
     h.frame = f; poseBones(h.list, f, [f.hips[0] / k, f.hips[1] / k, f.hips[2] / k]);

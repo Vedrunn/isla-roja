@@ -18,6 +18,7 @@ export function loadClips() {
     const jl = head.getUint32(8, true), js = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, jl))), base = 12 + jl;
     FPS = js.fps;
     for (const [name, c] of Object.entries(js.clips)) clips.set(name, new Clip(name, c, buf, base));
+    for (const [name, to] of Object.entries(js.aliases || {})) if (clips.has(to) && !clips.has(name)) clips.set(name, clips.get(to));   // library names (COMBAT_Idle -> guard)
     return true;
   }).catch((e) => { console.warn('animation clips missing: posing in code', e); return false; }));
 }

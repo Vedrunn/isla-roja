@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { ground } from './ground.js';
+import { surface } from './fx.js';
 import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
 import { trace, apply, hurtPed } from './ballistics.js';
@@ -10,25 +11,51 @@ import { now } from './deaths.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 import { WeaponRigs } from './weaponrig.js';
 import { MOVES } from './melee.js';
+import { clip } from './clips.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
+import { Recoil, RECOIL_DEFAULTS } from './recoil.js';
+import { Tracers, TRACER_DEFAULTS } from './tracers.js';
 
 const DAMAGE = { easy: 0.6, normal: 1, hard: 1.4 }; // damage taken at each difficulty
 
-const COMBO = ['jab', 'cross', 'hook'], FINISH = ['uppercut', 'kick', 'roundhouse'], BLADE = ['slash', 'backslash', 'slash', 'chop'];
+const COMBO = ['jab', 'cross', 'hook', 'hook_r'], FINISH = ['overhand', 'uppercut', 'kick', 'roundhouse'], BLADE = ['slash', 'backslash', 'slash', 'chop'];
 
 FAILS.killed = ['WASTED', 'They took you to the hospital.'];
 
+// recoil: how the gun throws the aim (recoil.js: radians, rad/s, seconds) and `body`, how hard it jolts his arms and chest (0..1.2);
+// tracer: how its rounds look in the air (tracers.js: speed m/s, width m, alpha ...); bloom: how much a long burst opens the spread (automatics).
+// Each is filled in from its defaults below.
 export const WEAPONS = [
   { id: 'fists', name: 'FISTS', damage: 35, rate: 0.45, range: 1.9 },
-  { id: 'pistol', name: 'PISTOL', damage: 34, rate: 0.28, range: 80, clip: 12, spare: 108, spread: 0.01, reload: 1.1, kick: 0.012, tone: 1500 },
-  { id: 'revolver', name: 'REVOLVER', damage: 60, rate: 0.55, range: 90, clip: 6, spare: 48, spread: 0.007, reload: 1.8, kick: 0.03, tone: 1100 },
-  { id: 'smg', name: 'TOMMY GUN', damage: 17, rate: 0.085, auto: true, range: 60, clip: 50, spare: 250, spread: 0.03, reload: 2.1, kick: 0.005, tone: 1800 },
-  { id: 'shotgun', name: 'SHOTGUN', damage: 15, pellets: 8, rate: 0.85, range: 35, clip: 8, spare: 48, spread: 0.05, reload: 2.4, kick: 0.045, tone: 700 },
-  { id: 'rifle', name: 'AK-47', damage: 30, rate: 0.11, auto: true, range: 130, clip: 30, spare: 180, spread: 0.013, reload: 1.9, kick: 0.008, tone: 1300 },
-  { id: 'sniper', name: 'SNIPER', damage: 120, rate: 1.1, range: 320, clip: 5, spare: 35, spread: 0.06, reload: 2.6, kick: 0.025, tone: 800 },
+  { id: 'pistol', name: 'PISTOL', damage: 34, rate: 0.28, range: 80, clip: 12, spare: 108, spread: 0.01, reload: 1.1, tone: 1500,
+    recoil: { up: 0.016, side: 0.0045, lean: 0.2, climb: 0.2, peak: 3, sustain: 0.9, max: 0.085, punch: 0.006, attack: 48, recover: 7.5, delay: 0.06, body: 0.7 },
+    tracer: { speed: 360, width: 0.011, alpha: 0.5, wake: 0.07 } },
+  { id: 'revolver', name: 'REVOLVER', damage: 60, rate: 0.55, range: 90, clip: 6, spare: 48, spread: 0.007, reload: 1.8, tone: 1100,
+    recoil: { up: 0.034, side: 0.008, lean: 0.35, max: 0.11, punch: 0.012, attack: 36, recover: 5.2, delay: 0.1, body: 1 },
+    tracer: { speed: 420, width: 0.013, alpha: 0.6, wake: 0.08 } },
+  { id: 'smg', name: 'TOMMY GUN', damage: 17, rate: 0.085, auto: true, range: 60, clip: 50, spare: 250, spread: 0.03, reload: 2.1, tone: 1800, bloom: 0.45, // (a heavy gun on a fast bolt: a slow climb that wanders)
+    recoil: { up: 0.0068, side: 0.0042, lean: -0.1, climb: 0.65, peak: 6, sustain: 0.55, wander: 0.9, max: 0.095, punch: 0.0028, attack: 30, recover: 5.2, delay: 0.08, body: 0.4 },
+    tracer: { speed: 285, width: 0.011, alpha: 0.45, wake: 0.06 } },
+  { id: 'shotgun', name: 'SHOTGUN', damage: 15, pellets: 8, rate: 0.85, range: 35, clip: 8, spare: 48, spread: 0.05, reload: 2.4, tone: 700,
+    recoil: { up: 0.05, side: 0.012, lean: 0.3, max: 0.13, punch: 0.018, attack: 30, recover: 4.4, delay: 0.14, body: 1.2 },
+    tracer: { speed: 400, width: 0.007, alpha: 0.3, wake: 0, streak: 0.008 } },
+  { id: 'rifle', name: 'AK-47', damage: 30, rate: 0.11, auto: true, range: 130, clip: 30, spare: 180, spread: 0.013, reload: 1.9, tone: 1300, bloom: 0.6, // (it climbs, and pulls to the right)
+    recoil: { up: 0.0105, side: 0.0055, lean: 0.45, climb: 0.5, peak: 5, sustain: 0.6, wander: 0.8, max: 0.12, punch: 0.0038, attack: 34, recover: 4.8, delay: 0.09, body: 0.5 },
+    tracer: { speed: 715, width: 0.014, alpha: 0.62, wake: 0.09, warm: 0.6 } },
+  { id: 'sniper', name: 'KAR98K', damage: 120, rate: 1.1, range: 320, clip: 5, spare: 35, spread: 0.06, reload: 2.6, tone: 800,
+    recoil: { up: 0.042, side: 0.009, lean: 0.2, max: 0.1, punch: 0.012, attack: 26, recover: 3.4, delay: 0.18, body: 1 },
+    tracer: { speed: 850, width: 0.016, alpha: 0.75, wake: 0.14, wakeLife: 0.32 } },
   { id: 'machete', name: 'MACHETE', damage: 55, rate: 0.5, range: 2.4 }, // (last, so that on the wheel it lies next to the fists; key 1 changes between the two)
 ];
+for (const w of WEAPONS) if (w.clip) { w.recoil = { ...RECOIL_DEFAULTS, body: 0.7, ...w.recoil }; w.tracer = { ...TRACER_DEFAULTS, ...w.tracer }; w.bloom ??= 0; }
+/** How other people's rounds look (officers.js, response.js). */
+export const TRACERS = {
+  pistol: { ...TRACER_DEFAULTS, speed: 380, width: 0.011, alpha: 0.45, wake: 0.06 },
+  rifle: { ...TRACER_DEFAULTS, speed: 715, width: 0.014, alpha: 0.55, wake: 0.08, warm: 0.6 },
+  shell: { ...TRACER_DEFAULTS, speed: 900, width: 0.06, alpha: 0.85, streak: 0.01, wake: 0.16, wakeLife: 0.5, warm: 0.8 },
+};
+const BODY_W = 24; // how fast the recoil in his arms and chest rises and dies (rad/s: a critically damped spring, it peaks about 1/BODY_W s after the round)
 const MACHETE = WEAPONS.length - 1;
 const CAR_GUNS = new Set(['pistol', 'revolver', 'smg']); // what can be fired from the wheel
 const SCOPE = [22, 11, 5.5];                             // scope fields of view, in degrees
@@ -64,7 +91,7 @@ const CSS = GUN_CSS + `
 #vitals .v-slot.on i { color: var(--cream); }
 #vitals .v-slot.locked { opacity: .28; }
 #vitals .v-slot.nocar { opacity: .5; }
-#crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
+#crosshair { --open: 1; position: absolute; left: 50%; top: 50%; width: calc(22px * var(--open)); height: calc(22px * var(--open)); margin: calc(-11px * var(--open)) 0 0 calc(-11px * var(--open)); border-radius: 50%;
   border: 2px solid rgba(239,227,198,.85); box-shadow: 0 0 2px #000; }
 #crosshair::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--cream); }
 #crosshair.hit { border-color: var(--red); transform: scale(1.35); }
@@ -104,7 +131,8 @@ const CSS = GUN_CSS + `
 `;
 export class Combat {
   constructor(g, camera) {
-    this.g = g; this.camera = camera; this.tracers = []; this.wheelOpen = false;
+    this.g = g; this.camera = camera; this.wheelOpen = false;
+    this.aimKick = new Recoil(); this.trails = new Tracers(g.scene); this.shots = []; this.bloomK = 1; // (the view's recoil, the bullet trails, this frame's rounds, the crosshair's size)
     this.officers = new Officers(g, this);
     this.initArms();
     this.buildHUD(); this.buildArms(); this.listen();
@@ -143,14 +171,16 @@ export class Combat {
 
   reset() {
     this.health = 100; this.hurtT = 99; this.flash = 0; this.hitT = 0; this.headshot = false; this.lastHit = null;
-    this.melee = { id: null, t: 0, hitDone: false, combo: 0, queue: false, idle: 9, from: null, mix: 1, target: null, fightT: 0 }; // the move that is going (see melee.js)
+    this.melee = { id: null, t: 0, hitDone: false, combo: 0, queue: false, idle: 9, from: null, mix: 1, target: null, fightT: 0, block: false }; // the move that is going (see melee.js)
+    this.react = null; this.burst = 0; this.burstT = 99; // a whole-body clip he is in (a dodge, a blow taken, a knockdown: see react()), and the damage of the last moment
     if (this.g?.screenfx) this.g.screenfx.splats.length = 0;
-    this.recoil = 0; this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.shotT = 99;
+    this.recoil = 0; this.recoilV = 0; this.aimKick.reset(); this.trails.clear(); this.shots.length = 0;
+    this.index = 0; this.cooldown = 0; this.reloadT = 0; this.aimT = 0; this.shotT = 99;
     this.zoom = false; this.driveBy = false; this.scopeFov = 0; this.scopeStep = 0;
     this.closeWheel(false);
     this.rigs?.clear();
     this.officers.clear();
-    const p = this.g.player; p.aiming = false; p.crouching = false; p.y = 0; p.vy = 0;
+    const p = this.g.player; p.aiming = false; p.crouching = false; p.y = 0; p.vy = 0; p.guard = false; p.busy = false;
   }
 
   // ---------------------------------------------------------------- input
@@ -205,6 +235,7 @@ export class Combat {
     this.aimT -= dt;
     if (ready && (aim || fire)) this.aimT = 1.2;
     p.aiming = !car && this.armed && this.aimT > 0;
+    this.fistControls(I, p, car);
     this.driveBy = !!car && !car.spec.tracked && ready && aim; // out of a car or off a bike you can only shoot aiming down the sights (driveby.js shows him leaning out)
     this.scopeFov = !car && this.zoom && this.weapon.id === 'sniper' && this.reloadT <= 0 ? SCOPE[this.scopeStep] : 0;
     return this.wheelOpen && store.get('wheelSlow') ? 0.2 : 1;
@@ -272,8 +303,8 @@ export class Combat {
   // ---------------------------------------------------------------- shooting
   /** Called after the camera has moved, so shots go where the crosshair is. */
   shoot(dt, I) {
-    this.cooldown -= dt;
-    if (this.g.dying) { if (this.g.player.inCar && this.g.driveby.sitter.dead) { this.g.player.mesh.visible = !this.g.player.inCar.fpv; this.g.driveby.update(dt, false, {}); this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); } else if (this.g.dying.board) this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); this.drawHUD(dt); return; } // he is dying: deaths.js poses him
+    this.cooldown -= dt; this.frameDt = dt;
+    if (this.g.dying) { if (this.g.player.inCar && this.g.driveby.sitter.dead) { this.g.player.mesh.visible = !this.g.player.inCar.fpv; this.g.driveby.update(dt, false, {}); this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); } else if (this.g.dying.board) this.rigs.update(dt, { show: false, id: this.weapon.id, index: this.index, clip: 0, reloadU: -1 }); this.trailShots(dt); this.drawHUD(dt); return; } // he is dying: deaths.js poses him
     const w = this.weapon, car = this.g.player.inCar, db = this.g.driveby;
     // from a vehicle he fires only once he has turned and leaned out aiming down the sights (driveby.js)
     if (!this.wheelOpen && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
@@ -287,14 +318,17 @@ export class Combat {
       this.hintT = 8; this.g.hud.toast('AIM TO SHOOT', `Hold ${key} to lean out and aim`, true);
     }
     this.pose(dt);
+    this.trailShots(dt);
     this.drawHUD(dt);
   }
 
   fire() {
     const w = this.weapon, a = this.ammo[this.index], g = this.g, p = g.player, car = p.inCar;
     if (a.clip <= 0) { this.g.sound.click(); return this.reload(); }
-    this.recoil = 1;
-    a.clip--; this.cooldown = w.rate; this.aimT = 1.2; this.shotT = 0;
+    // the jolt in his arms (a blow to a spring: it rises over a few hundredths of a second, then dies away)
+    this.recoilV += w.recoil.body * BODY_W * Math.E * (car ? 0.6 : 1);
+    a.clip--; this.cooldown = w.rate + Math.max(this.cooldown, -(this.frameDt || 0)); // (what the last frame overran is carried over, so an automatic fires at its own rate at any frame rate)
+    this.aimT = 1.2; this.shotT = 0;
     if (!car || g.driveby.on) this.rigs.fired(w.id, { clip: a.clip });
     if (!car) { p.aiming = true; p.heading = g.rig.yaw; p.sync(); }
     const from = car || p;
@@ -302,7 +336,7 @@ export class Combat {
     // Start the ray level with the player so nothing behind them can be hit.
     const skip = Math.max(0, (from.x - origin.x) * aim.x + (ground.y(from.x, from.z) + 1.4 - origin.y) * aim.y + (from.z - origin.z) * aim.z);
     const muzzle = this.muzzle(aim), chestY = muzzle.y;
-    let spread = w.spread * (this.zoom ? 0.55 : 1) * (car ? (car.speed > 3 ? 1.7 : 1.15) : (p.crouching ? 0.7 : 1) * (p.speed ? 1.4 : 1));
+    let spread = w.spread * (this.zoom ? 0.55 : 1) * (car ? (car.speed > 3 ? 1.7 : 1.15) : (p.crouching ? 0.7 : 1) * (p.speed ? 1.4 : 1)) * this.bloomOf(w);
     if (this.scopeFov) spread = 0; // a scoped rifle goes exactly where the cross is
     for (let n = 0; n < (w.pellets || 1); n++) {
       const d = aim.clone();
@@ -313,11 +347,13 @@ export class Combat {
       const end = start.clone().addScaledVector(d, hit.t);
       const open = raycast(g.grid, from.x, chestY, from.z, end.x, end.y, end.z);
       if (open < 0.97) { end.set(from.x + (end.x - from.x) * open, chestY + (end.y - chestY) * open, from.z + (end.z - from.z) * open); hit.kind = null; }
-      this.tracer(muzzle, end);
+      this.shots.push({ end, est: muzzle, dir: d }); // (its trail is drawn once the gun has been posed for this frame: see trailShots)
       apply(g, this, hit, w.damage);
     }
-    g.rig.pitch = clamp(g.rig.pitch - w.kick * (car ? 0.5 : 1), -0.5, 1);
-    this.g.sound.gunshot(w.id, 1); Input.rumble(0.15 + w.kick * 2, 0.35, 70);
+    // the gun throws the aim (recoil.js; the camera takes it from the next frame on: this round went where the crosshair was)
+    const steady = car ? 0.55 : (p.crouching ? 0.78 : 1) * (this.zoom ? 0.9 : 1) * (p.speed ? 1.12 : 1);
+    this.aimKick.fire(w.recoil, w.rate, !!w.auto, steady);
+    this.g.sound.gunshot(w.id, 1); Input.rumble(0.15 + w.recoil.up * 2, 0.35, 70);
     this.alarm();
     if (a.clip === 0) this.reload();
   }
@@ -348,6 +384,7 @@ export class Combat {
   swing(kind = 'light') {
     const m = this.melee;
     this.cooldown = 0.03;
+    if (this.react?.lock) return;                                           // (staggering, on the ground, in a dodge: no blows)
     if (m.id) { m.queue = kind; return; }
     this.startMove(kind === 'heavy' ? kind : this.nextMove(this.meleeTarget(2.4)));
   }
@@ -355,9 +392,9 @@ export class Combat {
   nextMove(target) {
     const m = this.melee;
     if (target?.lying) return 'stomp';
-    const n = m.combo; m.combo = n >= 3 ? 0 : n + 1;
-    if (this.blade) return BLADE[n];
-    return n >= 3 ? FINISH[(Math.random() * FINISH.length) | 0] : COMBO[n];
+    const n = m.combo, last = this.blade ? BLADE.length - 1 : COMBO.length; m.combo = n >= last ? 0 : n + 1;
+    if (this.blade) return BLADE[Math.min(n, last)];
+    return n >= COMBO.length ? FINISH[(Math.random() * FINISH.length) | 0] : COMBO[n];
   }
   startMove(id) {
     const m = this.melee, p = this.g.player, prev = m.id && MOVES[m.id];
@@ -365,6 +402,7 @@ export class Combat {
     m.id = id; m.t = (prev?.blade && MOVES[id].chain) || 0; m.stall = 0; m.hitDone = false;
     m.queue = false; m.fightT = 1.8; m.idle = 0;
     if (id === 'heavy') m.combo = 1;                       // (it ends low on his left: the next click cuts back from there)
+    if (this.react && !this.react.lock) this.react = null;                  // (a blow cuts a flinch short)
     this.shotT = 0;
     const t = this.meleeTarget(2.6, id === 'stomp');
     m.target = t;
@@ -390,6 +428,70 @@ export class Combat {
     if (m.queue && u >= mv.cancel) this.startMove(m.queue === 'heavy' ? 'heavy' : this.nextMove(this.meleeTarget(2.4)));
     else if (u >= 1) { m.id = null; m.from = null; m.mix = 1; m.idle = 0; p.faceLock = 0; }
   }
+  /**
+   * With the fists (or the machete) and on his feet: with bare fists the aim button holds the guard up as a cover (COMBAT_Block_Hold); the guard is up for a while after every
+   * blow, and then he squares up to where the camera looks and moves with the boxer's step-and-drag (calvinmove.js); jump with a sideways push slips aside
+   * instead (COMBAT_Dodge_Left / Right); and running drops the guard.
+   */
+  fistControls(I, p, car) {
+    const m = this.melee, fists = !car && !this.armed && !this.wheelOpen && !this.g.dying;
+    const side = I.axis('right', 'left'), fwd = I.axis('back', 'forward'), moving = Math.hypot(side, fwd) > 0.12;
+    m.block = fists && !this.blade && I.held('aim') && !this.react?.lock;   // (with the machete the button is its strong cut)
+    if (m.block) m.fightT = Math.max(m.fightT, 0.6);
+    if (fists && moving && I.held('sprint') && !m.block) m.fightT = 0;                        // (he puts the guard down to run)
+    const guard = fists && (m.block || m.fightT > 0 || !!m.id) && !p.crouching;
+    p.guard = guard && !this.react;
+    if (guard && !this.react && !m.id && p.y === 0 && Math.abs(side) > 0.3 && I.hit('jump')) this.startReact(side > 0 ? 'COMBAT_Dodge_Left' : 'COMBAT_Dodge_Right', { lock: true }); // (side: + is left)
+    p.busy = !!this.react?.lock;
+  }
+  /** Begin whole-body clip `id` (clips.js): o.t where in it to start, o.lock whether he is out of the player's hands while it plays. */
+  startReact(id, o = {}) {
+    const c = clip(id); if (!c) return false;
+    const m = this.melee, p = this.g.player;
+    if (o.lock) { m.id = null; m.from = null; m.mix = 1; m.queue = false; p.faceLock = 0; }
+    const t = o.t || 0;
+    this.react = { id, t, dur: c.dur, lock: !!o.lock, rx: c.curve('rootx', t), rz: c.curve('rootz', t) };
+    p.busy = this.react.lock;
+    return true;
+  }
+  /**
+   * The clip he is in goes on: its root motion (curves rootx, rootz: metres, his left and forward) moves him over the ground, the knockdown runs on into the
+   * getting up, and at the end he is back in the guard where the clip left him.
+   */
+  stepReact(dt) {
+    const r = this.react; if (!r) return;
+    const p = this.g.player, c = clip(r.id);
+    if (!c || p.inCar || this.g.dying) { this.react = null; p.busy = false; return; }
+    r.t = Math.min(r.dur, r.t + dt);
+    const rx = c.curve('rootx', r.t), rz = c.curve('rootz', r.t), dx = rx - r.rx, dz = rz - r.rz; r.rx = rx; r.rz = rz;
+    if (dx || dz) {
+      const s = Math.sin(p.heading), co = Math.cos(p.heading), nx = p.x + dx * co + dz * s, nz = p.z - dx * s + dz * co;
+      if (!ground.blocked(nx, nz)) { p.x = nx; p.z = nz; p.sync(); }                          // (walls push him back out: player.js)
+    }
+    if (r.t < r.dur) return;
+    this.react = null; p.busy = false;
+    if (r.id === 'COMBAT_Knockdown') { this.startReact('COMBAT_Recovery', { lock: true }); return; }
+    if (r.id !== 'COMBAT_Stance_Exit') this.melee.fightT = Math.max(this.melee.fightT, 1.2);   // he comes out of it with his guard up
+  }
+  /**
+   * He is hurt on his feet, with nothing in his hands but his fists or the machete: behind his guard he flinches inside the cover; otherwise a blow jolts
+   * his head and shoulders, the hits of one moment (0.8 s) that add up to a hard one stagger him back three steps, and a very hard one knocks him down
+   * (he gets up again, COMBAT_Recovery). Staggered or knocked down he goes away from where it came from.
+   */
+  flinch(amount, from) {
+    const p = this.g.player;
+    if (this.g.dying || p.inCar || this.health <= 0 || this.armed || p.walk) return;
+    this.burst = (this.burstT < 0.8 ? this.burst : 0) + amount; this.burstT = 0;
+    const r = this.react, id = r?.id;
+    if (id === 'COMBAT_Knockdown' || id === 'COMBAT_Recovery' || (id === 'COMBAT_Stagger' && r.t < 1)) return;   // (already going)
+    if (this.melee.block && !r?.lock) { this.startReact('COMBAT_Block', { t: 0.3 }); return; }
+    if (p.y > 0.05) return;
+    const face = () => { if (from) { p.heading = Math.atan2(from.x - p.x, from.z - p.z); p.sync(); } };
+    if (this.burst >= 30) { face(); this.startReact('COMBAT_Knockdown', { lock: true }); this.burst = 0; }
+    else if (this.burst >= 14 && p.speed < 4) { face(); this.startReact('COMBAT_Stagger', { lock: true }); }
+    else if (!r || (id === 'COMBAT_Hit_Reaction' && r.t > 0.25)) this.startReact('COMBAT_Hit_Reaction');
+  }
+
   /** The blow arrives: whoever is there takes it (the strong cut goes through several, if they stand together). */
   landBlow(id) {
     const g = this.g, mv = MOVES[id], hit = new Set(); let t = this.meleeTarget(mv.reach, id === 'stomp');
@@ -449,19 +551,23 @@ export class Combat {
     this.g.rig.shake = Math.max(this.g.rig.shake, 0.25);
     this.g.screenfx?.hit(amount, from); // (from: the blood is on the side the shot came from)
     if (from) { const P = this.g.playerPos(), d = Math.hypot(P.x - from.x, P.z - from.z) || 1; this.lastHit = { dx: (P.x - from.x) / d, dz: (P.z - from.z) / d, power: clamp(amount / 40, 0.4, 1.5) }; }
+    this.flinch(amount, from);
   }
 
-  /** Per-frame: officers, health recovery and tracer fade. */
+  /** Per-frame: officers and health recovery. */
   update(dt, P) {
     const cops = this.officers.update(dt, P), info = this.g.copInfo;
     info.seeing += cops.seeing; info.nearest = Math.min(info.nearest, cops.nearest);
-    this.hurtT += dt; this.shotT += dt;
+    this.hurtT += dt; this.shotT += dt; this.burstT += dt;
     if ((this.saveT = (this.saveT || 0) + dt) > 20) { this.saveT = 0; this.saveArms(); }
     if (this.g.hidden && this.health > 0) this.health = Math.min(100, this.health + 8 * dt); // rest in a hideout
     if (this.hurtT > 7 && this.health > 0 && this.health < 50) this.health = Math.min(50, this.health + 4 * dt);
-    for (const t of this.tracers) { t.life -= dt; if (t.life <= 0) { this.g.scene.remove(t.line); t.line.geometry.dispose(); } }
-    this.tracers = this.tracers.filter((t) => t.life > 0);
   }
+
+  /** Between the mouse and the camera (main.js): the view takes the recoil of the rounds fired so far (recoil.js). */
+  recoilView(dt) { this.aimKick.step(dt, this.g.rig); }
+  /** How much a burst has opened the spread (automatics): 1 for the first rounds, up to 1 + w.bloom deep into a long one. */
+  bloomOf(w) { const h = this.aimKick.p === w.recoil ? this.aimKick.heat : 0, t = clamp((h - 2) / 10, 0, 1); return 1 + w.bloom * t * t * (3 - 2 * t); }
 
   // ---------------------------------------------------------------- effects
   muzzle(aim) {
@@ -471,15 +577,28 @@ export class Combat {
       return db.on && db.k > 0.5 ? db.muzzle(aim) : new THREE.Vector3(car.x + aim.x * 1.3, (car.group?.position.y || 0) + 1.35, car.z + aim.z * 1.3);
     }
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-    return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, ground.y(p.x, p.z) + 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12); // (p.y is his height above the terrain)
+    return new THREE.Vector3(p.x + fx * 0.95 - fz * 0.12, surface.y(p.x, p.z) + 1.42 + p.y - p.crouch * 0.38, p.z + fz * 0.95 + fx * 0.12); // (p.y is his height above the terrain)
   }
 
-  tracer(from, to) {
-    this.tracerMat ??= new THREE.LineBasicMaterial({ color: '#fff0b0', transparent: true, opacity: 0.9 });
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from.clone(), to.clone()]), this.tracerMat);
-    line.frustumCulled = false;
-    this.g.scene.add(line);
-    this.tracers.push({ line, life: 0.06 });
+  /** A round in the air from `from` to `to` (somebody else's shot; `look`: the name of one of TRACERS, or a tracer look). */
+  tracer(from, to, look = 'pistol') { this.trails.add(from, to, typeof look === 'string' ? TRACERS[look] || TRACERS.pistol : look); }
+
+  /**
+   * The trails of the rounds the player fired this frame, from the muzzle of the gun in his hand as it is posed now (the anchor the flash
+   * sits on, so the streak leaves the flash), then every trail is aged and built for this frame's camera. Without a gun in view (it is not
+   * drawn), from the estimate fire() used.
+   */
+  trailShots(dt) {
+    if (this.shots.length) {
+      const w = this.weapon, r = this.rigs.rigs[w.id], m = r?.palm.visible && r.anchors.muzzle ? r.anchors.muzzle.getWorldPosition(this.muzzleW ??= new THREE.Vector3()) : null;
+      for (const s of this.shots) {
+        const from = m || s.est;
+        // (a round that stops before it is clear of the gun, against a wall it is pressed to, leaves no trail)
+        if ((s.end.x - from.x) * s.dir.x + (s.end.y - from.y) * s.dir.y + (s.end.z - from.z) * s.dir.z > 0.25) this.trails.add(from, s.end, w.tracer);
+      }
+      this.shots.length = 0;
+    }
+    this.trails.update(dt, this.camera, this.g.renderer?.domElement.height || innerHeight, this.g.scene.fog);
   }
 
   /** A shot somebody else fired (police, soldiers, helicopters, tank shells, explosions). `volume` already includes the distance. */
@@ -497,10 +616,16 @@ export class Combat {
   /** Animate Calvin: walking, crouching, jumping and whatever the hands are doing. */
   pose(dt) {
     const p = this.g.player, w = this.weapon;
-    this.recoil = Math.max(0, this.recoil - dt * 7);
+    { // the recoil in his arms and chest: a critically damped spring the rounds strike (no jump on the shot, no wobble after), in small steps
+      const n = Math.min(20, Math.max(1, Math.ceil(dt * 240))), h = dt / n;
+      for (let i = 0; i < n; i++) { this.recoilV -= (BODY_W * BODY_W * this.recoil + 2 * BODY_W * this.recoilV) * h; this.recoil += this.recoilV * h; }
+      if (this.recoil < 1e-4 && Math.abs(this.recoilV) < 1e-3) this.recoil = this.recoilV = 0;
+      this.recoil = clamp(this.recoil, 0, 1.4);
+    }
     const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
     if (!this.armed) this.stepMelee(dt); else if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; p.faceLock = 0; } // (put the gun away mid-move: the move stops)
-    const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0), blade = this.blade && !p.inCar;
+    this.stepReact(dt);
+    const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0 || m.block || !!this.react), blade = this.blade && !p.inCar;
     const db = this.g.driveby, ride = !!p.inCar;
     if (!ride) {
       db.release();
@@ -509,12 +634,13 @@ export class Combat {
       look.set(p.x + Math.sin(rig.yaw) * cp * 20, p.mesh.position.y + 1.6 - Math.sin(rig.pitch) * 20, p.z + Math.cos(rig.yaw) * cp * 20);
       p.human.update(dt, {
         speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
-        fight: fighting, blade, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix,
+        fight: fighting, blade, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix, block: m.block && !this.react, react: this.react,
         reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt, twist: this.rigs.rigs[w.id]?.model.userData.twist ?? 1,
       });
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
     p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004 && !p.inCar.helm) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at a steering wheel: his own arms, hands and lap are what the player sees of himself, atwheel.js; without one, nothing)
+    if (ride || !p.mesh.visible) p.human.shade?.hide();
     // the gun in hand: its moving parts, the left hand and the things that fall
     this.rigs.update(dt, {
       show: (!ride || (out && db.k > 0.004)) && (this.armed || blade), id: w.id, index: this.index, clip: this.ammo[this.index].clip,
@@ -597,6 +723,12 @@ export class Combat {
     el.scope.classList.toggle('hit', this.hitT > 0);
     el.cross.classList.toggle('hidden', !this.armed || (!!car && !this.driveBy) || this.wheelOpen || !!this.scopeFov);
     el.cross.classList.toggle('hit', this.hitT > 0);
+    { // the ring opens with each round and as a burst spreads the shots, and closes again with the aim's recovery (eased, so it never jumps)
+      const open = this.armed ? 1 + 0.32 * Math.min(1, this.aimKick.amount) + 0.8 * (this.bloomOf(w) - 1) : 1;
+      this.bloomK += (open - this.bloomK) * (1 - Math.exp(-16 * dt));
+      const k = Math.round(this.bloomK * 100) / 100;
+      if (k !== this.bloomShown) { this.bloomShown = k; el.cross.style.setProperty('--open', k); }
+    }
     el.cross.classList.toggle('head', this.hitT > 0 && this.headshot);
   }
 }

@@ -4,7 +4,7 @@ walks and sinks into it when he runs); on the ground the foot is tied down and g
 import math
 import numpy as np
 from mathutils import Vector
-from kit import Actor, SGN, ss
+from kit import Actor, SGN, ss, clamp, lerp
 from skel import D, E
 
 TAU, N = 2 * math.pi, 240
@@ -41,10 +41,12 @@ RUN = dict(thigh=[(0, 33), (8, 24), (17, 7), (25, -13), (31, -25), (38, -27), (4
            foot=[(0, -9), (4, -2), (8, 0), (13, 2), (19, 18), (25, 42), (30, 62), (38, 82), (48, 96), (58, 88), (68, 58), (78, 22), (87, -6), (95, -13)])
 
 
-def stride(sk, name, speed, T, duty, data, *, width=.07, toes=6, clear=.016, ahead=0.0, sink=0.0, swing=1.0, yaw=7, list_=4, tilt=4, sway=.02, chest=6, lean=3, nod=1.4, arm=(-6, 22), elbow=((0, 22), (10, 18)), out=5, tw=-4,
-           f=('relax', 'loose', .35), clav=4, wrist=5, knee=5, bob=.03, soft=9):
+def stride(sk, name, speed, T, duty, data, *, width=.07, toes=6, clear=.016, ahead=0.0, sink=0.0, swing=1.0, yaw=7, list_=4, tilt=4, sway=.02, chest=6, lean=3, nod=1.4, arm=(-6, 22), elbow=((0, 22), (10, 18)), out=(5, 2), tw=(0, 0),
+           f=('limp', 'loose', .5), clav=4, trail=7, palm=(0, 0), give=2, knee=5, bob=.03, soft=9, arc=.012):
     """One stride at `speed` (m/s) in T seconds, each foot down for `duty` of it. arm: the middle and the half width of the swing of the upper arm; elbow: its bend
-    through the stride of the foot on the same side, (percent, degrees) (an arm goes with the other leg). soft: the least bend of the knee."""
+    through the stride of the foot on the same side, (percent, degrees) (an arm goes with the other leg). out, tw, palm: how far the arm stands off the body, how far it
+    is turned out and how far the hand is turned, behind him and in front of him. trail: how far the hand hangs back behind the arm's swing; give: how far the shoulders,
+    the back and the arms give as a foot lands. soft: the least bend of the knee. arc: how far the foot in the air swings out round the other leg."""
     a = Actor(sk, name, T, loop=True, fps=60); a.alive = 0; S = speed * T; a.meta.update(stride=round(S, 4), speed=speed, duty=duty)
     th, kn, ft = Loop(data['thigh']), Loop(data['knee']), Loop(data['foot']); l1, l2, P = sk.L_thigh, sk.L_shin, np.arange(N) / N
 
@@ -95,19 +97,22 @@ def stride(sk, name, speed, T, duty, data, *, width=.07, toes=6, clear=.016, ahe
         p = t / T; c1 = math.cos(TAU * p); w2 = lambda at: math.cos(2 * TAU * (p - at))
         for s, q in (('L', p), ('R', (p + .5) % 1)):
             z, up, pitch = foot(q); sg = SGN[s]; u = max(0, (q - duty) / n)
-            v['plant' + s] = [sg * (width + .012 * math.sin(math.pi * u)), z, sg * toes]; v['pitch' + s] = [pitch]; v['lift' + s] = [up]; v['toe' + s] = [-7 * math.sin(math.pi * u) ** 2]; v['knee' + s] = [knee]
-            # the arm goes with the other leg, from the shoulder, the elbow after it and the hand last
-            k = arm[1] * (1.05 if s == 'R' else .97); x = -math.cos(TAU * (q - .035)) + .10 * math.cos(2 * TAU * (q - .1)); fw = (x + 1) / 2
-            v['arm' + s] = [arm[0] + k * x, out - 2.5 * fw, tw * (.4 + fw), el(q)]; v['cl' + s] = [1.2 * w2(.14), clav * x]; v['wr' + s] = [4 + wrist * math.cos(TAU * (q - .16)), 0, 0]
+            v['plant' + s] = [sg * (width + arc * math.sin(math.pi * u)), z, sg * toes]; v['pitch' + s] = [pitch]; v['lift' + s] = [up]; v['toe' + s] = [-7 * math.sin(math.pi * u) ** 2]; v['knee' + s] = [knee]
+            # the arm goes with the other leg: the shoulder first, then the upper arm, the elbow after it and the hand last (no two arms swing quite the same)
+            r = s == 'R'; k = arm[1] * (1.06 if r else .95); wave = lambda lag, dip: -math.cos(TAU * (q - lag)) + dip * math.cos(2 * TAU * (q - .1))
+            x = wave(.035, .10); fw = clamp((x + 1) / 2, 0, 1); go = math.sin(TAU * (q - .075)); hit = w2(.085)      # (go: how fast it swings, hit: 1 just after a foot has landed, at both of them)
+            v['arm' + s] = [arm[0] + k * x + .5 * give * hit, lerp(*out, fw), lerp(*tw, fw), el(q) * (.97 if r else 1.04) + 1.4 * give * w2(.13)]
+            v['cl' + s] = [-1.5 - .9 * give * hit - 1.5 * math.cos(TAU * (q - .12)), clav * wave(.005, 0)]
+            v['wr' + s] = [5 + .5 * trail * math.cos(TAU * (q - .2)), -trail * go - .8 * give * w2(.16), lerp(*palm, fw)]
         q, x, z = pelvis(p); hy, li = q[1], q[2]; v['hips'] = [x, height(p), z]; v['hr'] = list(q); cy = chest * math.cos(TAU * (p - .045))
-        v['lean'] = [lean - tilt * .5 + nod * w2(.07)]; v['bend'] = [-li * .95 + 1.1 * math.cos(TAU * (p - .3))]; v['turn'] = [cy - hy]
-        v['look'] = [.7 * w2(.13), .22 * cy, .5 * math.cos(TAU * (p - .3))]
+        v['lean'] = [lean - tilt * .5 + (nod + .5 * give) * w2(.09)]; v['bend'] = [-li * .8 + (.8 + .5 * give) * math.cos(TAU * (p - .22))]; v['turn'] = [cy - hy]
+        v['look'] = [.45 * give * w2(.16), .3 * cy, (.4 + .25 * give) * math.cos(TAU * (p - .27))]
     a.hook.append(hook); a.key(0, f=f)
     for s, t in (('L', 0), ('R', T / 2)): a.event(t, 'foot', side=s)
     return a
 
 
 def walks(sk):
-    return [stride(sk, 'walk', 1.45, 1.06, .61, WALK, arm=(-4, 17), elbow=((4, 11), (30, 13), (56, 25), (80, 19)), yaw=5, chest=5, list_=3.6, sway=.022, lean=2, bob=.025),
-            stride(sk, 'stride', 2.5, .75, .555, BRISK, arm=(-9, 25), elbow=((4, 16), (30, 18), (57, 35), (80, 26)), yaw=9, chest=8, list_=4.6, sway=.017, lean=4, width=.062, toes=5, clav=5, f=('relax', 'loose', .7), bob=.032, soft=12),
-            stride(sk, 'run', 5.6, .61, .28, RUN, arm=(-13, 34), elbow=((4, 88), (28, 74), (55, 100), (80, 92)), yaw=9, chest=12, list_=4.5, tilt=8, sway=.010, lean=9, nod=2, width=.048, toes=3, out=11, tw=-8, clav=7, wrist=4, f='loose', clear=.03, bob=.034, ahead=-.03, soft=17)]
+    return [stride(sk, 'walk', 1.45, 1.06, .61, WALK, arm=(-5, 19), elbow=((6, 12), (30, 17), (56, 31), (80, 20)), out=(4, 2), tw=(3, 4), palm=(-4, -18), f=('limp', 'loose', .7), yaw=5, chest=6, list_=3.6, sway=.022, lean=2, give=1.6, clear=.022, bob=.026),
+            stride(sk, 'stride', 2.5, .71, .555, BRISK, arm=(-11, 27), elbow=((6, 17), (28, 22), (56, 38), (79, 27)), out=(5, 2), tw=(3, 4), palm=(-4, -24), yaw=9, chest=10, list_=4.6, sway=.017, lean=4, width=.062, toes=5, clav=7, trail=8, give=2.4, f=('loose', 'grip', .12), clear=.026, bob=.033, soft=12),
+            stride(sk, 'run', 5.6, .61, .28, RUN, arm=(-16, 40), elbow=((4, 96), (26, 72), (54, 108), (78, 88)), yaw=9, chest=14, list_=4.5, tilt=8, sway=.010, lean=10, nod=2, width=.062, arc=.06, toes=3, out=(12, 7), tw=(4, -8), clav=9, trail=6, give=3.6, f=('loose', 'grip', .3), clear=.035, bob=.034, ahead=-.03, soft=17)]

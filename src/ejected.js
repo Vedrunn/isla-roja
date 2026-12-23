@@ -14,6 +14,7 @@ import { clip, newFrame, copyFrame, mixFrame, poseBones } from './clips.js';
 import { facing, SEAT_Y } from './calvinacts.js';
 import { circleContacts } from './world.js';
 import { ground } from './ground.js';
+import { surface } from './fx.js';
 import { clamp, dist, angleWrap, lerp } from './util.js';
 
 const HIP = 0.96;      // standing hip height (rig.js)
@@ -346,7 +347,7 @@ export class Ejected {
     if (e.state === 'lie' || e.state === 'rise') lift = 0;
     const { h, wrap } = e, cs = Math.cos(e.hd), sn = Math.sin(e.hd), X = f.hips[0], Z = f.hips[2], k = f.k || 1;
     e.lift = lift; e.x = e.bx + cs * X + sn * Z; e.z = e.bz - sn * X + cs * Z; e.y = f.hips[1] + lift; e.heading = e.hd + facing(f);
-    e.gy = e.gy === undefined ? ground.y(e.x, e.z) : e.gy + (ground.y(e.x, e.z) - e.gy) * (1 - Math.exp(-14 * dt));
+    const floor = e.attached ? ground.y(e.x, e.z) : surface.y(e.x, e.z); e.gy = e.gy === undefined ? floor : e.gy + (floor - e.gy) * (1 - Math.exp(-14 * dt));   // (in the car: its height; out of it: what he lies on)
     wrap.position.set(e.bx, e.gy, e.bz); wrap.rotation.set(0, e.hd, 0); wrap.scale.setScalar(k); h.group.position.set(0, 0, 0); h.group.rotation.set(0, 0, 0);
     poseBones(h.list, f, [X / k, (f.hips[1] + lift) / k, Z / k]);
     if (!e.dead && e.state === 'lie') { h.bones.Chest.rotation.x += Math.sin(e.t * 4.2) * 0.03; h.bones.Head.rotation.y += Math.sin(e.t * 1.3) * 0.1; }       // breathing, a groan
@@ -392,7 +393,8 @@ export class Ejected {
     const cs = Math.cos(e.hd), sn = Math.sin(e.hd), X = v[R.X], Z = v[R.Z];
     e.x = e.bx + cs * X + sn * Z; e.z = e.bz - sn * X + cs * Z; e.y = v[R.y];
     e.heading = e.hd + v[R.yaw];
-    wrap.position.set(e.x, ground.y(e.x, e.z) + e.y, e.z);
+    const floor = (e.attached ? ground.y(e.x, e.z) : surface.y(e.x, e.z)) - ground.y(e.x, e.z); e.over = e.over === undefined || !dt ? floor : e.over + (floor - e.over) * (1 - Math.exp(-14 * dt));
+    wrap.position.set(e.x, ground.y(e.x, e.z) + e.over + e.y, e.z);
     wrap.rotation.set(v[R.pitch], e.heading, v[R.roll], 'YXZ');
     wrap.scale.setScalar(v[R.k] || 1);
   }

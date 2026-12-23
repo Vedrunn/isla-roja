@@ -125,7 +125,7 @@ G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
-surface.sidewalks = city.sidewalks;
+surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
@@ -915,6 +915,7 @@ function updatePlay(dt) {
     const k = G.combat.lookScale, look = I.look(dt), s = k > 0 && k < 1 ? k * G.settings.aimK : k;
     const [lx, ly] = G.tank ? G.tank.steer(look.x * s, look.y * s) : [look.x * s, look.y * s];   // (in a tank the mouse moves the crosshair first: tankfire.js)
     G.rig.orbit(lx, ly);
+    G.combat.recoilView(dt);   // (the guns' recoil on the view, and its recovery: after the mouse, so a pull against the climb is counted; before the camera is placed)
   }
 
   const car = p.inCar;
