@@ -210,7 +210,7 @@ export class Sound {
   get dst() { return this.to || this.out; }
   setVolume(v) { this.volume = Math.max(0, Math.min(1, v)); this.applyGain(); }
   applyGain() { if (this.out) this.out.gain.setTargetAtTime(this.muted || (this.away && this.bgMute) ? 0 : 0.5 * this.volume, this.ctx.currentTime, 0.015); }
-  /** A category's volume, 0..1: 'vehicle', 'weapon', 'ambient' or 'ui'. */
+  /** A category's volume, 0..1: 'vehicle', 'weapon', 'ambient', 'ui' or 'radio'. */
   setBus(k, v) { this.levels[k] = Math.max(0, Math.min(1, v)); this.bus?.[k]?.gain.setTargetAtTime(this.levels[k], this.ctx.currentTime, 0.015); }
   /** The dynamic range: 'wide' leaves the mix alone, 'standard' evens it out, 'night' squeezes it hard (with make-up gain so it is not quieter). */
   setRange(r) {
@@ -530,7 +530,7 @@ export class Sound {
 }
 
 // Which volume slider each sound answers to: while one of these is being made, its one-shot nodes go to that bus (Sound.dst).
-const BUSES = ['vehicle', 'weapon', 'ambient', 'ui'];
+const BUSES = ['vehicle', 'weapon', 'ambient', 'ui', 'radio']; // ('radio': radio.js plays into it)
 const ROUTES = {
   vehicle: ['tyrePop', 'crash', 'door'],
   weapon: ['gunshot', 'reload', 'draw', 'punch', 'swish', 'slash', 'unsheathe', 'click', 'thud'],

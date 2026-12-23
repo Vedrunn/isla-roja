@@ -108,6 +108,20 @@ const plate = (n) => cache(plates, n, () => {
   return std({ map: texture(new THREE.CanvasTexture(c)), roughness: 0.5 });
 });
 
+/** A downloaded model (imported1970.js) keeps its author's texture, on draw groups 16 and up: one sheet per group, with a ready-recoloured copy of it per paint. */
+const skins = new Map();
+const skin = (data, n, k) => {
+  const sheet = data.sheets[n], url = sheet.maps[k % sheet.maps.length];
+  return cache(skins, url, () => {
+    const load = (u, linear = false) => { const t = texture(new THREE.TextureLoader().load(u)); if (linear) t.colorSpace = THREE.NoColorSpace; return t; };
+    const surface = sheet.surface ? load(sheet.surface, true) : null;
+    const m = new THREE.MeshPhysicalMaterial({ map: load(url), roughnessMap: surface, metalnessMap: surface, roughness: surface ? 1 : sheet.roughness, metalness: surface ? 1 : sheet.metalness,
+      clearcoat: sheet.coat, clearcoatRoughness: 0.1, envMap: env, envMapIntensity: 1 });
+    if (sheet.normal) { m.normalMap = load(sheet.normal, true); m.normalScale.set(1, -1); }   // (the mesh has no tangents: turned as GLTFLoader turns it then)
+    m.userData.coat = true; reflective.add(m); return m;
+  });
+};
+
 /** Decodes one packed mesh into [{ group, geo }]; geometry is shared by every car that uses it. */
 function unpack(palette, base64) {
   return cache(geometry, base64, () => {
@@ -187,7 +201,7 @@ export function cabinView(car, on) {
   const coats = new Set(paints.values());
   lod.traverse((o) => {
     if (!o.isMesh || Array.isArray(o.material)) return;
-    if (o.userData.shell === undefined) o.userData.shell = coats.has(o.material) ? o.material : null;
+    if (o.userData.shell === undefined) o.userData.shell = coats.has(o.material) || o.material.userData.coat ? o.material : null;
     if (o.userData.shell) o.material = on ? both(o.userData.shell) : o.userData.shell;
   });
 }
@@ -282,6 +296,8 @@ const WHEELS = {
   '0.42,0.86,-0.02': { x: 0.42, y: 1.0135, z: 0.3585, R: 0.208, tilt: 0.48 },   // the coupe and the sedan
   '0.38,0.7,-0.13': { x: 0.3765, y: 0.9235, z: 0.2885, R: 0.18, tilt: 0.436 },  // the muscle car
   '0.38,0.84,0.04': { x: 0.3765, y: 0.9635, z: 0.4585, R: 0.18, tilt: 0.436 },  // the police car
+  '0.41,0.95,0.33': { x: 0.408, y: 1.139, z: 0.734, R: 0.196, tilt: 0.54 },      // the Volga (imported1970.js)
+  '0.44,0.93,0.14': { x: 0.44, y: 1.08, z: 0.54, R: 0.215, tilt: 0.45 },         // the '53 Chevrolet
 };
 const TUBE = 0.015;   // the rim's tube: its centre line runs this far inside the outer radius
 const ROUND = 0.02;   // what lies further out than this inside that centre line is the rim
@@ -294,7 +310,8 @@ function roundRim(geo, w) {
   if (gone.size < 24) return geo;
   const rest = assemble(geo, keep, [], true, null), ring = new THREE.TorusGeometry(Rc, RIM.tube, 12, 72).rotateX(w.tilt), n = ring.attributes.position.count;
   for (const [name, a] of Object.entries(rest.attributes)) if (name !== 'position' && name !== 'normal') { // (the middle of what the old rim had)
-    const src = geo.attributes[name], mid = new Array(a.itemSize).fill(0); for (const v of gone) for (let k = 0; k < a.itemSize; k++) mid[k] += src.array[v * a.itemSize + k] / gone.size;
+    const src = geo.attributes[name], mid = new Array(a.itemSize).fill(0), from = name === 'uv' ? [gone.values().next().value] : gone;   // (a textured rim takes one of its own spots on the sheet: an average would land anywhere on it)
+    for (const v of from) for (let k = 0; k < a.itemSize; k++) mid[k] += src.array[v * a.itemSize + k] / (from.size ?? from.length);
     ring.setAttribute(name, new THREE.BufferAttribute(Float32Array.from({ length: n * a.itemSize }, (_, i) => mid[i % a.itemSize]), a.itemSize));
   }
   for (const name of Object.keys(ring.attributes)) if (!rest.attributes[name]) ring.deleteAttribute(name);
@@ -384,6 +401,7 @@ const wholes = new WeakMap(); // a car's data -> its parked shape (carfuse.js fu
 
 /** Same shape as the box-car builders in car.js: { group, body, wheels, pivots, lights, seat, door }, and `fusion`: its meshes joined into one per piece (carfuse.js). */
 export function makeCar(data, c1, c2, o = null) {
+  const sheetPaint = data.paints ? Math.max(0, data.paints.findIndex(([a, b]) => a === c1 && b === c2)) : 0;   // which recoloured copy of a downloaded model's texture
   c1 = vintage(c1); c2 = vintage(c2);
   const [matte, chrome, glass, head, tail] = shared();
   const number = data.randomPlate ? plate((Math.random() * 24) | 0) : null;
@@ -394,6 +412,7 @@ export function makeCar(data, c1, c2, o = null) {
     if (group === 0) return lv ? cache(paints, `${o.livery}|${c1}|${off || 0}`, () => { const m = lv.paint(paint(c1), off); reflective.add(m); return m; }) : paint(c1);
     if (group === 1) return paint(c2);
     if (group === 10 && number) return number;
+    if (group >= 16) return skin(data, group - 16, sheetPaint);
     if (group >= 10) return picture(data.images[IMAGE_KEYS[group - 10]]);
     return [matte, chrome, glass, head, tail][group - 2];
   };

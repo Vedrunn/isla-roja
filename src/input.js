@@ -44,6 +44,8 @@ export const ACTIONS = [
   { id: 'wheelie', ctx: 'vehicle', label: 'Wheelie (motorbikes)', keys: ['ControlLeft', 'ControlRight'], pad: 'Pad2' },
   { id: 'vehAim', ctx: 'vehicle', label: 'Lean out and aim', keys: ['Mouse2'], pad: 'Pad4', mode: 'aimMode' },
   { id: 'vehFire', ctx: 'vehicle', label: 'Shoot from the car', keys: ['Mouse0'], pad: 'Pad5' },
+  { id: 'radio', ctx: 'vehicle', label: 'Car radio: next station', keys: ['KeyT'], pad: 'Pad15' },
+  { id: 'song', ctx: 'vehicle', label: 'Car radio: next song', keys: ['KeyY'], pad: 'Pad10' },
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 /** Keys that can never be bound: the browser and the system own them, Escape is the fixed half of Pause, 1-8 pick the weapons. */

@@ -219,6 +219,7 @@ export function burnOut(car, scene) {
     let kind = 0;
     if (src.transparent && src.opacity < 0.9) kind = 6;                                             // glass
     else if (src.emissive && src.emissive.getHex() !== 0) kind = 4;                                 // lamps (a glow colour; every lit material has an emissiveIntensity)
+    else if (src.userData.coat) kind = wheel ? 3 : 0;                                               // a downloaded model's painted texture
     else if (src.metalness > 0.7) kind = 1;                                                         // chrome
     else if (src.vertexColors || src.map) kind = wheel ? 3 : 2;                                     // trim, rubber, upholstery
     else if (wheel) kind = 3;
