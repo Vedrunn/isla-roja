@@ -266,12 +266,13 @@ class GunRig {
   /**
    * A pistol that says where it is reloaded (userData.reloadAt: the right wrist from the middle between the shoulders, along the chest: x left, y up,
    * z forward; m) is brought in there by IK, the hand keeping its turn, so that the left hand can really reach the magazine; and the fresh magazine
-   * comes from a pouch that stays on his belt (userData.belt: from the hips, m) however the gun is held.
+   * comes from a pouch that stays on his belt (userData.belt: from the hips, m) however the gun is held.  A long pistol has a place of its own for a man in a
+   * seat (userData.reloadSeated), or his arm would go through the steering wheel.
    */
   toChest(human) {
     const k = human.w.reload, U = this.model.userData, B = human.bones; if (k < 0.002) return;
     const hand = B.RightHand, turn = hand.getWorldQuaternion(new THREE.Quaternion());
-    const to = V(...U.reloadAt).applyQuaternion(B.Chest.getWorldQuaternion(_qa)).add(V().setFromMatrixPosition(B.RightUpperArm.matrixWorld).add(V().setFromMatrixPosition(B.LeftUpperArm.matrixWorld)).multiplyScalar(0.5));
+    const to = V(...(human.seated && U.reloadSeated || U.reloadAt)).applyQuaternion(B.Chest.getWorldQuaternion(_qa)).add(V().setFromMatrixPosition(B.RightUpperArm.matrixWorld).add(V().setFromMatrixPosition(B.LeftUpperArm.matrixWorld)).multiplyScalar(0.5));
     reachHand(human, -1, to, R_POLE, k);
     human.group.updateMatrixWorld(true);
     hand.quaternion.copy(hand.parent.getWorldQuaternion(_qa).invert().multiply(turn));
