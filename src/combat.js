@@ -31,7 +31,7 @@ export const WEAPONS = [
   { id: 'pistol', name: 'PISTOL', damage: 34, rate: 0.28, range: 80, clip: 12, spare: 108, spread: 0.01, reload: 1.1, tone: 1500,
     recoil: { up: 0.016, side: 0.0045, lean: 0.2, climb: 0.2, peak: 3, sustain: 0.9, max: 0.085, punch: 0.006, attack: 48, recover: 7.5, delay: 0.06, body: 0.7 },
     tracer: { speed: 360, width: 0.011, alpha: 0.5, wake: 0.07 } },
-  { id: 'revolver', name: 'REVOLVER', damage: 60, rate: 0.55, range: 90, clip: 6, spare: 48, spread: 0.007, reload: 1.8, tone: 1100,
+  { id: 'revolver', name: 'MAUSER C96', damage: 60, rate: 0.55, range: 90, clip: 10, spare: 50, spread: 0.007, reload: 2.3, tone: 1100,
     recoil: { up: 0.034, side: 0.008, lean: 0.35, max: 0.11, punch: 0.012, attack: 36, recover: 5.2, delay: 0.1, body: 1 },
     tracer: { speed: 420, width: 0.013, alpha: 0.6, wake: 0.08 } },
   { id: 'smg', name: 'TOMMY GUN', damage: 17, rate: 0.085, auto: true, range: 60, clip: 50, spare: 250, spread: 0.03, reload: 2.1, tone: 1800, bloom: 0.45, // (a heavy gun on a fast bolt: a slow climb that wanders)

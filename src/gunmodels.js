@@ -1,7 +1,7 @@
 // 3D models of the seven weapons. They are used twice: drawn once into pictures for the HUD, the weapon wheel and the gun shop
 // (renderGunImages), and held in the hands of Calvin and the officers (weaponrig.js animates the moving parts).
 // Each gun is drawn in centimetres with the muzzle pointing to +x, up is +y and the side we see is +z (the shooter's right).
-// The pistol (a Beretta M70), the AK-47, the Tommy gun and the sniper rifle (a scoped Kar98k) are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
+// The pistol (a Beretta M70), the Mauser C96, the AK-47, the Tommy gun and the sniper rifle (a scoped Kar98k) are scanned-quality models with 2K PBR textures (assets/guns, loaded by loadGunAssets before the game starts); the others are built
 // from shapes: silhouettes (receivers, stocks, grips) are extruded outlines with a small bevel; barrels, drums and scopes are cylinders.
 // Every gun comes back as a group whose userData holds:
 //   parts    the pieces that move (slide, hammer, trigger, mag, cylinder, bolt, pump ...), each a group with its pivot at the origin of the part
@@ -16,8 +16,8 @@ import { loadMesh } from './meshbin.js';
 // assets/guns/ak47.bin (IRM1, see meshbin.js) holds the rifle already in the gun frame (cm, bore on y = 0, the rear of the receiver near x = 0)
 // in four groups: 0 the body, 1 the magazine, 2 the bolt carrier with its charging handle, 3 the trigger. One 2048 texture set covers it all:
 // colour, a tangent-space normal map, and roughness (green) with metalness (blue). Converted from the FBX the user sent (2480 triangles).
-let AK = null, TOM = null, BER = null, KAR = null, MACH = null;   // (BER: the Beretta M70, assets/guns/beretta.bin: tools/beretta. KAR: the Kar98k, assets/guns/kar98k.bin: tools/kar98k. MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
-/** Fetch the scanned-quality guns (the pistol, the AK-47, the Tommy gun and the Kar98k): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
+let AK = null, TOM = null, BER = null, MAU = null, KAR = null, MACH = null;   // (MAU: the Mauser C96, assets/guns/mauser.bin: tools/mauser. BER: the Beretta M70, assets/guns/beretta.bin: tools/beretta. KAR: the Kar98k, assets/guns/kar98k.bin: tools/kar98k. MACH: the machete, assets/guns/machete.bin, made and baked in Blender: tools/machete)
+/** Fetch the scanned-quality guns (the pistol, the Mauser, the AK-47, the Tommy gun and the Kar98k): their meshes and textures (once). If one fails to load, the one built from shapes stands in, so the game still starts. */
 export function loadGunAssets() {
   const set = (name) => Promise.all(['diff', 'nor', 'arm'].map((k) => new THREE.ImageLoader().loadAsync(`assets/guns/${name}_${k}.jpg`))).then(([diff, nor, arm]) => ({ diff, nor, arm }));
   return (loadGunAssets.p ??= Promise.all([
@@ -27,6 +27,8 @@ export function loadGunAssets() {
       .catch((e) => console.warn('Tommy gun model not loaded, the built one stands in:', e)),
     Promise.all([loadMesh('assets/guns/beretta.bin'), set('beretta'), set('berettamag')]).then(([mesh, body, mag]) => { BER = mesh.parts; setGunScan('beretta', body); setGunScan('berettamag', mag); })
       .catch((e) => console.warn('Beretta model not loaded, the built pistol stands in:', e)),
+    Promise.all([loadMesh('assets/guns/mauser.bin'), set('mauser')]).then(([mesh, tex]) => { MAU = mesh.parts; setGunScan('mauser', tex); })
+      .catch((e) => console.warn('Mauser model not loaded, the built revolver stands in:', e)),
     Promise.all([loadMesh('assets/guns/kar98k.bin'), set('kar98k')]).then(([mesh, tex]) => { KAR = mesh.parts; setGunScan('kar98k', tex); })
       .catch((e) => console.warn('Kar98k model not loaded, the built sniper rifle stands in:', e)),
     Promise.all([loadMesh('assets/guns/machete.bin'), set('machete')]).then(([mesh, tex]) => { MACH = mesh.parts; setGunScan('machete', tex); })
@@ -173,7 +175,44 @@ function pistolBuilt(M) { // a 1911-style .45, built from shapes (only if the mo
   return R;
 }
 
-function revolver(M) { // a .357 with a six-inch barrel
+/** The gun in the revolver's place (its id in the shop and in saved games is still `revolver`): the Mauser C96. */
+function revolver(M) { return MAU && M.mauser ? mauserModel(M) : revolverBuilt(M); }
+
+/**
+ * The Mauser C96 from assets/guns ("Mauser C96 Pistol" by TwilightFox, CC BY 4.0; its bolt closed and its pieces cut apart in Blender: tools/mauser).
+ * It is already in the gun frame (cm, bore on y = 0, the rear of the receiver at x = 0, muzzle at 28.8: a tenth over true size, like the Beretta), in five
+ * groups: 0 the frame, barrel, grip and sights, 1 the bolt, 2 the hammer (cocked), 3 the trigger, 4 a round, lying where the open action shows the next one.
+ * It says so itself how it moves (userData.kind: SPEC and ANIM in weaponrig.js): it loads itself, and is filled from above with a clip of ten.
+ */
+function mauserModel(M) {
+  const R = root(), piece = (i) => mesh(MAU[i].clone(), M.mauser); // (a copy, as with the AK-47)
+  const BO = part(R, R, 'bolt'), HM = part(R, R, 'hammer', [-0.73, -3.52, 0]), TR = part(R, R, 'trigger', [4.38, -4.36, 0]), RN = part(R, R, 'round');
+  R.add(piece(0)); BO.add(piece(1)); HM.add(piece(2)); TR.add(piece(3)); RN.add(piece(4));
+  RN.visible = false;                                                                                // (inside the closed action)
+  anchor(R, R, 'muzzle', 28.8, 0); anchor(R, R, 'eject', 11.6, 0.9, 0.3);                            // the action is open on top: the case leaves upwards, to the right
+  anchor(R, BO, 'boltGrab', -0.8, 0.3, 0); anchor(R, R, 'port', PORT[0], PORT[1], 0);                 // the ribbed wings at the back of the bolt; where the clip stands
+  anchor(R, R, 'support', 0.8, -8.8, -2.3);
+  R.userData.kind = 'mauser';
+  R.userData.grip = [-1.1, -8.8]; R.userData.front = 0.9;                                            // the top of the broom handle; its front, where the fingers wrap (weaponrig.js)
+  R.userData.reloadAt = [-0.02, -0.17, 0.35]; R.userData.belt = [0.15, 0.04, 0.12];                   // where he holds it to reload (well in front of him: a long gun, and in first person it must not touch the eye), and the pouch on his belt (weaponrig.js toChest)
+  R.userData.hold = { clip: { f: [0.15, -0.25, 1], n: [0, -1, -0.25], d: [0, 0, 0] }, bolt: { f: [0.1, -0.2, 1], n: [0.2, -1, -0.2], d: [0, 0, 0] } }; // the left hand reaches over from the left, the palm down
+  R.userData.action = { run: 2.67, fall: 0.8, pull: 0.22 };                                          // cm the bolt runs; radians the hammer falls, and of the trigger
+  R.userData.clip = () => clipOfTen(M);
+  return R;
+}
+/** Where the lowest round of a clip standing in the Mauser lies, and how far apart the rounds are (cm). */
+const PORT = [12.1, -0.1], PITCH = 0.98;
+/** A clip of ten rounds for the Mauser: a steel strip with the rounds one above the other, noses forward; the origin is in the lowest round. */
+function clipOfTen(M) {
+  const g = new THREE.Group(), strip = new THREE.Group(), H = PITCH * 10, x = -1.62; g.add(strip); g.userData = { strip, rounds: [], pitch: PITCH };
+  strip.add(box(x - 0.06, -0.55, x + 0.02, H - 0.1, 0.94, M.dull, { r: 0.02, bevel: 0.01 }));                                                   // the strip behind the cases, its edges folded over their rims
+  for (const z of [0.5, -0.5]) strip.add(box(x - 0.06, -0.55, x + 0.26, H - 0.1, 0.06, M.dull, { z, r: 0.02, bevel: 0.01 }));
+  const geo = MAU[4].clone().translate(-PORT[0], -PORT[1], 0);
+  for (let i = 0; i < 10; i++) { const r = mesh(geo, M.mauser); r.position.y = i * PITCH; g.add(r); g.userData.rounds.push(r); }
+  return g;
+}
+
+function revolverBuilt(M) { // a .357 with a six-inch barrel, built from shapes (only if the Mauser above could not be loaded)
   const R = root(), add = (...m) => R.add(...m), cy = -0.3, cx = 5.4, by = 1.0;
   const HM = part(R, R, 'hammer', [-0.6, 1.5, 0]), TR = part(R, R, 'trigger', [2.5, -1.8, 0]), CR = part(R, R, 'crane', [cx, -2.5, -0.9]), SP = part(R, CR, 'spin', [cx, cy, 0]), ER = part(R, R, 'ejector', [9.6, -0.7, 0]);
   // the frame: a top strap over the cylinder window, the standing breech behind it, and the yoke in front; the window is open on both sides
@@ -449,7 +488,7 @@ export function cartridge(M, kind = 'pistol') {
 export function casing(M, kind = 'pistol') {
   const g = new THREE.Group();
   if (kind === 'shotgun') { g.add(cylX(-3.5, 2.6, 1.0, 0, 0, M.hull, 1.0, 10), cylX(-3.5, -2.6, 1.02, 0, 0, M.brass, 1.02, 10)); return g; }
-  const L = { pistol: [1.7, 0.55], acp32: [1.6, 0.42], revolver: [3.0, 0.45], rifle: [3.9, 0.58], sniper: [5.7, 0.6] }[kind] || [1.7, 0.55], [len, r] = L;
+  const L = { pistol: [1.7, 0.55], acp32: [1.6, 0.42], mauser: [2.5, 0.46], revolver: [3.0, 0.45], rifle: [3.9, 0.58], sniper: [5.7, 0.6] }[kind] || [1.7, 0.55], [len, r] = L;
   g.add(cylX(-len / 2, len / 2, r, 0, 0, M.brass, r * 0.85, 10), cylX(-len / 2 - 0.1, -len / 2, r * 1.12, 0, 0, M.brass, r * 1.12, 10));
   return g;
 }

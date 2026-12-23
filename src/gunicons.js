@@ -28,13 +28,11 @@ const ART = {
     wood('M40 29h32l-9 32H27z'), line('M44 36l-7 22M52 36l-7 22M60 36l-7 22'),
     guard('M72 31v8q0 7 7 7h16q4 0 4-4v-7'), steel('M82 34h4v9h-4z'),
   ],
-  revolver: [
-    steel('M62 17h86v8H62z'), dark('M62 21h86v1.6H62z'), steel('M142 12h6v5h-6z'),
-    steel('M58 27h66v4H58z'), steel('M122 25h6v8h-6z'),
-    steel('M40 13h30q6 0 6 6v14q0 6-6 6H46z'), dark('M52 15h2v22h-2zM60 15h2v22h-2zM68 15h2v22h-2z'),
-    steel('M42 14l-14-9-3 6 11 11z'),
-    wood('M32 33h22l-6 28H20z'), line('M36 38l-6 20M43 38l-6 20'),
-    guard('M54 33v8q0 8 8 8h14q4 0 4-4v-8'), steel('M66 36h4v9h-4z'),
+  revolver: [ // (the Mauser C96)
+    steel('M72 17h82v6H72z'), steel('M148 11h6v7h-6z'), steel('M34 13h42l6 5v7H34z'), dark('M38 16h30v2H38z'), steel('M26 15h9v8h-9z'),
+    steel('M28 25h56v6H28z'), steel('M30 30h54v23H62l-4-10H34z'), dark('M66 33h1.6v18H66z'), steel('M28 29l-14-9-4 6 14 11z'),
+    wood('M34 42h16l-7 18q-10 4-17-2z'), line('M35 47h11M33 51h11M31 55h11'),
+    dark('M50 41a7 6 0 1 1 13 0v5a7 6 0 1 1-13 0z'), steel('M54 37h4v9h-4z'),
   ],
   smg: [
     wood('M2 21l22-3 14 4v14l-14 3L2 38z'), line('M8 24l24 3M8 30l24 2'),
