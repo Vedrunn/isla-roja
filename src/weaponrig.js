@@ -23,7 +23,8 @@ const POCKET = [0.04, -0.04, 0.09];      // the pocket of the right shoulder fro
 const POCKET_AIM = [0.035, 0.05, 0.07];  // aimed, the butt goes up to the top of the shoulder so that the sights come up to the eye
 const POCKET_RELOAD = [0.045, -0.092, 0.08]; // reloading, the butt drops in to the front of the shoulder, so the tilt of the gun does not lift the right hand and elbow
 const R_POLE = V(-1, -0.9, -0.15);       // the right elbow, a gun in the shoulder: out and down
-const BOLT_POLE = V(-0.35, -1.2, 0.1);     // and working a bolt: well down, so that in first person the forearm stays out of the eye
+const BOLT_LEAN = 0.6;                     // working a bolt, how far the hand tips up (radians) so as not to fold at the wrist (aiming; less with the gun held low)
+const BOLT_POLE = V(-0.6, -1, 0.1);        // and working a bolt: well down, so that in first person the forearm stays out of the eye
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();
 const _pr = V();
 const FLOOR = 0.03;
@@ -234,9 +235,9 @@ class GunRig {
   workBolt(human, k) {
     const hand = human.bones.RightHand, palm = this.palm; human.group.updateMatrixWorld(true);
     const gun = palm.matrixWorld.clone(), wrist = V().setFromMatrixPosition(hand.matrixWorld), turn = hand.getWorldQuaternion(new THREE.Quaternion());
-    const along = V(1, 0, 0).applyQuaternion(this.model.getWorldQuaternion(_qa)); turn.premultiply(_qb.setFromAxisAngle(along, this.parts.boltTurn.rotation.x * 0.45 * k));
+    const along = V(1, 0, 0).applyQuaternion(this.model.getWorldQuaternion(_qa)); turn.premultiply(_qb.setFromAxisAngle(along, this.parts.boltTurn.rotation.x * 0.45 * k)).multiply(_qb.setFromAxisAngle(AXIS_X, -BOLT_LEAN * (0.4 + 0.6 * human.w.aim) * k)); // (and the fingers lift in line with the forearm, which comes up from below: the wrist stays straight)
     const c = V(...(HERO_RIGS[human.look]?.grip.R || RIGHT_C)).applyQuaternion(turn);
-    reachHand(human, -1, wrist.lerp(this.anchors.boltGrab.getWorldPosition(V()).sub(c), k), R_POLE.clone().lerp(BOLT_POLE, k), 1);
+    reachHand(human, -1, wrist.lerp(this.anchors.boltGrab.getWorldPosition(V()).sub(c), k), (this.model.userData.elbow ? V(...this.model.userData.elbow) : R_POLE.clone()).lerp(BOLT_POLE, k), 1);
     human.group.updateMatrixWorld(true);
     hand.quaternion.copy(hand.parent.getWorldQuaternion(_qa).invert().multiply(turn)); hand.updateMatrixWorld(true);
     gun.premultiply(new THREE.Matrix4().copy(hand.matrixWorld).invert()).decompose(palm.position, palm.quaternion, V()); // (it hangs on the hand's bone: held still in the world)
@@ -257,7 +258,7 @@ class GunRig {
     const A = ANIM[this.id]; CANT[0] = CANT[1] = 0;
     if (st.reloadU >= 0 && A.cant) A.cant(this, st.reloadU, st, CANT);
     const up = this.model.userData.carry, w = human.w; if (up) CANT[0] -= (up[0] + up[1] * w.crouch + up[2] * w.run) * (1 - w.aim) * (1 - w.reload);
-    toShoulder(human, this.model.localToWorld(V(butt[0], butt[1], 0)), weight, this.palm.quaternion, CANT, this.tune.rake);
+    toShoulder(human, this.model.localToWorld(V(butt[0], butt[1], 0)), weight, this.palm.quaternion, CANT, this.tune.rake, this.model.userData.elbow);
     const belt = this.model.userData.belt; if (belt && st.reloadU >= 0) this.pouch.copy(this.model.worldToLocal(human.bones.Hips.localToWorld(V(...belt)))); // (a pouch that stays on his belt)
   }
   /**
@@ -736,7 +737,7 @@ export function shoulderGun(human, palm) {
  * `cant` ([pitch, roll], as the kick would turn the gun in the palm, whose turn in the hand is palmQ) is put into the hand too, about the grip.
  * `rake`: the gun sits turned that much about the grip in the hand (palm.rotation.x), to follow the slant of its pistol grip: the hand is turned back by it.
  */
-function toShoulder(human, butt, weight, palmQ = null, cant = null, rake = 0) {
+function toShoulder(human, butt, weight, palmQ = null, cant = null, rake = 0, elbow = null) {
   const B = human.bones, hand = B.RightHand, w = human.w;
   const off = butt.sub(V().setFromMatrixPosition(hand.matrixWorld)); // hand -> butt
   const pocket = V(...POCKET).lerp(V(...POCKET_AIM), w.aim).lerp(_pr.set(...POCKET_RELOAD), w.reload * (1 - w.aim)).applyQuaternion(B.Chest.getWorldQuaternion(_qa)).add(V().setFromMatrixPosition(B.RightUpperArm.matrixWorld));
@@ -746,7 +747,7 @@ function toShoulder(human, butt, weight, palmQ = null, cant = null, rake = 0) {
   // hand' = hand . palm . cant . palm^-1
   if (cant && (cant[0] || cant[1])) turn.multiply(_qb.copy(palmQ)).multiply(_qc.setFromEuler(_e.set(cant[0], 0, cant[1]))).multiply(_qb.invert());
   off.applyQuaternion(_qc.copy(turn).multiply(now.invert())); // where the butt is from the hand once the hand has that turn
-  reachHand(human, -1, pocket.sub(off), R_POLE, weight);
+  reachHand(human, -1, pocket.sub(off), elbow ? _pr.set(...elbow) : R_POLE, weight);
   hand.quaternion.copy(hand.parent.getWorldQuaternion(_qa).invert().multiply(turn));
   human.group.updateMatrixWorld(true);
 }
