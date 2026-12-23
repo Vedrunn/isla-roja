@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Input, IDLE, keyName } from './input.js';
 import { store } from './prefs.js';
-import { Grid, ANCHORS, circleContacts, lineOfSight } from './world.js';
+import { Grid, ANCHORS, circleContacts, lineOfSight, raycast } from './world.js';
 import { lightWorld } from './lampfield.js';
 import { loadWorld, buildWorld } from './nmworld.js';
 import { loadCapitolio } from './nmcapitolio.js';
@@ -20,10 +20,12 @@ import { loadGrassAssets, bakeLawn } from './grass.js';
 import { loadGunAssets } from './gunmodels.js';
 import { ground } from './ground.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
-import { AIDriver, Pedestrians, Police } from './ai.js';
+import { AIDriver, Pedestrians } from './ai.js';
+import { Police } from './police.js';
+import { WantedHud } from './wantedhud.js';
+import { TRAFFIC } from './wantedconfig.js';
 import { Player, carPush } from './player.js';
 import { CameraRig } from './camera.js';
-import { Suspicion } from './suspicion.js';
 import { MissionRunner, MISSIONS, FAILS, PASSAGE } from './missions.js';
 import { HUD } from './hud.js';
 import { Sound } from './audio.js';
@@ -108,8 +110,7 @@ await progress(0.8, 'Raising the landmarks');
 const G = {
   scene, grid, city, graph, island, input: Input,
   cars: [], ais: [], state: 'title',
-  susp: new Suspicion(), police: new Police(), rig: new CameraRig(camera), sound: new Sound(),
-  copInfo: { seeing: 0, nearest: Infinity, arrested: false },
+  police: new Police(), rig: new CameraRig(camera), sound: new Sound(),
   save: loadSave(),
 };
 await progress(0.84, 'Hiring the extras');
@@ -141,7 +142,8 @@ G.driveby = new DriveBy(G); // Calvin leaning out of a car window / turned round
 HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
 for (const b of city.blocks) if (b.kind === 'park' || b.kind === 'plaza') HIDEOUTS.push({ x: Math.round(b.cx), z: Math.round(b.cz + (b.kind === 'plaza' ? 15 : 0)), name: b.name });
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
-G.wanted = new Wanted(G);
+G.wanted = new Wanted(G);      // the stars, the crimes behind them and what the police know (wanted.js; every number: wantedconfig.js)
+G.stars = new WantedHud(G);    // and how they are shown (wantedhud.js)
 G.response = new Response(G);
 G.tank = new TankGun(G, camera);   // the AMX-30's 105 mm gun: left click while you drive one (tankfire.js)
 G.aircraft = new Aircraft(G, city.helipads);   // the three helicopters on the airport's pads, which the player can fly (aircraft.js)
@@ -220,6 +222,8 @@ function unseen(x, z) {
   return !lineOfSight(grid, x, z, P.x, P.z);
 }
 G.unseen = unseen;
+/** Can somebody at (x, z), `y` metres up (null: standing there), see the player, who may be in the air himself? */
+G.sightLine = (x, y, z, P) => raycast(grid, x, y ?? ground.y(x, z) + 1.6, z, P.x, P.y ?? ground.y(P.x, P.z) + 1.2, P.z) >= 0.97;
 const nearEdges = [];
 /** A street between min and max metres from the player, with no car on it; `hidden`: one the player cannot see (see unseen), so the ones sent after them come from round a corner. */
 function randomEdgeNear(px, pz, min, max, hidden = false) {
@@ -229,6 +233,7 @@ function randomEdgeNear(px, pz, min, max, hidden = false) {
     const [a, b] = E[Math.floor(Math.random() * E.length)];
     const mx = (N[a].x + N[b].x) / 2, mz = (N[a].z + N[b].z) / 2;
     if (G.cars.some((c) => dist(c.x, c.z, mx, mz) < 14)) continue;
+    if (hidden && dist(mx, mz, G.playerPos().x, G.playerPos().z) < 90) continue;   // (the place it is looked for round may be where he was, not where he is)
     if (hidden && !(unseen(N[a].x, N[a].z) && unseen(mx, mz) && unseen(N[b].x, N[b].z))) continue;
     return Math.random() < 0.5 ? [a, b] : [b, a];
   }
@@ -241,8 +246,6 @@ function spawnTraffic(px, pz, min, max, police = false) {
     ? { model: 'police', cruise: 11, from: e[0], to: e[1], t: 0.2 + Math.random() * 0.6 }
     : (() => { const model = randomModel(), big = MODELS[model].len > 6; return { model, cruise: big ? 7 + Math.random() * 2 : 9 + Math.random() * 4, from: e[0], to: e[1] }; })());
   r.car.traffic = true;
-  // a patrol car sent while the police are after somebody comes straight to them, by the streets, from where it started (police.update keeps it on the way)
-  if (police && G.wanted?.level >= 1) { const cop = G.police.cops.at(-1); if (cop?.car === r.car) { cop.respond = 45; cop.lastX = px; cop.lastZ = pz; cop.lostT = 0; } }
 }
 
 // Parked cars along the kerbs of the wide streets.
@@ -294,7 +297,7 @@ G.putOnFoot = (x, z, h) => {
   const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.police.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
@@ -808,7 +811,7 @@ function afterResult(retry) {
   if (retry && m && !G.lastWin) { setState('play'); G.missions.begin(m); return; }
   if (G.lastWin && m && m.final) { setState('ending'); return; }
   if (!G.lastWin) {
-    G.susp.reset(); G.wanted.reset(); G.combat.saveArms();
+    G.wanted.reset(G.lastReason); G.combat.saveArms();
     if (G.lastReason === 'killed') G.places.respawn(); // you wake up in the hospital
     else G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
   }
@@ -839,8 +842,7 @@ function toggleCar() {
   for (const c of G.cars) { const d = c.distTo(p.x, p.z); if (d < bd) { bd = d; best = c; } }
   if (!best) return;
   if (best.health <= 0) { G.hud.toast('WRECKED'); return; }
-  const wf = Suspicion.witness(G.peds.near(p.x, p.z, 22), G.copInfo.seeing);
-  const swap = G.wanted.swapping(best); // a different car throws the police off
+  const swap = G.wanted.swapping(best); // a different car throws the police off, if they do not see it
   let ej = null;                        // the man who is dragged out of the car, if there is one
   // a car that stands still: he walks to the door, pulls the driver out and climbs in; one that is rolling is jumped into at once (the driver is thrown out as he gets in)
   const walkIn = !!(best.door && !best.spec.bike && best.seat && Math.hypot(best.vx, best.vz) < 3);
@@ -850,7 +852,7 @@ function toggleCar() {
     x: Input.axis('right', 'left'), y: Input.axis('back', 'forward') };
   if (best.driver instanceof AIDriver) {
     if (G.missions.courier && best === G.missions.courier.car) return;
-    if (!swap) report(best.police || best.army ? 100 : 40, best.police || best.army ? 'STOLE A POLICE CAR' : 'CARJACKING', '', best.police || best.army ? Math.max(1, wf) : wf);
+    G.wanted.crime(best.police || best.army ? 'stealPolice' : 'carjack', { x: best.x, z: best.z, victim: best });
     if (climb && climbOn(best, swap, true)) {
       taking = was;
       best.owned = true; G.ais = G.ais.filter((a) => a.car !== best); G.police.remove(best); best.traffic = false; return;
@@ -869,7 +871,7 @@ function toggleCar() {
     if (!(walkIn && (best.slumped || performs(p.human, 'carEnter')))) G.doors.open(best, best.slumped ? 1.3 : 0.7);
     if (best.slumped) { ej = G.ejected.eject(best, { dead: true, wait: walkIn, acted: walkIn && acted }); best.seatHide = 1.15; } // a driver who was shot at the wheel is pulled out too
     else best.seatHide = 0.22;
-    if (!best.owned && !swap) report(14, 'BROKE INTO A CAR', '', wf);
+    if (!best.owned) G.wanted.crime('breakIn', { x: best.x, z: best.z, victim: best });
   }
   best.owned = true;
   if (walkIn && climbIn(best, swap, ej)) { taking = was; was.ej = ej; return; }
@@ -878,15 +880,16 @@ function toggleCar() {
   sitDown(best, swap);
 }
 
-function report(amount, es, en, wf) {
-  const add = G.susp.bump(amount, wf);
-  if (add >= 3) G.hud.toast(`+${Math.round(add)} ${es}`, en, true);
-}
-
 function resetCar(c) {
   if (c.health <= 0) { G.hud.toast(c.burned ? 'BURNT OUT' : 'CAR ON FIRE', 'Get out (F)', true); return; } // (a wreck cannot be put back on the road)
   const n = G.graph.nearest(c.x, c.z), e = G.graph.nodes[n].adj[0], L = G.graph.lane(n, e.to);
   c.place(L.sx + L.dx * 6, L.sz + L.dz * 6, Math.atan2(L.dx, L.dz));
+}
+
+/** Did `car` run into `o`, more than `o` ran into it? By the speeds before the crash, along the line between them. */
+function ranInto(car, o) {
+  const dx = o.x - car.x, dz = o.z - car.z, d = Math.hypot(dx, dz) || 1, mine = (car.vx0 * dx + car.vz0 * dz) / d, his = -((o.vx0 ?? 0) * dx + (o.vz0 ?? 0) * dz) / d;
+  return mine > 3 && mine > his;
 }
 
 let recycleT = 0;
@@ -948,7 +951,7 @@ function updatePlay(dt) {
   for (const c of G.cars) if (Math.abs(c.x - P.x) < 70 && Math.abs(c.z - P.z) < 70) G.fx.car(c, dt); // exhaust, tyre smoke, skid marks
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
   G.hidden = !G.aircraft.pilot && G.hideouts.check(P);   // (nobody hides in the air)
-  G.copInfo = G.police.update(dt, G, P);
+  G.police.update(dt, G, P);
   G.cheats.update();   // (God Mode keeps health and ammunition full)
   G.combat.update(dt, P);
   G.tank.update(dt, I);
@@ -963,30 +966,28 @@ function updatePlay(dt) {
     else if (G.dying.board?.kind === 'unseat') { const b = G.dying.board; endDying(); if (!climbOn(b.car, b.swap, false)) { sitDown(b.car, b.swap); b.car.seatHide = 0; } }
     else { if (G.dying.board) G.doors.free(G.dying.board.car, 0.2); p.heading = G.dying.death.yaw; p.x = G.dying.death.px; p.z = G.dying.death.pz; endDying(); }
   }
-  G.response.update(dt, P); G.copInfo.seeing += G.response.seeing; // helicopters and the army see too
-  const pedsNear = G.peds.near(P.x, P.z, 22), wf = Suspicion.witness(pedsNear, G.copInfo.seeing);
+  G.response.update(dt, P);
 
-  for (const hit of hits) if (hit.car === car) { report(30, 'HIT A PEDESTRIAN', '', Math.max(0.6, wf)); if (hit.ped.dead) G.wanted.kill(false); else G.wanted.addHeat(0.3); } // one star
+  if (car) for (const hit of hits) if (hit.car === car) G.wanted.crime(hit.ped.dead ? 'murder' : 'hitPed', { x: hit.ped.x, z: hit.ped.z, victim: hit.ped });
   if (car && car.impact > 4) {
     const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15); Input.rumble(Math.min(1, s / 12), Math.min(1, s / 18), 120 + s * 15);
     G.missions.onImpact(car, s);
-    if (car.impactKind === 'car' && car.impactWith?.police) report(30 + s, 'HIT A POLICE CAR', '', Math.max(1, wf));
-    else if (car.impactKind === 'car') report((s - 2) * 2, 'CRASH', '', wf);
-    else if (s > 6) report((s - 3) * 1.4, 'CRASH', '', wf);
+    const o = car.impactKind === 'car' ? car.impactWith : null;
+    if (o?.driver && ranInto(car, o)) { // (a patrol car that rams him is not his crime)
+      if (o.police || o.army) G.wanted.crime('hitPoliceCar', { told: true }); else if (s > TRAFFIC.crash) G.wanted.crime('crash');
+    }
     if (car.health <= 0) G.hud.toast('CAR WRECKED', 'Find another one', true);
     if (car.spec.bike && s > 7) throwRider(car, s); // a hard crash on two wheels throws the rider off
   }
 
-  G.susp.update(dt, {
-    inCar: !!car, slip: car ? car.slip : 0,
+  G.wanted.driving(dt, car ? {
     speed: P.x < -312 || P.z > 262 ? Math.min(P.speed, 20) : P.speed, // nobody minds speed out on the highway
-    onSidewalk: !!(car && city.sidewalks.pointIn(car.x, car.z)),
-    pedsNear, copsSeeing: G.copInfo.seeing, nearestCop: G.copInfo.nearest,
-  });
-  G.hideouts.cool(dt);
-  G.wanted.update(dt);
+    walk: !!city.sidewalks.pointIn(car.x, car.z), slip: car.slip,
+  } : {});
+  G.wanted.update(dt);     // (after every unit has looked: the state changes here, once a frame)
+  G.hideouts.show(dt); G.stars.update();
   if (G.combat.health <= 0) { if (!G.dying || G.dying.thrown) startDying(); else if (G.dying.t > 2.9) return arrested('killed'); } // (one who is thrown, or climbing out of a car, goes limp where he is)
-  if (G.copInfo.arrested && !G.combat.armed && !G.dying) return arrested(); // no arrest while a gun is drawn
+  if (G.wanted.arrested && !G.dying) return arrested();
 
   // keep traffic and patrols around the player
   recycleT -= dt;
@@ -996,7 +997,7 @@ function updatePlay(dt) {
       if (!a.car.traffic) continue;
       const d = dist(a.car.x, a.car.z, P.x, P.z);
       const cop = G.police.cops.find((c) => c.car === a.car);
-      if (d > (cop ? 240 : 170) && (!cop || cop.state === 'patrol')) G.removeAI(a.car);
+      if (d > (!cop ? 170 : cop.state === 'patrol' ? 240 : 340)) G.removeAI(a.car);   // (one that has been left far behind makes room for one that is nearer)
       else if (!cop && d > 55 && (a.stillT > 25 || a.car.health <= 0)) G.removeAI(a.car); // jammed or wrecked and out of sight
     }
     for (const c of G.cars.filter((c) => c.abandoned && c !== G.player.inCar && dist(c.x, c.z, P.x, P.z) > 200)) {
@@ -1004,7 +1005,7 @@ function updatePlay(dt) {
     }
     const civ = G.ais.filter((a) => a.car.traffic && !a.car.police).length;
     if (civ < G.gfx.traffic) spawnTraffic(P.x, P.z, G.state === 'play' && performance.now() > 4000 ? 90 : 20, 150);
-    if (G.police.cops.filter((c) => !c.car.army).length < Math.max(G.missions.active?.floor ? 4 : 2, [2, 3, 3, 4, 5, 6][G.wanted.level])) spawnTraffic(P.x, P.z, 100, 220, true);
+    if (G.police.cars < Math.max(G.wanted.alert ? 4 : 2, G.wanted.response.cars)) { const W = G.wanted, at = W.level ? W.known : P; spawnTraffic(at.x, at.z, 100, 220, true); }   // (sent to where he was last known)
   }
 
   // prompts
@@ -1086,7 +1087,7 @@ function cullHelis() {
 }
 function startGame(fresh) {
   if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); G.clock.set(START_HOUR); writeSave(); }
-  G.susp.reset(); G.wanted.reset();
+  G.wanted.reset('new game');
   G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
   for (let i = 0; i < 20; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 25, 160);
   for (let i = 0; i < 2; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 100, 230, true);

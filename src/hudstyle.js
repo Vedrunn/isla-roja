@@ -17,7 +17,7 @@ body[data-hud] #cash { justify-content: flex-end; margin: 1px 0 0; font-size: 15
 body[data-hud] #heat { padding: 0; grid-template-columns: 1fr auto; transition: opacity .4s; }
 body[data-hud] #heat:not(:has(#stars span.on)) { opacity: .45; }
 body[data-hud] #heat .lbl { color: #d9a441; opacity: .85; text-align: right; }
-body[data-hud] #stars { font-size: 18px; gap: 3px; }
+body[data-hud] #stars { font-size: 25px; gap: 3px; }
 body[data-hud] #stars span { color: rgba(240,220,174,.1); -webkit-text-stroke: 1px rgba(240,220,174,.45); text-shadow: none; }
 body[data-hud] #stars span.on { color: #f2c14e; -webkit-text-stroke: 0; text-shadow: 0 0 8px rgba(242,193,78,.45), 0 1px 2px #000; }
 body[data-hud] #stars.war span.on { color: #ff6a4d; }

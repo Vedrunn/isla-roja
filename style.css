@@ -24,21 +24,6 @@ b { font-weight: 700; }
 /* ---------------- HUD ---------------- */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: var(--lift); }
 
-/* (hidden by wanted.js: the stars took its place; kept plain in case it comes back) */
-#suspicion { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; color: var(--parch); padding: 4px 10px; }
-#suspicion .eye { width: 34px; height: 20px; }
-#suspicion .eye path { fill: var(--brass-hi); }
-#suspicion .eye circle { fill: #1b130c; transition: r .2s; r: 2; }
-#suspicion.seen .eye circle { fill: var(--red); r: 6; }
-#suspicion .meter { position: relative; width: 200px; height: 3px; background: rgba(240,220,174,.18); }
-#susp-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--gold-hi); transition: width .2s; }
-#suspicion .meter i { position: absolute; top: -2px; bottom: -2px; width: 1px; background: rgba(0,0,0,.6); }
-#suspicion .label { display: flex; flex-direction: column; min-width: 120px; line-height: 1; }
-#suspicion .label b { font-size: 16px; letter-spacing: 3px; color: var(--gold-hi); }
-#suspicion .label span { font-family: var(--type); font-size: 11px; opacity: .7; margin-top: 3px; }
-#suspicion.tier-2 #susp-fill, #suspicion.tier-3 #susp-fill, #suspicion.tier-4 #susp-fill { background: #ee4a5f; }
-#suspicion.rising .label b { animation: blink .5s steps(2) infinite; }
-
 .panel { background: none; border: 0; }
 
 /* Everything but the clock (top left), the minimap (bottom left) and the speedometer (bottom right) is one column at the top right.

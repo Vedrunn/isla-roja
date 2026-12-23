@@ -402,7 +402,23 @@ export class Sound {
   /** The machete out of the belt: steel dragged over leather, and the blade rings as it comes free. */
   unsheathe() { this.blade('unsheathe'); }
 
-  /** A bright two-note chime: a wanted star was added. */
+  /** A wanted star was added: a low brass stab with a bright edge, higher and fuller with every star. */
+  wantedUp(level = 1) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, f = 196 * 2 ** ((level - 1) / 6);
+    this.tone(t, { type: 'sawtooth', from: f, to: f * 0.995, level: 0.09, length: 0.32 });
+    this.tone(t, { type: 'triangle', from: f * 3, to: f * 2.98, level: 0.1, length: 0.4 });
+    this.tone(t + 0.1, { type: 'triangle', from: f * 4, to: f * 3.98, level: 0.09, length: 0.45 });
+    if (level >= 3) this.tone(t, { type: 'sine', from: 98, to: 46, level: 0.26, length: 0.5 });
+  }
+  /** They have lost sight of you: one soft note that falls. */
+  wantedLost() { if (this.ctx) this.tone(this.ctx.currentTime, { type: 'triangle', from: 520, to: 390, level: 0.07, length: 0.35 }); }
+  /** A star went out. */
+  wantedDown() { if (!this.ctx) return; const t = this.ctx.currentTime; this.tone(t, { type: 'triangle', from: 660, to: 655, level: 0.07, length: 0.25 }); this.tone(t + 0.12, { type: 'triangle', from: 494, to: 490, level: 0.07, length: 0.4 }); }
+  /** The last one did: it is over. */
+  wantedClear() { if (!this.ctx) return; const t = this.ctx.currentTime; [392, 494, 587].forEach((f, i) => this.tone(t + i * 0.13, { type: 'triangle', from: f, to: f, level: 0.08, length: 0.55 })); }
+
+  /** A bright two-note chime: something good (wounds treated, a cheat, a helicopter down). */
   ding() {
     if (!this.ctx) return;
     const C = this.ctx, t = C.currentTime;
@@ -535,7 +551,7 @@ const ROUTES = {
   vehicle: ['tyrePop', 'crash', 'door'],
   weapon: ['gunshot', 'reload', 'draw', 'punch', 'swish', 'slash', 'unsheathe', 'click', 'thud'],
   ambient: ['lampHum', 'lampTick', 'lampCrash', 'signCrash'],
-  ui: ['ding', 'tick', 'coin', 'heartbeat'],
+  ui: ['ding', 'tick', 'coin', 'heartbeat', 'wantedUp', 'wantedDown', 'wantedLost', 'wantedClear'],
 };
 for (const [bus, names] of Object.entries(ROUTES)) {
   for (const name of names) {

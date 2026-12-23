@@ -146,7 +146,7 @@ export class Settings {
   cyclePerf() { const o = ['off', 'fps', 'detailed']; store.set('perf', o[(o.indexOf(store.get('perf')) + 1) % o.length]); }
 
   // ---------------------------------------------------------------- what the rest of the game asks
-  /** How much damage Calvin takes, and how fast suspicion grows. */
+  /** How much damage Calvin takes, and how sharp the police and the witnesses are (wanted.js). */
   get damageK() { return { easy: 0.6, normal: 1, hard: 1.4 }[store.get('difficulty')] ?? 1; }
   get suspicionK() { return { easy: 0.75, normal: 1, hard: 1.25 }[store.get('difficulty')] ?? 1; }
   /** Mouse and stick look while aiming (the aiming sensitivity). */

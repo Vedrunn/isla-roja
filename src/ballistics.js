@@ -132,19 +132,17 @@ export function hitInfo(prev, hit, damage, kind = 'bullet') {
 
 /** A driver dies: the car rolls to a stop and can be taken. A man on a motorbike is thrown off it instead (riders.js). */
 export function killDriver(g, car, info = null) {
-  const police = car.police;
   if (g.missions.courier && car === g.missions.courier.car) g.missions.end(false, 'courier');
   g.ais = g.ais.filter((a) => a.car !== car);
   g.police.remove(car);
-  Object.assign(car, { driver: null, slumped: true, abandoned: true, traffic: false, siren: false, throttle: 0, brake: 0, steer: 0 });
+  Object.assign(car, { driver: null, slumped: true, abandoned: true, crewed: false, traffic: false, siren: false, throttle: 0, brake: 0, steer: 0 });
   const body = car.seat?.children[0];
   const head = driverHead(car); if (head) g.fx?.hit(head.x, head.y - 0.1, head.z, { x: Math.sin(car.heading), y: 0.1, z: Math.cos(car.heading) }, 1, false);
   if (car.spec.bike) g.riders.fall(car, { dead: true, info, head: !!info?.head });
   else if (body) body.rotation.x = 0.45; // slumped over the wheel
-  g.wanted.kill(car.army ? 'soldier' : police);
 }
 
-/** A pedestrian is hurt. Returns true if that killed them. */
+/** A pedestrian is hurt. Returns true if that killed them. (Whose crime it is, if anybody's, is for the caller to say.) */
 export function hurtPed(g, q, damage, info = null) {
   const power = clamp(damage / 45, 0.3, 1.3);
   if (q.dead) { q.death?.struck(info, true, power); return false; }               // a body on the ground is only hit again
@@ -154,7 +152,7 @@ export function hurtPed(g, q, damage, info = null) {
   if (lying) { q.hitInfo = null; q.death.struck(info, dead, power); }
   else if (!q.down || q.hitInfo) q.hitInfo = info || q.hitInfo || null;
   q.down = true; q.dead = dead; q.downT = dead ? 45 : lying ? Math.max(q.downT, q.death.eta() + 0.3) : 3;
-  if (dead) { g.wanted.kill(false); g.places.drop(q.x, q.z, 8); }
+  if (dead) g.places.drop(q.x, q.z, 8);
   return dead;
 }
 
@@ -167,6 +165,19 @@ export function popTyre(g, car, i, dir = null) {
   if (car.driver === 'player') { g.rig.shake = Math.max(g.rig.shake, 0.6); g.hud.toast('TYRE BLOWN', 'The car pulls to the flat side', true); }
 }
 
+/** The crime of hurting, or killing (`dead`), somebody at (x, z). `who`: 'army', 'police' or anybody else. Their own man tells his station if he lives. */
+export function harmed(g, victim, who, dead, x, z) {
+  const kind = who === 'army' ? 'Army' : who === 'police' ? 'Police' : null;
+  if (kind) g.wanted.crime('assault' + kind, { x, z, victim, told: !dead });
+  else if (!dead) g.wanted.crime('assault', { x, z, victim });
+  if (dead) g.wanted.crime(kind ? 'kill' + kind : 'murder', { x, z, victim });
+}
+/** A bullet of the player's has hit a vehicle: his fire, if it burns. Shooting at the police or the army is a crime of its own. */
+function shotUp(g, car) {
+  car.hurtByPlayer = true; car.crewed = !!(car.police || car.army) && !!car.driver && car.driver !== 'player';
+  if (car.crewed) g.wanted.crime('shotAtPolice', { x: car.x, z: car.z, told: true });
+}
+
 /** Apply a bullet hit. */
 export function apply(g, combat, hit, damage) {
   if (!hit.kind) return;
@@ -176,27 +187,26 @@ export function apply(g, combat, hit, damage) {
   if (hit.kind === 'officer' && t.mode === 'down') {
     t.death?.struck(hitInfo(null, hit, damage), true, clamp(damage / 45, 0.3, 1.2));              // a body on the ground is only hit again
   } else if (hit.kind === 'officer') {
-    combat.wanted(55, t.soldier ? 'SHOT A SOLDIER' : 'SHOT A POLICE OFFICER');
-    g.wanted.addHeat(hit.head ? 1 : 0.5);
     combat.officers.damage(t, harm, hitInfo(t.hitInfo, hit, damage));
-    if (t.mode === 'down') g.wanted.kill(t.soldier ? 'soldier' : true);
+    harmed(g, t, t.soldier ? 'army' : 'police', t.mode === 'down', t.x, t.z);
   } else if (hit.kind === 'ped') {
-    if (!t.dead) combat.wanted(30, 'SHOT SOMEONE');
-    hurtPed(g, t, harm, hitInfo(t.hitInfo, hit, damage));
+    const was = t.dead, dead = hurtPed(g, t, harm, hitInfo(t.hitInfo, hit, damage));
+    if (!was) harmed(g, t, null, dead, t.x, t.z);
   } else if (hit.kind === 'driver') {
-    combat.wanted(t.police || t.army ? 55 : 30, t.police ? 'SHOT A POLICE OFFICER' : t.army ? 'SHOT A SOLDIER' : 'SHOT A DRIVER');
+    const who = t.army ? 'army' : t.police ? 'police' : null, man = (t.driverId ??= { life: 0 });   // (the man is the victim, not the car)
     t.driverHp = (t.driverHp ?? 100) - harm;
     if (t.driverHp <= 0) killDriver(g, t, hitInfo(null, hit, damage));
     else if (t.driver?.cruise) t.driver.cruise = 18; // wounded: floors it
+    harmed(g, man, who, t.driverHp <= 0, t.x, t.z);
   } else if (hit.kind === 'heli') {
-    combat.wanted(55, 'SHOT AT A HELICOPTER');
+    g.wanted.crime('shotAtHeli', { told: true });
     g.response.hitHeli(t, damage);
   } else if (hit.kind === 'tyre') {
     if (t.puncture(hit.wheel)) popTyre(g, t, hit.wheel, hit.d);
     t.health = Math.max(0, t.health - (damage * 0.03) / Math.sqrt(t.mass));
-    if (t.police || t.army) { combat.wanted(55, 'SHOT AT THE POLICE'); g.wanted.addHeat(0.15); }
+    shotUp(g, t);
   } else {
     t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
-    if (t.police || t.army) { combat.wanted(55, 'SHOT AT THE POLICE'); g.wanted.addHeat(0.15); }
+    shotUp(g, t);
   }
 }

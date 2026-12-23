@@ -534,12 +534,23 @@ export class RoadGraph {
   field(goal) {
     let d = this.cache.get(goal); if (d) return d;
     if (this.cache.size > 80) this.cache.clear();
-    const N = this.nodes.length; d = new Float32Array(N).fill(Infinity); const done = new Uint8Array(N); d[goal] = 0;
-    for (;;) {
-      let u = -1, best = Infinity;
-      for (let i = 0; i < N; i++) if (!done[i] && d[i] < best) { best = d[i]; u = i; }
-      if (u < 0) break; done[u] = 1;
-      for (const e of this.nodes[u].adj) if (best + e.len < d[e.to]) d[e.to] = best + e.len;
+    // (a binary heap of [node, distance]: the police ask for a new goal every second or so, and the plain search over all the crossings took 10 ms each)
+    const N = this.nodes.length; d = new Float32Array(N).fill(Infinity); d[goal] = 0;
+    const id = [goal], key = [0];
+    while (id.length) {
+      const u = id[0], best = key[0], li = id.pop(), lk = key.pop(), n = id.length;
+      if (n) { // the last one down from the top
+        let i = 0;
+        for (;;) { let m = i * 2 + 1; if (m >= n) break; if (m + 1 < n && key[m + 1] < key[m]) m++; if (key[m] >= lk) break; id[i] = id[m]; key[i] = key[m]; i = m; }
+        id[i] = li; key[i] = lk;
+      }
+      if (best > d[u] + 1e-3) continue; // (a shorter way was found since)
+      for (const e of this.nodes[u].adj) {
+        const v = best + e.len; if (v >= d[e.to] - 1e-4) continue;
+        d[e.to] = v; let i = id.length; id.push(e.to); key.push(v);
+        while (i > 0) { const q = (i - 1) >> 1; if (key[q] <= v) break; id[i] = id[q]; key[i] = key[q]; i = q; }
+        id[i] = e.to; key[i] = v;
+      }
     }
     this.cache.set(goal, d); return d;
   }

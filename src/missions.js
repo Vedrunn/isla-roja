@@ -16,7 +16,7 @@ export const MISSIONS = [
     setup: (g) => g.putOnFoot(S.x, S.z, Math.PI),
     steps: [
       { type: 'enterCar', text: 'Get in your car', hint: 'Walk to the car and press F' },
-      { type: 'goto', at: A.capitolio, r: 7, car: true, text: 'Pick up the package at the monument', hint: 'Drive calmly — suspicion rises when people see you' },
+      { type: 'goto', at: A.capitolio, r: 7, car: true, text: 'Pick up the package at the monument', hint: 'Drive calmly — the police mind speeding and pavements' },
       { type: 'wait', at: A.capitolio, r: 8, time: 3, text: 'Collecting the package…', hint: 'Stay still' },
       { type: 'goto', at: A.catedral, r: 7, car: true, text: 'Leave it at the dead drop by the cathedral', hint: 'Follow the red star' },
     ],
@@ -60,13 +60,13 @@ export const MISSIONS = [
     steps: [
       { type: 'goto', at: A.almacen, r: 7, car: true, text: 'Drive to warehouse No. 7 on the harbour', hint: '' },
       { type: 'wait', at: A.almacen, r: 8, time: 8, text: 'Loading during the shift change…', hint: 'Stay still',
-        done: (g, m) => { m.loadCargo(240, false); g.susp.value = 85; g.hud.toast('ALARM!', 'The police are looking for you', true); } },
-      { type: 'escape', below: 25, text: 'Lose the police', hint: 'Lose all your wanted stars' },
+        done: (g, m) => { m.loadCargo(240, false); g.wanted.crime('alarm', { told: true }); } },
+      { type: 'escape', text: 'Lose the police', hint: 'Lose all your wanted stars' },
       { type: 'goto', at: A.safe, r: 7, cargo: true, text: 'Get back to the safehouse', hint: '' },
     ],
   },
   {
-    title: 'PAPERS', sub: 'Papeles', reward: 800, start: A.malecon1, maxSuspicion: 50,
+    title: 'PAPERS', sub: 'Papeles', reward: 800, start: A.malecon1, maxStars: 2,
     brief: ["A photographer in Chinatown makes passports that don't exist.", "Collect them and bring them to Plaza Vieja. If anyone gets suspicious, the deal is off."],
     setup: (g) => g.putInCar(...A.malecon1),
     steps: [
@@ -85,11 +85,11 @@ export const MISSIONS = [
     ],
   },
   {
-    title: 'THE LAST BOAT', sub: 'El último barco', reward: 1300, start: A.safe, floor: 30, final: true,
+    title: 'THE LAST BOAT', sub: 'El último barco', reward: 1300, start: A.safe, alert: true, final: true,
     brief: ["The whole city is looking for you without knowing your name.", "Collect your papers in Chinatown and reach the ferry before it casts off. There won't be another."],
     setup: (g) => g.putInCar(S.carX, S.carZ, S.carH),
     steps: [
-      { type: 'goto', at: A.chinatown, r: 7, car: true, text: 'Collect your papers in Chinatown', hint: 'The city is on alert' },
+      { type: 'goto', at: A.chinatown, r: 7, car: true, text: 'Collect your papers in Chinatown', hint: 'The city is on alert: any policeman who gets a good look will know you' },
       { type: 'wait', at: A.chinatown, r: 8, time: 3, text: 'Collecting…', hint: 'Stay still', done: (g, m) => m.startTimer(160) },
       { type: 'goto', at: A.ferry, r: 9, car: true, text: 'Reach the ferry at the pier', hint: 'The Terminal de Ferris, east side of the harbour' },
     ],
@@ -130,7 +130,7 @@ export class MissionRunner {
     const g = this.g;
     this.cleanup();
     this.active = m; this.i = 0; this.timer = m.time ?? null; this.cargo = null; this.cargoCar = null; this.waitT = 0;
-    g.susp.reset(); g.wanted.heat = 0; g.susp.floor = m.floor || 0; g.susp.value = g.susp.floor;
+    g.wanted.reset('mission'); g.wanted.alert = !!m.alert;   // (one is only begun with no stars, or again after it failed)
     m.setup(g);
     g.hud.mission(MISSIONS.indexOf(m), m.title);
     this.enterStep();
@@ -145,12 +145,12 @@ export class MissionRunner {
     }
     this.g.hud.objective(s.text, s.hint);
   }
-  loadCargo(time, fragile = true) { this.cargo = fragile ? 100 : null; this.cargoCar = this.g.player.inCar; this.g.susp.hot = true; this.startTimer(time); }
+  loadCargo(time, fragile = true) { this.cargo = fragile ? 100 : null; this.cargoCar = this.g.player.inCar; this.g.wanted.hot = true; this.startTimer(time); }
   startTimer(t) { this.timer = t; }
 
   cleanup() {
     if (this.courier) { this.g.removeAI(this.courier.car); this.courier = null; }
-    this.g.susp.hot = false; this.g.susp.floor = 0;
+    if (this.g.wanted) this.g.wanted.hot = this.g.wanted.alert = false;
     this.objMarker.visible = false; this.g.hud.mission(-1);
   }
   end(win, reason) {
@@ -171,7 +171,8 @@ export class MissionRunner {
       const n = this.next; this.startMarker.visible = !!n;
       if (!n) return;
       this.startMarker.position.set(n.start[0], 0, n.start[1]);
-      if (dist(P.x, P.z, ...n.start) < 5) { g.hud.prompt('ENTER', `START · ${n.title}`); if (g.input.pressed('Enter') || g.input.pressed('Pad0')) g.openBrief(n); }
+      if (dist(P.x, P.z, ...n.start) < 5 && g.wanted.level) g.hud.prompt('!', 'LOSE THE POLICE FIRST');   // (a mission is no way out of a chase)
+      else if (dist(P.x, P.z, ...n.start) < 5) { g.hud.prompt('ENTER', `START · ${n.title}`); if (g.input.pressed('Enter') || g.input.pressed('Pad0')) g.openBrief(n); }
       return;
     }
     this.startMarker.visible = false;
@@ -180,7 +181,7 @@ export class MissionRunner {
     if (this.timer !== null) { this.timer -= dt; if (this.timer <= 0) return this.end(false, 'time'); }
     if (this.cargo !== null && this.cargo <= 0) return this.end(false, 'cargo');
     if (this.cargoCar && this.cargoCar.health <= 0) return this.end(false, 'wrecked');
-    if (m.maxSuspicion && g.susp.value >= m.maxSuspicion) return this.end(false, 'noticed');
+    if (m.maxStars && g.wanted.level >= m.maxStars) return this.end(false, 'noticed');
 
     let extra = '';
     if (s.at) { this.objMarker.visible = true; this.objMarker.position.set(s.at[0], 0, s.at[1]); } else this.objMarker.visible = false;
@@ -203,7 +204,7 @@ export class MissionRunner {
         extra = extra || `<span class="bar"><span style="width:${Math.min(100, (this.waitT / s.time) * 100)}%"></span></span>`;
         done = this.waitT >= s.time; break;
       }
-      case 'escape': done = g.susp.value < s.below; break;
+      case 'escape': done = g.wanted.level === 0; break;
       case 'follow': {
         const c = this.courier.car, dd = dist(P.x, P.z, c.x, c.z);
         this.closeT = dd < s.min ? this.closeT + dt : Math.max(0, this.closeT - dt);

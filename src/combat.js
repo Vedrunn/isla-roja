@@ -5,7 +5,7 @@ import { ground } from './ground.js';
 import { surface } from './fx.js';
 import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
-import { trace, apply, hurtPed } from './ballistics.js';
+import { trace, apply, hurtPed, harmed } from './ballistics.js';
 import { clamp, dist } from './util.js';
 import { now } from './deaths.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
@@ -509,38 +509,25 @@ export class Combat {
     if (t.kind === 'cop') {
       const cop = t.q;
       if (cop.mode === 'down') { cop.death?.struck(info, true, mv.power); return; }                        // a body on the ground is only stamped on
-      this.wanted(55, cop.soldier ? 'HIT A SOLDIER' : 'HIT A POLICE OFFICER'); g.wanted.addHeat(0.6);
       this.officers.damage(cop, mv.dmg, info);
-      if (cop.mode === 'down') g.wanted.kill(cop.soldier ? 'soldier' : true);
+      harmed(g, cop, cop.soldier ? 'army' : 'police', cop.mode === 'down', cop.x, cop.z);
       return;
     }
     const ped = t.q, was = ped.dead;
-    if (hurtPed(g, ped, mv.dmg, info)) this.wanted(30, 'KILLED SOMEONE');
-    else if (!was && !t.lying) { g.susp.bump(30, 1); g.hud.toast('ASSAULT', '', true); }
-    else if (!was) g.susp.bump(8, 1);
+    const dead = hurtPed(g, ped, mv.dmg, info);
+    if (!was) harmed(g, ped, null, dead, ped.x, ped.z);
   }
 
-  /** Raise suspicion to at least `level`. */
-  wanted(level, text) {
-    const s = this.g.susp;
-    if (s.value >= level) { s.quietT = 0; return; }
-    s.bump(level - s.value, 1);
-    if (text) this.g.hud.toast(text, '', true);
-  }
-
-  /** A gunshot: police nearby react at once, bystanders run. */
+  /** A gunshot: police who hear it know at once (wanted.js), bystanders run. */
   alarm() {
     const g = this.g, p = g.player.inCar || g.player;
-    const copNear = g.copInfo.nearest < 60;
-    let heard = 0;
+    g.wanted.crime('shots', { x: p.x, z: p.z });
     for (const q of g.peds.list) {
       if (!q.b || q.down) continue;
       const d = dist(p.x, p.z, q.x, q.z);
       if (d > 35) continue;
-      heard++; q.fleeT = 4; q.fvx = (q.x - p.x) / (d || 1); q.fvz = (q.z - p.z) / (d || 1);
+      q.fleeT = 4; q.fvx = (q.x - p.x) / (d || 1); q.fvz = (q.z - p.z) / (d || 1);
     }
-    if (copNear) this.wanted(30, 'SHOTS FIRED'); // shots alone are worth one star
-    else if (heard && g.susp.value < 30) g.susp.bump(6, 1);
   }
 
   /** The player takes damage. `from` ({ x, z }, optional) is where it came from, so he falls the right way if it kills him. */
@@ -556,8 +543,7 @@ export class Combat {
 
   /** Per-frame: officers and health recovery. */
   update(dt, P) {
-    const cops = this.officers.update(dt, P), info = this.g.copInfo;
-    info.seeing += cops.seeing; info.nearest = Math.min(info.nearest, cops.nearest);
+    this.officers.update(dt, P);
     this.hurtT += dt; this.shotT += dt; this.burstT += dt;
     if ((this.saveT = (this.saveT || 0) + dt) > 20) { this.saveT = 0; this.saveArms(); }
     if (this.g.hidden && this.health > 0) this.health = Math.min(100, this.health + 8 * dt); // rest in a hideout
