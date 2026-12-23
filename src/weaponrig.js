@@ -13,6 +13,7 @@ import { gunMaterials } from './guntex.js';
 import { reachHand, STOCK_TWIST } from './humans.js';
 import { ASSETS } from './people.js';
 import { HERO_RIGS } from './herorig.js';
+import { surface } from './fx.js';
 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const pulse = (x, a, b, c) => ss(a, b, x) - ss(b, c, x);
@@ -27,7 +28,7 @@ const BOLT_LEAN = 0.6;                     // working a bolt, how far the hand t
 const BOLT_POLE = V(-0.6, -1, 0.1);        // and working a bolt: well down, so that in first person the forearm stays out of the eye
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();
 const _pr = V();
-const FLOOR = 0.03;
+const _at = V(), _box = new THREE.Box3(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
 
 // Where the gun sits in the hand. People modelled in Blender have their fingers closed round the grip (handgrip.js), so the grip goes through the
 // fist: the front strap of each grip (x in the gun's frame, cm) is where the fingers wrap, which fixes how far down the hand the gun goes.
@@ -91,30 +92,43 @@ function keyed(keys, u, out) {
 /** Spent cases, dropped magazines and shells: thrown, tumbling, bouncing and then lying on the ground until they are cleared. */
 class Props {
   constructor(scene) { this.scene = scene; this.list = []; }
-  /** lie: the turn (about its length) it comes to rest at; flat: it comes to rest on its broad side instead (a magazine), rad then being half its thickness. */
-  add(obj, v, w, { life = 6, bounce = 0.32, lie = 0, rad = 0.01, flat = false } = {}) {
+  /** A thing comes to rest on its broad side, whatever its shape: its box (turned straight) gives the thin way through it, the long way and its middle. */
+  add(obj, v, w, { life = 6, bounce = 0.32 } = {}) {
+    const p = obj.position.clone(), q = obj.quaternion.clone(); obj.position.set(0, 0, 0); obj.quaternion.identity();
+    _box.setFromObject(obj, true); obj.position.copy(p); obj.quaternion.copy(q);
+    const size = _box.getSize(V()).toArray(), thin = size.indexOf(Math.min(...size)); let long = (thin + 1) % 3; if (size[(thin + 2) % 3] > size[long]) long = (thin + 2) % 3;
     this.scene.add(obj);
-    this.list.push({ obj, v, w, life, bounce, lie, rad, flat, rest: false });
+    this.list.push({ obj, v, w, life, bounce, half: size[thin] / 2, mid: _box.getCenter(V()), thin: V().setComponent(thin, 1), long: V().setComponent(long, 1), rest: false });
     if (this.list.length > 48) this.remove(this.list[0]);
   }
   remove(p) { this.scene.remove(p.obj); this.list.splice(this.list.indexOf(p), 1); }
   clear() { for (const p of [...this.list]) this.remove(p); }
+  /** Lays it down flat, along the slope of the ground, pointing the way it did (in the air its middle is at `at`). */
+  lay(p, at) {
+    const q = p.obj.quaternion, h = surface.y(at.x, at.z), rise = (x, z) => { const a = surface.y(at.x + x, at.z + z) - h, b = h - surface.y(at.x - x, at.z - z); return (Math.abs(a) < Math.abs(b) ? a : b) / 0.2; };
+    const up = V(-rise(0.2, 0), 1, -rise(0, 0.2)).normalize();   // (the gentler of the two sides: a kerb or the edge of a bridge beside it is no slope)
+    const l = p.long.clone().applyQuaternion(q).projectOnPlane(up); if (l.lengthSq() < 1e-4) l.set(1, 0, 0).projectOnPlane(up); l.normalize();
+    const n = up.clone().multiplyScalar(p.thin.clone().applyQuaternion(q).y < 0 ? -1 : 1);
+    q.setFromRotationMatrix(_m0.makeBasis(l, n, l.clone().cross(n)).multiply(_m1.makeBasis(p.long, p.thin, p.long.clone().cross(p.thin)).transpose()));
+    p.obj.position.copy(at).sub(_pr.copy(p.mid).applyQuaternion(q));
+  }
   update(dt) {
     for (const p of [...this.list]) {
       p.life -= dt;
       if (p.life <= 0) { this.remove(p); continue; }
       if (p.rest) continue;
       p.v.y -= 9.8 * dt;
-      p.obj.position.addScaledVector(p.v, dt);
-      p.obj.rotateX(p.w.x * dt); p.obj.rotateY(p.w.y * dt); p.obj.rotateZ(p.w.z * dt);
-      if (p.obj.position.y < FLOOR + p.rad) {
-        p.obj.position.y = FLOOR + p.rad;
-        if (Math.abs(p.v.y) < 0.9) { // it stops: lie flat
-          p.rest = true;
-          if (p.flat) { p.obj.rotation.set((Math.random() < 0.5 ? 1 : -1) * Math.PI / 2, p.obj.rotation.y, 0, 'YXZ'); p.obj.position.y = FLOOR + p.rad; }
-          else { p.obj.rotation.set(0, p.obj.rotation.y, p.lie); p.obj.position.y = FLOOR + (p.lie ? p.rad : 0.004); }
-        } else { p.v.y *= -p.bounce; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.6); p.hit = true; }
+      const o = p.obj, at = _at.copy(p.mid).applyQuaternion(o.quaternion).add(o.position), { x, y, z } = at;   // (the middle of it)
+      at.addScaledVector(p.v, dt);
+      let floor = surface.y(at.x, at.z) + p.half;   // (the road, the pavement or the open land under it)
+      if (y < floor - 0.05) { at.x = x; at.z = z; p.v.x *= -0.3; p.v.z *= -0.3; floor = surface.y(x, z) + p.half; }   // (against the side of a kerb: back off it)
+      o.rotateX(p.w.x * dt); o.rotateY(p.w.y * dt); o.rotateZ(p.w.z * dt);
+      if (at.y < floor) {
+        at.y = floor;
+        if (Math.abs(p.v.y) < 0.9) { p.rest = true; this.lay(p, at); continue; }   // (it stops)
+        p.v.y *= -p.bounce; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.6);
       }
+      o.position.copy(at).sub(_pr.copy(p.mid).applyQuaternion(o.quaternion));
     }
   }
 }
@@ -863,7 +877,7 @@ export class WeaponRigs {
       a.getWorldPosition(o.position); o.quaternion.copy(q);
       const right = V(0, 0, 1).applyQuaternion(q), up = V(0, 1, 0).applyQuaternion(q), fwd = V(1, 0, 0).applyQuaternion(q);
       const v = right.multiplyScalar(1.5 + Math.random() * 0.9).addScaledVector(up, 1.1 + Math.random() * 0.8).addScaledVector(fwd, -0.15 - Math.random() * 0.5);
-      this.fx.props.add(o, v, V((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 25 + Math.random() * 30), { life: 5, bounce: 0.35, lie: Math.PI / 2, rad: 0.006 });
+      this.fx.props.add(o, v, V((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 25 + Math.random() * 30), { life: 5, bounce: 0.35 });
     }
   }
   /** The revolver's cylinder is emptied: the cases fall out of the muzzle-up gun. */
@@ -872,21 +886,20 @@ export class WeaponRigs {
     for (let i = 0; i < n; i++) {
       const o = this.fx.casing('revolver').clone(); o.scale.setScalar(0.017); a.getWorldPosition(o.position); o.quaternion.copy(q);
       o.position.add(V((Math.random() - 0.5) * 0.04, 0, (Math.random() - 0.5) * 0.04));
-      this.fx.props.add(o, V((Math.random() - 0.5) * 0.6, -0.4, (Math.random() - 0.5) * 0.6), V((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 10 + Math.random() * 20), { life: 5, bounce: 0.35, lie: Math.PI / 2, rad: 0.006 });
+      this.fx.props.add(o, V((Math.random() - 0.5) * 0.6, -0.4, (Math.random() - 0.5) * 0.6), V((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, 10 + Math.random() * 20), { life: 5, bounce: 0.35 });
     }
   }
   /** The empty strip of a clip (it hangs in `at`) is thrown aside. */
   toss(strip, at) {
     const o = strip.clone(true); at.updateWorldMatrix(true, true); strip.matrixWorld.decompose(o.position, o.quaternion, o.scale);
     const q = this.human.group.getWorldQuaternion(new THREE.Quaternion());
-    this.fx.props.add(o, V(0.9 + Math.random() * 0.5, 0.9, 0.3).applyQuaternion(q), V(4 + Math.random() * 6, (Math.random() - 0.5) * 6, 8 + Math.random() * 8), { life: 6, bounce: 0.35, lie: Math.PI / 2, rad: 0.005 });
+    this.fx.props.add(o, V(0.9 + Math.random() * 0.5, 0.9, 0.3).applyQuaternion(q), V(4 + Math.random() * 6, (Math.random() - 0.5) * 6, 8 + Math.random() * 8), { life: 6, bounce: 0.35 });
   }
   /** The old magazine (or drum) falls to the ground. */
   drop(part, r) {
     const o = part.clone(true); part.updateWorldMatrix(true, false);
     part.matrixWorld.decompose(o.position, o.quaternion, o.scale); o.visible = true;
-    const lie = r.id === 'rifle' ? { flat: true, rad: 0.012 } : r.id === 'smg' && r.model.userData.butt ? { lie: Math.PI / 2, rad: 0.0245 } : { lie: Math.PI / 2, rad: r.id === 'smg' ? 0.03 : 0.012 }; // (the AK's curved magazine and the Tommy's drum land on their sides)
-    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3, ...lie });
+    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3 });
   }
 
   /**
