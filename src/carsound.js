@@ -17,8 +17,9 @@ import { ground } from './ground.js';
 const DIR = 'assets/audio/cars/', VOICES = 4, HEAR = 75;
 const FOUR = new Set(['soviet', 'compact', 'volga']);
 const IDLE = { V8: 640, I4: 900 };                       // the idle loops' speeds
-// How loud the tyres and the drums squeal (the user's ear, 2026-12-23): under the ordinary brake barely there, with the handbrake the most, and still well below the engine.
-const SQUEAL = { brake: 0.1, slide: 0.3, shoes: 0.2, stop: 0.07, handbrake: 0.2, others: 0.2 };
+// The tyres squeal for two things only (the user's wish, 2026-12-24): a slide with the handbrake, and a turn at the very limit of the grip that goes on
+// for a while. Never for the ordinary brake, pulling away or a flick of the wheel. How loud: barely there.
+const SQUEAL = { slide: 0.09, handbrake: 0.06, corner: 0.06 }, LIMIT = { lat: 0.95, v: 14, hold: 0.8 };   // (share of the grip, m/s, s)
 // ...and so for changing gear (the lever, the clutch, the box and the clunk behind it).
 const SHIFT = 0.25;
 // Calvin's own steps, on whatever he walks: barely there.
@@ -79,7 +80,7 @@ export class CarSounds {
     fetch(`${DIR}cars.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((j) => {
       this.pad = j.pad; this.index = j.sounds; this.ladders();
       this.want(/^(Engine_(Idle_(V8|I4)$|Load|Coast))/, ['Exh']); this.want(/^(Door_(Open|Close)|Collision|Impact|Scrape_Wall_Short|Approach_Footstep|Horn_US_(Tap|Long))/, ['Ext']); this.want(/^Road_Asphalt/, ['Ext']);
-      this.want(/^(Seat_SitDown|Key_Turn|Starter|Engine_(Start_Warm|Shutdown|Stall))/, ['Ext', 'Int']); this.want(/^(Collision_Heavy|Tyre_EmergencyStop|Door_Close)/, ['Dist']);   // (getting in and out, and what is heard from afar, must not come late)
+      this.want(/^(Seat_SitDown|Key_Turn|Starter|Engine_(Start_Warm|Shutdown|Stall))/, ['Ext', 'Int']); this.want(/^(Collision_Heavy|Door_Close)/, ['Dist']);   // (getting in and out, and what is heard from afar, must not come late)
     }).catch((e) => console.warn('car sounds: could not load', e?.message || e));
   }
 
@@ -227,19 +228,15 @@ export class CarSounds {
     if (!c.spec.bike && !c.spec.tracked && kmh > 1) { const f = off ? 'Gravel' : S; this.bySpeed(spot, [15, 50, 100].map((k) => `Road_${f}_${String(k).padStart(3, '0')}kmh`), view, kmh, gain * (off ? 0.45 : 1)); }
     if (c.spec.tracked) return;
     // sliding (the same signs as the smoke and the skid marks: fx.js)
-    let k = clamp((c.slip - 2.4) / 3.2, 0, 1) * clamp(sp / 4, 0, 1); if (c.handbrake && sp > 6 && c.driver) k = Math.max(k, 0.6);
-    const lock = c.brake > 0.85 && c.gear > 0 && v > 11 && c.driver ? clamp((v - 11) / 12, 0, 0.8) : 0, spin = c.wheelspin > 0.2 && thr > 0.5 ? clamp(c.wheelspin, 0, 1) : 0, fade = this.C.currentTime < (st.oneShot || 0) ? 0.35 : 1;
-    // (eased, so that letting go of a pedal in the middle of a slide does not make it jump)
-    st.sq = (st.sq ?? SQUEAL.slide) + ((brk > 0.05 && !c.handbrake ? SQUEAL.brake : SQUEAL.slide) - (st.sq ?? SQUEAL.slide)) * 0.12; const q = st.sq;
-    if (loose) spot.loop(off ? 'Tyre_Skid_Dirt' : 'Tyre_Skid_Gravel', view, Math.max(k * q, lock * SQUEAL.brake, spin * 0.7) * gain);
-    else if (S === 'WetAsphalt') spot.loop('Tyre_Skid_Wet', view, Math.max(k * q, lock * SQUEAL.brake) * gain * 0.8 * fade);
+    // (only a slide the handbrake began, until the car has caught itself or he takes to the brake)
+    if (c.handbrake && sp > 6 && c.driver) st.slid = true; else if (!c.handbrake && (c.slip < 2.4 || brk > 0.05)) st.slid = false;
+    let k = st.slid ? clamp((c.slip - 2.4) / 3.2, 0, 1) * clamp(sp / 4, 0, 1) : 0; if (st.slid && c.handbrake && sp > 6) k = Math.max(k, 0.6);
+    const spin = c.wheelspin > 0.2 && thr > 0.5 ? clamp(c.wheelspin, 0, 1) : 0, fade = this.C.currentTime < (st.oneShot || 0) ? 0.35 : 1, q = SQUEAL.slide;
+    if (loose) spot.loop(off ? 'Tyre_Skid_Dirt' : 'Tyre_Skid_Gravel', view, Math.max(k * q, spin * 0.7) * gain);
+    else if (S === 'WetAsphalt') spot.loop('Tyre_Skid_Wet', view, k * q * gain * 0.8 * fade);
     else {
       const h = clamp((k - 0.45) / 0.5, 0, 1); spot.loop('Tyre_Skid_Asphalt_Light', view, Math.min(1, k * 2.2) * Math.cos(h * 1.57) * q * gain * 0.9 * fade, 0.92 + clamp(sp / 40, 0, 0.18)); spot.loop('Tyre_Skid_Asphalt_Heavy', view, Math.sin(h * 1.57) * q * gain * 0.7 * fade, 0.92 + clamp(sp / 40, 0, 0.18));
-      if (me) spot.loop('Tyre_Lock_Asphalt', 'Ext', lock * SQUEAL.brake * gain * 0.7 * (view === 'Int' ? 0.45 : 1) * fade);
-      if (spin > 0.2 && v < 9) st.spinT = (st.spinT || 0) + 1 / 60; else st.spinT = 0;
-      if (st.spinT > 1.4) spot.loop('Tyre_Burnout', 'Ext', 0.6 * spin * gain * (view === 'Int' ? 0.45 : 1));
     }
-    if (brk > 0.05 && v > 0.5) { const n = brk < 0.4 ? 'Light' : brk < 0.8 ? 'Medium' : 'Hard'; spot.loop(`Brake_Drag_${n}`, view, clamp(v / 10, 0, 1) * gain * SQUEAL.shoes, clamp(0.75 + v / 45, 0.75, 1.3)); }
     if (c.flatMax > 0.3 && sp > 1) { spot.loop('Tyre_Flat_Flap', view, c.flatMax * clamp(sp / 6, 0, 1) * gain, clamp(kmh / 35, 0.4, 2)); spot.loop('Wheel_Rim_Grind', view, c.flatMax * clamp((sp - 6) / 10, 0, 1) * gain * 0.8, clamp(0.8 + sp / 60, 0.8, 1.25)); }
     if (c.rub) { st.rub = c.rub; st.rubK = 1; } else st.rubK = (st.rubK || 0) * 0.8;       // (a scrape skips along the wall: held over the gaps)
     const rub = st.rub; if (rub && st.rubK > 0.05 && rub.v > 1.5) spot.loop(rub.car ? 'Scrape_Metal' : 'Scrape_Wall', view, clamp(rub.v / 9, 0.1, 1) * st.rubK * gain * (rub.car ? 0.7 : 1), clamp(0.85 + rub.v / 50, 0.85, 1.2));
@@ -287,7 +284,6 @@ export class CarSounds {
           this.play('Clutch_Pedal_Down', { gain: inn * SHIFT }); this.play(`Shift_Manual_${to === -1 ? 'Reverse' : to === 0 ? 'Neutral' : ['1st', '2nd', '3rd', '4th'][to > 4 ? (to % 2 ? 2 : 3) : to - 1]}`, { gain: inn * SHIFT, delay: 0.05 });
           this.play('Clutch_Pedal_Up', { gain: inn * SHIFT, delay: 0.26 }); if (to && st.load > 0.4) this.play('Driveline_Clunk', { view: V, gain: 0.6 * SHIFT, delay: 0.32 });
         }
-        if (to > from && from > 0 && thr > 0.9 && c.spec.torque > 330 && to < 4 && !/Wet|Off|Gravel/.test(st.surf) && Math.random() < 0.4) this.play('Tyre_Chirp', { view: V, gain: 0.7 * SHIFT, delay: 0.3 });
       }
     }
     if (k && press && v < 8 && v > 0.4 && every('clunkT', 3)) this.play('Driveline_Clunk', { view: V, gain: 0.5 * SHIFT });
@@ -299,11 +295,10 @@ export class CarSounds {
       }
     }
     if (!c.spec.bike && !c.spec.tracked) {
-      if (c.wheelspin > 0.25 && thr > 0.8 && v < 3 && c.gear === 1 && /Asphalt$/.test(st.surf) && st.surf !== 'WetAsphalt' && every('peelT', 5)) { this.play('Tyre_PeelOut', { view: V, gain: 0.55 }); st.oneShot = now + 1.6; }
       if (c.handbrake && !st.hb && v > 9 && st.surf === 'Asphalt' && every('slideT', 2.5)) { this.play('Handbrake_Slide', { view: V, gain: SQUEAL.handbrake }); st.oneShot = now + 1.7; }
-      if (Math.abs(c.yaw * c.vF) > c.spec.latMax * 0.86 && v > 9 && c.slip < 2.6 && brk < 0.05 && !c.handbrake && st.surf === 'Asphalt' && every('squealT', rnd(2, 4))) this.play('Tyre_Corner_Squeal', { view: V, gain: 0.5 });
+      st.limit = Math.abs(c.yaw * c.vF) > c.spec.latMax * LIMIT.lat && v > LIMIT.v && brk < 0.05 && !c.handbrake ? (st.limit || 0) + dt : 0;
+      if (st.limit > LIMIT.hold && st.surf === 'Asphalt' && every('squealT', rnd(2, 4))) this.play('Tyre_Corner_Squeal', { view: V, gain: SQUEAL.corner });
       if (brk > 0.35 && st.brk < 0.1 && this.fp > 0.5) this.play('Brake_Servo_Hiss', { gain: 0.8 });
-      if (brk > 0.3 && c.gear > 0 && v < 3.2 && st.v >= 3.2 && every('squeakT', 6) && Math.random() < 0.3) this.play('Brake_Squeal_Stop', { view: V, gain: SQUEAL.stop });
       if ((st.surf === 'Cobble') !== (st.was === 'Cobble') && st.was && v > 2.5 && every('kerbT', 0.45)) this.play('Pothole', { view: V, gain: clamp(0.25 + v / 22, 0.3, 0.9) });   // (up or down a kerb)
       if (st.surf === 'WetAsphalt' && WET.x > 0.55 && v > 6 && every('puddleT', rnd(5, 14))) this.play('Road_Puddle', { view: V, gain: clamp(v / 22, 0.3, 0.9) });
       if ((st.surf === 'Gravel' || st.surf === 'Off') && v > 0.4 && st.v <= 0.4 && every('rollT', 4)) this.play('Road_Start_Roll_Gravel', { view: V, gain: 0.7 });
@@ -383,11 +378,6 @@ export class CarSounds {
       const st = this.state(c), ai = !!c.driver;
       if (ai && c.health > 0) st.run = true; if (st.run && c.health <= 0) st.run = false;
       if (st.run && d < HEAR) near.push([d - (this.voices.some((v) => v.car === c) ? 6 : 0), c, st]);   // (one that has a voice keeps it unless another is clearly nearer)
-      if (ai) { // braked as hard as it can: heard as one sound, near or far
-        const v = c.vF, a = (v - (st.lastV ?? v)) / dt; st.lastV = v;
-        st.stop = a < -6.5 && v > 6 && c.impact < 2 ? (st.stop || 0) + dt : 0;
-        if (st.stop > 0.2 && v > 10 && now > (this.panicT || 0)) { this.panicT = now + rnd(12, 25); this.play('Tyre_EmergencyStop', { view: d > 55 ? 'Dist' : 'Ext', x: c.x, z: c.z, gain: (d > 55 ? 2.5 : 0.6) * SQUEAL.others }); st.oneShot = now + 2; }
-      }
     }
     near.sort((a, b) => a[0] - b[0]); near.length = Math.min(near.length, VOICES);
     for (const v of this.voices) if (v.car && !near.some((n) => n[1] === v.car)) { v.car = null; v.spot.silence(); }

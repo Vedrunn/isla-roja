@@ -20,8 +20,8 @@ USE = [
     (r'Cabin_.*', 'Int', 1), (r'Clutch_.*|Shift_Manual_.*|Shift_Auto_KickThrough', 'Int', 4), (r'Shift_Auto_(N|P|R).*', 'Ext Int', 3),
     (r'Axle_.*', 'Int', 1), (r'Driveline_Clunk', 'Ext Int', 5), (r'Reverse_Whine_.*', 'Ext Int', 1), (r'Approach_Footstep_.*', 'Ext', 8),
     (r'Door_Close_.*|Door_Open_(US|EU)', 'Ext Int Dist', 5), (r'Seat_SitDown', 'Ext Int', 5), (r'Seat_Shift_Small|Wheel_Grip|Choke_.*|Key_.*|Radio_Knob|Switch_Toggle', 'Int', 8),
-    (r'Horn_US_(Tap|Long|Hold)', 'Ext Int Dist', 3), (r'Brake_Drag_.*|Brake_Squeal_Stop|Handbrake_Slide', 'Ext Int', 5), (r'Brake_Servo_Hiss', 'Int', 4),
-    (r'Tyre_(Skid|Lock|Burnout|Chirp|PeelOut|Corner|Emergency).*', 'Ext Int Dist', 6), (r'Road_.*', 'Ext Int', 4), (r'Pothole', 'Ext Int', 5),
+    (r'Horn_US_(Tap|Long|Hold)', 'Ext Int Dist', 3), (r'Handbrake_Slide', 'Ext Int', 5), (r'Brake_Servo_Hiss', 'Int', 4),
+    (r'Tyre_(Skid|Corner).*', 'Ext Int Dist', 6), (r'Road_.*', 'Ext Int', 4), (r'Pothole', 'Ext Int', 5),
     (r'Collision_.*|Impact_Pole', 'Ext Int Dist', 6), (r'Scrape_.*', 'Ext Int', 4), (r'Radiator_.*|Electrical_Spark|Engine_Fire', 'Ext', 5), (r'Tyre_Flat_Flap|Wheel_Rim_Grind', 'Ext Int', 1),
 ]
 ASKED = {'Door_Open_US', 'Door_Open_EU'}   # (marked Skip at first; the user wants new doors opening as well as closing: 2026-12-23)
