@@ -13,6 +13,7 @@ import { PerfMode, LADDER } from './perfmode.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
 import { withParked } from './viewcull.js';
+import { ground } from './ground.js';
 import { limitedBy } from './framelimit.js';
 
 // the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
@@ -228,7 +229,8 @@ export class Graphics {
     const dir = (this.dir ??= new THREE.Vector3()).copy(this.g.clock?.lightDir ?? this.fixedDir ?? (this.fixedDir = new THREE.Vector3(-90, 140, 70).normalize()));
     const right = (this.right ??= new THREE.Vector3()).crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
     const up = (this.up ??= new THREE.Vector3()).crossVectors(dir, right);
-    const a = Math.round((right.x * P.x + right.z * P.z) / texel) * texel, b = Math.round((up.x * P.x + up.z * P.z) / texel) * texel, c = dir.x * P.x + dir.z * P.z;
+    const h = ground.y(P.x, P.z); // the box sits on the ground there, not at sea level: the hills stand far higher than it is wide
+    const a = Math.round((right.x * P.x + right.z * P.z) / texel) * texel, b = Math.round((up.x * P.x + up.y * h + up.z * P.z) / texel) * texel, c = dir.x * P.x + dir.y * h + dir.z * P.z;
     const x = right.x * a + up.x * b + dir.x * c, y = right.y * a + up.y * b + dir.y * c, z = right.z * a + up.z * b + dir.z * c;
     sun.position.set(x + dir.x * 181, y + dir.y * 181, z + dir.z * 181); sun.target.position.set(x, y, z);
   }

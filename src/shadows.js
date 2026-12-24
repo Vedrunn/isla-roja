@@ -115,6 +115,7 @@ export class Shadows {
     if (!L) return;
     const far = L.splits.at(-1);
     REACH = far + 60;
+    this.stock = [THREE.ShaderChunk.lights_fragment_begin, THREE.ShaderChunk.lights_pars_begin]; // (the addon replaces both: off() puts them back)
     this.csm = new CSM({
       camera: this.camera, parent: this.scene, cascades: L.cascades, maxFar: far, mode: 'custom', shadowMapSize: L.size,
       lightDirection: this.dir.clone(), lightIntensity: this.sun.intensity, lightNear: 1, lightFar: LIGHT_FAR, lightMargin: MARGIN,
@@ -137,6 +138,9 @@ export class Shadows {
     if (!this.csm) return;
     for (const l of this.csm.lights) l.shadow.dispose();
     this.csm.remove(); this.csm = null; this.key = null;
+    // The stock lights chunks again. Materials patched for the cascades keep their defines and hooks (the next apply() relies on that), and with
+    // the addon's chunk still in, they would take the lone sun for the first cascade and light nothing past its end, 18 m or so.
+    [THREE.ShaderChunk.lights_fragment_begin, THREE.ShaderChunk.lights_pars_begin] = this.stock;
     this.sun.visible = true;
   }
 
