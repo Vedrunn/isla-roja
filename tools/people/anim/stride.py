@@ -1,4 +1,4 @@
-"""How a man's legs really go: the angles of thigh, knee and foot through one stride as they are measured in gait laboratories (walking, walking fast, running),
+"""(Not used any more: his walk and run come from recordings of real people now, mocap.py.) How a man's legs really go: the angles of thigh, knee and foot through one stride as they are measured in gait laboratories (walking, walking fast, running),
 put onto Calvin's legs. From them come the way of each foot through the air and the height of the hips over the leg that carries him (he vaults over it when he
 walks and sinks into it when he runs); on the ground the foot is tied down and goes back exactly as fast as he goes forward. Phase 0: the foot lands."""
 import math

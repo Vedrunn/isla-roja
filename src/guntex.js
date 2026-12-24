@@ -213,6 +213,7 @@ export function gunMaterials() {
     gripBlack: plastic(checkPlastic, [0.5, 0.5], { normalScale: new THREE.Vector2(1.1, 1.1) }),
     bake: plastic(bake, [0.12, 0.12], { roughness: 0.4 }), black: plastic(black, [0.12, 0.12], { roughness: 0.6 }),
     rubber: std({ color: '#101011', metalness: 0, roughness: 0.88 }), dark: std({ color: '#050506', metalness: 0, roughness: 0.9 }),
+    hollow: std({ color: '#030303', metalness: 0, roughness: 1, side: THREE.BackSide }), // the inside of a gun that is a thin shell
     brass: std({ color: '#d0a24a', metalness: 1, roughness: 0.28 }), copper: std({ color: '#b5602e', metalness: 1, roughness: 0.35 }),
     hull: std({ color: '#b3261e', metalness: 0, roughness: 0.55 }), lead: std({ color: '#8e9296', metalness: 0.9, roughness: 0.45 }),
     glass: std({ color: '#122033', metalness: 0.2, roughness: 0.05, emissive: '#0b2a55', emissiveIntensity: 0.6 }),
@@ -221,7 +222,7 @@ export function gunMaterials() {
       clearcoat: 0.16, clearcoatRoughness: 0.38, sheen: 0.25, sheenColor: new THREE.Color('#e88a70'), sheenRoughness: 0.55 }),
     cloth: phys({ color: '#ffffff', vertexColors: true, map: T(cloth.map, { repeat: [1, 1] }), normalMap: N(cloth.normal, [1, 1]), normalScale: new THREE.Vector2(0.9, 0.9), metalness: 0, roughness: 0.9,
       sheen: 0.7, sheenColor: new THREE.Color('#fff6e4'), sheenRoughness: 0.65, side: THREE.DoubleSide }),
-    ...scans, // ak47, tommy, tdrum, beretta, berettamag, mauser, kar98k, machete (once loaded)
+    ...scans, // ak47, tommy, tdrum, beretta, berettamag, mauser, remington, kar98k, machete (once loaded)
   };
 }
 

@@ -38,7 +38,7 @@ export const WEAPONS = [
   { id: 'smg', name: 'TOMMY GUN', damage: 17, rate: 0.085, auto: true, range: 60, clip: 50, spare: 250, spread: 0.03, reload: 2.1, tone: 1800, bloom: 0.45, // (a heavy gun on a fast bolt: a slow climb that wanders)
     recoil: { up: 0.0068, side: 0.0042, lean: -0.1, climb: 0.65, peak: 6, sustain: 0.55, wander: 0.9, max: 0.095, punch: 0.0028, attack: 30, recover: 5.2, delay: 0.08, body: 0.4 },
     tracer: { speed: 285, width: 0.011, alpha: 0.45, wake: 0.06 } },
-  { id: 'shotgun', name: 'SHOTGUN', damage: 15, pellets: 8, rate: 0.85, range: 35, clip: 8, spare: 48, spread: 0.05, reload: 2.4, tone: 700,
+  { id: 'shotgun', name: 'REMINGTON 31', damage: 15, pellets: 8, rate: 0.85, range: 35, clip: 8, spare: 48, spread: 0.05, reload: 2.4, tone: 700,
     recoil: { up: 0.05, side: 0.012, lean: 0.3, max: 0.13, punch: 0.018, attack: 30, recover: 4.4, delay: 0.14, body: 1.2 },
     tracer: { speed: 400, width: 0.007, alpha: 0.3, wake: 0, streak: 0.008 } },
   { id: 'rifle', name: 'AK-47', damage: 30, rate: 0.11, auto: true, range: 130, clip: 30, spare: 180, spread: 0.013, reload: 1.9, tone: 1300, bloom: 0.6, // (it climbs, and pulls to the right)

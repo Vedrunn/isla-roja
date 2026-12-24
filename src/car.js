@@ -469,12 +469,12 @@ export class Car {
         const pn = oz * c.nx - ox * c.nz;
         const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
         this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
-        const tx = -c.nz, tz = c.nx, vt = pvx * tx + pvz * tz;
+        const tx = -c.nz, tz = c.nx, vt = pvx * tx + pvz * tz; if (Math.abs(vt) > 1.5) this.rub = { v: Math.abs(vt), car: false };   // (its side drags along it: carsound.js)
         this.vx -= vt * 0.15 * tx; this.vz -= vt * 0.15 * tz;
         worst = Math.max(worst, -vn);
       }
     }
-    if (worst > 3) this.hit(worst, 'wall', null);
+    if (worst > 3) { this.hitPole = Math.max(treeV, lampV, signV) > worst * 0.9; this.hit(worst, 'wall', null); }   // (hitPole: a tree or a post, not a wall)
     if (tree) hitTree(tree.box.cx, tree.box.cz, -tree.nx, -tree.nz, treeV); // the tree swings away from the car and sheds leaves
     if (lamp) LAMP_HITS.hit?.(lamp.box.lamp, -lamp.nx, -lamp.nz, lampV); // the lamp shudders, or goes down if it was hard (lamps.js)
     if (sign) SIGN_HITS.hit?.(sign.box.sign, -sign.nx, -sign.nz, signV);  // the sign bends, or goes down if it was hard (roadsigns.js)
@@ -607,10 +607,11 @@ export function collideCars(a, b) {
     if (vn >= 0) continue;
     const pa = raz * nx - rax * nz, pb = rbz * nx - rbx * nz;
     const j = (-(1 + e) * vn) / (ia + ib + (pa * pa) / a.inertia + (pb * pb) / b.inertia);
+    { const vt = Math.abs((vbx - vax) * nz - (vbz - vaz) * nx); if (vt > 1.5) a.rub = b.rub = { v: vt, car: true }; }
     a.vx += j * nx * ia; a.vz += j * nz * ia; a.yaw += (j * pa) / a.inertia;
     b.vx -= j * nx * ib; b.vz -= j * nz * ib; b.yaw -= (j * pb) / b.inertia;
     worst = Math.max(worst, -vn);
   }
-  if (worst > 2) { a.hit(worst, 'car', b); b.hit(worst, 'car', a); }
+  if (worst > 2) { a.hitPole = b.hitPole = false; a.hit(worst, 'car', b); b.hit(worst, 'car', a); }
   return worst;
 }

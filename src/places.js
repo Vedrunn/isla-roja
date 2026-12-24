@@ -20,7 +20,7 @@ const DESC = {
   pistol: 'Beretta M70, 7.65 mm. Worn bluing, walnut grips. Light, quick and dependable: your first gun.',
   revolver: 'Mauser C96, the broomhandle. Ten rounds from a clip on top, slow and heavy, but every bullet counts.',
   smg: "The Chicago typewriter. Sprays a whole street, from a car too.",
-  shotgun: 'Pump-action, eight pellets a shot. Terrible up close for the other fellow.',
+  shotgun: 'Remington 31, pump-action, walnut and worn steel. Eight pellets a shot: terrible up close for the other fellow.',
   rifle: 'Soviet assault rifle. Loud, rugged, fully automatic, long reach.',
   sniper: 'Kar98k, a scoped bolt-action Mauser. Hold the right mouse button to look through it.',
 };

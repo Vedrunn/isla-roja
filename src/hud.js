@@ -287,7 +287,8 @@ export class HUD {
     el.passFill.style.width = Math.min(100, (g.save.pesos / (g.passage || 6500)) * 100) + '%';
     el.district.textContent = this.districtName;
     this.announceDistrict(g, dt);
-    if (!this.promptSet) el.prompt.classList.add('hidden');
+    this.promptT = this.promptSet ? 0.15 : Math.max(0, (this.promptT || 0) - dt);             // (a moment's grace: no blinking at the edge of where it can be done)
+    el.prompt.classList.toggle('on', this.promptT > 0);
     this.promptSet = false;
     this.nav?.update(dt, P);
     this.lastG = g;
@@ -315,7 +316,12 @@ export class HUD {
     if (text !== this.routeText) { this.routeText = text; el.innerHTML = text; }
   }
 
-  prompt(key, text) { this.el.prompt.innerHTML = `<b>${key}</b> ${text}`; this.el.prompt.classList.remove('hidden'); this.promptSet = true; }
+  /** The line at the bottom: a key and what it does (or a sign, ★ or !, and what is the matter). Called every frame it is to stand there; it fades when the calls stop. down: that key is held. */
+  prompt(key, text, down = false) {
+    const h = `${key ? `<b${/^[★!]$/.test(key) ? ' class="sign"' : ''}>${key}</b>` : ''}<span>${text}</span>`;
+    if (h !== this.promptHTML) this.el.prompt.innerHTML = this.promptHTML = h;
+    this.el.prompt.classList.toggle('down', down); this.promptSet = true;
+  }
 
   mission(i, title) {
     this.el.card.classList.toggle('hidden', i < 0);

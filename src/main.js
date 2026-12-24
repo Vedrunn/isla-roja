@@ -975,7 +975,7 @@ function updatePlay(dt) {
 
   if (car) for (const hit of hits) if (hit.car === car) G.wanted.crime(hit.ped.dead ? 'murder' : 'hitPed', { x: hit.ped.x, z: hit.ped.z, victim: hit.ped });
   if (car && car.impact > 4) {
-    const s = car.impact; G.sound.crash(s); G.rig.shake = Math.min(1, s / 15); Input.rumble(Math.min(1, s / 12), Math.min(1, s / 18), 120 + s * 15);
+    const s = car.impact; G.sound.crash(s, car); G.rig.shake = Math.min(1, s / 15); Input.rumble(Math.min(1, s / 12), Math.min(1, s / 18), 120 + s * 15);
     G.missions.onImpact(car, s);
     const o = car.impactKind === 'car' ? car.impactWith : null;
     if (o?.driver && ranInto(car, o)) { // (a patrol car that rams him is not his crime)
@@ -1017,6 +1017,7 @@ function updatePlay(dt) {
   if (!car && !G.dying && !p.walk) {   // (nobody climbs on a bike while he is flat on the road)
     const near = G.cars.find((c) => Math.abs(c.x - p.x) < 12 && Math.abs(c.z - p.z) < 12 && c.distTo(p.x, p.z) < 2.2);
     if (near) G.hud.prompt(kn('interact'), near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
+    if (G.combat.takedown.offer(dt)) G.hud.prompt(kn('reload'), 'SILENT KILL', I.raw('reload'));
   }
   G.missions.update(dt);
   G.places.update(dt); G.pins.update(dt, camera);
@@ -1036,6 +1037,8 @@ function updatePlay(dt) {
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
+  G.sound.cars?.update(dt, G, camera);
+  if (car && I.hit('radio')) G.sound.cars?.play('Radio_Knob', { view: 'Int', gain: G.sound.cars.fp > 0.5 ? 1 : 0.5 });
   G.radio.update(I.hit('radio'), I.hit('song'));
   G.hud.update(G, dt);
   G.cues.update(dt);
@@ -1181,7 +1184,7 @@ function advance(dt) {
     Input.endFrame();
     return;
   }
-  const P = G.playerPos();
+  const P = G.playerPos(); G.sound.cars?.awake(G.state === 'play');
   G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)

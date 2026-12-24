@@ -173,7 +173,7 @@ export class Wanted {
   /** A unit has got to where they are looking. */
   arrive(x, z) { if (!this.arrived && dist(x, z, this.known.x, this.known.z) < SEARCH.arrive) this.arrived = true; }
   /** A unit `d` metres off, with an arm `reach` long, has him in view and wants to put him in a cell: it takes a moment of him standing still. */
-  arrestBy(u, d, reach, P) { if (this.level && !this.lethal && u.sees && u.aware >= 1 && d < reach && P.speed < ARREST.speed) this.holding = true; }
+  arrestBy(u, d, reach, P) { if (this.level && !this.lethal && u.sees && u.aware >= 1 && d < reach && P.speed < (this.g.player.inCar ? ARREST.speed : ARREST.walk)) this.holding = true; }
 
   /** They have him: the chase is on (again), and what they know is up to date. */
   sighting() {

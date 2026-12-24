@@ -42,7 +42,7 @@ export class CalvinMove {
   /** How much of each gait there is in the way he goes: v (m/s), th (which way, from where he faces). It changes over a moment, as his feet do. */
   blend(v, th, dt) {
     const f = Math.max(0, Math.cos(th)), b = Math.max(0, -Math.cos(th)), s = Math.sin(th), l = Math.max(0, s), r = Math.max(0, -s), n = f + b + l + r;
-    const up = clamp((v - 1.45) / 1.05, 0, 1), run = clamp((v - 2.6) / 2.6, 0, 1), k = this.M < 0.05 ? 1 : ease(15, dt), w = this.way;
+    const up = clamp((v - 1.4) / 0.6, 0, 1), run = clamp((v - 2.1) / 2.7, 0, 1), k = this.M < 0.05 ? 1 : ease(15, dt), w = this.way;
     [f, b, l, r].forEach((x, i) => { w[i] += (x / n - w[i]) * k; });
     this.mix = [w[0] * (1 - up), w[0] * up * (1 - run), w[0] * up * run, w[1], w[2], w[3]];
   }
