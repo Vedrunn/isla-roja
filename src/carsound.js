@@ -26,6 +26,11 @@ const SHIFT = 0.25;
 const STEPS = 0.1;
 // The steam hissing out of the radiator of a badly damaged car: 85 % off.
 const HISS = 0.15;
+// The whine of the reverse gear: 65 % off what it was (0.6).
+const REVERSE = 0.21;
+// A crash by its force (m/s into a wall for a car of 1500 kg): how loud it is [m/s, LUFS], and which of the five sizes is heard up to which force.
+// Real ones spread over more than 20 dB from a parking knock to a wreck; all other sounds here are set against the engine, about -21 under load.
+const CRASH = { loud: [[2, -35], [4, -28.5], [6, -24], [9, -19.5], [13, -15.5], [18, -12], [25, -9.5]], sizes: [[4.2, 'Crash_1_Tap'], [7.8, 'Crash_2_Bump'], [12.5, 'Crash_3_Hit'], [19, 'Crash_4_Hard'], [1e9, 'Crash_5_Wreck']] };
 const DRIVE = { V8: 2200, I4: 2800 }, HILL = { V8: 2300, I4: 3300 };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const engineOf = (c) => (c.spec.bike || c.spec.tank || c.spec.tracked ? null : FOUR.has(c.model) ? 'I4' : 'V8');
@@ -35,7 +40,7 @@ const bodyOf = (c) => (FOUR.has(c.model) ? 'EU' : 'US');
 class Spot {
   constructor(S) {
     const C = S.C; this.S = S; this.in = C.createGain(); this.lp = C.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 20000; this.lp.Q.value = 0.5;
-    this.pan = C.createStereoPanner(); this.in.connect(this.lp).connect(this.pan).connect(S.out); this.loops = new Map(); this.asked = new Map(); this.doppler = 1;
+    this.pan = C.createStereoPanner(); this.in.connect(this.lp).connect(this.pan).connect(S.under); this.loops = new Map(); this.asked = new Map(); this.doppler = 1;
   }
   /** At (x, z) in the world, or, with no place, all round the listener (the car he sits in). */
   at(x, z, vx = 0, vz = 0) {
@@ -74,13 +79,14 @@ export class CarSounds {
   constructor(sound) {
     this.sound = sound; this.C = sound.ctx; this.index = null; this.buffers = new Map(); this.queue = []; this.busy = 0; this.lastTake = {};
     this.out = this.C.createGain(); this.out.gain.value = 0; this.out.connect(sound.bus.vehicle);
+    this.under = this.C.createGain(); this.under.connect(this.out);   // (everything that runs on: a heavy crash pushes it down for a moment)
     this.ear = { x: 0, z: 0, vx: 0, vz: 0, rx: 1, rz: 0, inside: 0 };
     this.me = new Spot(this); this.voices = Array.from({ length: VOICES }, () => ({ spot: new Spot(this), car: null })); this.fires = [0, 1].map(() => ({ spot: new Spot(this), car: null }));
     this.car = null; this.fp = 0; this.steps = [true, true]; this.honkT = 0; this.scan = 0;
     fetch(`${DIR}cars.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((j) => {
       this.pad = j.pad; this.index = j.sounds; this.ladders();
-      this.want(/^(Engine_(Idle_(V8|I4)$|Load|Coast))/, ['Exh']); this.want(/^(Door_(Open|Close)|Collision|Impact|Scrape_Wall_Short|Approach_Footstep|Horn_US_(Tap|Long))/, ['Ext']);
-      this.want(/^(Seat_SitDown|Key_Turn|Starter|Engine_(Start_Warm|Shutdown|Stall))/, ['Ext', 'Int']); this.want(/^(Collision_Heavy|Door_Close)/, ['Dist']);   // (getting in and out, and what is heard from afar, must not come late)
+      this.want(/^(Engine_(Idle_(V8|I4)$|Load|Coast))/, ['Exh']); this.want(/^(Door_(Open|Close)|Crash|Scrape_Wall_Short|Approach_Footstep|Horn_US_(Tap|Long))/, ['Ext']);
+      this.want(/^(Seat_SitDown|Key_Turn|Starter|Engine_(Start_Warm|Shutdown|Stall))/, ['Ext', 'Int']); this.want(/^(Crash|Door_Close)/, ['Dist']);   // (getting in and out, and what is heard from afar, must not come late)
     }).catch((e) => console.warn('car sounds: could not load', e?.message || e));
   }
 
@@ -119,7 +125,7 @@ export class CarSounds {
     return { d, gain: (7 / (7 + Math.max(0, d - 5))) * far * (1 - 0.4 * L.inside), lp: Math.min(1600 + 17000 * Math.exp(-d / 38), 20000 - 18200 * L.inside), pan: clamp(((dx * L.rx + dz * L.rz) / d) * Math.min(1, d / 5), -1, 1) * 0.8 };
   }
   /**
-   * Play one take of a sound, never the same one twice running. o: view, gain, rate, delay (s), x and z (a place in the world), take.
+   * Play one take of a sound, never the same one twice running. o: view, gain, rate, delay (s), x and z (a place in the world), take, lp (Hz: no brighter than this).
    * Returns { stop(fade), end } or null if it is not loaded yet.
    */
   play(name, o = {}) {
@@ -133,8 +139,8 @@ export class CarSounds {
     src.buffer = b; src.playbackRate.value = rate; g.gain.value = o.gain ?? 1; src.connect(g);
     if (o.x !== undefined) {
       const p = this.heard(o.x, o.z), lp = C.createBiquadFilter(), pan = C.createStereoPanner(); if (p.gain < 0.004) return null;
-      lp.type = 'lowpass'; lp.frequency.value = view === 'Dist' ? 20000 : p.lp; pan.pan.value = p.pan; g.gain.value *= p.gain; out = g.connect(lp).connect(pan);
-    }
+      lp.type = 'lowpass'; lp.frequency.value = Math.min(o.lp ?? 20000, view === 'Dist' ? 20000 : p.lp); pan.pan.value = p.pan; g.gain.value *= p.gain; out = g.connect(lp).connect(pan);
+    } else if (o.lp < 19000) { const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = o.lp; out = g.connect(lp); }
     out.connect(this.out); src.start(t);
     return { take: i, t0: t, end: t + b.duration / rate, stop: (fade = 0.1) => { const now = C.currentTime; g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, fade / 3); src.stop(now + fade * 2); } };
   }
@@ -151,14 +157,24 @@ export class CarSounds {
     if (d > 30 && this.index?.Door_Close_Normal_US?.Dist) return !!this.play('Door_Close_Normal_US', { view: 'Dist', x: car.x, z: car.z, gain: 2 });
     return !!this.from(car, `Door_Close_${how}_${body}`, { gain: 0.8 });
   }
-  /** A collision at `s` m/s (across the surfaces). */
+  /** A collision at `s` m/s (across the surfaces): everything about its sound follows from its force. */
   crash(car, s) {
-    const now = this.C.currentTime; if (now - (car._crashT ?? -9) < 0.3) return true;
-    const d = car === this.car ? 0 : Math.hypot(car.x - this.ear.x, car.z - this.ear.z), pole = car.hitPole && s > 5, name = pole ? 'Impact_Pole' : s < 7 ? 'Collision_Light' : s < 13 ? 'Collision_Medium' : 'Collision_Heavy';
-    const p = d > 60 && s >= 9 ? this.play('Collision_Heavy', { view: 'Dist', x: car.x, z: car.z, gain: 3 }) : this.from(car, name, { gain: clamp(0.55 + s * 0.035, 0.6, 1), rate: rnd(0.95, 1.05) });
-    if (p) car._crashT = now;
+    const now = this.C.currentTime, o = car.impactKind === 'car' ? car.impactWith : null, m = o ? (car.mass * o.mass) / (car.mass + o.mass) : car.mass;
+    const f = s * clamp(m ** 0.35, 0.6, 1.6);   // (two cars share the blow between them; a lorry brings more to it, a motorbike less)
+    // the noise of a crash covers the lesser knocks that follow while the car grinds to a halt; a harder one is always heard
+    const last = car._crashF || 0, since = now - (car._crashT ?? -9); if (since < 0.09 || f < last * Math.exp(-Math.max(0, since - 0.15) / 0.45)) return true;
+    const mine = car === this.car, d = mine ? 0 : Math.hypot(car.x - this.ear.x, car.z - this.ear.z), inside = mine && this.fp > 0.5, at = mine ? {} : { x: car.x, z: car.z };
+    const L = CRASH.loud; let i = 1; while (i < L.length - 1 && f > L[i][0]) i++; const [a, la] = L[i - 1], [b, lb] = L[i], k = clamp(Math.log(f / a) / Math.log(b / a), 0, 1), loud = la + (lb - la) * k;
+    const size = f * rnd(0.94, 1.06), name = CRASH.sizes.find(([to]) => size < to)[1], far = d > 60 && !!this.index?.[name]?.Dist, view = far ? 'Dist' : inside ? 'Int' : 'Ext';
+    const shot = (n, v, dB, extra) => { const e = this.index?.[n]?.[v]; return e && this.play(n, { ...at, view: v, gain: 10 ** ((dB - e.lufs) / 20), ...extra }); };
+    // a light touch is dull and a hard one bright, within a size as well as from one to the next; heavier cars sound a little lower
+    const p = shot(name, view, loud + (inside ? -1.5 : far ? 8 : 0), { lp: far ? 20000 : clamp(1900 * (f / 3) ** 1.35, 1900, 20000), rate: clamp(car.mass ** -0.1, 0.84, 1.12) * rnd(0.95, 1.05) });
+    if (!p) return false;
+    car._crashT = now; car._crashF = f;
+    if (!far && f > 3.5) { const add = inside ? { lp: 2200 } : {}; if (car.struck === 'post') shot('Crash_Pole', 'Ext', loud - 5 - (inside ? 6 : 0), add); else if (car.struck === 'wall' && !o) shot('Crash_Stone', 'Ext', loud - 6 - (inside ? 8 : 0), add); }
+    if (mine && f > 8) { const g = this.under.gain, dip = clamp(1.25 - f * 0.045, 0.3, 0.9); g.cancelScheduledValues(now); g.setTargetAtTime(dip, now, 0.012); g.setTargetAtTime(1, now + 0.12 + f * 0.012, 0.35); }
     if (s > 13 && engineOf(car) === 'V8' && Math.random() < 0.3) this.state(car).hole = true;   // (the silencer is torn off)
-    return !!p;
+    return true;
   }
 
   // ---------------------------------------------------------------- an engine
@@ -245,7 +261,7 @@ export class CarSounds {
   enter(G, c) {
     const st = this.state(c), k = engineOf(c), now = this.C.currentTime; this.car = c; this.enterT = now; st.gear = c.gear; st.health = c.health; st.drove = 0;
     this.play('Seat_SitDown', { view: this.view, gain: 0.8 });
-    if (k) { this.want(new RegExp(`^(Engine_(Load|Coast|Idle).*${k}|Damaged_Idle_Misfire_${k})`), ['Exh', 'Eng', 'Int']); this.want(/^(Cabin|Road|Brake|Axle|Reverse|Tyre|Shift|Clutch|Driveline|Exhaust|Collision|Pothole|Key|Horn|Handbrake|Scrape|Throttle|Radio|Choke|Seat|Wheel_Grip|Engine_Cooling|Engine_Dieseling)/, ['Exh', 'Ext', 'Int']); }
+    if (k) { this.want(new RegExp(`^(Engine_(Load|Coast|Idle).*${k}|Damaged_Idle_Misfire_${k})`), ['Exh', 'Eng', 'Int']); this.want(/^(Cabin|Road|Brake|Axle|Reverse|Tyre|Shift|Clutch|Driveline|Exhaust|Crash|Pothole|Key|Horn|Handbrake|Scrape|Throttle|Radio|Choke|Seat|Wheel_Grip|Engine_Cooling|Engine_Dieseling)/, ['Exh', 'Ext', 'Int']); }
     if (!k || c.health <= 0) return;
     if (st.run) { st.on = Math.max(st.on, 0.5); return; }
     st.run = true; st.on = 0;
@@ -331,6 +347,7 @@ export class CarSounds {
 
     // his own car
     if (car) {
+      if (car.impact > 2 && car.impact <= 4) this.crash(car, car.impact);   // (a touch: main.js calls crash() for anything harder)
       const st = this.state(car), k = engineOf(car), fp = this.fp, out = Math.cos(fp * 1.57), inn = Math.sin(fp * 1.57), V = this.view, kmh = car.speed * 3.6;
       if ((st.surfT -= dt) <= 0) { st.surfT = 0.1; st.surf = this.surface(G, car.x, car.z); const L = 4, f = [Math.sin(car.heading), Math.cos(car.heading)], y = (q) => ground.y(car.x + f[0] * q, car.z + f[1] * q); st.slope = ((y(L) - y(-L)) / (2 * L)) * (car.vF < 0 ? -1 : 1); }
       const S = st.start;
@@ -344,7 +361,7 @@ export class CarSounds {
       if (k) me.loop(`Cabin_Ambience_${k}_Parked`, 'Int', inn * Math.sin(st.rest * 1.57) * st.on * 1.25);
       if (first && !open && k) me.loop('Cabin_RoomTone_Parked', 'Int', 0.8 * inn);
       this.tyres(me, car, st, V, 0.9, true);
-      if (k && car.gear === -1 && kmh > 0.6) this.bySpeed(me, ['Reverse_Whine_05kmh', 'Reverse_Whine_10kmh', 'Reverse_Whine_18kmh'], V, kmh, 0.6);
+      if (k && car.gear === -1 && kmh > 0.6) this.bySpeed(me, ['Reverse_Whine_05kmh', 'Reverse_Whine_10kmh', 'Reverse_Whine_18kmh'], V, kmh, REVERSE);
       if (k && first && car.gear !== -1 && kmh > 8) for (const [n, w] of [['Drive', Math.sin(st.load * 1.57)], ['Coast', Math.cos(st.load * 1.57)]]) this.bySpeed(me, ['030', '060', '100'].map((s) => `Axle_Whine_${n}_${s}kmh`), 'Int', kmh, 0.9 * w * inn);
       if (k && car.health > 0 && car.health < 35) me.loop('Radiator_Steam', 'Ext', clamp((35 - car.health) / 20, 0.2, 0.8) * (first ? 0.4 : 1) * HISS);
       if (k && !G.dying && G.input.held('horn')) me.loop('Horn_US_Hold', V, 0.6);
@@ -369,7 +386,7 @@ export class CarSounds {
     const E = this.ear, now = this.C.currentTime, near = [], burning = [];
     for (const c of G.cars) {
       const d = Math.hypot(c.x - E.x, c.z - E.z); if (d > HEAR * 2.2) continue;
-      if (c !== car && c.impact > 4 && c.impactWith !== car && !(c.impactWith?._crashT > now - 0.1)) this.crash(c, c.impact);
+      if (c !== car && c.impact > 2.5 && c.impactWith !== car && !(c.impactWith?._crashT > now - 0.1)) this.crash(c, c.impact);
       if (c.health <= 0 && c._fire && (!c.burned || (c.wreck?.age ?? 0) < 26)) burning.push([d, c]);
       if (c === car || !engineOf(c)) continue;
       const st = this.state(c), ai = !!c.driver;

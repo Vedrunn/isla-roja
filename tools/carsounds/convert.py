@@ -22,9 +22,9 @@ USE = [
     (r'Door_Close_.*|Door_Open_(US|EU)', 'Ext Int Dist', 5), (r'Seat_SitDown', 'Ext Int', 5), (r'Seat_Shift_Small|Wheel_Grip|Choke_.*|Key_.*|Radio_Knob|Switch_Toggle', 'Int', 8),
     (r'Horn_US_(Tap|Long|Hold)', 'Ext Int Dist', 3), (r'Handbrake_Slide', 'Ext Int', 5), (r'Brake_Servo_Hiss', 'Int', 4),
     (r'Tyre_Skid.*', 'Ext Int Dist', 6), (r'Road_(Puddle|Start_Roll_Gravel)', 'Ext Int', 4), (r'Pothole', 'Ext Int', 5),
-    (r'Collision_.*|Impact_Pole', 'Ext Int Dist', 6), (r'Scrape_.*', 'Ext Int', 4), (r'Radiator_.*|Electrical_Spark|Engine_Fire', 'Ext', 5), (r'Tyre_Flat_Flap|Wheel_Rim_Grind', 'Ext Int', 1),
+    (r'Crash_.*', 'Ext Int Dist', 6), (r'Scrape_.*', 'Ext Int', 4), (r'Radiator_.*|Electrical_Spark|Engine_Fire', 'Ext', 5), (r'Tyre_Flat_Flap|Wheel_Rim_Grind', 'Ext Int', 1),
 ]
-ASKED = {'Door_Open_US', 'Door_Open_EU'}   # (marked Skip at first; the user wants new doors opening as well as closing: 2026-12-23)
+ASKED = r'Door_Open_(US|EU)|Crash_.*'   # (the doors were marked Skip at first, but the user wants new ones opening as well; the crashes by force, kit 26, were made on request: 2026-12-24)
 picks = json.load(open(os.path.join(SRC, 'My_Picks.json'), encoding='utf8'))['sounds']; manifest = json.load(open(os.path.join(SRC, 'manifest.json'), encoding='utf8'))
 def read(path):
     with wave.open(path, 'rb') as w: n, ch, sr = w.getnframes(), w.getnchannels(), w.getframerate(); b = np.frombuffer(w.readframes(n), np.uint8).reshape(-1, 3).astype(np.int32)
@@ -36,7 +36,7 @@ def half(x, wrap):  # 48 -> 24 kHz, a clean low-pass in the spectrum (a loop goe
 os.makedirs(OUT, exist_ok=True); index, jobs, seen = {}, [], set()
 for m in manifest:
     name = m['set'][7:]; view = m['view']
-    if picks.get(m['set']) != 'keep' and name not in ASKED: continue
+    if picks.get(m['set']) != 'keep' and not re.fullmatch(ASKED, name): continue
     use = next((u for u in USE if re.fullmatch(u[0], name)), None)
     # (the doors from the seat are another kit with the same names: its view tells them apart)
     if not use or view not in use[1].split() or m['take'] > use[2]: continue
@@ -44,6 +44,7 @@ for m in manifest:
     for k in ('rpm', 'kmh'):
         if k in m['meta']: e[k] = float(re.sub(r'[^0-9.]', '', str(m['meta'][k])) or 0)
     if m['loop']: e['loop'] = 1
+    if name.startswith('Crash_'): e['lufs'] = round(e.get('lufs', 0) + (m['lufs'] - e.get('lufs', 0)) / e['n'], 1)   # (the mean of its takes: the game sets a crash's loudness by its force)
     for k, v in (m['markers'] or {}).items():
         if k in ('FirstFire', 'StarterRelease', 'IdleReady'): e.setdefault(k, []).append(round(float(v), 3))
     jobs.append((m, name, view, e['n'], e))

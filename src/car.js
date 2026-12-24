@@ -453,7 +453,7 @@ export class Car {
 
   collideStatic(grid) {
     const s = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), e = DRIVE.restitution;
-    let worst = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
+    let worst = 0, soft = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
     for (const off of s.offs) {
       const ox = fx * off, oz = fz * off;
       for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts, true)) {
@@ -463,9 +463,9 @@ export class Car {
         if (vn >= 0) continue;
         if (c.box.tree && -vn > treeV) { tree = c; treeV = -vn; }
         if (c.box.lamp !== undefined && -vn > lampV) { lamp = c; lampV = -vn; }
-        if (c.box.lamp !== undefined && -vn > LAMP_DOWN) { this.vx *= 0.82; this.vz *= 0.82; worst = Math.max(worst, -vn * 0.45); continue; } // it gives way: the car ploughs on, slowed
+        if (c.box.lamp !== undefined && -vn > LAMP_DOWN) { this.vx *= 0.82; this.vz *= 0.82; worst = Math.max(worst, -vn * 0.45); soft = worst; continue; } // it gives way: the car ploughs on, slowed
         if (c.box.sign !== undefined && -vn > signV) { sign = c; signV = -vn; }
-        if (c.box.sign !== undefined && -vn > SIGN_DOWN) { this.vx *= 0.93; this.vz *= 0.93; worst = Math.max(worst, -vn * 0.25); continue; } // a road sign goes over the same way, with less to stop the car
+        if (c.box.sign !== undefined && -vn > SIGN_DOWN) { this.vx *= 0.93; this.vz *= 0.93; worst = Math.max(worst, -vn * 0.25); soft = worst; continue; } // a road sign goes over the same way, with less to stop the car
         const pn = oz * c.nx - ox * c.nz;
         const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
         this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
@@ -474,7 +474,7 @@ export class Car {
         worst = Math.max(worst, -vn);
       }
     }
-    if (worst > 3) { this.hitPole = Math.max(treeV, lampV, signV) > worst * 0.9; this.hit(worst, 'wall', null); }   // (hitPole: a tree or a post, not a wall)
+    if (worst > 2) { this.struck = worst === soft || Math.max(lampV, signV) > worst * 0.9 ? 'post' : treeV > worst * 0.9 ? 'tree' : 'wall'; this.hit(worst, 'wall', null); }   // (struck: for the sound of it)
     if (tree) hitTree(tree.box.cx, tree.box.cz, -tree.nx, -tree.nz, treeV); // the tree swings away from the car and sheds leaves
     if (lamp) LAMP_HITS.hit?.(lamp.box.lamp, -lamp.nx, -lamp.nz, lampV); // the lamp shudders, or goes down if it was hard (lamps.js)
     if (sign) SIGN_HITS.hit?.(sign.box.sign, -sign.nx, -sign.nz, signV);  // the sign bends, or goes down if it was hard (roadsigns.js)
@@ -612,6 +612,6 @@ export function collideCars(a, b) {
     b.vx -= j * nx * ib; b.vz -= j * nz * ib; b.yaw -= (j * pb) / b.inertia;
     worst = Math.max(worst, -vn);
   }
-  if (worst > 2) { a.hitPole = b.hitPole = false; a.hit(worst, 'car', b); b.hit(worst, 'car', a); }
+  if (worst > 2) { a.struck = b.struck = 'car'; a.hit(worst, 'car', b); b.hit(worst, 'car', a); }
   return worst;
 }
