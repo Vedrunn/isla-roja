@@ -12,10 +12,14 @@ const CAR_RANGE = 36;
 /** xyz: the bulb, w: its intensity (0: no lamp in this slot). `on`: 0 by day, else the night's lamp level (daynight.js). */
 export const LAMPF = {
   pos: { value: Array.from({ length: LAMP_N }, () => new THREE.Vector4()) }, on: { value: 0 }, color: { value: new THREE.Color('#ffcf85') },
+  lampCount: { value: 0 }, carCount: { value: 0 },
   carP: { value: Array.from({ length: CAR_N }, () => new THREE.Vector4()) },   // xyz: the car's lamps, w: their strength (0: no car in this slot)
   carD: { value: Array.from({ length: CAR_N }, () => new THREE.Vector4(0, 0, 1, 0.8)) },   // xyz: the way they point, w: the cosine of the edge of the beam
   carC: { value: new THREE.Color('#ffeec4') },
 };
+let lampCap = LAMP_N;
+/** Caps how many street lamps shade the world at night (graphics.js sets this per preset). */
+export const setLampCap = (n) => { lampCap = Math.max(0, Math.min(LAMP_N, n | 0)); };
 
 /** Adds the lamp field to a MeshStandardMaterial (after whatever onBeforeCompile it already has). */
 export function lampLit(m) {
@@ -25,18 +29,19 @@ export function lampLit(m) {
   m.onBeforeCompile = function (sh, r) {
     if (prev) prev.call(this, sh, r);
     sh.uniforms.uLampP = LAMPF.pos; sh.uniforms.uLampOn = LAMPF.on; sh.uniforms.uLampC = LAMPF.color; sh.uniforms.uCarP = LAMPF.carP; sh.uniforms.uCarD = LAMPF.carD; sh.uniforms.uCarC = LAMPF.carC;
+    sh.uniforms.uLampCount = LAMPF.lampCount; sh.uniforms.uCarCount = LAMPF.carCount;
     sh.vertexShader = 'varying vec3 vLampW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       #ifdef USE_INSTANCING
         vLampW = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
       #else
         vLampW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
       #endif`);
-    sh.fragmentShader = `uniform vec4 uLampP[ ${LAMP_N} ];\nuniform vec4 uCarP[ ${CAR_N} ];\nuniform vec4 uCarD[ ${CAR_N} ];\nuniform vec3 uCarC;\nuniform float uLampOn;\nuniform vec3 uLampC;\nvarying vec3 vLampW;\n` + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    sh.fragmentShader = `uniform vec4 uLampP[ ${LAMP_N} ];\nuniform vec4 uCarP[ ${CAR_N} ];\nuniform vec4 uCarD[ ${CAR_N} ];\nuniform vec3 uCarC;\nuniform float uLampOn;\nuniform vec3 uLampC;\nuniform int uLampCount, uCarCount;\nvarying vec3 vLampW;\n` + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       if ( uLampOn > 0.001 ) {
         vec3 lN = inverseTransformDirection( normal, viewMatrix ), lAcc = vec3( 0.0 );
         for ( int i = 0; i < ${LAMP_N}; i ++ ) {
+          if ( i >= uLampCount ) break;
           vec4 L = uLampP[ i ];
-          if ( L.w <= 0.0 ) continue;
           vec3 d = L.xyz - vLampW;
           float r2 = dot( d, d );
           if ( r2 > ${(RANGE * RANGE).toFixed(1)} ) continue;
@@ -48,8 +53,8 @@ export function lampLit(m) {
         // well as the wall (a wall facing the car takes it in full, the flat road a third of it: the lamps sit low and graze the road)
         vec3 cAcc = vec3( 0.0 );
         for ( int i = 0; i < ${CAR_N}; i ++ ) {
+          if ( i >= uCarCount ) break;
           vec4 C = uCarP[ i ];
-          if ( C.w <= 0.0 ) continue;
           vec3 d = C.xyz - vLampW;
           float r2 = dot( d, d );
           if ( r2 > ${(CAR_RANGE * CAR_RANGE).toFixed(1)} ) continue;
@@ -88,18 +93,18 @@ const near = [];
 export function fillLamps(L, skip, cx, cz, level, on, intensity) {
   LAMPF.on.value = on;
   near.length = 0;
-  if (on > 0.001) for (let i = 0; i < L.length; i++) {
+  if (on > 0.001 && lampCap > 0) for (let i = 0; i < L.length; i++) {
     if (skip.has(i)) continue;
     const d = (L[i][0] - cx) ** 2 + (L[i][1] - cz) ** 2;
-    if (d < 140 * 140) near.push(Math.floor(d) * 100000 + i); // (sorted by distance, the lamp's index in the low digits)
+    if (d < 140 * 140 && level(i) > 0.001) near.push(Math.floor(d) * 100000 + i); // (sorted by distance, the lamp's index in the low digits)
   }
   near.sort((a, b) => a - b);
-  const P = LAMPF.pos.value;
-  for (let k = 0; k < LAMP_N; k++) {
-    if (k >= near.length) { P[k].w = 0; continue; }
+  const P = LAMPF.pos.value, count = Math.min(lampCap, near.length);
+  for (let k = 0; k < count; k++) {
     const i = near[k] % 100000;
     P[k].set(L[i][0], L[i][2] ?? 4.5, L[i][1], intensity * level(i));
   }
+  LAMPF.lampCount.value = count;
 }
 
 /**
@@ -116,10 +121,11 @@ export function fillCars(cars, skip, cx, cz, on) {
     if (d < 90 * 90) lit.push([d, c]);
   }
   lit.sort((a, b) => a[0] - b[0]);
-  for (let k = 0; k < CAR_N; k++) {
-    if (k >= lit.length) { P[k].w = 0; continue; }
+  const count = Math.min(CAR_N, lit.length);
+  for (let k = 0; k < count; k++) {
     const c = lit[k][1], fx = Math.sin(c.heading), fz = Math.cos(c.heading), ahead = c.spec.len / 2 - 0.3, bike = !!c.spec.bike;
     P[k].set(c.x + fx * ahead, c.group.position.y + 0.78, c.z + fz * ahead, (bike ? 520 : 1050) * (c.driver === 'player' ? 1.6 : 1) * on);   // (the player's own a little stronger: it is the one whose road they are watching)
     D[k].set(fx * 0.995, -0.06, fz * 0.995, bike ? 0.9 : 0.82);
   }
+  LAMPF.carCount.value = count;
 }

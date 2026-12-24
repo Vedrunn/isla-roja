@@ -14,6 +14,7 @@ const types = {
   '.json': 'application/json',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
@@ -34,7 +35,8 @@ createServer(async (req, res) => {
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, { etag: tag, 'cache-control': 'no-cache' }).end(); return; }
     const head = { 'content-type': types[ext] || 'application/octet-stream', 'cache-control': 'no-cache', etag: tag };
     let data = await readFile(file);
-    if (SQUASH.has(ext) && data.length > 2048 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    const alreadyGz = data.length >= 2 && data[0] === 0x1f && data[1] === 0x8b;
+    if (!alreadyGz && SQUASH.has(ext) && data.length > 2048 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
       let c = packed.get(file); if (!c || c.tag !== tag) packed.set(file, (c = { tag, data: gzipSync(data, { level: 5 }) }));
       data = c.data; head['content-encoding'] = 'gzip'; head.vary = 'Accept-Encoding';
     }

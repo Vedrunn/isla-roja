@@ -18,7 +18,8 @@ export class Occluders {
   constructor(W = 128, H = 72, range = 260) {
     this.W = W; this.H = H; this.range = range;
     this.z = new Float32Array(W * H);
-    this.items = [];          // { n, x: Float64Array, z: Float64Array, y0, y1, cx, cy, cz, r, sign }
+    this.items = [];          // { n, x: Float64Array, z: Float64Array, y0, y1, cx, cy, cz, r, sign, stamp }
+    this.cell = 128; this.grid = new Map(); this._stamp = 0; // coarse spatial hash so begin() only visits nearby blocks
     this.enabled = true;      // switch (G.view.occ.enabled in the console, ?occlusion=0)
     this.active = false;      // a frame has been drawn into the buffer: hidden() may say yes
     this.e = new THREE.Matrix4(); this.inv = this.e.elements; this.cam = new THREE.Vector3();
@@ -41,7 +42,12 @@ export class Occluders {
     }
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += x[i] * z[j] - x[j] * z[i]; r = Math.max(r, Math.hypot(x[i] - mx, z[i] - mz)); }
     if (y1 <= y0 || Math.abs(area) < 1e-6) return;
-    this.items.push({ n, x, z, y0, y1, cx: mx, cy: (y0 + y1) / 2, cz: mz, r: Math.hypot(r, (y1 - y0) / 2), sign: area > 0 ? 1 : -1 });
+    const it = { n, x, z, y0, y1, cx: mx, cy: (y0 + y1) / 2, cz: mz, r: Math.hypot(r, (y1 - y0) / 2), sign: area > 0 ? 1 : -1, stamp: 0 };
+    this.items.push(it);
+    const C = this.cell, x0 = Math.floor((mx - it.r) / C), x1 = Math.floor((mx + it.r) / C), z0 = Math.floor((mz - it.r) / C), z1 = Math.floor((mz + it.r) / C);
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+      const k = i * 65536 + j; let bucket = this.grid.get(k); if (!bucket) this.grid.set(k, (bucket = [])); bucket.push(it);
+    }
   }
 
   /** Draws this frame's blocks into the buffer, as the camera sees them. */
@@ -56,15 +62,23 @@ export class Occluders {
     this.kx = (0.5 * this.W) / this.tanH; this.ky = (0.5 * this.H) / this.tanV;
     this.z.fill(Infinity);
     const e = this.inv, px = this.cam.x, pz = this.cam.z, R = this.range, fx = Math.sqrt(1 + this.tanH * this.tanH);
-    for (const it of this.items) {
-      const dx = it.cx - px, dz = it.cz - pz, reach = R + it.r;
-      if (dx * dx + dz * dz > reach * reach) continue;
-      s.occluders++;
-      const d = -(e[2] * it.cx + e[6] * it.cy + e[10] * it.cz + e[14]);
-      if (d < -it.r) continue;
-      const xv = e[0] * it.cx + e[4] * it.cy + e[8] * it.cz + e[12];
-      if (Math.abs(xv) - it.r * fx > this.tanH * d) continue;
-      s.drawn++; this.block(it);
+    const C = this.cell, gx0 = Math.floor((px - R) / C), gx1 = Math.floor((px + R) / C), gz0 = Math.floor((pz - R) / C), gz1 = Math.floor((pz + R) / C);
+    const stamp = ++this._stamp;
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const bucket = this.grid.get(gx * 65536 + gz); if (!bucket) continue;
+      for (let b = 0; b < bucket.length; b++) {
+        const it = bucket[b];
+        if (it.stamp === stamp) continue;
+        it.stamp = stamp;
+        const dx = it.cx - px, dz = it.cz - pz, reach = R + it.r;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        s.occluders++;
+        const d = -(e[2] * it.cx + e[6] * it.cy + e[10] * it.cz + e[14]);
+        if (d < -it.r) continue;
+        const xv = e[0] * it.cx + e[4] * it.cy + e[8] * it.cz + e[12];
+        if (Math.abs(xv) - it.r * fx > this.tanH * d) continue;
+        s.drawn++; this.block(it);
+      }
     }
     this.active = true;
   }

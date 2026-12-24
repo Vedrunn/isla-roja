@@ -607,7 +607,7 @@ export class Crowd {
       const r = this.farRec[this.farN++] ??= { v: 0, m: new THREE.Matrix4(), x: 0, y: 0, z: 0 };
       r.v = variant; r.m.copy(d.matrix); r.x = q.x; r.y = y; r.z = q.z;
     });
-    this.cull();
+    if (!this.view) this.cull(); // when view is set, main.js calls cull() once after view.set(camera) — avoids double culling & double GPU uploads
   }
   /** Fills the standing copies' meshes with those in view (all of them with no view); main.js calls it again once the camera is placed. */
   cull() {

@@ -7,6 +7,7 @@ import { PostFX } from './postfx.js';
 import { Shadows } from './shadows.js';
 import { installHaze, Weather } from './atmosphere.js';
 import { setStoneQuality } from './stone.js';
+import { setLampCap } from './lampfield.js';
 import { warmWrecks } from './wreck.js';
 import { setTreeLod, setLeafDensity } from './foliage.js';
 import { PerfMode, LADDER } from './perfmode.js';
@@ -37,6 +38,7 @@ const SHADOW_MAP = { off: 0, low: 1024, medium: 1024, high: 2048, ultra: 4096 };
 const LADDER_LEN = LADDER.length;
 const PARTICLES = { full: 1, medium: 0.65, low: 0.35 };   // the share of smoke, sparks, blood spray and leaves made (fx.js, foliage.js)
 const TREE_LOD = { close: 45, normal: 75, far: 110 };  // metres a tree keeps its full wood (foliage.js)
+const LAMP_CAP = { low: 12, medium: 16, high: 24, ultra: 32 }; // max street lamps shading the world at night (lampfield.js)
 const SLOW_MS = 27;        // average frame time that counts as too slow for the automatic level (about 37 fps)
 const WINDOW_MS = 2500;    // how long each measurement lasts
 // Dynamic resolution: the level's effects, textures and distances stay as they are; when frames take longer than the target allows, the
@@ -160,6 +162,7 @@ export class Graphics {
     r.setSize(innerWidth, innerHeight);
     this.shadows?.apply(p.shadow && p.shadowLevel !== 'low' ? p.shadowLevel : null, p.shadowDist, p.shadowRate); // cascades from Medium up (they hide the sun light and stand in for it)
     setStoneQuality(p.surface); // the stone's relief from Medium up, and how far its carved stonework is drawn (stone.js)
+    setLampCap(LAMP_CAP[name] ?? 24); // night street-lamp shader loop cap by preset (lampfield.js)
     this.g?.fx?.setDensity(p.particles); this.g?.carfire?.setDensity(p.particles); setLeafDensity(p.particles); setTreeLod(p.treeLod); // smoke, sparks, blood and leaves (fx.js, foliage.js); how far trees keep their full wood
     sun.castShadow = p.shadow > 0 && !this.shadows?.on;
     if (sun.castShadow && (sun.shadow.mapSize.x !== p.shadow || this.range !== p.range)) {

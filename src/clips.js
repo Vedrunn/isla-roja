@@ -12,7 +12,9 @@ let loading = null, FPS = 30;
 
 /** Fetch the clips once. Resolves true when they are there; without them everybody moves the old way (posed in code). */
 export function loadClips() {
-  return (loading ??= fetch(URL_).then((r) => { if (!r.ok) throw new Error(`${URL_}: ${r.status}`); return r.arrayBuffer(); }).then((buf) => {
+  return (loading ??= fetch(URL_).then((r) => { if (!r.ok) throw new Error(`${URL_}: ${r.status}`); return r.arrayBuffer(); }).then(async (buf) => {
+    const b = new Uint8Array(buf, 0, 2);
+    if (b[0] === 0x1f && b[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const head = new DataView(buf);
     if (head.getUint32(0, true) !== 0x50494c43) throw new Error('not a CLIP file');   // "CLIP"
     const jl = head.getUint32(8, true), js = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, jl))), base = 12 + jl;

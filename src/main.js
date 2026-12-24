@@ -936,16 +936,24 @@ function updatePlay(dt) {
       else G.hud.toast('WHEELIE', `Get moving first, then ${kn('wheelie')}`);
     }
   }
-  const onFoot = G.combat.officers.list.filter((o) => o.mode !== 'down'); // traffic brakes for officers too
-  const world = { cars: G.cars, peds: G.peds.list.concat(onFoot, G.ejected.list), playerOnFoot: car ? null : p };
-  for (const ai of G.ais) ai.update(dt, world);
+  _worldPeds.length = 0;
+  for (const q of G.peds.list) _worldPeds.push(q);
+  for (const o of G.combat.officers.list) if (o.mode !== 'down') _worldPeds.push(o);
+  for (const e of G.ejected.list) _worldPeds.push(e);
+  const P0 = G.playerPos();
+  _world.cars = G.cars; _world.playerOnFoot = car ? null : p; _world.px = P0.x; _world.pz = P0.z; _world.tick = ++_aiTick;
+  for (const ai of G.ais) ai.update(dt, _world);
 
   for (const c of G.cars) { c.impact = 0; c.vx0 = c.vx; c.vz0 = c.vz; } // (the speed before a crash: a thrown rider keeps it)
-  const awake = sleepCars(G.playerPos());
-  const n = Math.ceil(dt / (1 / 120)), h = dt / n, cars = G.cars;
+  const awake = sleepCars(P0);
+  const n = Math.ceil(dt / (1 / 120)), h = dt / n;
   for (let s = 0; s < n; s++) {
     for (const c of awake) c.step(h, grid);
-    for (let i = 0; i < cars.length; i++) { const a = cars[i]; for (let j = i + 1; j < cars.length; j++) if (!a.asleep || !cars[j].asleep) collideCars(a, cars[j]); }
+    for (let i = 0; i < awake.length; i++) {
+      const a = awake[i];
+      for (let j = i + 1; j < awake.length; j++) collideCars(a, awake[j]);
+      for (let j = 0; j < ASLEEP.length; j++) collideCars(a, ASLEEP[j]);
+    }
   }
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
@@ -1061,13 +1069,14 @@ function carEye(car) {
 // and each was stepped up to six times a frame, every step asking the ground for its slope), and two sleeping cars are not tested against
 // each other. Anything that moves it wakes it: a car that runs into it pushes it (the pair is still tested), a blast or a shot gives it
 // speed, and the player coming within SLEEP_FAR of it. Returns the cars that are awake (the same list each frame).
-const SLEEP_FAR = 120, SLEEP_V = 0.05, AWAKE = [];
+const SLEEP_FAR = 120, SLEEP_V = 0.05, AWAKE = [], ASLEEP = [], _worldPeds = [], _world = { cars: null, peds: _worldPeds, playerOnFoot: null, px: 0, pz: 0, tick: 0 };
+let _aiTick = 0;
 function sleepCars(P) {
-  AWAKE.length = 0;
+  AWAKE.length = 0; ASLEEP.length = 0;
   for (const c of G.cars) {
     const still = !c.driver && c !== G.player.inCar && Math.abs(c.vx) + Math.abs(c.vz) < SLEEP_V && Math.abs(c.yaw) < 0.02;
     c.asleep = still && (Math.abs(c.x - P.x) > SLEEP_FAR || Math.abs(c.z - P.z) > SLEEP_FAR);
-    if (c.asleep) { c.vx = c.vz = c.yaw = 0; } else AWAKE.push(c);
+    if (c.asleep) { c.vx = c.vz = c.yaw = 0; ASLEEP.push(c); } else AWAKE.push(c);
   }
   return AWAKE;
 }

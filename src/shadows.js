@@ -268,7 +268,8 @@ export class Shadows {
     const sun = this.sun, lit = sun.intensity > 0.01;
     if (lit && !this.wasLit) all = true;
     this.wasLit = lit;
-    if (this.frame++ % 30 === 0) this.tagBig();
+    const f = this.frame++;
+    if (f % 120 === 0 || this.scene.children.length !== this._childCount) { this._childCount = this.scene.children.length; this.tagBig(); }
     cam.updateMatrixWorld(); // this frame's camera, not last frame's: no lag at speed
     csm.update();
     // The two far cascades take turns (Ultra: 36-110 m every second frame, 110-320 m, big casters only, every third), which saves a third
@@ -276,7 +277,7 @@ export class Shadows {
     // keeps its last map AND the matrix it was drawn with (three.js only updates a shadow's matrix when it draws it), so map and lookup
     // always agree: the ground does not see a shadow slide, only something moving 36+ m away has its shadow a frame behind. And a stale
     // map is only kept while it still covers all of its slice of the view (checked below): a fast turn redraws it at once.
-    const f = this.frame, n = csm.lights.length, period = RATES[this.rate] || RATES.normal;
+    const n = csm.lights.length, period = RATES[this.rate] || RATES.normal;
     this.lookAt ??= []; cam.getWorldDirection(LOOK);
     csm.lights.forEach((l, i) => {
       l.color.copy(sun.color); l.intensity = sun.intensity;

@@ -6,7 +6,10 @@ import * as THREE from 'three';
 /** Fetches and parses one; returns { geometry (all groups), parts: [BufferGeometry per group, in order], groups }. */
 export async function loadMesh(url) {
   const res = await fetch(url); if (!res.ok) throw new Error(`mesh: cannot load ${url}`);
-  const buf = await res.arrayBuffer(), dv = new DataView(buf);
+  let buf = await res.arrayBuffer();
+  const b = new Uint8Array(buf, 0, 2);
+  if (b[0] === 0x1f && b[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const dv = new DataView(buf);
   if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'IRM1') throw new Error(`mesh: ${url} is not IRM1`);
   const nv = dv.getUint32(4, true), ni = dv.getUint32(8, true), ng = dv.getUint32(12, true);
   let o = 16; const groups = [];

@@ -279,25 +279,27 @@ const NV_WEAR = /* glsl */ `
      nvPitY += lip * 0.7 * max( det, 0.4 );
    }
    col *= 1.0 - 0.3 * edge;
-   // chips
-   float chip = smoothstep( 0.8, 0.83, nvN( q * 9.0 + 3.0 ) * 0.7 + nvN( q * 23.0 ) * 0.3 ) * det;
-   col = mix( col, fresh * 1.05, chip );
-   // scrapes: a few parallel lines, tapering at the ends; low down mostly
-   vec2 sc = vec2( 1.3, 0.45 ), cell = floor( q / sc ), lq = ( fract( q / sc ) - 0.5 ) * sc;
-   float hs = nvH( cell + 0.37 ), scr = 0.0;
-   if ( hs < ( q.y < 2.0 ? 0.4 : 0.1 ) ) {
-     vec2 r2 = nvH2( cell + 5.1 );
-     float len = 0.35 + 0.5 * r2.x, ang = ( r2.y - 0.5 ) * 0.5;
-     vec2 t = vec2( cos( ang ), sin( ang ) ), nn = vec2( -t.y, t.x );
-     vec2 d = lq - vec2( ( fract( hs * 2.37 ) - 0.5 ) * ( sc.x - len - 0.1 ), ( r2.x - 0.5 ) * 0.1 );
-     float al = dot( d, t ), ac = dot( d, nn ), fall = 1.0 - smoothstep( len * 0.3, len * 0.5, abs( al ) );
-     for ( int k = 0; k < 3; k++ ) {
-       float o = float( k ) * ( 0.004 + 0.007 * r2.y ), w = ( 0.0012 + 0.0018 * fract( hs * 17.0 + float( k ) * 0.31 ) ) * fall;
-       scr = max( scr, 1.0 - smoothstep( w, w + px, abs( ac - o ) ) );
+   // chips and scrapes (faded to zero past ~25 m: skip their hashes, trig and loops when out of range)
+   if ( det > 0.001 ) {
+     float chip = smoothstep( 0.8, 0.83, nvN( q * 9.0 + 3.0 ) * 0.7 + nvN( q * 23.0 ) * 0.3 ) * det;
+     col = mix( col, fresh * 1.05, chip );
+     // scrapes: a few parallel lines, tapering at the ends; low down mostly
+     vec2 sc = vec2( 1.3, 0.45 ), cell = floor( q / sc ), lq = ( fract( q / sc ) - 0.5 ) * sc;
+     float hs = nvH( cell + 0.37 ), scr = 0.0;
+     if ( hs < ( q.y < 2.0 ? 0.4 : 0.1 ) ) {
+       vec2 r2 = nvH2( cell + 5.1 );
+       float len = 0.35 + 0.5 * r2.x, ang = ( r2.y - 0.5 ) * 0.5;
+       vec2 t = vec2( cos( ang ), sin( ang ) ), nn = vec2( -t.y, t.x );
+       vec2 d = lq - vec2( ( fract( hs * 2.37 ) - 0.5 ) * ( sc.x - len - 0.1 ), ( r2.x - 0.5 ) * 0.1 );
+       float al = dot( d, t ), ac = dot( d, nn ), fall = 1.0 - smoothstep( len * 0.3, len * 0.5, abs( al ) );
+       for ( int k = 0; k < 3; k++ ) {
+         float o = float( k ) * ( 0.004 + 0.007 * r2.y ), w = ( 0.0012 + 0.0018 * fract( hs * 17.0 + float( k ) * 0.31 ) ) * fall;
+         scr = max( scr, 1.0 - smoothstep( w, w + px, abs( ac - o ) ) );
+       }
+       scr *= fall * ( 0.55 + 0.45 * nvN( vec2( al * 40.0, hs * 10.0 ) ) );
      }
-     scr *= fall * ( 0.55 + 0.45 * nvN( vec2( al * 40.0, hs * 10.0 ) ) );
+     col = mix( col, fresh * 1.15, scr * det * 0.85 );
    }
-   col = mix( col, fresh * 1.15, scr * det * 0.85 );
    // long cracks, wandering up the wall
    vec2 cc = vec2( 2.6, 3.4 ), ccell = floor( q / cc ), cq = fract( q / cc ) * cc;
    float hc = nvH( ccell + 2.9 );
@@ -586,17 +588,30 @@ class Herd {
         L.list[L.count++] = i;
       }
       for (const L of H.all) {
-        let same = L.count === L.prevCount;
-        for (let j = 0; same && j < L.count; j++) same = L.list[j] === L.prev[j];
+        const c = L.count;
+        let same = c === L.prevCount;
+        for (let j = 0; same && j < c; j++) same = L.list[j] === L.prev[j];
         if (same) continue;
-        for (let j = 0; j < L.count; j++) {
-          const i = L.list[j];
-          L.im.array.set(H.mats.subarray(i * 16, i * 16 + 16), j * 16);
-          if (L.at.length) sizes.forEach((size, a) => L.at[a].array.set(H.vals[a].subarray(i * size, i * size + size), j * size));   // (the shadow stand-ins carry no paint)
+        const dstM = L.im.array, srcM = H.mats;
+        for (let j = 0; j < c; j++) {
+          const i16 = L.list[j] * 16, j16 = j * 16;
+          for (let e = 0; e < 16; e++) dstM[j16 + e] = srcM[i16 + e];
         }
-        L.im.needsUpdate = true; for (const a of L.at) a.needsUpdate = true;
-        for (const m of L.meshes) { m.count = L.count; showCount(m); }
-        L.prev.set(L.list.subarray(0, L.count)); L.prevCount = L.count;
+        if (L.at.length) {
+          for (let a = 0; a < sizes.length; a++) {
+            const sz = sizes[a], dstA = L.at[a].array, srcA = H.vals[a];
+            for (let j = 0; j < c; j++) {
+              const is = L.list[j] * sz, js = j * sz;
+              for (let e = 0; e < sz; e++) dstA[js + e] = srcA[is + e];
+            }
+          }
+        }
+        for (const m of L.meshes) { m.count = c; showCount(m); }
+        if (c) {
+          L.im.clearUpdateRanges(); L.im.addUpdateRange(0, c * 16); L.im.needsUpdate = true;
+          for (let a = 0; a < L.at.length; a++) { const at = L.at[a]; at.clearUpdateRanges(); at.addUpdateRange(0, c * sizes[a]); at.needsUpdate = true; }
+        }
+        L.prev.set(L.list.subarray(0, c)); L.prevCount = c;
       }
     }
   }

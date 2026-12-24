@@ -58,6 +58,7 @@ export class AIDriver {
     this.chase = null; this.stuckT = 0; this.reverseT = 0; this.blockedT = 0; this.ignoreT = 0; this.waitT = 0; this.yieldT = 0; this.yieldOffT = 0; this.stillT = 0;
     this.urgent = false;   // a siren on: it does not give way at junctions and corners faster (police.js)
     this.exitV = 0; this.detourT = 0; this.detourK = 0; this.blocker = null;
+    this._corKey = ''; this._cor = null; this._obs = Infinity;
     car.driver = this; car.steerMul = 1.45; // traffic can lock the wheels round further, so it takes tight corners
   }
   placeOnEdge(a, b, t) {
@@ -156,7 +157,9 @@ export class AIDriver {
       let L2 = null, cor = null;
       if (this.next >= 0) {
         L2 = this.graph.lane(this.to, this.next);
-        cor = corner(L, L2, Math.min(L.w, L2.w));
+        const ck = `${this.from}:${this.to}:${this.next}`;
+        if (this._corKey !== ck) { this._corKey = ck; this._cor = corner(L, L2, Math.min(L.w, L2.w)); }
+        cor = this._cor;
       }
       // the line to follow: this lane, round the corner, then the next lane
       const path = [[L.sx - L.dx * 10, L.sz - L.dz * 10]];
@@ -198,7 +201,11 @@ export class AIDriver {
       } else this.yieldOffT -= dt;
     }
 
-    const dl = Math.hypot(tx - c.x, tz - c.z) || 1, obs = this.scanAhead(w, (tx - c.x) / dl, (tz - c.z) / dl, vF);
+    const dl = Math.hypot(tx - c.x, tz - c.z) || 1;
+    const farFromPlayer = w.px !== undefined && (Math.abs(c.x - w.px) > 65 || Math.abs(c.z - w.pz) > 65);
+    const obs = (!farFromPlayer || this.chase || this.urgent || (((w.tick || 0) + this.id) & 1) === 0)
+      ? (this._obs = this.scanAhead(w, (tx - c.x) / dl, (tz - c.z) / dl, vF))
+      : this._obs;
     if (obs < Infinity && this.ignoreT <= 0) target = Math.min(target, Math.max(0, (obs - 3) * 0.8));
     if (target < 0.5 && obs < Infinity) {
       this.blockedT += dt;

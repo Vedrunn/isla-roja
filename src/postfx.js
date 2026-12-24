@@ -122,8 +122,9 @@ class AOPass extends GTAOPass {
   }
   setSize(w, h) {
     this.full = [w, h];
-    this.normals.setSize(w, h); // the depth texture's size: one normal per depth texel, as the shaders computed them
-    super.setSize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale)));
+    const nw = Math.max(2, Math.round(w * this.scale)), nh = Math.max(2, Math.round(h * this.scale));
+    this.normals.setSize(nw, nh); // matched to AO resolution: 4x fewer depth reads when AO is half-res (both GTAO and PD sample via UV)
+    super.setSize(nw, nh);
   }
   setScale(k) { if (k !== this.scale) { this.scale = k; if (this.full) this.setSize(...this.full); } }
   render(renderer, writeBuffer, readBuffer) {
@@ -352,23 +353,59 @@ const ReflectShader = {
       gl_FragColor = vec4( mix( base.rgb, refl, k ), base.a );
     }`,
 };
+// premultiplied half-res reflection buffer (refl * k, k): eliminates dark fringes on bilinear upsample over full-res color
+const ReflectHalfShader = {
+  uniforms: ReflectShader.uniforms,
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: ReflectShader.fragmentShader
+    .replace('vec4 base = texture2D( tColor, vUv );\n      gl_FragColor = base;', 'gl_FragColor = vec4( 0.0 );')
+    .replace('gl_FragColor = vec4( mix( base.rgb, refl, k ), base.a );', 'gl_FragColor = vec4( refl * k, k );'),
+};
+const ReflectMixShader = {
+  uniforms: { tColor: { value: null }, tRefl: { value: null } },
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tColor, tRefl; varying vec2 vUv;
+    void main() {
+      vec4 base = texture2D( tColor, vUv );
+      vec4 r = texture2D( tRefl, vUv );
+      gl_FragColor = vec4( base.rgb * ( 1.0 - r.a ) + r.rgb, base.a );
+    }`,
+};
 class ReflectPass extends Pass {
   constructor(camera, depth) {
     super();
-    this.camera = camera;
-    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({ ...ReflectShader, uniforms: { ...THREE.UniformsUtils.clone(ReflectShader.uniforms), tPuddle: PUDDLE_MAP, uWet: { value: WET } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
-    this.quad.material.uniforms.tDepth.value = depth;
+    this.camera = camera; this.scale = 0.5; this.full = [2, 2];
+    const uniforms = { ...THREE.UniformsUtils.clone(ReflectShader.uniforms), tPuddle: PUDDLE_MAP, uWet: { value: WET } };
+    uniforms.tDepth.value = depth;
+    this.u = uniforms;
+    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({ ...ReflectShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+    this.halfQuad = new FullScreenQuad(new THREE.ShaderMaterial({ ...ReflectHalfShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+    this.mixQuad = new FullScreenQuad(new THREE.ShaderMaterial({ ...ReflectMixShader, uniforms: THREE.UniformsUtils.clone(ReflectMixShader.uniforms), depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    this.mixQuad.material.uniforms.tRefl.value = this.rt.texture;
   }
-  setSize(w, h) { this.quad.material.uniforms.uRes.value.set(w, h); }
+  setScale(k) { if (k !== this.scale) { this.scale = k; this.setSize(...this.full); } }
+  setSize(w, h) {
+    this.full = [w, h];
+    this.u.uRes.value.set(w, h);
+    if (this.scale < 1) this.rt.setSize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale)));
+  }
   render(renderer, writeBuffer, readBuffer, dt) {
-    const u = this.quad.material.uniforms, c = this.camera;
+    const u = this.u, c = this.camera;
     u.tColor.value = readBuffer.texture;
     u.uProj.value.copy(c.projectionMatrix); u.uProjInv.value.copy(c.projectionMatrixInverse);
     u.uCamWorld.value.copy(c.matrixWorld); u.uView.value.copy(c.matrixWorldInverse);
     u.uTime.value = (u.uTime.value + (dt || 0.016)) % 1000;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+    if (this.scale < 1) {
+      renderer.setRenderTarget(this.rt); this.halfQuad.render(renderer);
+      this.mixQuad.material.uniforms.tColor.value = readBuffer.texture;
+      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.mixQuad.render(renderer);
+    } else {
+      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+    }
   }
-  dispose() { this.quad.dispose(); }
+  dispose() { this.quad.dispose(); this.halfQuad.dispose(); this.mixQuad.dispose(); this.rt.dispose(); }
 }
 
 // ---------------------------------------------------------------- camera motion blur, from the depth the scene already wrote
@@ -447,6 +484,7 @@ export class PostFX {
   apply(p) {
     this.ao.enabled = this.scenePass.handOff = !!p.ao; this.ao.setScale(p.aoScale ?? 0.5);
     this.ssr.enabled = p.ssr ?? !!p.ao; // reflections (from Medium up in the presets)
+    this.ssr.setScale((p.aoScale ?? 0.5) < 1 ? 0.5 : 1); // half-res SSR on Medium/High (4x faster raymarch), full-res on Ultra
     this.bloomOn = (p.bloom ?? 0) > 0; this.bloom.enabled = this.bloomOn && this.bloom.strength > 0; this.bloom.setScale(p.bloomScale ?? 1);
     this.scenePass.setSamples(p.msaa ?? 0);
     this.smaa.enabled = p.smaa !== false;

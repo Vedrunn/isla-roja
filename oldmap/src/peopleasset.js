@@ -9,10 +9,16 @@ const SRGB = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; 
 
 const files = new Map();
 
-/** Fetch and parse a .pbin once. Resolves { json, lods: [arrays per level] }. A name ending in .b64 is the same file gzipped and written as base64 text. */
+/** Fetch and parse a .pbin once. Resolves { json, lods: [arrays per level] }. Supports raw, gzipped, and legacy .b64. */
 export function loadAsset(url) {
   if (files.has(url)) return files.get(url);
-  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return url.split('?')[0].endsWith('.b64') ? unpack(r) : r.arrayBuffer(); }).then(parse);
+  const p = fetch(url).then(async (r) => {
+    if (!r.ok) throw new Error(`${url}: ${r.status}`);
+    if (url.split('?')[0].endsWith('.b64')) return unpack(r);
+    const buf = await r.arrayBuffer(), b = new Uint8Array(buf, 0, 2);
+    if (b[0] === 0x1f && b[1] === 0x8b) return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    return buf;
+  }).then(parse);
   files.set(url, p);
   return p;
 }

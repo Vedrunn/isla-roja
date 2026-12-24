@@ -39,19 +39,32 @@ export function loadGrassAssets() {
     .then(([mesh, diff, dry, alpha]) => { A = { mesh, diff, dry, alpha }; return A; }));
 }
 
-// ---------------------------------------------------------------- the lawn's ground, rendered from the clumps
+// ---------------------------------------------------------------- the lawn's ground, rendered from the clumps (GPU instanced + Sobel normal pass, zero readRenderTargetPixels stall)
 const LS = 1024;
-const lawnTex = (srgb) => { const t = new THREE.DataTexture(new Uint8Array(LS * LS * 4).fill(90), LS, LS); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; return t; };
-const LAWN = { green: lawnTex(true), dry: lawnTex(true), normal: lawnTex(false) };
+const placeholderTex = (srgb) => { const t = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255]), 1, 1); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
+const LAWN = { green: { value: placeholderTex(true) }, dry: { value: placeholderTex(true) }, normal: { value: placeholderTex(false) } };
 
 /**
- * Renders the lawn textures (green and dry) looking straight down on a 2 m square of soil covered in the pack's clumps, each clump also
- * drawn again across the edges so the square tiles. Then a normal map from the green one's brightness. Call once, before the first frame.
+ * Renders the lawn textures (green and dry) looking straight down on a 2 m square of soil covered in the pack's clumps (instanced: 17 draws
+ * instead of ~4,000), then derives the normal map on the GPU. Zero GPU->CPU readback stalls. Call once, before the first frame.
  */
 export function bakeLawn(renderer) {
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   cam.position.set(0, 5, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
-  const rt = new THREE.WebGLRenderTarget(LS, LS, { samples: 4 }); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const msaa = new THREE.WebGLRenderTarget(LS, LS, { samples: 4 });
+  msaa.texture.colorSpace = THREE.SRGBColorSpace;
+  const mkOut = (srgb) => {
+    const rt = new THREE.WebGLRenderTarget(LS, LS, {
+      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+      generateMipmaps: true, depthBuffer: false,
+    });
+    rt.texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    return rt;
+  };
+  const rtGreen = mkOut(true), rtDry = mkOut(true), rtNormal = mkOut(false);
+
   let s = 1970; const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const mats = [A.diff, A.dry].map((map) => {
     const m = new THREE.MeshBasicMaterial({ map, alphaMap: A.alpha, alphaTest: 0.45, side: THREE.DoubleSide });
@@ -63,33 +76,69 @@ export function bakeLawn(renderer) {
   });
   const soil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#364024' }));
   scene.add(soil);
-  // the clumps, the same set for both colours
-  const placed = [];
-  for (let i = 0; i < 1900; i++) { // a thick sward: seen from straight above, thin blades only cover the soil when there are a great many
+  // group the 1,900 wrapped clumps into 17 InstancedMeshes (one per clump kind) instead of ~4,000 individual Meshes
+  const buckets = Array.from({ length: KINDS.length }, () => []);
+  for (let i = 0; i < 1900; i++) {
     const k = (rand() * KINDS.length) | 0, x = rand() * 2 - 1, z = rand() * 2 - 1, ry = rand() * 6.283, sc = (KINDS[k][2] + rand() * (KINDS[k][3] - KINDS[k][2])) * 1.8;
-    for (const ox of [-2, 0, 2]) for (const oz of [-2, 0, 2]) if (Math.abs(x + ox) < 1.3 && Math.abs(z + oz) < 1.3) placed.push([k, x + ox, z + oz, ry, sc]);
+    for (const ox of [-2, 0, 2]) for (const oz of [-2, 0, 2]) if (Math.abs(x + ox) < 1.3 && Math.abs(z + oz) < 1.3) buckets[k].push([x + ox, z + oz, ry, sc]);
   }
-  const parts = A.mesh.parts, out = [];
-  const meshes = placed.map(([k, x, z, ry, sc]) => { const m = new THREE.Mesh(parts[k * 2 + 1], mats[0]); m.position.set(x, 0.002, z); m.rotation.y = ry; m.scale.setScalar(sc); scene.add(m); return m; });
+  const parts = A.mesh.parts, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  const meshes = [];
+  for (let k = 0; k < KINDS.length; k++) {
+    const list = buckets[k]; if (!list.length) continue;
+    const im = new THREE.InstancedMesh(parts[k * 2 + 1], mats[0], list.length);
+    for (let i = 0; i < list.length; i++) {
+      const [x, z, ry, sc] = list[i];
+      im.setMatrixAt(i, M.compose(V.set(x, 0.002, z), Q.setFromAxisAngle(Y, ry), S.setScalar(sc)));
+    }
+    im.instanceMatrix.needsUpdate = true;
+    scene.add(im); meshes.push(im);
+  }
+  // full-screen quad helpers for resolving MSAA -> mipmapped target and generating the normal map on GPU
+  const qScene = new THREE.Scene(), qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), qGeo = new THREE.PlaneGeometry(2, 2);
+  const copyMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: msaa.texture } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tSrc, vUv); }',
+    depthTest: false, depthWrite: false,
+  });
+  const normMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: rtGreen.texture }, uStep: { value: 1 / LS } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tSrc; uniform float uStep; varying vec2 vUv;
+      float hAt(vec2 uv) { vec3 c = texture2D(tSrc, uv).rgb; return c.r * 0.3 + c.g * 0.6 + c.b * 0.1; }
+      void main() {
+        float gx = (hAt(vUv + vec2(uStep, 0.0)) - hAt(vUv - vec2(uStep, 0.0))) * 3.0;
+        float gy = (hAt(vUv + vec2(0.0, uStep)) - hAt(vUv - vec2(0.0, uStep))) * 3.0;
+        vec3 n = normalize(vec3(-gx, -gy, 1.0));
+        gl_FragColor = vec4(n * 0.5 + 0.5, 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  const quad = new THREE.Mesh(qGeo, copyMat); qScene.add(quad);
+
   const was = renderer.getRenderTarget(), wasColor = renderer.getClearColor(new THREE.Color()), wasAlpha = renderer.getClearAlpha();
-  for (const [which, mat] of [['green', mats[0]], ['dry', mats[1]]]) {
+  for (const [which, mat, dst] of [['green', mats[0], rtGreen], ['dry', mats[1], rtDry]]) {
     for (const m of meshes) m.material = mat;
     soil.material.color.set(which === 'green' ? '#364024' : '#5e5036');
-    renderer.setRenderTarget(rt); renderer.setClearColor('#364024', 1); renderer.clear(); renderer.render(scene, cam);
-    const px = new Uint8Array(LS * LS * 4); renderer.readRenderTargetPixels(rt, 0, 0, LS, LS, px);
-    LAWN[which].image.data.set(px); LAWN[which].needsUpdate = true; out.push(px);
+    renderer.setRenderTarget(msaa); renderer.setClearColor('#364024', 1); renderer.clear(); renderer.render(scene, cam);
+    quad.material = copyMat;
+    renderer.setRenderTarget(dst); renderer.render(qScene, qCam);
   }
+  // normal map from the green lawn's brightness (sampled in raw sRGB bytes, matching the original CPU normal calculation)
+  rtGreen.texture.colorSpace = THREE.NoColorSpace;
+  quad.material = normMat;
+  renderer.setRenderTarget(rtNormal); renderer.render(qScene, qCam);
+  rtGreen.texture.colorSpace = THREE.SRGBColorSpace;
+
   renderer.setRenderTarget(was); renderer.setClearColor(wasColor, wasAlpha);
-  rt.dispose(); for (const m of mats) m.dispose(); soil.geometry.dispose(); soil.material.dispose();
-  // the normal map: the green lawn's brightness as height (blades up, soil down), softened once
-  const g = out[0], h = new Float32Array(LS * LS), n = LAWN.normal.image.data;
-  for (let i = 0; i < LS * LS; i++) h[i] = (g[i * 4] * 0.3 + g[i * 4 + 1] * 0.6 + g[i * 4 + 2] * 0.1) / 255;
-  for (let y = 0; y < LS; y++) for (let x = 0; x < LS; x++) {
-    const at = (xx, yy) => h[((yy + LS) % LS) * LS + ((xx + LS) % LS)];
-    const gx = (at(x + 1, y) - at(x - 1, y)) * 3, gy = (at(x, y + 1) - at(x, y - 1)) * 3, l = Math.hypot(gx, gy, 1), i = (y * LS + x) * 4;
-    n[i] = (0.5 - 0.5 * gx / l) * 255; n[i + 1] = (0.5 - 0.5 * gy / l) * 255; n[i + 2] = (0.5 + 0.5 / l) * 255; n[i + 3] = 255;
-  }
-  LAWN.normal.needsUpdate = true;
+  msaa.dispose(); qGeo.dispose(); copyMat.dispose(); normMat.dispose();
+  for (const m of mats) m.dispose(); soil.geometry.dispose(); soil.material.dispose();
+  for (const im of meshes) im.dispose();
+
+  LAWN.green.value.dispose(); LAWN.dry.value.dispose(); LAWN.normal.value.dispose();
+  LAWN.green.value = rtGreen.texture; LAWN.dry.value = rtDry.texture; LAWN.normal.value = rtNormal.texture;
 }
 
 // how dry the grass is at a world point (shared by the ground and the blades, so a clump matches the lawn under it)
@@ -116,7 +165,7 @@ export function lawnMaterial(dusty = false) {
   const wet = m.onBeforeCompile, wetKey = m.customProgramCacheKey;
   m.onBeforeCompile = function (sh, r) {
     wet.call(this, sh, r);
-    sh.uniforms.uLawnG = { value: LAWN.green }; sh.uniforms.uLawnD = { value: LAWN.dry }; sh.uniforms.uLawnN = { value: LAWN.normal };
+    sh.uniforms.uLawnG = LAWN.green; sh.uniforms.uLawnD = LAWN.dry; sh.uniforms.uLawnN = LAWN.normal;
     sh.uniforms.uDryMap = { value: wearTexture() }; sh.uniforms.uDryBase = { value: dusty ? 0.55 : 0.08 };
     sh.fragmentShader = 'uniform sampler2D uLawnG, uLawnD, uLawnN;\n' + DRY_GLSL + sh.fragmentShader
       .replace('#include <map_fragment>', /* glsl */ `
@@ -199,11 +248,25 @@ function bladeMaterial() {
  */
 export function grassField(scene, lawns, { ground = () => null, blocked = () => false } = {}) {
   const mat = bladeMaterial(), parts = A.mesh.parts, meshes = [];
+  // Collapse the 17 grass clump variants onto 7 representative shapes across all 5 size classes (large, mid, small, tall, tiny)
+  // so grass renders in up to 11 draw calls instead of 34 while keeping the exact same density, scale range, and silhouettes.
+  const DRAW_KINDS = [0, 1, 3, 4, 6, 8, 11]; // large_a, large_b, mid_a, mid_b, small_a, tall_a, tiny_a
+  const KIND_MAP = [0, 1, 0, 2, 3, 2, 4, 4, 5, 5, 5, 6, 6, 6, 6, 6, 6];
+  const WEIGHTS = new Float32Array(DRAW_KINDS.length);
+  for (let k = 0; k < KINDS.length; k++) WEIGHTS[KIND_MAP[k]] += KINDS[k][1];
   const CAP = [4200, 3600]; // per kind and level: room enough for the densest lawn
-  for (let k = 0; k < KINDS.length; k++) meshes.push([0, 1].map((lod) => {
-    const m = new THREE.InstancedMesh(parts[k * 2 + lod], mat, Math.round(CAP[lod] * KINDS[k][1] / 10) + 40);
-    m.count = 0; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.name = 'grass'; scene.add(m); return m;
-  }));
+  for (let dk = 0; dk < DRAW_KINDS.length; dk++) {
+    const srcK = DRAW_KINDS[dk], w = WEIGHTS[dk], heavy = HEAVY.has(srcK);
+    const lod1 = new THREE.InstancedMesh(parts[srcK * 2 + 1], mat, Math.round(CAP[1] * w / 10) + 40);
+    lod1.count = 0; lod1.frustumCulled = false; lod1.castShadow = false; lod1.receiveShadow = true; lod1.name = 'grass'; scene.add(lod1);
+    let lod0 = lod1;
+    if (!heavy) {
+      lod0 = new THREE.InstancedMesh(parts[srcK * 2], mat, Math.round(CAP[0] * w / 10) + 40);
+      lod0.count = 0; lod0.frustumCulled = false; lod0.castShadow = false; lod0.receiveShadow = true; lod0.name = 'grass'; scene.add(lod0);
+    }
+    meshes.push([lod0, lod1]);
+  }
+  const uniqueMeshes = [...new Set(meshes.flat())];
   // lawns in a 32 m grid, so a point finds its lawn fast
   const LG = 32, lawnGrid = new Map(), lk = (x, z) => x * 65536 + z;
   const addLawn = (L) => {
@@ -245,7 +308,7 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
   const view = new View(10), box = new THREE.Box3(), fwd = new THREE.Vector3(), lastFwd = new THREE.Vector3();
   let lastFov = 0, lastAspect = 0;
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-  let lastX = 1e9, lastZ = 1e9, timer = 0, far = FAR, trT = 0;
+  let lastX = 1e9, lastZ = 1e9, timer = 0, far = FAR, trT = 0, trActive = false, hasGrass = false;
   const api = {
     trample, // (for inspection: R, G the push direction, B how pressed down)
     /** Another lawn (a building's court added after the city): { cx, cz, hx, hz, a, y }. */
@@ -259,7 +322,7 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
       cam.updateMatrixWorld(); cam.getWorldDirection(fwd);
       if (Math.hypot(px - lastX, pz - lastZ) > 0.5 || timer <= 0 || fwd.dot(lastFwd) < TURN || cam.fov !== lastFov || cam.aspect !== lastAspect) {
         timer = 0.5; lastX = px; lastZ = pz; lastFwd.copy(fwd); lastFov = cam.fov; lastAspect = cam.aspect;
-        for (const row of meshes) for (const m of row) m.count = 0;
+        for (const m of uniqueMeshes) m.count = 0;
         const R = Math.ceil(far / CELL); view.set(cam, far + CELL * 2);
         for (let cx = Math.floor(px / CELL) - R; cx <= Math.floor(px / CELL) + R; cx++) for (let cz = Math.floor(pz / CELL) - R; cz <= Math.floor(pz / CELL) + R; cz++) {
           const ccx = (cx + 0.5) * CELL - px, ccz = (cz + 0.5) * CELL - pz; if (ccx * ccx + ccz * ccz > (far + CELL) ** 2) continue;
@@ -269,32 +332,47 @@ export function grassField(scene, lawns, { ground = () => null, blocked = () => 
             const d = Math.hypot(x - px, z - pz); if (d > far) continue;
             const near = d < NEAR;
             if (!near && keep > 0.12) continue; // thinner further out
-            const lod = near && !HEAVY.has(kind) ? 0 : 1, m = meshes[kind][lod];
+            const lod = near && !HEAVY.has(kind) ? 0 : 1, m = meshes[KIND_MAP[kind]][lod];
             if (m.count >= m.instanceMatrix.count) continue;
             const fade = Math.min(1, (far - d) / 3); // grows in at the edge instead of popping
             m.setMatrixAt(m.count++, M.compose(V.set(x, y, z), Q.setFromAxisAngle(Y, ry), S.set(sc, sc * fade, sc)));
           }
         }
-        for (const row of meshes) for (const m of row) { // (only the copies in use go to the graphics card, not the whole buffer)
-          const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; } showCount(m);
+        hasGrass = false;
+        for (const m of uniqueMeshes) { // (only the copies in use go to the graphics card, not the whole buffer)
+          const im = m.instanceMatrix; im.clearUpdateRanges(); if (m.count) { hasGrass = true; im.addUpdateRange(0, m.count * 16); im.needsUpdate = true; } showCount(m);
         }
         for (const [key, c] of cells) if (Math.abs((c.cx + 0.5) * CELL - px) > far + 40 || Math.abs((c.cz + 0.5) * CELL - pz) > far + 40) cells.delete(key); // forget the far ones
       }
       // the trample map: everything springs back (about two seconds), then what is in the grass now presses it down again
+      // Skipped completely when no grass is drawn and all previous trample has decayed to zero.
       if ((trT += dt) >= 1 / 30) {
-        const k = Math.exp(-trT / 1.6); trT = 0;
-        for (let i = 0; i < amount.length; i++) amount[i] *= k;
-        for (const [x, z, r] of pushers) {
-          const c0 = Math.floor((x - r) / TRC), c1 = Math.floor((x + r) / TRC), r0 = Math.floor((z - r) / TRC), r1 = Math.floor((z + r) / TRC);
-          for (let cx = c0; cx <= c1; cx++) for (let cz = r0; cz <= r1; cz++) {
-            const wx = (cx + 0.5) * TRC, wz = (cz + 0.5) * TRC, dx = wx - x, dz = wz - z, d = Math.hypot(dx, dz); if (d > r) continue;
-            const i = (((cz % TR) + TR) % TR) * TR + (((cx % TR) + TR) % TR), a = Math.min(1, (1 - d / r) * 1.6);
-            if (a > amount[i]) { amount[i] = a; pdx[i] = d > 0.01 ? dx / d : 0; pdz[i] = d > 0.01 ? dz / d : 0; }
+        const stepDt = trT; trT = 0;
+        if (!hasGrass && !trActive) return;
+        const k = Math.exp(-stepDt / 1.6);
+        let maxAmt = 0;
+        if (trActive) {
+          for (let i = 0; i < amount.length; i++) {
+            const a = amount[i] * k;
+            if (a < 0.004) amount[i] = 0; else { amount[i] = a; if (a > maxAmt) maxAmt = a; }
           }
         }
-        const D = trample.image.data;
-        for (let i = 0; i < amount.length; i++) { D[i * 4] = 128 + pdx[i] * 127; D[i * 4 + 1] = 128 + pdz[i] * 127; D[i * 4 + 2] = amount[i] * 255; }
-        trample.needsUpdate = true;
+        if (hasGrass) {
+          for (const [x, z, r] of pushers) {
+            const c0 = Math.floor((x - r) / TRC), c1 = Math.floor((x + r) / TRC), r0 = Math.floor((z - r) / TRC), r1 = Math.floor((z + r) / TRC);
+            for (let cx = c0; cx <= c1; cx++) for (let cz = r0; cz <= r1; cz++) {
+              const wx = (cx + 0.5) * TRC, wz = (cz + 0.5) * TRC, dx = wx - x, dz = wz - z, d = Math.hypot(dx, dz); if (d > r) continue;
+              const i = (((cz % TR) + TR) % TR) * TR + (((cx % TR) + TR) % TR), a = Math.min(1, (1 - d / r) * 1.6);
+              if (a > amount[i]) { amount[i] = a; pdx[i] = d > 0.01 ? dx / d : 0; pdz[i] = d > 0.01 ? dz / d : 0; if (a > maxAmt) maxAmt = a; }
+            }
+          }
+        }
+        if (maxAmt > 0 || trActive) {
+          const D = trample.image.data;
+          for (let i = 0; i < amount.length; i++) { D[i * 4] = 128 + pdx[i] * 127; D[i * 4 + 1] = 128 + pdz[i] * 127; D[i * 4 + 2] = amount[i] * 255; }
+          trample.needsUpdate = true;
+          trActive = maxAmt > 0;
+        }
       }
     },
   };

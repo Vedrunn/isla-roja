@@ -100,8 +100,10 @@ function fillBridgeEnds(H, cols, rows, S, X0, Z0, br, s0, s1, hw) {
 /** Fetch the baked heights, the traced roads and the houses. */
 export async function loadWorld() {
   const get = (f, t) => fetch(DATA + f).then((r) => { if (!r.ok) throw new Error(`${DATA + f}: ${r.status}`); return r[t](); });
-  const [meta, bin, roads, houses, heroes] = await Promise.all([get('terrain.json', 'json'), get('terrain.bin', 'arrayBuffer'), get('roads.json', 'json'), get('houses.json', 'json'),
+  let [meta, bin, roads, houses, heroes] = await Promise.all([get('terrain.json', 'json'), get('terrain.bin', 'arrayBuffer'), get('roads.json', 'json'), get('houses.json', 'json'),
     loadHeroBuildings().catch((e) => { console.warn('nmworld: hero buildings not loaded,', e); return null; }), loadProps()]);
+  const hb = new Uint8Array(bin, 0, 2);
+  if (hb[0] === 0x1f && hb[1] === 0x8b) bin = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const raw = new Uint16Array(bin), H = new Float32Array(raw.length);
   for (let i = 0; i < raw.length; i++) H[i] = raw[i] / 100 - 50;
   return { meta, H, roads: roads.roads, houses: houses.houses, heroes };
