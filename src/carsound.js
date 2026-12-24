@@ -17,10 +17,9 @@ import { ground } from './ground.js';
 const DIR = 'assets/audio/cars/', VOICES = 4, HEAR = 75;
 const FOUR = new Set(['soviet', 'compact', 'volga']);
 const IDLE = { V8: 640, I4: 900 };                       // the idle loops' speeds
-// The tyres squeal for two things only (the user's wish, 2026-12-24): a slide with the handbrake, and a turn at the very limit of the grip that goes on
-// for a while. Never for the ordinary brake, pulling away or a flick of the wheel. How loud: well under the engine, but there to be heard
-// (35 % louder to the ear, which is 1.65 times the gain, after 0.06 and 0.09 could not be heard at all).
-const SQUEAL = { slide: 0.15, handbrake: 0.1, corner: 0.06 }, LIMIT = { lat: 0.95, v: 14, hold: 0.8 };   // (share of the grip, m/s, s)
+// The tyres squeal for one thing only (the user's wish, 2026-12-24): braking with the handbrake (SPACE), for as long as it is held. Never for the
+// ordinary brake, a turn, pulling away or the traffic. How loud: well under the engine, but there to be heard (at 0.06 and 0.09 it was not).
+const SQUEAL = { slide: 0.15, handbrake: 0.1 };
 // ...and so for changing gear (the lever, the clutch, the box and the clunk behind it).
 const SHIFT = 0.25;
 // Calvin's own steps, on whatever he walks: barely there.
@@ -229,9 +228,7 @@ export class CarSounds {
     // (the tyres rolling on the road are not heard: it was a hiss that grew with the speed, and the user wants none, 2026-12-24)
     if (c.spec.tracked) return;
     // sliding (the same signs as the smoke and the skid marks: fx.js)
-    // (only a slide the handbrake began, until the car has caught itself or he takes to the brake)
-    if (c.handbrake && sp > 6 && c.driver) st.slid = true; else if (!c.handbrake && (c.slip < 2.4 || brk > 0.05)) st.slid = false;
-    let k = st.slid ? clamp((c.slip - 2.4) / 3.2, 0, 1) * clamp(sp / 4, 0, 1) : 0; if (st.slid && c.handbrake && sp > 6) k = Math.max(k, 0.6);
+    const held = c.handbrake && c.driver && sp > 4, k = held ? Math.max(sp > 6 ? 0.6 : 0, clamp((c.slip - 2.4) / 3.2, 0, 1) * clamp(sp / 4, 0, 1)) : 0;   // (only while the handbrake is on)
     const spin = c.wheelspin > 0.2 && thr > 0.5 ? clamp(c.wheelspin, 0, 1) : 0, fade = this.C.currentTime < (st.oneShot || 0) ? 0.35 : 1, q = SQUEAL.slide;
     if (loose) spot.loop(off ? 'Tyre_Skid_Dirt' : 'Tyre_Skid_Gravel', view, Math.max(k * q, spin * 0.7) * gain);
     else if (S === 'WetAsphalt') spot.loop('Tyre_Skid_Wet', view, k * q * gain * 0.8 * fade);
@@ -296,9 +293,8 @@ export class CarSounds {
       }
     }
     if (!c.spec.bike && !c.spec.tracked) {
-      if (c.handbrake && !st.hb && v > 6 && st.surf === 'Asphalt' && every('slideT', 2.5)) { this.play('Handbrake_Slide', { view: V, gain: SQUEAL.handbrake }); st.oneShot = now + 1.7; }
-      st.limit = Math.abs(c.yaw * c.vF) > c.spec.latMax * LIMIT.lat && v > LIMIT.v && brk < 0.05 && !c.handbrake ? (st.limit || 0) + dt : 0;
-      if (st.limit > LIMIT.hold && st.surf === 'Asphalt' && every('squealT', rnd(2, 4))) this.play('Tyre_Corner_Squeal', { view: V, gain: SQUEAL.corner });
+      if (c.handbrake && !st.hb && v > 6 && st.surf === 'Asphalt' && every('slideT', 2.5)) { st.slide = this.play('Handbrake_Slide', { view: V, gain: SQUEAL.handbrake }); st.oneShot = now + 1.7; }
+      if (!c.handbrake && st.slide) { if (now < st.slide.end) st.slide.stop(0.15); st.slide = null; }   // (let go of: the squeal goes with it)
       if (brk > 0.35 && st.brk < 0.1 && this.fp > 0.5) this.play('Brake_Servo_Hiss', { gain: 0.8 });
       if ((st.surf === 'Cobble') !== (st.was === 'Cobble') && st.was && v > 2.5 && every('kerbT', 0.45)) this.play('Pothole', { view: V, gain: clamp(0.25 + v / 22, 0.3, 0.9) });   // (up or down a kerb)
       if (st.surf === 'WetAsphalt' && WET.x > 0.55 && v > 6 && every('puddleT', rnd(5, 14))) this.play('Road_Puddle', { view: V, gain: clamp(v / 22, 0.3, 0.9) });
