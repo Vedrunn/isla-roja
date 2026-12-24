@@ -1,7 +1,7 @@
 // Run: node tests/statics.test.mjs
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { freeze, freezeStatics } from '../src/statics.js';
+import { freeze, freezeStatics, restWhile } from '../src/statics.js';
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -64,6 +64,21 @@ test('one object can be frozen by itself, at once, and freezing it twice does no
 test('if the scene itself is moved, its scenery moves with it', () => {
   const w = world(); freezeStatics(w.scene); w.scene.updateMatrixWorld();
   w.scene.matrixAutoUpdate = true; w.scene.position.x = 1000; w.scene.updateMatrixWorld(); assert.equal(x(w.leaf), 1016);
+});
+
+test('the greenery, planted once, is frozen too', () => {
+  const scene = new THREE.Scene(), g = new THREE.Group(), leaf = new THREE.Mesh(); g.name = 'greenery'; g.add(leaf); scene.add(g);
+  freezeStatics(scene); scene.updateMatrixWorld(); assert.equal(count([g, leaf], () => scene.updateMatrixWorld()), 0);
+});
+test('a thing that is not drawn is not worked out, nor anything in it', () => {
+  const w = world(); let hidden = true; restWhile(w.car, () => hidden); freezeStatics(w.scene);
+  assert.equal(count([w.car, w.wheel], () => { w.scene.updateMatrixWorld(); w.scene.updateMatrixWorld(); }), 0);
+});
+test('drawn again, it is where it has got to meanwhile; and it can be told to work itself out though hidden', () => {
+  const w = world(); let hidden = false; restWhile(w.car, () => hidden); freezeStatics(w.scene); w.scene.updateMatrixWorld();
+  hidden = true; w.car.position.x = 30; w.scene.updateMatrixWorld(); assert.equal(x(w.wheel), 2);
+  w.car.updateMatrixWorld(true); assert.equal(x(w.wheel), 32);
+  w.car.position.x = 40; hidden = false; w.scene.updateMatrixWorld(); assert.equal(x(w.wheel), 42);
 });
 
 let failed = 0;

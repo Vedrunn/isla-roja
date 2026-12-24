@@ -105,14 +105,17 @@ export function withParked(fn) {
 
 /**
  * Instanced meshes whose copies are left out one by one: `meshes` all draw the same list of copies (the parts of one kind of tree), `balls`
- * gives each copy's [x, y, z, r, h] (h: its top above the ground). cull() packs the copies in view (or whose shadow is) at the front of each
- * mesh's buffers, matrices and colours, and sends the graphics card only what changed.
+ * gives each copy's [x, y, z, r, h] (h: its top above the ground), `attrs` names the per-copy attributes of their geometries (besides the
+ * matrix and the colour). cull() packs the copies in view (or whose shadow is) at the front of each mesh's buffers, and sends the graphics
+ * card only what changed. The copies of many map tiles can share one set, so that the whole map is one draw: put them tile after tile and
+ * say what each tile's run is worth (cullRuns).
  */
 export class Culled {
-  constructor(meshes, balls) {
+  constructor(meshes, balls, attrs = []) {
     this.meshes = meshes; this.balls = balls; this.n = balls.length;
     this.full = meshes.map((m) => m.instanceMatrix.array.slice());
     this.colors = meshes.map((m) => (m.instanceColor ? m.instanceColor.array.slice() : null));
+    this.extra = meshes.map((m) => attrs.map((name) => { const a = m.geometry.attributes[name]; return { a, full: a.array.slice() }; }));
     this.list = new Int32Array(this.n); this.prev = new Int32Array(this.n); this.count = this.n; this.prevCount = this.n;
     for (let i = 0; i < this.n; i++) this.prev[i] = i;
   }
@@ -126,28 +129,49 @@ export class Culled {
     let c = 0;
     if (mode === 1) for (let i = 0; i < this.n; i++) this.list[c++] = i;
     else if (mode !== 0) for (let i = 0; i < this.n; i++) { const b = this.balls[i]; if (v.caster(b[0], b[1], b[2], b[3], b[4])) this.list[c++] = i; }
+    this.pack(c);
+  }
+  /** `runs`: [{ from, to, mode }], the copies from..to-1 and what to do with them (mode as cull's). `within` (m): only those that near the
+   *  camera, on the ground plane (the shadows' copies: the cascades reach no further). `shadows` false: only what is itself in view (copies
+   *  whose shadows another set draws). */
+  cullRuns(runs, v = view, within = Infinity, shadows = true) {
+    let c = 0;
+    if (within > 0) for (const { from, to, mode } of runs) {
+      if (mode === 0) continue;
+      for (let i = from; i < to; i++) {
+        const b = this.balls[i];
+        if (within < Infinity && v.dist(b[0], b[2]) - b[3] > within) continue;
+        if (mode === 1 || (shadows ? v.caster(b[0], b[1], b[2], b[3], b[4]) : v.sphere(b[0], b[1], b[2], b[3]))) this.list[c++] = i;
+      }
+    }
+    this.pack(c);
+  }
+  /** Puts the first `c` copies of the list into the meshes, if they are not there already. */
+  pack(c) {
     let same = c === this.prevCount;
     for (let j = 0; same && j < c; j++) same = this.list[j] === this.prev[j];
     if (same) return;
     this.meshes.forEach((m, k) => {
       const A = m.instanceMatrix.array, F = this.full[k], C = this.colors[k], CA = m.instanceColor?.array;
       for (let j = 0; j < c; j++) { const i = this.list[j]; for (let e = 0; e < 16; e++) A[j * 16 + e] = F[i * 16 + e]; if (C) { CA[j * 3] = C[i * 3]; CA[j * 3 + 1] = C[i * 3 + 1]; CA[j * 3 + 2] = C[i * 3 + 2]; } }
+      for (const { a, full } of this.extra[k]) { const z = a.itemSize; for (let j = 0; j < c; j++) { const i = this.list[j]; for (let e = 0; e < z; e++) a.array[j * z + e] = full[i * z + e]; } }
       m.count = c; showCount(m);
       if (c) {
         m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, c * 16); m.instanceMatrix.needsUpdate = true;
         if (CA) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, c * 3); m.instanceColor.needsUpdate = true; }
+        for (const { a } of this.extra[k]) { a.clearUpdateRanges(); a.addUpdateRange(0, c * a.itemSize); a.needsUpdate = true; }
       }
     });
     this.prev.set(this.list.subarray(0, c)); this.prevCount = c;
   }
 }
 
-/**
- * A tile of copies (Culled sets, all within one ball round (x, y, z) of radius r, standing up to h m): a tile nowhere near the view
- * (nor its shadows) has none drawn, one wholly inside it all of them, and only a tile the edge of the view cuts through is gone through one copy
- * at a time.
- */
+/** A tile whose copies all lie within a ball round (x, y, z) of radius r, standing up to h m: 0 nowhere near the view (nor its shadows),
+ *  1 wholly inside it, -1 cut through by its edge (Culled's modes). */
+export function tileMode(v, x, y, z, r, h) { return !v.caster(x, y, z, r, h) ? 0 : v.inside(x, y, z, r) ? 1 : -1; }
+
+/** A tile of copies (Culled sets, all within one ball): only the tile the edge of the view cuts through is gone through one copy at a time. */
 export function cullTile(sets, x, y, z, r, h, v = view) {
-  const mode = !v.caster(x, y, z, r, h) ? 0 : v.inside(x, y, z, r) ? 1 : -1;
+  const mode = tileMode(v, x, y, z, r, h);
   for (const s of sets) s.cull(v, mode);
 }

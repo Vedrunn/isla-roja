@@ -11,6 +11,7 @@
 //               changes and, after a rung that did not hold, waits longer before trying to climb again, so quality does not flicker.
 //   monitor     a ring of the last frame times (one number written per frame); the figures are worked out only when something shows them.
 import { store, DEF } from './prefs.js';
+import { limitedBy } from './framelimit.js';
 
 /** Frames worse than this are a hitch or a hidden tab, not slowness. */
 const HITCH_MS = 250;
@@ -188,7 +189,7 @@ export class PerfMode {
     if (this.win < WINDOW) return;
     const avg = this.win / this.winN, now = performance.now(); this.win = this.winN = 0;
     const cap = store.get('fpsLimit'), target = store.get('dynTarget'), budget = 1000 / (cap && cap < target ? cap : target);
-    const resDone = !store.get('dynRes') || g.res >= 2;      // resolution has given what it cheaply can (80% of the pixels or fewer)
+    const resDone = !store.get('dynRes') || g.res >= 2 || limitedBy(this.gpuMs, avg) !== 'gpu'; // resolution has given what it cheaply can (80% of the pixels or fewer), or would not help
     const resFull = !store.get('dynRes') || g.res === 0;
     if (avg > budget * 1.15 && resDone) {
       this.fastRuns = 0;

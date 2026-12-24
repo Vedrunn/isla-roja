@@ -13,6 +13,7 @@ import { PerfMode, LADDER } from './perfmode.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
 import { withParked } from './viewcull.js';
+import { limitedBy } from './framelimit.js';
 
 // the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
 if (!new URLSearchParams(location.search).has('nohaze')) attempt(() => installHaze());
@@ -84,7 +85,7 @@ export class Graphics {
     this.name = this.auto ? 'medium' : this.choice; // auto starts in the middle and only ever steps down when the game is slow
     this.last = performance.now(); this.acc = 0; this.n = 0; this.slow = 0; this.hold = 0;
     this.fps = 60; this.fpsT = 0; this.perf = 'off';
-    this.res = 0; this.resAcc = 0; this.resN = 0; this.resHold = 0; this.resGood = 0; this.resWait = RES_UP_WAIT; this.resTry = false;
+    this.res = 0; this.resAcc = 0; this.resN = 0; this.resHold = 0; this.resGood = 0; this.resBack = 0; this.resWait = RES_UP_WAIT; this.resTry = false;
     this.maxSamples = renderer.capabilities.maxSamples || 4;
     this.maxAniso = renderer.capabilities.getMaxAnisotropy?.() || 1;
     renderer.info.autoReset = false; // the post-processing passes would otherwise hide most of the draw calls
@@ -153,7 +154,7 @@ export class Graphics {
     const { r, sun, scene } = this, p = this.compose(name);
     this.name = name; this.p = p;
     this.g?.city?.grass?.setRange(p.grass); // how far the grass blades reach (grass.js)
-    if (!keepRes) { this.res = 0; this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; } // a new level starts at its full resolution
+    if (!keepRes) { this.res = 0; this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; this.resBack = 0; } // a new level starts at its full resolution
     r.setPixelRatio(this.pixelRatio(p));
     r.setSize(innerWidth, innerHeight);
     this.shadows?.apply(p.shadow && p.shadowLevel !== 'low' ? p.shadowLevel : null, p.shadowDist, p.shadowRate); // cascades from Medium up (they hide the sun light and stand in for it)
@@ -239,7 +240,7 @@ export class Graphics {
   drawSize(scale = store.get('renderScale')) { const k = Math.min(devicePixelRatio, this.preset.pixel) * scale / 100; return [Math.round(innerWidth * k), Math.round(innerHeight * k)]; }
 
   /** Render resolution, or dynamic resolution, changed (the settings screen): start again from the full count. */
-  setResolution() { this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; this.setRes(0); }
+  setResolution() { this.resWait = RES_UP_WAIT; this.resTry = false; this.resGood = 0; this.resBack = 0; this.setRes(0); }
 
   setRes(i) {
     this.res = Math.max(0, Math.min(RES_STEPS.length - 1, i));
@@ -250,6 +251,7 @@ export class Graphics {
   /** Dynamic resolution: a verdict on every RES_WINDOW ms of frames. Too slow: fewer pixels at once. Holding the target for a while: one
    *  step back up, kept if it still holds, undone (and tried again only after twice as long) if not. */
   resolution(frame) {
+    this.pm.want('dynres', store.get('dynRes')); // (the graphics card's timer: who is slow, below)
     if (!store.get('dynRes')) return;
     if (this.resHold > 0) { this.resHold -= frame; return; }
     if (frame > 250) { this.resAcc = 0; this.resN = 0; return; } // a hitch or the tab hidden: no verdict on the graphics
@@ -261,6 +263,13 @@ export class Graphics {
     const SLOW = ms * 1.14, FAST = ms * 1.056, last = RES_STEPS.length - 1;
     if (avg > SLOW) {
       this.resGood = 0;
+      const by = limitedBy(this.pm.gpuMs, avg);
+      if (by !== 'gpu') { // the graphics card is not what is slow: fewer pixels would not shorten the frame
+        this.resTry = false;
+        if (by === 'other' && this.res > 0 && (this.resBack += RES_WINDOW) >= this.resWait) { this.resBack = 0; this.resTry = true; this.setRes(this.res - 1); } // those given up are given back
+        return;
+      }
+      this.resBack = 0;
       if (this.resTry) { this.resTry = false; this.resWait = Math.min(60000, this.resWait * 2); this.setRes(this.res + 1); return; } // the step up did not hold
       if (this.res < last) this.setRes(this.res + (avg > ms * 1.7 ? 2 : 1));
       return;
@@ -288,10 +297,36 @@ export class Graphics {
       // the instanced meshes with nothing to draw yet counted as shown, streaming.js)
       warmingShaders(true);
       try {
-        try { withParked(() => r.compileAsync(scene, camera).catch(() => {})); } finally { r.setRenderTarget(prev); }
+        try {
+          withParked(() => {
+            r.compileAsync(scene, camera).catch(() => {});
+            if (!this.drawnAll) { this.drawnAll = true; this.drawAll(); } // (once, under the loading screen)
+          });
+        } finally { r.setRenderTarget(prev); }
         warmWrecks(r, scene, camera, this.shadows, this.usePost);
       } finally { warmingShaders(false); }
     } catch (e) { console.warn('shaders not built ahead', e); }
+  }
+
+  /** One frame of everything there is, seen or not, into the warm-up's pixel. compileAsync builds only the picture's programs: the shadow
+   *  maps have their own, one for each kind of thing that casts, and a mesh or a texture goes to the graphics card when first drawn. Left
+   *  to that, each arrived in the middle of the game, and it stood still for it. */
+  drawAll() {
+    const { r, scene, camera } = this, hidden = [], culled = [], lods = [], lit = new Set();
+    // (not the lights that are off: how many there are is part of every program, and each would be built again for the larger number)
+    scene.traverseVisible((o) => { if (o.isLight) lit.add(o); });
+    scene.traverse((o) => {
+      if (o.isLight) { if (!lit.has(o) && o.visible) { hidden.push([o, true]); o.visible = false; } return; }
+      if (!o.visible) { hidden.push([o, false]); o.visible = true; }
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } // (so that the shadow maps take it too, wherever it stands)
+      if (o.isLOD && o.autoUpdate) { lods.push(o); o.autoUpdate = false; } // (all of its levels, not only the one for this distance)
+    });
+    try { r.render(scene, camera); } finally {
+      for (const [o, was] of hidden) o.visible = was;
+      for (const o of culled) o.frustumCulled = true;
+      for (const o of lods) o.autoUpdate = true;
+      if (this.shadows) this.shadows.wasLit = false; // (the shadow maps hold all of it: every one is drawn again next frame)
+    }
   }
 
   /** Called once per frame, instead of renderer.render(). */
@@ -337,11 +372,13 @@ export class Graphics {
     this.acc += frame; this.n++;
     if (this.acc < WINDOW_MS) return;
     const average = this.acc / this.n; this.acc = 0; this.n = 0;
-    // (with dynamic resolution on, a level is dropped only once the resolution has gone as low as it goes; a frame-rate limit is not slowness)
+    // (with dynamic resolution on, a level is dropped only once the resolution has gone as low as it goes, or when fewer pixels would not help; a frame-rate limit is not slowness)
     const cap = store.get('fpsLimit'), slowMs = cap ? Math.max(SLOW_MS, (1000 / cap) * 1.25) : SLOW_MS;
-    this.slow = this.auto && average > slowMs && (!store.get('dynRes') || this.res === RES_STEPS.length - 1) ? this.slow + 1 : 0;
+    const resLeft = store.get('dynRes') && this.res < RES_STEPS.length - 1; // fewer pixels still to be had
+    this.slow = this.auto && average > slowMs && (!resLeft || limitedBy(this.pm.gpuMs, average) !== 'gpu') ? this.slow + 1 : 0;
     const i = LEVELS.indexOf(this.name);
-    if (this.slow >= 1 && i > 0) {
+    // (a change of level builds every shader again, a long stop: with the resolution not tried first, wait as long as it would have taken)
+    if (this.slow >= (resLeft ? 3 : 1) && i > 0) {
       this.slow = 0; this.apply(LEVELS[i - 1]);
       this.g.hud.toast(`GRAPHICS · ${this.preset.name}`, 'lowered automatically to keep the game smooth');
     }

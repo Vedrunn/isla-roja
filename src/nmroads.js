@@ -702,7 +702,7 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) 
   console.info(`nmroads: ${Math.round(joinCount / 2)} street joins (not junctions), ${planned.length} road signs, ${lampList.length} street lamps`);
   console.info(`nmroads: signs by kind`, Object.entries(c).map(([k, n]) => `${k} ${n}`).join(', '), `(${planner.stats.dropped || 0} candidates dropped: no room)`);
   for (const [q, kinds] of Object.entries(planner.stats)) if (q !== 'dropped') console.info(`nmroads: signs in ${q}:`, Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', '));
-  splitChildren(group, 20000, 160);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js)
+  splitChildren(group, 20000, 320);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js); big squares: each one is a draw call, and their triangles are cheap
   scene.add(group);
   const lamps = buildLamps(scene, lampList, collide);
   return { group, walks: side.walks, boxes: side.boxes, lamps, signs, idx };

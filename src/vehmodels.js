@@ -212,7 +212,7 @@ export function buildCheyenne(scale = 0.74, skid = 1.55, police = false) {
   const rotor = lift(inner, root.getObjectByName('rotor')), prop = lift(inner, root.getObjectByName('prop'));   // (while `inner` is still at full size and in place: lift() reads world matrices)
   const gear = root.getObjectByName('gear');
   // the rotor turns about y and the pusher propeller about z (the model's forward axis); the faint disc is the blur of the rotor
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(7.98, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#111', transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }));
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(7.98, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#111', transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
   disc.position.copy(rotor.piv.position); disc.position.y += 0.1; inner.add(disc);
   inner.scale.setScalar(scale); inner.position.y = -skid;      // (the model is 16.6 m long: scaled down to fit the pads; its wheels' bottom is `skid` below the origin)
   // (culled like everything else: each helicopter is some 70 meshes, and the three parked at the airport were drawn every frame from anywhere on the island)

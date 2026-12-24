@@ -21,6 +21,7 @@ import { now } from './deaths.js';
 import { Motion, footing } from './anim.js';
 import { ground } from './ground.js';
 import { showCount } from './viewcull.js';
+import { restWhile } from './statics.js';
 export { LOOKS, CIVILIANS };
 
 // ---------------------------------------------------------------- body builder
@@ -570,7 +571,7 @@ export class Crowd {
       if (dt > 0) was.speed += ((step < 1.5 ? Math.min(5.5, step / dt) : 0) - was.speed) * (1 - Math.exp(-8 * dt));
       was.x = q.x; was.z = q.z;
       if (away < 48) {
-        if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant], 2); this.scene.add(h.group); }
+        if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant], 2); this.scene.add(h.group); const man = h; restWhile(man.group, () => !man.group.visible || !man.mesh.visible); }   // (statics.js)
         if (!h.group.visible) { h.w.move = h.w.run = 0; h.motion.reset(); } // (back from a far standing copy: start from standing too)
         h.group.visible = true;
         h.mesh.castShadow = away < 32;

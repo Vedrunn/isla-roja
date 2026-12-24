@@ -50,7 +50,10 @@ function materials() {
   }
   const glass = new THREE.MeshStandardMaterial({ map: A.map, color: '#9aa4a8', roughness: 0.08, metalness: 0.55, side: THREE.DoubleSide });
   const plain = new THREE.MeshStandardMaterial({ map: A.map, roughness: 0.9 });
-  return (mats = { walls, glass, plain });
+  // the two-sided parts' shadows have a material of their own, so that its program is built when the game loads (graphics.js drawAll): on
+  // three's shared one, which of its programs gets built depends on what happened to be drawn before, and the game stood still for it later
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  return (mats = { walls, glass, plain, depth });
 }
 
 /**
@@ -60,7 +63,7 @@ function materials() {
  */
 export function buildVilla(scene, grid, s) {
   if (!A) return null;
-  const { walls, glass, plain } = materials();
+  const { walls, glass, plain, depth } = materials();
   const toW = (lx, lz) => [s.cx + lx * s.c + lz * s.s, s.cz - lx * s.s + lz * s.c];
 
   // ---- the terrace: the house's ground, levelled just above the highest ground under the house (so it never sinks into a slope)
@@ -121,6 +124,7 @@ export function buildVilla(scene, grid, s) {
     mesh.parts.forEach((geo, i) => {
       const m = new THREE.Mesh(geo, mesh.groups[i].id === 1 ? glass : near ? walls : plain);
       m.castShadow = true; m.receiveShadow = near; m.name = 'villa'; g.add(m);
+      if (m.material.side === THREE.DoubleSide) m.customDepthMaterial = depth;
     });
     lod.addLevel(g, dist);
   }

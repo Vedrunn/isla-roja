@@ -120,7 +120,7 @@ export class Places {
   /** Marker on the ground: a ring and a pillar of light with a label. */
   marker(x, z, color, text) {
     const g = this.g;
-    const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
+    const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const edge = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.1, 36).rotateX(-Math.PI / 2), edge); const gy = ground.y(x, z); ring.position.set(x, gy + 0.3, z);
     const pillar = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 3, 36, 1, true), glow); pillar.position.set(x, gy + 1.5, z);

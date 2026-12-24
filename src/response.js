@@ -44,7 +44,7 @@ export function buildHeli(army, paint = null) {
   put(new THREE.CylinderGeometry(0.12, 0.12, 0.7, 8), M(dark), 0, 1.5, 0);
   const rotor = new THREE.Group(); rotor.position.y = 1.9; g.add(rotor);
   for (const r of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.05, 0.3), M(dark)); b.rotation.y = r; rotor.add(b); }
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(4.9, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#111', transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide }));
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(4.9, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#111', transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
   disc.position.y = 1.92; g.add(disc);
   for (const x of [1.05, -1.05]) {
     put(new THREE.BoxGeometry(0.08, 0.08, 3.8), M(dark), x, -1.5, 0.2);

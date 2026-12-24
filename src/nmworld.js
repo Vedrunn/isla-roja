@@ -25,7 +25,8 @@ import { buildBarrio } from './barrio.js';
 import { Streamer, loadRadius } from './streaming.js';
 import { building03Spec, building03Levels } from './building03.js';
 import { capitolioRoads, levelGrounds, capitolioPlan, buildCapitolio } from './nmcapitolio.js';
-import { Culled, cullTile } from './viewcull.js';
+import { Culled, tileMode, view as seenView } from './viewcull.js';
+import { BIG, SHADOW, shadowReach } from './shadows.js';
 import { tidyRoads } from './nmstreets.js';
 import { quarterAt as quarterOf, hudName, QUARTERS, INVENTORY } from './districts.js';
 import { reorganize } from './reorganize.js';
@@ -668,34 +669,35 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
   // each copy's ball for the culling (viewcull.js): [x, y, z, r, h], from the kind's size (top of the crown, reach of the crown or fronds, +1 m of sway)
   const SIZE = { tree: [6.6, 2.4], palm: [12.5, 3.8], bush: [1.9, 1.6] };
   const ball = (kind, e) => { const [x, y, z, sx, sy] = PLACE[kind](e), top = SIZE[kind][0] * sy, r = Math.max(top / 2, SIZE[kind][1] * sx) + 1; return [x, y + top / 2, z, r, top]; };
-  const build = (t, lod) => {
-    const g = new THREE.Group(); g.userData.sets = [];
-    for (const kind of ['tree', 'palm', 'bush']) {
-      const list = t[kind]; if (!list.length) continue;
-      const meshes = [];
-      for (const [geo, mat, tinted] of sceneryParts(kind, lod)) {
-        const m = new THREE.InstancedMesh(geo, mat, list.length);
-        list.forEach((e, n) => {
-          const [x, y, z, sx, sy, sz, ry] = PLACE[kind](e);
-          m.setMatrixAt(n, M4.compose(V.set(x, y, z), Q.setFromAxisAngle(Y, ry), SC.set(sx, sy, sz)));
-          if (tinted) m.setColorAt(n, C.setRGB(0.8 + ((e[4] * 7.13) % 1) * 0.26, 0.86 + ((e[4] * 3.31) % 1) * 0.2, 0.76 + ((e[4] * 5.77) % 1) * 0.22));
-        });
-        m.castShadow = true; m.receiveShadow = !tinted; m.customDepthMaterial = depthMaterial(mat);
-        m.computeBoundingSphere(); g.add(m); meshes.push(m);
-      }
-      g.userData.sets.push(new Culled(meshes, list.map((e) => ball(kind, e))));
-    }
-    return g;
-  };
-  const group = new THREE.Group(), list = [];
-  for (const t of tiles.values()) {
-    const near = build(t, 0), far = build(t, 1);
-    near.visible = false; group.add(near, far);
-    // the tile's ball holds every copy's ball, and throws a shadow as long as the tallest one's (viewcull.js cullTile)
+  // One mesh for each part of a kind, for the whole island, not one for each tile (dozens of draw calls a frame saved): the tiles' copies
+  // stand in it tile after tile, and each frame the ones in view are packed at its front (viewcull.js cullRuns). A second set of meshes holds
+  // the copies whose shadows can fall into the view, and only the shadow maps draw it (shadows.js: layer SHADOW), as far as the cascades reach.
+  const group = new THREE.Group(), list = [...tiles.values()], pools = [];
+  group.name = 'greenery'; // (never moved, only packed: statics.js)
+  for (const t of list) {
+    // the tile's ball holds every copy's ball, and throws a shadow as long as the tallest one's
     let y0 = Infinity, y1 = -Infinity, rh = 0, top = 0;
-    for (const s of near.userData.sets) for (const [x, y, z, r, h] of s.balls) { y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); rh = Math.max(rh, Math.hypot(x - t.cx, z - t.cz) + r); top = Math.max(top, h); }
+    for (const kind of ['tree', 'palm', 'bush']) for (const e of t[kind]) { const [x, y, z, r, h] = ball(kind, e); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); rh = Math.max(rh, Math.hypot(x - t.cx, z - t.cz) + r); top = Math.max(top, h); }
     if (y1 > y0) t.ball = [t.cx, (y0 + y1) / 2, t.cz, Math.hypot(rh, (y1 - y0) / 2), top];
-    list.push({ t, near, far });
+  }
+  for (const lod of [0, 1]) for (const kind of ['tree', 'palm', 'bush']) {
+    const all = [], runs = [];
+    for (const t of list) if (t[kind].length) { runs.push({ t, from: all.length, to: all.length + t[kind].length, mode: 0 }); all.push(...t[kind]); }
+    if (!all.length) continue;
+    const balls = all.map((e) => ball(kind, e));
+    const make = () => sceneryParts(kind, lod).map(([geo, mat, tinted]) => {
+      const m = new THREE.InstancedMesh(geo, mat, all.length);
+      all.forEach((e, n) => {
+        const [x, y, z, sx, sy, sz, ry] = PLACE[kind](e);
+        m.setMatrixAt(n, M4.compose(V.set(x, y, z), Q.setFromAxisAngle(Y, ry), SC.set(sx, sy, sz)));
+        if (tinted) m.setColorAt(n, C.setRGB(0.8 + ((e[4] * 7.13) % 1) * 0.26, 0.86 + ((e[4] * 3.31) % 1) * 0.2, 0.76 + ((e[4] * 5.77) % 1) * 0.22));
+      });
+      m.castShadow = true; m.receiveShadow = !tinted; m.customDepthMaterial = depthMaterial(mat);
+      m.frustumCulled = false; group.add(m); return m;   // (its copies are culled one by one: update)
+    });
+    const seen = make(), shade = make();
+    for (const m of shade) { m.layers.set(SHADOW); if (kind !== 'bush') m.layers.enable(BIG); m.receiveShadow = false; }
+    pools.push({ lod, runs, seen: new Culled(seen, balls), shade: new Culled(shade, balls) });
   }
   scene.add(group);
   return {
@@ -703,12 +705,18 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
     update(dt, camera) {
       tickWind(dt);
       const p = camera.position, R = loadRadius(), nearD = R ? Math.min(420, R * 0.5 + 60) : 420, farD = R ? R + 200 : 2600;   // (a tile is 250 m: its middle may be 180 m from its edge)
-      for (const { t, near, far } of list) {
+      for (const t of list) {
         const d = Math.hypot(t.cx - p.x, t.cz - p.z) + Math.max(0, p.y - 300) * 0.6;
-        near.visible = d < nearD; far.visible = !near.visible && d < farD;
-        // only the copies in view, or whose shadow is (viewcull.js): a tile is 250 m, and drawn whole it is mostly behind or beside the camera
-        const on = near.visible ? near : far.visible ? far : null;
-        if (on && t.ball) cullTile(on.userData.sets, ...t.ball);
+        t.lod = d < nearD ? 0 : d < farD ? 1 : -1;
+        t.mode = t.lod >= 0 && t.ball ? tileMode(seenView, ...t.ball) : 0;
+      }
+      // (no cascades, at the lowest shadow settings: the drawn copies cast into the one shadow map themselves)
+      const reach = shadowReach();
+      for (const P of pools) {
+        for (const r of P.runs) r.mode = r.t.lod === P.lod ? r.t.mode : 0;
+        P.seen.cullRuns(P.runs, seenView, Infinity, !reach);
+        P.shade.cullRuns(P.runs, seenView, reach);
+        for (const m of P.seen.meshes) m.castShadow = !reach;
       }
     },
   };

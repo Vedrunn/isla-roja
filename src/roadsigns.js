@@ -8,6 +8,8 @@
 // - A street-name blade can ride on top of another sign's pole (`top`), and a few signs are the big green boards at the edge of a quarter.
 // nmroads.js / signplan.js decide where they stand; this builds them. SIGN_HITS.hit (set by buildSigns) is what car.js and player.js call.
 import * as THREE from 'three';
+import { view, Culled, tileMode } from './viewcull.js';
+import { SHADOW, shadowReach } from './shadows.js';
 import { loadRadius } from './streaming.js';
 import { makeAtlas, makeNameAtlas, SIGNS, BOTTOM, NAME_PLATE, TOWN_PLATE, SPEEDS } from './signfaces.js';
 import { lampLit, CAR_N } from './lampfield.js';
@@ -204,30 +206,64 @@ export function buildSigns(scene, list, collide) {
     S.box = collide(s.x - 0.09, s.z - 0.09, s.x + 0.09, s.z + 0.09, top, true); S.box.sign = i;
     signs.push(S);
   });
-  const meshes = [];
-  for (const [key, items] of tiles) {
-    const [tk, g] = key.split('|'), [tx, tz] = tk.split(',').map(Number), n = items.length;
-    const geo = new THREE.BufferGeometry();
-    for (const a of ['position', 'normal', 'uv', 'aGeo']) geo.setAttribute(a, geos[g].attributes[a]);
-    geo.setIndex(geos[g].index); geo.boundingSphere = geos[g].boundingSphere;
-    const sz = new Float32Array(n * 4), cell = new Float32Array(n * 4);
-    const mesh = new THREE.InstancedMesh(geo, g === 'name' ? mats.name : mats.face, n);
-    mesh.customDepthMaterial = depthMaterial(); mesh.name = 'road signs'; mesh.castShadow = true; mesh.receiveShadow = false;
-    items.forEach(([S, p], k) => {
+  // One mesh for each shape of plate, for the whole island (a handful of draw calls, not one for every square and shape), the squares' signs
+  // standing in it square after square; each frame the ones in view are packed at its front (viewcull.js cullRuns). A second mesh of each
+  // holds the ones whose shadows can fall into the view, and only the shadow maps draw it (shadows.js: layer SHADOW).
+  const meshes = [], pools = [], squares = new Map(), shapes = new Map();
+  // (in a group of their own, not loose in the scene: shadows.js cuts a city-wide mesh that casts and lies there into tiles of its own)
+  const root = new THREE.Group(); root.name = 'road signs'; scene.add(root);
+  for (const [key, items] of tiles) { const [tk, g] = key.split('|'); (shapes.get(g) || shapes.set(g, []).get(g)).push([tk, items]); }
+  for (const [g, groups] of shapes) {
+    const all = [], runs = [];
+    for (const [tk, items] of groups) {
+      let sq = squares.get(tk);
+      if (!sq) { const [tx, tz] = tk.split(',').map(Number); squares.set(tk, (sq = { x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE, items: [], seen: false, near: false })); }
+      runs.push({ sq, from: all.length, to: all.length + items.length, mode: 0 }); all.push(...items); sq.items.push(...items.map(([S]) => S));
+    }
+    const n = all.length, sz = new Float32Array(n * 4), cell = new Float32Array(n * 4), colour = [];
+    all.forEach(([S, p], k) => {
       sz.set([p.w, p.h, p.cy, p.pole], k * 4); cell.set(p.uv, k * 4);
-      S.parts.push({ mesh, k }); mesh.setMatrixAt(k, postPose(S, M));
-      const v = rnd(0.8, 1), w = rnd(0, 0.06); mesh.setColorAt(k, C.setRGB(v, v - w * 0.5, v - w));   // (this sign's age: a little greyer or yellower, some fainter than others)
+      const v = rnd(0.8, 1), w = rnd(0, 0.06); colour.push([v, v - w * 0.5, v - w]);   // (this sign's age: a little greyer or yellower, some fainter than others)
     });
-    geo.setAttribute('aSz', new THREE.InstancedBufferAttribute(sz, 4)); geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 4));
-    mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true; mesh.computeBoundingSphere();
-    mesh.userData.tile = { x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE };
-    scene.add(mesh); meshes.push(mesh);
+    const make = () => {
+      const geo = new THREE.BufferGeometry();
+      for (const a of ['position', 'normal', 'uv', 'aGeo']) geo.setAttribute(a, geos[g].attributes[a]);
+      geo.setIndex(geos[g].index); geo.boundingSphere = geos[g].boundingSphere;
+      geo.setAttribute('aSz', new THREE.InstancedBufferAttribute(sz.slice(), 4)); geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell.slice(), 4));
+      const mesh = new THREE.InstancedMesh(geo, g === 'name' ? mats.name : mats.face, n);
+      mesh.customDepthMaterial = depthMaterial(); mesh.name = 'road signs'; mesh.castShadow = true; mesh.receiveShadow = false; mesh.frustumCulled = false;
+      all.forEach(([S], k) => { mesh.setMatrixAt(k, postPose(S, M)); mesh.setColorAt(k, C.setRGB(...colour[k])); });
+      root.add(mesh); meshes.push(mesh); return mesh;
+    };
+    const seen = make(), shade = make(); shade.layers.set(SHADOW);
+    // each copy's ball: the pole and its plates, upright or fallen over
+    const balls = all.map(([S]) => [S.x, S.y + S.top / 2, S.z, S.top * 1.2 + 0.8, S.top]);
+    const pool = { runs, seen: new Culled([seen], balls, ['aSz', 'aCell']), shade: new Culled([shade], balls, ['aSz', 'aCell']) };
+    all.forEach(([S], k) => S.parts.push({ pool, k }));
+    pools.push(pool);
   }
+  // each square's ball round all of its signs'
+  for (const sq of squares.values()) {
+    let y0 = Infinity, y1 = -Infinity, r = 0, h = 0;
+    for (const S of sq.items) { const br = S.top * 1.2 + 0.8, y = S.y + S.top / 2; y0 = Math.min(y0, y - br); y1 = Math.max(y1, y + br); r = Math.max(r, Math.hypot(S.x - sq.x, S.z - sq.z) + br); h = Math.max(h, S.top); }
+    sq.ball = [sq.x, (y0 + y1) / 2, sq.z, Math.hypot(r, (y1 - y0) / 2), h];
+  }
+  /** Of each mesh, only the signs to be drawn (and those whose shadows are): every frame, as the camera turns. */
+  const cull = () => {
+    const reach = shadowReach();
+    for (const sq of squares.values()) sq.mode = sq.seen || sq.near ? tileMode(view, ...sq.ball) : 0;
+    for (const P of pools) {
+      for (const r of P.runs) r.mode = r.sq.seen ? r.sq.mode : 0;
+      P.seen.cullRuns(P.runs, view, Infinity, !reach); P.seen.meshes[0].castShadow = !reach;   // (no cascades: they cast into the one shadow map themselves)
+      for (const r of P.runs) r.mode = r.sq.near ? r.sq.mode : 0;
+      P.shade.cullRuns(P.runs, view, reach);
+    }
+  };
 
   const active = new Set();   // signs moving (shuddering or falling)
   let pick = 0, down = 0;
   const camDist = (S) => (api.cam ? Math.hypot(S.x - api.cam.position.x, S.z - api.cam.position.z) : 1e9);
-  const write = (S) => { postPose(S, M); for (const { mesh, k } of S.parts) { mesh.setMatrixAt(k, M); mesh.instanceMatrix.needsUpdate = true; } };
+  const write = (S) => { postPose(S, M); for (const { pool, k } of S.parts) { pool.seen.setAt(k, M); pool.shade.setAt(k, M); } };   // (drawn at the next cull)
   function sparks(S, n) {
     const fx = api.fx; if (!fx?.drops) return;
     const f = S.fall, a = f ? f.a : 0, top = f ? [S.x + f.dx * Math.sin(a) * S.top, S.y + Math.cos(a) * S.top, S.z + f.dz * Math.sin(a) * S.top] : [S.x, S.y + S.top, S.z];
@@ -256,7 +292,7 @@ export function buildSigns(scene, list, collide) {
       if ((pick -= dt) <= 0) {
         pick = 0.25;
         const R = loadRadius(), px = cam.position.x, pz = cam.position.z;
-        for (const m of meshes) { const t = m.userData.tile, d = Math.hypot(t.x - px, t.z - pz) - TILE * 0.75; m.visible = !R || d < R + 35; m.castShadow = d < 90; }
+        for (const sq of squares.values()) { const d = Math.hypot(sq.x - px, sq.z - pz) - TILE * 0.75; sq.seen = !R || d < R + 35; sq.near = d < 90; }
       }
       for (const S of active) {
         let moved = false;
@@ -269,6 +305,7 @@ export function buildSigns(scene, list, collide) {
         if (moved) write(S);
         if (!S.fall && !swinging(S)) active.delete(S);
       }
+      cull();
     },
   };
   SIGN_HITS.hit = api.hit;

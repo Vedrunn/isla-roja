@@ -61,6 +61,7 @@ import { SettingsMenu } from './settingsmenu.js';
 import { Cues } from './cues.js';
 import { warmGunImages } from './gunicons.js';
 import { progress, finish } from './loading.js';
+import { lighthouseLoaded } from './lighthouse.js';
 import { view, park, unpark, showIf } from './viewcull.js';
 import { freezeStatics } from './statics.js';
 import { TitleMenu } from './title/menu.js';
@@ -1203,6 +1204,7 @@ G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main me
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)
 setState('title');
+await Promise.race([lighthouseLoaded(), new Promise((r) => setTimeout(r, 4000))]); // (its shaders are built with the rest, under the loading screen)
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };

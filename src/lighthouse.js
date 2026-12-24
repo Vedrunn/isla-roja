@@ -41,6 +41,10 @@ const glow = (m, key, expr) => {
   return m;
 };
 
+/** Resolves once the lighthouse's model is in the scene (it is fetched after the rest): the shaders are built ahead only after it (main.js). */
+let arrived = Promise.resolve();
+export const lighthouseLoaded = () => arrived;
+
 /** The model's materials, in the exporter's order: 0 painted plates, 1 dressed stone, 2 iron and brass, 3 the lantern's glass, 4 the lens
  *  and lamp, 5 the small windows. The plates carry the generated paint textures (tools/lighthouse/textures_lh.py): the detail map times the
  *  vertex colour (the paint), then the mask's rust, chipped primer and grime mixed over whatever the paint is. The stone borrows the bay
@@ -127,7 +131,7 @@ function beamMesh() {
         float a = uI * pow( edge, 1.6 ) * pow( clamp( 1.0 - vT, 0.0, 1.0 ), 2.8 ) * smoothstep( 0.0, 0.012, vT ) * ( 1.0 + 0.8 * exp( -vT * 40.0 ) ); // a soft haze of light, thin enough to see the night through
         gl_FragColor = vec4( vec3( 1.0, 0.86, 0.62 ) * a, 1.0 );
       }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
   });
   const m = new THREE.Mesh(g, mat);
   m.frustumCulled = false; m.castShadow = m.receiveShadow = false; m.renderOrder = 5;
@@ -210,7 +214,7 @@ export function addLighthouse(scene, grid, x, z) {
     flare.scale.setScalar((4 + 10 * s * Math.pow(face, 6)) * k * 0.6);
   };
 
-  fetchIRB(DIR + 'lighthouse.irb').then((near) => fetchIRB(DIR + 'lighthouse_far.irb').then((far) => [near, far])).then(([near, far]) => {
+  arrived = fetchIRB(DIR + 'lighthouse.irb').then((near) => fetchIRB(DIR + 'lighthouse_far.irb').then((far) => [near, far])).then(([near, far]) => {
     const mats = materials(), lod = new THREE.LOD();
     for (const [g, dd] of [[near, 0], [far, FAR]]) {
       const m = new THREE.Mesh(g, mats);

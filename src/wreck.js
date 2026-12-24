@@ -141,7 +141,7 @@ function burnt(src, kind, crush, ember) {
  * up does not stop the game. `shadows` (shadows.js) sets the materials up for the sun's cascades the way they will be drawn. Called again after a
  * change of graphics level, which changes the programs. Safe to call often: it only builds what is missing.
  */
-let warmTarget = null, warmed = []; // (the materials are kept: disposing them would release the programs they built)
+let warmTarget = null, warmed = [], building = Promise.resolve(); // (the materials are kept: disposing them would release the programs they built)
 export function warmWrecks(renderer, scene, camera, shadows, post) {
   const ember = { value: 0 }, mats = [];
   for (const side of [THREE.FrontSide, THREE.DoubleSide]) for (const tyre of [false, true]) {
@@ -161,9 +161,11 @@ export function warmWrecks(renderer, scene, camera, shadows, post) {
   let done;
   try { done = renderer.compileAsync(group, camera, scene); }
   finally { renderer.setRenderTarget(prev); }
-  const old = warmed; warmed = mats;
-  for (const m of old) m.dispose(); // (the programs of an older graphics level; the new ones are held by `mats` now)
-  return Promise.resolve(done).catch(() => {});
+  const old = warmed, before = building; warmed = mats; building = Promise.resolve(done).catch(() => {});
+  // the programs of an older graphics level (the new ones are held by `mats` now) go once theirs are built: three.js fails on a material
+  // disposed while it is still waiting for it
+  before.then(() => { for (const m of old) m.dispose(); });
+  return building;
 }
 
 // the scorch on the road: soft, dark in the middle, ragged at the edge; one texture and one quad geometry for every wreck

@@ -12,6 +12,7 @@
 const STATIC = new Set([
   'street lamp', 'road signs', 'roads', 'paint', 'ground', 'hero buildings', 'props', 'grass', 'placeholders', 'capitolio', 'barrio',
   'villa', 'villa terrace', 'quinta', 'quinta ground', 'quinta trees', 'bay bridge', 'docks', 'hangar yard ground', 'safehouse',
+  'greenery', // (the trees, palms and bushes, in tiles: nmworld.js)
 ]);
 
 // What stands in for a held object's updateMatrixWorld: `once` works everything out and hands over to `still`, which does nothing unless forced.
@@ -25,6 +26,15 @@ function once() { workOut(this); this.updateMatrixWorld = still; }
  */
 export function hold(o) { o.updateMatrixWorld = once; }
 export function release(o) { delete o.updateMatrixWorld; }
+
+/**
+ * A thing that is not drawn keeps the matrices it had: three.js works them out for hidden things too (a hidden man: some twenty bones,
+ * every frame). `hidden()` says whether it is, each time. Drawn again, it is worked out in that frame; updateMatrixWorld(true), and
+ * updateWorldMatrix() (getWorldPosition and the like), work it out all the same.
+ */
+export function restWhile(o, hidden) {
+  o.updateMatrixWorld = function (force) { if (force || !hidden()) Object.getPrototypeOf(this).updateMatrixWorld.call(this, force); };
+}
 
 const frozen = new WeakSet();
 

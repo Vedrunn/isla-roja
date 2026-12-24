@@ -89,7 +89,7 @@ export class Navigator {
     this.g = G; this.marks = []; this.legs = []; this.last = null; this.dirty = true; this.t = 0;
     this.guide = null; this.guideTo = null; this.guideFrom = null; this.gt = 1; // the way to the mission objective, while the player has no mark of their own
     // a pillar of blue light with a ring on the ground, at the next mark
-    const glow = new THREE.MeshBasicMaterial({ color: '#4f93ff', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+    const glow = new THREE.MeshBasicMaterial({ color: '#4f93ff', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const edge = new THREE.MeshBasicMaterial({ color: '#8dbbff', transparent: true, opacity: 0.85, depthWrite: false });
     this.beacon = new THREE.Group();
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.8, 40).rotateX(-Math.PI / 2), edge); ring.position.y = 0.3;

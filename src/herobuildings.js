@@ -527,7 +527,19 @@ class Herd {
           parent.add(mesh);
           return mesh;
         });
-        return { im, at, meshes, list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
+        // the near copies throw their shadows with the far level's shape (half the triangles, the same outline): a second mesh of them,
+        // drawn only into the shadow maps (layer SHADOW), sharing the near ones' places. (The far ones keep their own shape: from the box
+        // model the small shadows under their ledges go, for next to no time saved.)
+        let cast = null;
+        if (level === 0 && this.levels.length > 2 && !this.noBox) cast = this.levels[1].map(({ geometry, material }) => {
+          const mesh = new THREE.InstancedMesh(geometry, material, n);
+          mesh.instanceMatrix = im; mesh.count = 0; mesh.frustumCulled = false;
+          mesh.castShadow = true; mesh.receiveShadow = false; mesh.layers.set(SHADOW); mesh.layers.enable(BIG); mesh.name = `${this.name} near shadow`;
+          if (hand) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(MIRROR); }
+          parent.add(mesh);
+          return mesh;
+        });
+        return { im, at, meshes: cast ? meshes.concat(cast) : meshes, own: cast && meshes, list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
       });
       // the shadow stand-ins: a plain box of 12 triangles the size of the building, for the copies outside the view but near enough for
       // their shadow to fall into it. Only the shadow maps draw them (layer SHADOW, which the camera does not see; BIG for the far
@@ -561,7 +573,7 @@ class Herd {
     const sizes = Object.values(this.attrs), reach = shadowReach();
     for (const H of this.hands) {
       if (!H) continue;
-      for (const L of H.lv) L.count = 0;
+      for (const L of H.lv) { L.count = 0; if (L.own) for (const m of L.own) m.castShadow = !reach; }   // (no cascades: they cast into the one shadow map themselves)
       H.sh.count = 0;
       for (let i = 0; i < H.items.length; i++) {
         const it = H.items[i], d = Math.hypot(it.c.x - P.x, it.c.y - P.y, it.c.z - P.z);

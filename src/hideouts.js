@@ -26,7 +26,7 @@ function sign() {
 export class Hideouts {
   constructor(g) {
     this.g = g; this.current = null; this.was = false; this.t = 0;
-    const glow = new THREE.MeshBasicMaterial({ color: '#59d36b', transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+    const glow = new THREE.MeshBasicMaterial({ color: '#59d36b', transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const edge = new THREE.MeshBasicMaterial({ color: '#59d36b', transparent: true, opacity: 0.75, depthWrite: false });
     this.glow = glow;
     const label = new THREE.SpriteMaterial({ map: sign() });

@@ -107,7 +107,7 @@ export const FAILS = {
 
 function beam(color) {
   const g = new THREE.Group();
-  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const col = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 40, 20, 1, true).translate(0, 20, 0), m);
   const ring = new THREE.Mesh(new THREE.RingGeometry(3, 3.6, 32).rotateX(-Math.PI / 2).translate(0, 0.2, 0), m.clone());
   ring.material.opacity = 0.8;

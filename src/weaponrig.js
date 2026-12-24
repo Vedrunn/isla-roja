@@ -138,7 +138,7 @@ function flashTextures() {
   return { streak, glow };
 }
 function makeFlash(T, size) {
-  const g = new THREE.Group(), mat = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, fog: false });
+  const g = new THREE.Group(), mat = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
   const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0.42, 0, 0);
   const a = new THREE.Mesh(geo, mat(T.streak)), b = a.clone(); b.rotation.x = Math.PI / 2;
   for (const m of [a, b]) { m.scale.set(size * 1.6, size * 0.8, 1); g.add(m); }
