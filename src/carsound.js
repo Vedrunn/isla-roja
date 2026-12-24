@@ -1,5 +1,5 @@
 // The cars' own sounds: assets/audio/cars (made by tools/carsounds/convert.py from the VintageCarAudio library; cars.json lists what there is).
-// audio.js owns the mixer; this plays into its 'vehicle' bus..
+// audio.js owns the mixer; this plays into its 'vehicle' bus.
 //
 //   the engine    two ladders of loops, pulling (Engine_Load) and dragged round with the throttle shut (Engine_Coast), one loop every few hundred
 //                 rpm. The two loops either side of the engine's speed are blended and pitched to it, and the two ladders are blended by the throttle.
@@ -18,8 +18,9 @@ const DIR = 'assets/audio/cars/', VOICES = 4, HEAR = 75;
 const FOUR = new Set(['soviet', 'compact', 'volga']);
 const IDLE = { V8: 640, I4: 900 };                       // the idle loops' speeds
 // The tyres squeal for two things only (the user's wish, 2026-12-24): a slide with the handbrake, and a turn at the very limit of the grip that goes on
-// for a while. Never for the ordinary brake, pulling away or a flick of the wheel. How loud: barely there.
-const SQUEAL = { slide: 0.09, handbrake: 0.06, corner: 0.06 }, LIMIT = { lat: 0.95, v: 14, hold: 0.8 };   // (share of the grip, m/s, s)
+// for a while. Never for the ordinary brake, pulling away or a flick of the wheel. How loud: well under the engine, but there to be heard
+// (35 % louder to the ear, which is 1.65 times the gain, after 0.06 and 0.09 could not be heard at all).
+const SQUEAL = { slide: 0.15, handbrake: 0.1, corner: 0.06 }, LIMIT = { lat: 0.95, v: 14, hold: 0.8 };   // (share of the grip, m/s, s)
 // ...and so for changing gear (the lever, the clutch, the box and the clunk behind it).
 const SHIFT = 0.25;
 // Calvin's own steps, on whatever he walks: barely there.
@@ -295,7 +296,7 @@ export class CarSounds {
       }
     }
     if (!c.spec.bike && !c.spec.tracked) {
-      if (c.handbrake && !st.hb && v > 9 && st.surf === 'Asphalt' && every('slideT', 2.5)) { this.play('Handbrake_Slide', { view: V, gain: SQUEAL.handbrake }); st.oneShot = now + 1.7; }
+      if (c.handbrake && !st.hb && v > 6 && st.surf === 'Asphalt' && every('slideT', 2.5)) { this.play('Handbrake_Slide', { view: V, gain: SQUEAL.handbrake }); st.oneShot = now + 1.7; }
       st.limit = Math.abs(c.yaw * c.vF) > c.spec.latMax * LIMIT.lat && v > LIMIT.v && brk < 0.05 && !c.handbrake ? (st.limit || 0) + dt : 0;
       if (st.limit > LIMIT.hold && st.surf === 'Asphalt' && every('squealT', rnd(2, 4))) this.play('Tyre_Corner_Squeal', { view: V, gain: SQUEAL.corner });
       if (brk > 0.35 && st.brk < 0.1 && this.fp > 0.5) this.play('Brake_Servo_Hiss', { gain: 0.8 });
