@@ -1,13 +1,13 @@
 // The cars' own sounds: assets/audio/cars (made by tools/carsounds/convert.py from the VintageCarAudio library; cars.json lists what there is).
-// audio.js owns the mixer; this plays into its 'vehicle' bus. Until a sound has loaded, audio.js goes on with its synthesized one.
+// audio.js owns the mixer; this plays into its 'vehicle' bus..
 //
 //   the engine    two ladders of loops, pulling (Engine_Load) and dragged round with the throttle shut (Engine_Coast), one loop every few hundred
 //                 rpm. The two loops either side of the engine's speed are blended and pitched to it, and the two ladders are blended by the throttle.
 //                 From outside: the tailpipe (Exh) and the engine bay (Eng). From the driver's seat (first person): Int, in stereo.
 //   two engines   a V8 for the American cars and the trucks, a four for the Volga, the Soviet saloon and the compact. The motorbikes and the tank
 //                 keep the synthesized engine: the library has nothing for them.
-//   round it      the road by its surface and speed, tyres, brakes, gears, doors, crashes, damage, the horn, Calvin's steps
-//   the others    the four nearest cars that are being driven have an engine and tyres of their own, placed, dulled by distance and with Doppler
+//   round it      sliding tyres (never the road going by: no hiss), gears, doors, crashes, damage, the horn, Calvin's steps
+//   the others    the four nearest cars that are being driven have an engine of their own, placed, dulled by distance and with Doppler
 //
 // Files are fetched when they are first wanted (want()), so a car that is never damaged never loads its damage.
 import { clamp } from './util.js';
@@ -79,7 +79,7 @@ export class CarSounds {
     this.car = null; this.fp = 0; this.steps = [true, true]; this.honkT = 0; this.scan = 0;
     fetch(`${DIR}cars.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((j) => {
       this.pad = j.pad; this.index = j.sounds; this.ladders();
-      this.want(/^(Engine_(Idle_(V8|I4)$|Load|Coast))/, ['Exh']); this.want(/^(Door_(Open|Close)|Collision|Impact|Scrape_Wall_Short|Approach_Footstep|Horn_US_(Tap|Long))/, ['Ext']); this.want(/^Road_Asphalt/, ['Ext']);
+      this.want(/^(Engine_(Idle_(V8|I4)$|Load|Coast))/, ['Exh']); this.want(/^(Door_(Open|Close)|Collision|Impact|Scrape_Wall_Short|Approach_Footstep|Horn_US_(Tap|Long))/, ['Ext']);
       this.want(/^(Seat_SitDown|Key_Turn|Starter|Engine_(Start_Warm|Shutdown|Stall))/, ['Ext', 'Int']); this.want(/^(Collision_Heavy|Door_Close)/, ['Dist']);   // (getting in and out, and what is heard from afar, must not come late)
     }).catch((e) => console.warn('car sounds: could not load', e?.message || e));
   }
@@ -225,7 +225,7 @@ export class CarSounds {
   /** Wheels on the road: rolling, sliding, braking, a flat. The same for him and for the others, with `me` the finer parts too. */
   tyres(spot, c, st, view, gain, me) {
     const sp = c.speed, v = Math.abs(c.vF), kmh = sp * 3.6, S = st.surf, off = S === 'Off', loose = off || S === 'Gravel', [thr, brk] = this.pedals(c);
-    if (!c.spec.bike && !c.spec.tracked && kmh > 1) { const f = off ? 'Gravel' : S; this.bySpeed(spot, [15, 50, 100].map((k) => `Road_${f}_${String(k).padStart(3, '0')}kmh`), view, kmh, gain * (off ? 0.45 : 1)); }
+    // (the tyres rolling on the road are not heard: it was a hiss that grew with the speed, and the user wants none, 2026-12-24)
     if (c.spec.tracked) return;
     // sliding (the same signs as the smoke and the skid marks: fx.js)
     // (only a slide the handbrake began, until the car has caught itself or he takes to the brake)
