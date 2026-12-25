@@ -489,10 +489,11 @@ export class Car {
   /** A knock of `strength` m/s. (nx, nz): the way it pushes the car, if known; `off`: how far towards the nose it landed. */
   hit(strength, kind, other, nx, nz, off = 0) {
     if (strength > 4) this.spinT = 0.35;
-    if (strength > 5) this.health = Math.max(0, this.health - ((strength - 5) * 2.4) / Math.sqrt(this.mass));
+    const own = kind === 'car' && !!other?.driver && !!this.driver && other.driver !== 'player' && this.driver !== 'player' && !this.police && !other.police && strength < 11;   // two of the traffic's drivers nudging each other at a junction: it happens all day, and must not wreck the town
+    if (strength > (own ? 6 : 5)) this.health = Math.max(0, this.health - ((strength - (own ? 6 : 5)) * (own ? 1.2 : 2.4)) / Math.sqrt(this.mass));
     if (nx !== undefined && strength > 2.5) {
       const s = Math.sin(this.heading), c = Math.cos(this.heading), lx = nz * s - nx * c, lz = -nx * s - nz * c, v = Math.min(strength, 18);   // (towards what it hit, in the car's own frame)
-      Damage.of(this)?.blow(strength, lx, lz, off, this.struck === 'post' || this.struck === 'tree');
+      const mark = own ? strength * 0.5 : strength; if (mark > 2.5) Damage.of(this)?.blow(mark, lx, lz, off, this.struck === 'post' || this.struck === 'tree');
       if (!this.spec.bike) this.susp?.kick(v * 0.03, lz * v * 0.055, -lx * v * 0.06);                                                          // the body goes on when the wheels have stopped: down at that end, and back
     }
     if (strength > this.impact) { this.impact = strength; this.impactKind = kind; this.impactWith = other; }

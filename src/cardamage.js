@@ -209,7 +209,7 @@ export class Damage {
     if (v < 2.5) return;
     const a = clamp((v - 2) / 16, 0.03, 1), r = this.car.spec.r, L = this.car.spec.len, add = (z, k, u) => {
       if (k < 0.03) return;
-      k = Math.min(1, k); const was = this.amt[z], f = this.focus[z]; this.amt[z] = Math.min(1, was + k * (1 - 0.55 * was)); const part = k / (was + k); f[0] += ((narrow ? 1 : 0) - f[0]) * part; f[1] += (u - f[1]) * part; queue.add(this);
+      k = Math.min(1, k); const was = this.amt[z], f = this.focus[z]; this.amt[z] = Math.min(z === NOSE ? 0.8 : 1, was + k * (1 - 0.55 * was)); const part = k / (was + k); f[0] += ((narrow ? 1 : 0) - f[0]) * part; f[1] += (u - f[1]) * part; queue.add(this);
     };
     const f2 = lz * lz, s2 = lx * lx, along = off + lz * r, end = Math.abs(along) / (L / 2);
     if (f2 > 0.2) add(lz > 0 ? NOSE : TAIL, a * f2, lx * r);
@@ -270,9 +270,12 @@ export class Damage {
     }
     const lamps = [shown[NOSE] > 0.28, shown[TAIL] > 0.28], H = this.car.halo;
     for (const p of this.pieces) if (!p.far || !more) this.put(p, any, lamps);
+    this.axles(shown[NOSE] * 0.24, shown[TAIL] * 0.14);
     if (H?.length === 4) for (let i = 0; i < 4; i++) if (lamps[i & 1]) H[i].scale.setScalar(0);                  // (head, tail, head, tail: no glow from a smashed lamp)
     bends++; return more;
   }
+  /** A hard blow on the nose or the tail pushes that axle in with it. */
+  axles(front, rear) { const q = this.car.squash; if (q?.length === 4) for (let i = 0; i < 4; i++) q[i].position.z = (q[i].userData.z0 ??= q[i].position.z) + (i < 2 ? -front : rear); }
   put(p, any, lamps) {
     const g0 = p.orig, broken = p.glass && this.gone.size > 0; if (!any && !broken) return;
     let g = p.bent;
@@ -324,6 +327,7 @@ export class Damage {
   get dark() { return this.shown[NOSE] > 0.28; }
   /** As new. */
   mend() {
+    this.axles(0, 0);
     for (const p of this.pieces) { if (p.bent) { p.mesh.geometry = p.orig; if (p.glass) p.mesh.visible = true; loose(p.bent, p); } if (p.home) p.mesh.position.copy(p.home); }
     for (const s of Object.values(this.crazed || {})) s.free();
     for (const h of this.car.halo || []) if (h.scale.x === 0) h.scale.setScalar(h.position.z > 0 ? 1.15 : 0.6);
