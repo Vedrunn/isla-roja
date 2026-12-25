@@ -1,4 +1,5 @@
 // What a bullet meets and what it does: heads, bodies, car windows and the drivers behind them.
+import { Damage } from './cardamage.js';
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { FAILS } from './missions.js';
@@ -172,6 +173,12 @@ export function harmed(g, victim, who, dead, x, z) {
   else if (!dead) g.wanted.crime('assault', { x, z, victim });
   if (dead) g.wanted.crime(kind ? 'kill' + kind : 'murder', { x, z, victim });
 }
+/** A bullet that meets a car above the doors breaks the window it goes in by (cardamage.js). */
+function throughGlass(car, hit) {
+  const cy = car.group?.position.y || 0; if (!hit.d || hit.y - cy < 0.88 || car.wreck) return;
+  const s = Math.sin(car.heading), c = Math.cos(car.heading), local = (x, z) => ({ x: x * c - z * s, z: x * s + z * c }), d = local(hit.d.x, hit.d.z), o = local(hit.x - hit.d.x * 1.5 - car.x, hit.z - hit.d.z * 1.5 - car.z);
+  Damage.of(car)?.shot({ x: o.x, y: hit.y - hit.d.y * 1.5 - cy, z: o.z }, { x: d.x, y: hit.d.y, z: d.z });
+}
 /** A bullet of the player's has hit a vehicle: his fire, if it burns. Shooting at the police or the army is a crime of its own. */
 function shotUp(g, car) {
   car.hurtByPlayer = true; car.crewed = !!(car.police || car.army) && !!car.driver && car.driver !== 'player';
@@ -193,6 +200,7 @@ export function apply(g, combat, hit, damage) {
     const was = t.dead, dead = hurtPed(g, t, harm, hitInfo(t.hitInfo, hit, damage));
     if (!was) harmed(g, t, null, dead, t.x, t.z);
   } else if (hit.kind === 'driver') {
+    throughGlass(t, hit);
     const who = t.army ? 'army' : t.police ? 'police' : null, man = (t.driverId ??= { life: 0 });   // (the man is the victim, not the car)
     t.driverHp = (t.driverHp ?? 100) - harm;
     if (t.driverHp <= 0) killDriver(g, t, hitInfo(null, hit, damage));
@@ -206,6 +214,7 @@ export function apply(g, combat, hit, damage) {
     t.health = Math.max(0, t.health - (damage * 0.03) / Math.sqrt(t.mass));
     shotUp(g, t);
   } else {
+    throughGlass(t, hit);
     t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
     shotUp(g, t);
   }

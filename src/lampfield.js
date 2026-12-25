@@ -116,7 +116,7 @@ export function fillCars(cars, skip, cx, cz, on) {
   const P = LAMPF.carP.value, D = LAMPF.carD.value;
   lit.length = 0;
   if (on > 0.03) for (const c of cars) {
-    if (c === skip || !c.driver || c.health <= 0) continue;
+    if (c === skip || !c.driver || c.health <= 0 || c.damage?.dark) continue;   // (dark: both headlights smashed, cardamage.js)
     const d = (c.x - cx) ** 2 + (c.z - cz) ** 2;
     if (d < 90 * 90) lit.push([d, c]);
   }

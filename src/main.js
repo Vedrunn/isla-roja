@@ -47,6 +47,7 @@ import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { burnOut } from './wreck.js';
+import { loadCrash, updateDamage, onGlass, damageStats } from './cardamage.js';
 import { Aircraft } from './aircraft.js';
 import { Pins } from './pins.js';
 import { Places, START_CASH } from './places.js';
@@ -278,7 +279,7 @@ function playerCar() {
 }
 G.putInCar = (x, z, h) => {
   clearArea(x, z);
-  const c = playerCar(); c.place(x, z, h); c.health = 100; c.driver = 'player';
+  const c = playerCar(); c.place(x, z, h); c.mend(); c.driver = 'player';
   if (!G.cars.includes(c)) G.cars.push(c);
   c.auto = gearbox(c); G.player.inCar = c; G.player.sync(); G.rig.snap({ heading: h, inCar: true });
 };
@@ -297,7 +298,7 @@ G.putOnFoot = (x, z, h) => {
   G.tank?.clear();
   clearArea(x, z);
   G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
-  const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.health = 100; c.driver = null;
+  const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.mend(); c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
 function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.police.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
@@ -956,6 +957,8 @@ function updatePlay(dt) {
     }
   }
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
+  updateDamage(dt, car);                              // (dents going in, glass falling: cardamage.js)
+  for (const c of G.cars) if (c.landed) { landed(c, c.landed); c.landed = 0; }
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
   else if (!car && G.dying?.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on
 
@@ -1086,6 +1089,13 @@ function sleepCars(P) {
 // parts' matrices not worked out again), and the next frame's syncMesh keeps only what the game reads (car.js). It still drives, collides and is driven
 // as before. A car whose shadow falls into the picture counts as seen (view.caster). Never out of view: the player's car, and a car on fire or
 // burnt out (carfire.js puts its flames on the model). A car coming back into view is put in place before it is drawn.
+/** A car comes down on its springs after leaving the ground, at `v` m/s. */
+function landed(c, v) {
+  const mine = c === G.player.inCar, P = G.playerPos(), k = mine ? 1 : Math.max(0, 1 - Math.hypot(c.x - P.x, c.z - P.z) / 40);
+  if (k > 0) G.sound.thud(Math.min(1.5, v * 0.22) * k);
+  if (mine) { G.rig.shake = Math.max(G.rig.shake || 0, Math.min(0.8, v / 9)); Input.rumble(Math.min(1, v / 8), Math.min(1, v / 12), 130); }
+  if (v > 5) c.health = Math.max(0, c.health - (v - 5) * 3);
+}
 function cullCars() {
   for (const c of G.cars) {
     const r = c.spec.len * 0.6 + 0.5;
@@ -1213,6 +1223,8 @@ function advance(dt) {
 }
 await progress(0.97, 'The sun goes down over Havana');
 G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
+onGlass((level, x, z) => { const P = G.playerPos(), k = Math.max(0, 1 - Math.hypot(x - P.x, z - P.z) / 70); G.sound.glassBreak?.(level * k * k); });
+G.damageStats = damageStats; loadCrash();   // (0.9 MB, while the menu is up)
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)
 setState('title');
