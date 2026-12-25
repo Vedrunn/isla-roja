@@ -1198,7 +1198,7 @@ function advance(dt) {
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
   // the camera is placed for this frame: what it sees, and which way the shadows fall (viewcull.js; no shadows, nothing out of view casts into it)
-  { const sh = G.gfx.shadows, on = renderer.shadowMap.enabled && sh?.csm && sh.sun.intensity > 0.01; view.set(camera).setLight(on ? sh.csm.lightDirection : null); } // (shadows.js: no sun, no shadow maps)
+  { const sh = G.gfx.shadows, on = renderer.shadowMap.enabled && sh?.csm && sh.sun.intensity > 0.01; sh?.place(G.clock.sunVec); view.set(camera).setLight(on ? sh.csm.lightDirection : null); } // (shadows.js: no sun, no shadow maps)
   city.update(dt, camera);
   { // the grass round the camera: what walks or drives through it presses it down (grass.js)
     const pushers = [], px = camera.position.x, pz = camera.position.z, me = G.player;

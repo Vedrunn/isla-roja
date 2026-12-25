@@ -3,6 +3,7 @@
 //   scene ─► half-float HDR target (+ depth texture, MSAA on Ultra)
 //         ─► GTAO ambient occlusion (half resolution on Medium)          linear HDR
 //         ─► screen-space reflections on the wet streets, the puddles and the sea (Medium and up)
+//         ─► light in the air: sunbeams, the lamps' and headlights' glow (volumetric.js, Medium and up)
 //         ─► bloom (only what is brighter than white: lamps, neon, glints)
 //         ─► depth of field (cinematic cameras only)
 //         ─► ACES Filmic tone mapping with the exposure, then sRGB,
@@ -22,6 +23,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { WET, PUDDLE_MAP } from './atmosphere.js';
+import { VolumePass } from './volumetric.js';
 
 // ---------------------------------------------------------------- the scene, drawn once into an HDR target that keeps its depth
 class ScenePass extends Pass {
@@ -468,13 +470,14 @@ export class PostFX {
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     this.ao.blendIntensity = 0.85;
     this.ssr = new ReflectPass(camera, this.scenePass.depth);
+    this.air = new VolumePass(camera, this.scenePass.depth);
     this.bloom = new BloomPass();
     this.dof = new DofPass(scene, camera, this.scenePass.depth);
     this.blur = new MotionBlurPass(camera, this.scenePass.depth);
     this.output = new GradePass(makeLUT()); // tone mapping, sRGB and the colour grade in one pass
     this.smaa = new SMAAPass(2, 2);
     this.film = new ShaderPass(FilmShader);
-    for (const p of [this.scenePass, this.ao, this.ssr, this.blur, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
+    for (const p of [this.scenePass, this.ao, this.ssr, this.air, this.blur, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
     this.ao.enabled = false; this.dof.enabled = false; this.blur.enabled = false;
     this.time = 0;
     this.resize();
@@ -485,6 +488,7 @@ export class PostFX {
     this.ao.enabled = this.scenePass.handOff = !!p.ao; this.ao.setScale(p.aoScale ?? 0.5);
     this.ssr.enabled = p.ssr ?? !!p.ao; // reflections (from Medium up in the presets)
     this.ssr.setScale((p.aoScale ?? 0.5) < 1 ? 0.5 : 1); // half-res SSR on Medium/High (4x faster raymarch), full-res on Ultra
+    this.air.active = !!p.air;
     this.bloomOn = (p.bloom ?? 0) > 0; this.bloom.enabled = this.bloomOn && this.bloom.strength > 0; this.bloom.setScale(p.bloomScale ?? 1);
     this.scenePass.setSamples(p.msaa ?? 0);
     this.smaa.enabled = p.smaa !== false;
@@ -515,6 +519,7 @@ export class PostFX {
 
   render(dt = 0.016) {
     this.time = (this.time + dt) % 1000; this.film.uniforms.time.value = this.time;
+    this.air.needed();
     this.composer.render(dt);
   }
 }

@@ -22,9 +22,9 @@ const SOUTH = 0.35;                    // the sun crosses the sky a little to th
 // hor / top: sky at the horizon and overhead. fog: distance haze. sun: colour and strength of the sun. hs / hg / hi: sky and ground colour and strength of the
 // ambient light. moon: strength of the moonlight. lamps: how much of the night's lights are on (lamps, windows, headlights). stars. exp: exposure.
 const STOPS = [
-  { e: -90, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#41559a', hg: '#10131f', hi: 0.7, moon: 0.75, lamps: 1, stars: 1, exp: 1.3 },
-  { e: -14, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#41559a', hg: '#10131f', hi: 0.7, moon: 0.75, lamps: 1, stars: 1, exp: 1.3 },
-  { e: -7, hor: '#27305f', top: '#0c1634', fog: '#222a52', sun: '#ff8a4a', sunI: 0, hs: '#5c64a8', hg: '#1b1a26', hi: 0.72, moon: 0.68, lamps: 1, stars: 0.7, exp: 1.24 },
+  { e: -90, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#4a60a6', hg: '#1b1f2e', hi: 1.0, moon: 1.15, lamps: 1, stars: 1, exp: 1.6 },
+  { e: -14, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#4a60a6', hg: '#1b1f2e', hi: 1.0, moon: 1.15, lamps: 1, stars: 1, exp: 1.6 },
+  { e: -7, hor: '#27305f', top: '#0c1634', fog: '#222a52', sun: '#ff8a4a', sunI: 0, hs: '#5c64a8', hg: '#1b1a26', hi: 0.92, moon: 0.95, lamps: 1, stars: 0.7, exp: 1.45 },
   { e: -2, hor: '#b5604a', top: '#2c3868', fog: '#9a6458', sun: '#ff6f3a', sunI: 0.15, hs: '#ff9a7a', hg: '#3d3234', hi: 0.7, moon: 0.28, lamps: 0.9, stars: 0.15, exp: 1.1 },
   { e: 3, hor: '#f0905a', top: '#5f7fb0', fog: '#e59d72', sun: '#ff8f45', sunI: 0.9, hs: '#ffc19a', hg: '#5f4c42', hi: 0.85, moon: 0, lamps: 0.45, stars: 0, exp: 1.06 },
   { e: 12, hor: '#f5c590', top: '#5f93bb', fog: '#eac396', sun: '#ffc27a', sunI: 1.9, hs: '#ffe3c0', hg: '#6b5a48', hi: 1.0, moon: 0, lamps: 0, stars: 0, exp: 1.05 },

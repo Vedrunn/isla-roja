@@ -318,8 +318,9 @@ export class Pedestrians {
       if (p.down) { p.downT -= dt; if (p.downT <= 0) { if (p.dead) this.respawn(p, px, pz, this.R * 0.52, this.R); else { p.down = false; p.fleeT = 2; } } }
       else {
         for (const c of cars) {
+          const reach = c.spec.len / 2 + 12; if (Math.abs(c.x - p.x) > reach || Math.abs(c.z - p.z) > reach) continue;
           const d = dist(c.x, c.z, p.x, p.z), sp = c.speed;
-          if (d > c.spec.len / 2 + 12) continue;
+          if (d > reach) continue;
           const edge = c.distTo(p.x, p.z);
           if (edge < 0.35 && sp > 3) {
             p.down = true; p.dead = sp > 9; p.downT = p.dead ? 45 : 9; hits.push({ ped: p, car: c }); c.vx *= 0.95; c.vz *= 0.95;

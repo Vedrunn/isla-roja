@@ -44,6 +44,23 @@ export const RATES = { normal: [2, 3], reduced: [3, 4], minimal: [4, 6] };
 let REACH = 0;
 export const shadowReach = () => REACH;
 
+// Which cascades a caster can be in. A cascade's map is a box in the light's own frame: what lies wholly beside it leaves no trace in it. three.js
+// leaves such a mesh out by itself, but an instanced mesh is drawn whole, so every building in view (hundreds of metres of street) was drawn into
+// the maps of the nearest 14 and 40 metres as well. Whoever fills an instanced mesh copy by copy puts the copies in the order of `cascadeOf` (the
+// first map each can be in, CASCADES.n: none) and says how many the maps up to each one take (`shadowRuns`): each map draws that many. Same picture.
+const PAD = 2;                       // metres: the soft edge's samples and the normal offset reach a little past the box
+export const CASCADES = { n: 0, box: [] };
+export function cascadeOf(x, y, z, r) {
+  const n = CASCADES.n;
+  for (let i = 0; i < n; i++) {
+    const b = CASCADES.box[i], dx = x - b.px, dy = y - b.py, dz = z - b.pz, R = r + PAD;
+    if (Math.abs(dx * b.xx + dy * b.xy + dz * b.xz) < b.half + R && Math.abs(dx * b.yx + dy * b.yy + dz * b.yz) < b.half + R) return i;
+  }
+  return n;
+}
+const RUNS = new Map(); // instanced mesh -> how many of its copies the first, second... cascade draws (an array the mesh's owner keeps up to date)
+export const shadowRuns = (mesh, counts) => RUNS.set(mesh, counts);
+
 // The street lamps' point lights (daynight.js: five, reaching 30 m) were lit into every pixel of every lit material, by day too (at zero
 // strength) and far beyond their reach. A light that does not reach a pixel has a colour of exactly zero there, and RE_Direct adds
 // nothing for it; it is skipped instead. Same picture, a sliver of the work. Applied to whichever lights chunk is in use (the stock one,
@@ -61,7 +78,7 @@ skipDarkPointLights();
 
 const LIT = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial;
 const DEFAULT_KEY = THREE.Material.prototype.customProgramCacheKey;
-const V = new THREE.Vector3(), M = new THREE.Matrix4(), LOOK = new THREE.Vector3();
+const V = new THREE.Vector3(), M = new THREE.Matrix4(), LOOK = new THREE.Vector3(), ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 export class Shadows {
   constructor(renderer, scene, camera, sun) {
@@ -72,6 +89,7 @@ export class Shadows {
     this.U = { cascades: { value: [] }, near: { value: camera.near }, far: { value: 1 } };
     this.patched = new WeakMap(); // material -> the cascade setup it was patched for
     this.big = new WeakSet(); this.frame = 0;
+    this.runs = true; this.cut = []; // (runs = false: every cascade draws every copy, to compare)
     // three.js picks shadow casters by the MAIN camera's layers, so each light's map is rendered on its own with the main camera's layers set
     // from that light's userData.layers (a mask, or minus the bits to add to the camera's own), then put back
     const map = renderer.shadowMap, render = map.render.bind(map), one = [];
@@ -81,7 +99,11 @@ export class Shadows {
       try {
         if (!lights.some((l) => l.userData.layers !== undefined)) return render(lights, scene, cam);
         const mask = cam.layers.mask;
-        for (const l of lights) { one[0] = l; const v = l.userData.layers; cam.layers.mask = v === undefined ? mask : v < 0 ? mask | -v : v; render(one, scene, cam); }
+        for (const l of lights) {
+          one[0] = l; const v = l.userData.layers; cam.layers.mask = v === undefined ? mask : v < 0 ? mask | -v : v;
+          const i = l.shadow.autoUpdate && this.runs ? l.userData.cascade : undefined, cut = i === undefined ? null : this.cutRuns(i);
+          try { render(one, scene, cam); } finally { if (cut) for (let k = 0; k < cut.length; k += 3) { cut[k].count = cut[k + 1]; cut[k].visible = cut[k + 2]; } }
+        }
         cam.layers.mask = mask;
       } finally { for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1]; swapped.length = 0; }
     };
@@ -126,6 +148,7 @@ export class Shadows {
     this.key = `${L.cascades}|fade`;
     this.csm.lights.forEach((l, i) => {
       l.shadow.bias = -DEPTH_BIAS / LIGHT_FAR;
+      l.userData.cascade = i;
       l.userData.layers = i >= L.near ? 1 << BIG : -(1 << SHADOW); // far cascades: big casters only; near ones: what the camera sees, plus the tiles (negative: added)
     });
     this.sun.visible = false; // the cascades are the sun now
@@ -134,7 +157,7 @@ export class Shadows {
   }
 
   off() {
-    REACH = 0;
+    REACH = 0; CASCADES.n = 0;
     if (!this.csm) return;
     for (const l of this.csm.lights) l.shadow.dispose();
     this.csm.remove(); this.csm = null; this.key = null;
@@ -226,6 +249,16 @@ export class Shadows {
     this.single.set(o, [list, m0]);
   }
 
+  /** For the while cascade i is drawn, each instanced mesh that keeps its copies in order is cut to those that can be in it (returns what to put back). */
+  cutRuns(i) {
+    const out = this.cut; out.length = 0;
+    for (const [m, counts] of RUNS) {
+      if (!m.visible || counts[i] === undefined || counts[i] >= m.count) continue;
+      out.push(m, m.count, m.visible); m.count = counts[i]; if (!counts[i]) m.visible = false;
+    }
+    return out;
+  }
+
   /** Puts the one material on each such caster for the shadow pass (and returns what to put back). */
   oneDraw() {
     const out = this.swapped;
@@ -251,27 +284,46 @@ export class Shadows {
     o.castShadow = false;
   }
 
+  /**
+   * Where this frame's cascades lie: the camera's framing, the sun's direction, each map's box. main.js calls it once the camera is placed, before
+   * anything is culled (cascadeOf reads it); update() does it itself if nobody has. `sunVec` points at the sun.
+   */
+  place(sunVec) {
+    const csm = this.csm; if (!csm) return;
+    const cam = this.camera, v = this.view;
+    if (cam.fov !== v.fov || cam.aspect !== v.aspect || cam.near !== v.near || cam.far !== v.far) { // resize, aiming, the rifle scope, the render distance (the far plane)
+      v.fov = cam.fov; v.aspect = cam.aspect; v.near = cam.near; v.far = cam.far;
+      csm.updateFrustums(); this.sizes(); this.uniforms(); this.all = true;
+    }
+    if (sunVec) {
+      V.copy(sunVec); V.y = Math.max(V.y, MIN_SUN_Y); V.normalize().negate(); // from the sun towards the ground
+      if (V.angleTo(csm.lightDirection) > STEP) { csm.lightDirection.copy(V); this.all = true; }
+    }
+    cam.updateMatrixWorld(); // this frame's camera, not last frame's: no lag at speed
+    csm.update();
+    M.lookAt(ORIGIN, csm.lightDirection, UP); const e = M.elements; // the light's own right and up, as its shadow camera has them
+    CASCADES.n = csm.lights.length;
+    csm.lights.forEach((l, i) => {
+      const b = (CASCADES.box[i] ??= {}), c = l.shadow.camera, p = l.position;
+      b.px = p.x; b.py = p.y; b.pz = p.z; b.half = Math.max(c.right, c.top);
+      b.xx = e[0]; b.xy = e[1]; b.xz = e[2]; b.yx = e[4]; b.yy = e[5]; b.yz = e[6];
+    });
+    this.placed = true;
+  }
+
   /** Once a frame, before rendering: follows the camera, the sun's direction, colour and strength. `sunVec` points at the sun. */
   update(sunVec) {
     const csm = this.csm;
     if (!csm) return;
-    const cam = this.camera, v = this.view;
-    let all = false; // every cascade redrawn this frame (the framing or the sun changed)
-    if (cam.fov !== v.fov || cam.aspect !== v.aspect || cam.near !== v.near || cam.far !== v.far) { // resize, aiming, the rifle scope, the render distance (the far plane)
-      v.fov = cam.fov; v.aspect = cam.aspect; v.near = cam.near; v.far = cam.far;
-      csm.updateFrustums(); this.sizes(); this.uniforms(); all = true;
-    }
-    if (sunVec) {
-      V.copy(sunVec); V.y = Math.max(V.y, MIN_SUN_Y); V.normalize().negate(); // from the sun towards the ground
-      if (V.angleTo(csm.lightDirection) > STEP) { csm.lightDirection.copy(V); all = true; }
-    }
+    if (!this.placed) this.place(sunVec);
+    this.placed = false;
+    const cam = this.camera;
+    let all = this.all; this.all = false; // every cascade redrawn this frame (the framing or the sun changed)
     const sun = this.sun, lit = sun.intensity > 0.01;
     if (lit && !this.wasLit) all = true;
     this.wasLit = lit;
     const f = this.frame++;
     if (f % 120 === 0 || this.scene.children.length !== this._childCount) { this._childCount = this.scene.children.length; this.tagBig(); }
-    cam.updateMatrixWorld(); // this frame's camera, not last frame's: no lag at speed
-    csm.update();
     // The two far cascades take turns (Ultra: 36-110 m every second frame, 110-320 m, big casters only, every third), which saves a third
     // of the shadow work; the near two, where shadows are sharp and traffic and people move, are drawn every frame. A cascade not redrawn
     // keeps its last map AND the matrix it was drawn with (three.js only updates a shadow's matrix when it draws it), so map and lookup

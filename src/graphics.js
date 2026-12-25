@@ -79,6 +79,8 @@ export class Graphics {
     this.fx = attempt(() => PostFX.create(renderer, scene, camera));
     if (new URLSearchParams(location.search).has('nopost')) this.fx = null; // testing: straight to the screen
     this.shadows = new URLSearchParams(location.search).has('nocsm') ? null : attempt(() => new Shadows(renderer, scene, camera, sun)); // ?nocsm: the old single map
+    // what lights the air (volumetric.js): the sun's cascades while they are being drawn, the lamps and the headlights after dark
+    if (this.fx) this.fx.air.light = () => { const c = this.g.clock, s = this.shadows; return c && { csm: s?.csm, on: !!s?.csm && renderer.shadowMap.enabled && sun.intensity > 0.01, sun, real: c.lampLights, lamps: c.lamps, hour: c.hour }; };
     this.weather = attempt(() => new Weather(G, scene, camera, sun)); // showers, wet streets, the wind in the trees (atmosphere.js)
     this.pm = new PerfMode(this); // the performance presets, the adaptive governor and the frame monitor (perfmode.js); compose() below asks it for every option
     const forced = new URLSearchParams(location.search).get('gfx');
@@ -126,7 +128,7 @@ export class Graphics {
     const sh = e('shadowQ');
     p.shadowLevel = sh; p.shadow = SHADOW_MAP[sh] ?? 0; if (sh === 'low') p.range = 55;
     const ao = e('aoQ'); p.ao = ao !== 'off'; p.aoScale = ao === 'full' ? 1 : 0.5;
-    p.ssr = e('ssrQ') === 'on';
+    p.ssr = e('ssrQ') === 'on'; p.air = e('airQ') === 'on';
     const aa = e('aaQ'); p.smaa = aa !== 'off'; p.msaa = Math.min(this.maxSamples, { msaa2: 2, msaa4: 4, msaa8: 8 }[aa] || 0);
     p.radius = RADIUS[e('viewDist')] ?? 400;
     p.grass = GRASS[e('grassQ')] ?? 26;

@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { NIGHT } from './city.js';
 import { view, showCount } from './viewcull.js';
 import { occluders } from './occlusion.js';
-import { SHADOW, BIG, shadowReach } from './shadows.js';
+import { SHADOW, BIG, shadowReach, shadowRuns, cascadeOf, CASCADES } from './shadows.js';
 import { HANGAR_MODELS } from './hangarmodels.js';
 import { openShops, buildShopfronts, updateShopfronts } from './shops.js';
 
@@ -554,7 +554,9 @@ class Herd {
       if (hand) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(MIRROR); }
       if (!this.noBox) parent.add(mesh);   // (none for a flat yard: its box would be a wall of shadow)
       const sh = { im: sim, at: [], meshes: [mesh], list: new Int32Array(n), count: 0, prev: new Int32Array(n), prevCount: -1 };
-      return { items, mats, vals, lv, sh, all: [...lv, sh] };
+      const all = [...lv, sh];
+      for (const L of all) { L.runs = []; L.key = new Uint8Array(n); L.tmp = new Int32Array(n); for (const m of L.meshes) shadowRuns(m, L.runs); }
+      return { items, mats, vals, lv, sh, all };
     });
   }
   /** A box (12 triangles) round the model's plainest level, in the model's own frame: the shadow stand-in's shape. */
@@ -566,6 +568,14 @@ class Herd {
     }
     const size = bb.getSize(new THREE.Vector3()), mid = bb.getCenter(new THREE.Vector3());
     return new THREE.BoxGeometry(size.x, size.y, size.z).translate(mid.x, mid.y, mid.z);
+  }
+  /** The copies of list L in the order of the first shadow cascade each can be in, and how many each cascade takes (shadows.js cascadeOf). */
+  inOrder(H, L) {
+    const n = CASCADES.n, c = L.count, runs = L.runs; runs.length = n;
+    if (!n || !c) { runs.fill(0); return; }
+    for (let j = 0; j < c; j++) { const q = H.items[L.list[j]].c, i = L.list[j]; L.key[j] = cascadeOf(q.x, q.y, q.z, H.items[i].r); L.tmp[j] = i; }
+    let at = 0;
+    for (let k = 0; k <= n; k++) { for (let j = 0; j < c; j++) if (L.key[j] === k) L.list[at++] = L.tmp[j]; if (k < n) runs[k] = at; }
   }
   /**
    * Puts every copy in the level its distance asks for, leaving out the ones beyond `far`. One out of the view (viewcull.js) whose shadow
@@ -589,6 +599,7 @@ class Herd {
       }
       for (const L of H.all) {
         const c = L.count;
+        this.inOrder(H, L);
         let same = c === L.prevCount;
         for (let j = 0; same && j < c; j++) same = L.list[j] === L.prev[j];
         if (same) continue;

@@ -49,9 +49,11 @@ export const SHOPS = {
 };
 
 // ---- the floors, for the ground hook (nmworld.js deckAt): a grid of their own, asked for every foot and wheel
-const floors = new Grid(16), stoops = new Grid(16);
+const floors = new Grid(16), stoops = new Grid(16), shopSquare = new Uint8Array(256 * 256);   // (squares of 16 m, 2 km each way from the middle; outside it the grid is asked)
 /** The height of the shop floor, the doorstep or the steps at (x, z); null anywhere else. */
 export function shopFloor(x, z) {
+  // (asked thousands of times a frame, nearly always far from any shop: the squares of the grid that hold a floor are marked in a flat table)
+  const u = Math.floor(x / 16) + 128, v = Math.floor(z / 16) + 128; if (u >= 0 && u < 256 && v >= 0 && v < 256 && !shopSquare[v * 256 + u]) return null;
   const f = floors.pointIn(x, z); if (!f) return null;
   return f.run ? f.y0 + (f.y - f.y0) * upSteps(f, x, z) : f.y;
 }
@@ -106,6 +108,8 @@ export function openShops(id, { at, y, k, kz, b, hAt, walk, built }) {
     const sill = SILL / kz, run = (reach - sill) * kz, pad = (x0, x1, y0, y1, more) => {
       const [px, pz] = at((x0 + x1) / 2, (y0 + y1) / 2);
       floors.add({ cx: px, cz: pz, hx: ((x1 - x0) / 2) * k, hz: ((y1 - y0) / 2) * kz, a: -Math.atan2(u[1], u[0]), h: 0, y: top, ...more });
+      const R0 = Math.hypot(((x1 - x0) / 2) * k, ((y1 - y0) / 2) * kz);
+      for (let i = Math.floor((px - R0) / 16); i <= Math.floor((px + R0) / 16); i++) for (let j = Math.floor((pz - R0) / 16); j <= Math.floor((pz + R0) / 16); j++) { const a = i + 128, b = j + 128; if (a >= 0 && a < 256 && b >= 0 && b < 256) shopSquare[b * 256 + a] = 1; }
     };
     pad(fx0, fx1, fy0, fy1, { room: true });
     pad(cx - w / 2, cx + w / 2, 0, fy0 + 0.02, { room: true });

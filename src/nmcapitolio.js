@@ -12,6 +12,7 @@
 //   - The grounds: the forecourt, the esplanade to the steps, lawns with paths and round beds, royal palms in rows, white lamp posts
 //     with black bands and lanterns, stone bollards; solid walls and columns in the collision grid, the terrace, the portico and the
 //     grand staircase as decks.
+import { splitChildren } from './streaming.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadMesh } from './meshbin.js';
@@ -433,6 +434,7 @@ function placeModel(model, parent, x, y, z, a, look, night, label) {
       const mesh = new THREE.Mesh(geo, mat); mesh.name = label + '_' + name;
       mesh.castShadow = name !== 'glass'; mesh.receiveShadow = true; m.add(mesh);
   });
+  splitChildren(m, 20000, 24);   // (the stonework in squares: a view, and each shadow map, takes the squares it needs instead of the whole palace)
   return m;
 }
 

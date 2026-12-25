@@ -78,6 +78,19 @@ void cloth(int id, vec3 p, float a, float b, out float mask, out float h) {
   // weaves and grains finer than a few pixels would only shimmer: fade their relief out with distance
   if (id == 8 || id == 11 || id >= 14) h *= 1.0 - smoothstep(0.0005, 0.0014, length(fwidth(p)));
 }
+// What the light does in them, set per pixel below: how much of it is skin, how thin the flesh is there (ears, nose, fingers), how downy the cloth is
+float gSkin = 0.0, gThin = 0.0, gFuzz = 0.0;
+/** The folds a garment falls into: long soft creases, more of them where a joint bends the cloth (waist, knees, elbows); a skirt hangs in pleats.
+ *  Returns the height in metres; the deepest are about 3 mm. */
+float drape(float kind, vec3 p) {
+  if (kind > 3.5) { float a = atan(p.x, p.z), n = vnoise(vec3(a * 1.7, p.y * 1.3, 3.0)); return (sin(a * 11.0 + n * 5.0) * 0.5 + 0.5) * 0.0034 * smoothstep(1.0, 0.72, p.y) + vnoise(p * vec3(26.0, 9.0, 26.0)) * 0.0012; }
+  float limbs = smoothstep(0.17, 0.26, abs(p.x)) * step(0.9, p.y);                                  // the sleeves
+  float bend = max(max(band(p.y, 1.02, 0.12), band(p.y, 0.5, 0.13) * step(p.y, 0.8)), max(limbs * 0.7, band(p.y, 0.86, 0.09) * 0.8));
+  // (round the waist and the joints they run across, hanging cloth falls down: neither in straight lines, so the noise itself is pushed about first)
+  vec3 q = p * mix(vec3(17.0, 9.0, 17.0), vec3(7.0, 16.0, 7.0), bend) + (vnoise(p * 9.0) - 0.5) * 3.2;
+  float a = 1.0 - abs(vnoise(q) * 2.0 - 1.0), b = 1.0 - abs(vnoise(q * 2.2 + 11.0) * 2.0 - 1.0);
+  return (a * a * a * 0.0026 + b * b * 0.0004) * (0.25 + 0.75 * bend);
+}
 float line(float d, float w, float px) { return 1.0 - smoothstep(w, w + max(px, 0.0004), d); }
 // Tailoring drawn per pixel from the rest-pose position: button placket, buttons and collar on shirts (w = 2), fly, pockets and creases on trousers (w = 3)
 void tailoring(float sw, vec3 p, float inside, inout vec3 col, inout float h) {
@@ -152,15 +165,39 @@ export function peopleMaterial(own = false) {
           float blood = fbm(vBind * 70.0), v = abs(fbm(vBind * vec3(34.0, 15.0, 34.0) + 2.0) - 0.5), vein = (1.0 - smoothstep(0.0, 0.035, v)) * smoothstep(0.98, 0.9, vBind.y);
           baseCol *= mix(vec3(1.0, 1.08, 1.12), vec3(0.96, 0.93, 0.94), blood) * mix(vec3(1.0), vec3(0.86, 0.94, 0.97), vein * 0.7);
         }
+        // up close: the drape of the cloth, its uneven dye and wear; the blood under the skin. Further off none of it could be seen, and none of it is worked out.
+        float nearK = 1.0 - smoothstep(13.0, 20.0, length(vViewPosition)), drapeH = 0.0, oily = 0.0;
+        bool isSkin = vSurf.w > 0.5 && vSurf.w < 1.5, isCloth = !isSkin && !folded && pid != 13 && pid != 10 && vSurf.z < 0.2 && vBind.y > 0.1 && vBind.y < 1.5;
+        gSkin = isSkin && vSurf.z < 0.2 ? 1.0 : 0.0; gFuzz = isSkin ? 0.35 : folded ? 0.7 : isCloth ? 1.0 : 0.15;
+        if (nearK > 0.0 && uFirst < 0.5) {
+          if (isCloth) {
+            drapeH = drape(vSurf.w, vBind) * nearK;
+            float dye = fbm(vBind * 7.0) - 0.5, wear = vnoise(vBind * 46.0) - 0.5;
+            baseCol *= 1.0 + nearK * (dye * 0.16 + wear * 0.06 - 0.06 + drapeH * 40.0);                // (the hollows between the folds take less light)
+          } else if (isSkin) {
+            bool head = vBind.y > 1.46 && abs(vBind.x) < 0.13;
+            float ax = abs(vBind.x), blotch = fbm(vBind * 34.0) - 0.5, spot = vnoise(vBind * 260.0);
+            float flush = head ? exp(-(pow(ax - 0.042, 2.0) + pow(vBind.y - 1.622, 2.0)) * 1500.0) * smoothstep(0.03, 0.08, vBind.z)
+              + exp(-(ax * ax + pow(vBind.y - 1.625, 2.0)) * 4500.0) * smoothstep(0.085, 0.105, vBind.z) : 0.0;
+            if (head) {
+              gThin = max(smoothstep(0.068, 0.082, ax) * band(vBind.y, 1.645, 0.05), smoothstep(0.1, 0.112, vBind.z) * 0.4);
+              oily = smoothstep(0.05, 0.0, ax) * smoothstep(0.06, 0.09, vBind.z);                         // (the brow, the nose and the chin shine a little)
+              baseCol *= 1.0 - 0.13 * nearK * exp(-(pow(ax - 0.033, 2.0) * 1600.0 + pow(vBind.y - 1.648, 2.0) * 9000.0)) * smoothstep(0.05, 0.08, vBind.z);   // (under the eyes)
+            }
+            baseCol *= mix(vec3(1.0), vec3(1.07, 0.93, 0.92), nearK * clamp(flush * 1.2 + blotch * 0.6, -0.4, 1.0));
+            baseCol *= 1.0 - nearK * 0.10 * smoothstep(0.72, 0.92, spot);
+          }
+        }
         baseCol *= folded ? 1.0 + (fold.z - 0.75) * (fold.z < 0.75 ? 1.15 : 0.9) : 1.0;   // (dark in the folds and the seams, worn paler on the creases)
         if (!gl_FrontFacing) baseCol *= 0.55;
         diffuseColor.rgb *= baseCol;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vSurf.x;
+        if (gSkin > 0.5) roughnessFactor = clamp(mix(0.56, 0.40, oily) + (vnoise(vBind * 90.0) - 0.5) * 0.14 * nearK, 0.3, 0.8);`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.z;')
       // small bumps from the pattern's height, by screen-space derivatives
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
-          float hh = pH * vSurf.y * 3.0;
+          float hh = pH * vSurf.y * 3.0 + drapeH * 1.2;
           vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
           if (folded) {   // the map's normal, in the frame of the cloth's layout (as three.js does for a normal map without tangents)
             vec3 q1 = cross(dpy, normal), q0 = cross(normal, dpx), T = q1 * fdx.x + q0 * fdy.x, Bt = q1 * fdx.y + q0 * fdy.y;
@@ -173,11 +210,31 @@ export function peopleMaterial(own = false) {
           vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
           normal = normalize(abs(det) * normal - grad);
         }`)
-      // skin: a soft warm glow where light grazes it, as if it shone through
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += step(0.5, vSurf.w) * step(vSurf.w, 1.5) * diffuseColor.rgb * vec3(0.12, 0.045, 0.03) * (0.5 + 0.5 * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.0));`);
+      // Light that goes into skin comes out again a little way off, the red of it furthest: it reaches round past where the surface turns from the light, in
+      // red, and through what is thin (an ear, a nostril) with the sun behind it. And the down on cloth and skin catches light along the edge of a figure. Both are worked out
+      // from each light as it falls there (its shadow included), so nothing glows in the dark. (three.js's own light, then what these add to it.)
+      .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
+        void RE_Direct_People( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+          RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+          float nl = dot( geometryNormal, directLight.direction ), nv = saturate( dot( geometryNormal, geometryViewDir ) );
+          vec3 lit = directLight.color * BRDF_Lambert( material.diffuseColor );
+          if ( gSkin > 0.5 ) {
+            vec3 w = vec3( 0.40, 0.15, 0.08 );
+            reflectedLight.directDiffuse += ( max( vec3( 0.0 ), nl + w ) / ( ( 1.0 + w ) * ( 1.0 + w ) ) - max( nl, 0.0 ) ) * lit;
+            if ( gThin > 0.0 ) reflectedLight.directDiffuse += gThin * pow( saturate( dot( geometryViewDir, - normalize( directLight.direction + geometryNormal * 0.35 ) ) ), 3.0 ) * vec3( 1.0, 0.22, 0.10 ) * lit * 1.6;
+          }
+          float edge = 1.0 - nv; edge *= edge; edge *= edge;
+          reflectedLight.directDiffuse += gFuzz * edge * saturate( nl * 0.6 + 0.4 ) * lit * 0.8;
+        }
+        #undef RE_Direct
+        #define RE_Direct RE_Direct_People`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { // the same down under the open sky: a soft pale line round the figure, which lifts it off the street behind it
+          float edge = pow( 1.0 - saturate( dot( normal, geometryViewDir ) ), 3.0 );
+          reflectedLight.indirectDiffuse += gFuzz * edge * 0.55 * ( irradiance + iblIrradiance ) * BRDF_Lambert( mix( material.diffuseColor, vec3( 0.5 ), 0.25 ) );
+        }`);
   };
-  m.customProgramCacheKey = () => 'people-v5';
+  m.customProgramCacheKey = () => 'people-v8';
   if (!own) material = m;
   return m;
 }

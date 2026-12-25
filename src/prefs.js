@@ -85,6 +85,9 @@ export const SETTINGS = [
   { id: 'ssrQ', tab: 'graphics', group: 'QUALITY', label: 'Screen-space reflections', type: 'choice', gfx: { low: 'off', medium: 'on', high: 'on', ultra: 'on' }, needs: 'post',
     options: [['off', 'OFF'], ['on', 'ON']],
     desc: 'The sea, the harbour and the wet streets mirror the city: facades, cars, lit windows and lamps.' },
+  { id: 'airQ', tab: 'graphics', group: 'QUALITY', label: 'Volumetric light', type: 'choice', gfx: { low: 'off', medium: 'on', high: 'on', ultra: 'on' }, needs: 'post',
+    options: [['off', 'OFF'], ['on', 'ON']],
+    desc: 'Light you can see in the air: sunbeams between the houses, the glow round the street lamps and the beams of the headlights at night.', tip: 'Worked out at a quarter of the picture\'s width and height. Sunbeams need shadows at Medium or higher.' },
   { id: 'aaQ', tab: 'graphics', group: 'QUALITY', label: 'Anti-aliasing', type: 'choice', gfx: { low: 'smaa', medium: 'smaa', high: 'smaa', ultra: 'msaa4' }, needs: 'post', dynamic: 'msaa',
     options: [['off', 'OFF'], ['smaa', 'SMAA'], ['msaa2', 'MSAA 2× + SMAA'], ['msaa4', 'MSAA 4× + SMAA'], ['msaa8', 'MSAA 8× + SMAA']],
     desc: 'Smooths jagged edges. SMAA is a cheap filter on the finished picture; MSAA samples the geometry several times per pixel and is much heavier.' },
@@ -242,14 +245,14 @@ export const DEF = Object.fromEntries(SETTINGS.map((s) => [s.id, s]));
 
 // How much an option can cost at its most demanding value, 1 (little) to 3 (a lot): a design estimate that the performance tab shows as dots, not a measurement.
 // (The options defined above with a `cost` of their own say so there.)
-for (const [id, c] of Object.entries({ renderScale: 3, aoQ: 2, ssrQ: 2, aaQ: 2, anisoQ: 1, viewDist: 3, grassQ: 2, surfaceQ: 2, bloomQ: 1, motionBlur: 2, dof: 1, sharpen: 1 })) DEF[id].cost = c;
+for (const [id, c] of Object.entries({ renderScale: 3, aoQ: 2, ssrQ: 2, airQ: 1, aaQ: 2, anisoQ: 1, viewDist: 3, grassQ: 2, surfaceQ: 2, bloomQ: 1, motionBlur: 2, dof: 1, sharpen: 1 })) DEF[id].cost = c;
 
 /** What the PERFORMANCE tab lists, in order: options of the other tabs that decide how fast the game runs, and the ones that only live there. */
 export const PERF_GROUPS = [
   ['PRESET', ['perfMode']],
   ['AUTOMATIC OPTIMISATION', ['adaptive', 'perfAnalyse']],
   ['RESOLUTION & FRAME RATE', ['renderScale', 'dynRes', 'dynTarget', 'fpsLimit', 'sharpen', 'aaQ']],
-  ['SHADOWS & LIGHTING', ['shadowQ', 'shadowDist', 'shadowRate', 'aoQ', 'ssrQ']],
+  ['SHADOWS & LIGHTING', ['shadowQ', 'shadowDist', 'shadowRate', 'aoQ', 'ssrQ', 'airQ']],
   ['TEXTURES & MATERIALS', ['anisoQ', 'surfaceQ']],
   ['EFFECTS', ['bloomQ', 'motionBlur', 'dof', 'particleQ']],
   ['WORLD & DISTANCE', ['viewDist', 'grassQ', 'treeLodQ']],
