@@ -374,7 +374,7 @@ export function buildWorld(scene, grid, data) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
     g.setIndex(ind); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, groundMat); m.receiveShadow = true; m.name = 'ground';
+    const m = new THREE.Mesh(g, groundMat); m.receiveShadow = true; m.name = 'ground'; m.renderOrder = 1;
     return m;
   }
   const lodFor = (d, cur) => { const k = (l) => (cur === l ? 1.1 : 1); return d < 520 * k(0) ? 1 : d < 1200 * k(1) ? 2 : 4; };

@@ -7,6 +7,7 @@ import { PostFX } from './postfx.js';
 import { Shadows } from './shadows.js';
 import { installHaze, Weather } from './atmosphere.js';
 import { setStoneQuality } from './stone.js';
+import { setHexQuality } from './roads.js';
 import { setLampCap } from './lampfield.js';
 import { warmWrecks } from './wreck.js';
 import { setTreeLod, setLeafDensity } from './foliage.js';
@@ -15,7 +16,7 @@ import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
 import { withParked } from './viewcull.js';
 import { ground } from './ground.js';
-import { limitedBy } from './framelimit.js';
+import { limitedBy, Hitches, UNPLAYABLE_FPS } from './framelimit.js';
 
 // the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
 if (!new URLSearchParams(location.search).has('nohaze')) attempt(() => installHaze());
@@ -52,6 +53,8 @@ const CSS = `
 #fps { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 5; white-space: nowrap; font: 12px monospace; color: #9f9; background: rgba(0,0,0,.65); padding: 3px 7px; pointer-events: none; }
 #lookhint { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; font: 600 13px var(--display); letter-spacing: 2px; white-space: nowrap;
   color: var(--parch); background: linear-gradient(90deg, rgba(10,7,4,0), rgba(10,7,4,.55) 20%, rgba(10,7,4,.55) 80%, rgba(10,7,4,0)); padding: 4px 36px; text-shadow: 0 1px 2px #000; pointer-events: none; }
+#gfxnote { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 60; width: min(620px, 92vw); box-sizing: border-box; padding: 12px 18px; cursor: pointer; font: 15px/1.4 system-ui, sans-serif; color: #f4ead6; background: rgba(20,12,8,.93); border-left: 4px solid #d8452e; }
+#gfxnote b { display: block; margin-bottom: 4px; letter-spacing: .5px; }
 `;
 
 // the pause card's list of controls: [actions, what they do] (the keys come from the player's bindings)
@@ -87,9 +90,10 @@ export class Graphics {
     this.forced = forced && PRESETS[forced] ? forced : null; // a ?gfx=... link pins the quality (used for testing)
     this.choice = this.forced || store.get('gfxPreset');
     this.auto = this.choice === 'auto';
-    this.name = this.auto ? 'medium' : this.choice; // auto starts in the middle and only ever steps down when the game is slow
+    this.name = this.auto ? (this.pm.info.software ? 'low' : 'medium') : this.choice; // auto starts in the middle (at the bottom with no graphics card) and only ever steps down when the game is slow
     this.last = performance.now(); this.acc = 0; this.n = 0; this.slow = 0; this.hold = 0;
     this.fps = 60; this.fpsT = 0; this.perf = 'off';
+    this.hitches = new Hitches(); this.skip = false; this.crawl = 0; this.rescued = false;
     this.res = 0; this.resAcc = 0; this.resN = 0; this.resHold = 0; this.resGood = 0; this.resBack = 0; this.resWait = RES_UP_WAIT; this.resTry = false;
     this.maxSamples = renderer.capabilities.maxSamples || 4;
     this.maxAniso = renderer.capabilities.getMaxAnisotropy?.() || 1;
@@ -100,6 +104,8 @@ export class Graphics {
     this.hintEl = Object.assign(document.createElement('div'), { id: 'lookhint', textContent: 'CLICK TO LOOK AROUND' }); this.hintEl.classList.add('hidden');
     document.body.append(this.fpsEl, this.hintEl);
     this.buildHelp();
+    // no graphics card at work: the processor draws the picture, a few frames a second at best, and no setting makes up for that. Say so, and how to put it right
+    if (this.pm.info.software && !this.forced) this.note('YOUR GRAPHICS CARD IS NOT BEING USED', 'The browser is drawing the game without it, so it will be very slow. In the browser\'s settings, search for "graphics acceleration" (or "hardware acceleration"), turn it on and restart the browser.', 60000);
 
     renderer.domElement.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -164,6 +170,7 @@ export class Graphics {
     r.setSize(innerWidth, innerHeight);
     this.shadows?.apply(p.shadow && p.shadowLevel !== 'low' ? p.shadowLevel : null, p.shadowDist, p.shadowRate); // cascades from Medium up (they hide the sun light and stand in for it)
     setStoneQuality(p.surface); // the stone's relief from Medium up, and how far its carved stonework is drawn (stone.js)
+    setHexQuality(p.surface); // how much of the ground's blended texture is read (roads.js)
     setLampCap(LAMP_CAP[name] ?? 24); // night street-lamp shader loop cap by preset (lampfield.js)
     this.g?.fx?.setDensity(p.particles); this.g?.carfire?.setDensity(p.particles); setLeafDensity(p.particles); setTreeLod(p.treeLod); // smoke, sparks, blood and leaves (fx.js, foliage.js); how far trees keep their full wood
     sun.castShadow = p.shadow > 0 && !this.shadows?.on;
@@ -261,7 +268,7 @@ export class Graphics {
     this.pm.want('dynres', store.get('dynRes')); // (the graphics card's timer: who is slow, below)
     if (!store.get('dynRes')) return;
     if (this.resHold > 0) { this.resHold -= frame; return; }
-    if (frame > 250) { this.resAcc = 0; this.resN = 0; return; } // a hitch or the tab hidden: no verdict on the graphics
+    if (this.skip) { this.resAcc = 0; this.resN = 0; return; } // a hitch or the tab hidden: no verdict on the graphics
     this.resAcc += frame; this.resN++;
     if (this.resAcc < RES_WINDOW) return;
     const avg = this.resAcc / this.resN; this.resAcc = 0; this.resN = 0;
@@ -278,7 +285,7 @@ export class Graphics {
       }
       this.resBack = 0;
       if (this.resTry) { this.resTry = false; this.resWait = Math.min(60000, this.resWait * 2); this.setRes(this.res + 1); return; } // the step up did not hold
-      if (this.res < last) this.setRes(this.res + (avg > ms * 1.7 ? 2 : 1));
+      if (this.res < last) this.setRes(avg > ms * 4 ? last : this.res + (avg > ms * 1.7 ? 2 : 1));
       return;
     }
     if (this.resTry) { this.resTry = false; this.resWait = RES_UP_WAIT; } // the step up held
@@ -339,6 +346,7 @@ export class Graphics {
   /** Called once per frame, instead of renderer.render(). */
   render(dt) {
     const now = performance.now(), frame = now - this.last; this.last = now;
+    this.skip = this.hitches.skip(frame); // (one answer for all three below)
     this.measure(frame);
     this.resolution(frame);
     this.pm.frame(frame); // the frame monitor, and the adaptive governor (perfmode.js)
@@ -356,7 +364,7 @@ export class Graphics {
       if (this.fpsT > 400) {
         this.fpsT = 0; const i = this.r.info.render, p = this.preset;
         this.fpsEl.textContent = this.perf === 'fps' ? `${Math.round(this.fps)} FPS`
-          : `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · cpu ${this.pm.cpuMs.toFixed(1)} ms${this.pm.gpuMs === null ? '' : ` · gpu ${this.pm.gpuMs.toFixed(1)} ms`} · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${store.custom ? 'CUSTOM' : p.name}${this.auto ? ' (auto)' : ''}${this.pm.level ? ` · adaptive ${this.pm.level}/${LADDER_LEN}` : ''}`
+          : `${Math.round(this.fps)} FPS · ${frame.toFixed(1)} ms · cpu ${this.pm.cpuMs.toFixed(1)} ms${this.pm.gpuMs === null ? '' : ` · gpu ${this.pm.gpuMs.toFixed(1)} ms`} · ${this.pm.info.gpu} · ${i.calls} draws · ${Math.round(i.triangles / 1000)}K tris · ${store.custom ? 'CUSTOM' : p.name}${this.auto ? ' (auto)' : ''}${this.pm.level ? ` · adaptive ${this.pm.level}/${LADDER_LEN}` : ''}`
           + ` · ${this.r.domElement.width}×${this.r.domElement.height}${store.get('dynRes') && this.res ? ` (dyn ${Math.round(this.resScale * 100)}%)` : ''}`
           + `${this.shadows?.on ? ` · shadows ${this.shadows.level.cascades}×${this.shadows.level.size}` : p.shadow ? ` · shadow ${p.shadow}` : ''}`
           + `${this.usePost ? ` + post${p.ao ? ' + AO' : ''}${p.ssr ? ' + SSR' : ''}${p.msaa ? ` + MSAA ${p.msaa}x` : ''}${p.smaa ? ' + SMAA' : ''}${store.get('motionBlur') ? ' + blur' : ''}` : ''}`
@@ -375,10 +383,11 @@ export class Graphics {
   /** Automatic quality: a slow stretch drops one level. It never goes back up on its own. */
   measure(frame) {
     if (this.hold > 0) { this.hold -= frame; return; }
-    if (this.g.state !== 'play' || frame > 250) { this.acc = 0; this.n = 0; return; } // paused, or the tab was hidden
+    if (this.g.state !== 'play' || this.skip) { this.acc = 0; this.n = 0; return; } // paused, or the tab was hidden
     this.acc += frame; this.n++;
     if (this.acc < WINDOW_MS) return;
     const average = this.acc / this.n; this.acc = 0; this.n = 0;
+    if (average > 1000 / UNPLAYABLE_FPS) { if (++this.crawl >= 2) { this.crawl = 0; if (this.rescue()) return; } } else this.crawl = 0;
     // (with dynamic resolution on, a level is dropped only once the resolution has gone as low as it goes, or when fewer pixels would not help; a frame-rate limit is not slowness)
     const cap = store.get('fpsLimit'), slowMs = cap ? Math.max(SLOW_MS, (1000 / cap) * 1.25) : SLOW_MS;
     const resLeft = store.get('dynRes') && this.res < RES_STEPS.length - 1; // fewer pixels still to be had
@@ -389,6 +398,28 @@ export class Graphics {
       this.slow = 0; this.apply(LEVELS[i - 1]);
       this.g.hud.toast(`GRAPHICS · ${this.preset.name}`, 'lowered automatically to keep the game smooth');
     }
+  }
+
+  /** A message that stays until it is clicked away, or for a while. */
+  note(title, text, ms = 25000) {
+    this.noteEl?.remove();
+    const d = this.noteEl = document.createElement('div'); d.id = 'gfxnote';
+    d.append(Object.assign(document.createElement('b'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: text }));
+    d.onclick = () => d.remove(); setTimeout(() => d.remove(), ms); document.body.append(d);
+  }
+
+  /**
+   * The game crawls (about five seconds under UNPLAYABLE_FPS): everything that costs is put down at once instead of one step every twenty seconds. Automatic
+   * quality goes to LOW; a level the player chose stays chosen, and only what is in use is lowered (as adaptive quality does), until they pick a level again. Once a session.
+   */
+  rescue() {
+    if (this.rescued || this.forced) return false;
+    this.rescued = true;
+    if (this.auto) this.name = 'low';
+    this.pm.lowest(); // (applies the level too)
+    this.setRes(RES_STEPS.length - 1);
+    if (!this.pm.info.software) this.note('GRAPHICS LOWERED: THE GAME WAS TOO SLOW', `The game is drawn by: ${this.pm.info.gpu}. If this computer has a better graphics card, choose it for the browser in Windows: Settings → System → Display → Graphics. You can raise the quality again in the settings.`);
+    return true;
   }
 
   // ---------------------------------------------------------------- pause card
