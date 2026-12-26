@@ -1,5 +1,6 @@
 // The heavy end of the state's answer (what each star brings is in wantedconfig.js RESPONSE): helicopters, the army's vehicles and soldiers. Like the police
 // they go by what they see and by where you were last known (wanted.js). Also: wrecks smoke, and explosions hurt whatever is near them.
+import { Damage } from './cardamage.js';
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { ground } from './ground.js';
@@ -240,7 +241,7 @@ export class Response {
     if (car && car.speed > 12) chance *= 0.7;
     if (g.player.crouching) chance *= 0.6;
     if (Math.random() > chance) return;
-    if (car) { car.health = Math.max(0, car.health - (h.army ? 0.55 : 0.35) / Math.sqrt(car.mass)); g.combat.hurt(h.army ? 1.6 : 1.1); }
+    if (car) { if (Math.random() < 0.3) Damage.of(car)?.fired(h.x, h.z); car.health = Math.max(0, car.health - (h.army ? 0.55 : 0.35) / Math.sqrt(car.mass)); g.combat.hurt(h.army ? 1.6 : 1.1); }
     else g.combat.hurt(h.army ? 2.3 : 1.5);
   }
 

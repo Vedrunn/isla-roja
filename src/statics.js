@@ -11,7 +11,7 @@
 /** The top-level objects (by name) that are built once and never moved. */
 const STATIC = new Set([
   'street lamp', 'road signs', 'roads', 'paint', 'ground', 'hero buildings', 'props', 'grass', 'placeholders', 'capitolio', 'barrio',
-  'villa', 'villa terrace', 'quinta', 'quinta ground', 'quinta trees', 'bay bridge', 'docks', 'hangar yard ground', 'safehouse',
+  'villa', 'villa terrace', 'quinta', 'quinta ground', 'quinta trees', 'bay bridge', 'docks', 'hangar yard ground', 'station ground', 'safehouse',
   'greenery', // (the trees, palms and bushes, in tiles: nmworld.js)
 ]);
 

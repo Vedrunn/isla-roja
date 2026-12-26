@@ -491,11 +491,11 @@ export class HUD {
     if (f > RED) { ctx.strokeStyle = '#ee4a5f'; arc(R, A0 + SPAN * RED, A0 + SPAN * f); ctx.stroke(); }
     // gear (red when it is time to shift up)
     const g = car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : String(car.gear);
-    const shiftNow = !car.auto && car.gear > 0 && car.gear < s.ratios.length && frac > 0.9;
+    const shiftNow = !car.auto && car.gear > 0 && car.gear < car.box.gears && car.rpm > car.box.upAt(1) && car.pull > 0;   // (where a driver in a hurry changes up)
     ctx.shadowBlur = 3;
-    ctx.fillStyle = shiftNow ? '#ff6a5a' : '#f6e3b4'; ctx.font = '700 30px Oswald, sans-serif'; ctx.fillText(g, c, c - 4);
+    ctx.fillStyle = shiftNow ? '#ff6a5a' : car.pull > 0 ? '#f6e3b4' : 'rgba(246,227,180,.4)'; ctx.font = '700 30px Oswald, sans-serif'; ctx.fillText(g, c, c - 4);
     ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.font = '600 8.5px Oswald, sans-serif';
-    ctx.fillText(car.auto ? 'AUTO' : 'MANUAL', c, c + 20);
+    ctx.fillText(car.auto ? 'AUTOMATIC' : 'MANUAL', c, c + 20);
     ctx.fillText('RPM ×1000', c, c - 33);
     const kmh = Math.abs(car.vF) * (mph ? 2.23694 : 3.6); // (in the chosen units)
     ctx.fillStyle = '#f6e3b4'; ctx.font = '700 20px Oswald, sans-serif'; ctx.fillText(Math.round(kmh), c, c + 50);

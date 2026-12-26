@@ -13,8 +13,6 @@
 import { store, DEF } from './prefs.js';
 import { limitedBy } from './framelimit.js';
 
-/** Frames worse than this are a hitch or a hidden tab, not slowness. */
-const HITCH_MS = 250;
 const RING = 300;                                   // frames kept (five seconds at 60 fps)
 export const BG_FPS = 20;                           // the frame rate of a window that is open but not in front, with "save power in the background" on
 
@@ -66,7 +64,8 @@ const WINDOW = 3000;        // ms of frames per verdict
 const TIERS = ['VERY LOW', 'LOW', 'MID', 'HIGH'];
 // A rough guide from the card's name, in the order tested (software, high, mid, old, low); a card that matches none is taken for mid-range.
 const GPU_TIER = [
-  [/swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic|virgl|svga|parallels/i, 0],
+  [/swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i, 0],
+  [/virgl|svga|parallels/i, 0],
   [/\brtx\b|gtx\s*(1070|1080|1660\s*(ti|super))|radeon\s*(rx\s*(5[7-9]\d\d|6\d\d\d|7\d\d\d)|pro w[5-7])|apple\s*m\d|arc\s*a7/i, 3],
   [/gtx\s*(10[3-6]\d|16\d\d|9[6-9]\d)|rx\s*[45]\d\d\b|rx\s*5[5-6]\d\d|vega\s*(56|64)|iris\s*xe|arc\s*a[35]/i, 2],
   [/mali-[34]|mali-t|adreno.*\b[1-5]\d\d\b|powervr|\bgma\b|hd graphics\s*[2-5]\d{2,3}\b|radeon\s*(r[2-5]|hd\s*[2-6])\b|geforce\s*(gt\s*[1-7]\d\d|gtx\s*[4-7]\d\d|[1-7]\d\d\b)/i, 0],
@@ -137,6 +136,7 @@ export class PerfMode {
     if (info.cores && info.cores <= 4) { tier -= 1; why.push('few processor threads'); }
     if (px > 2560 * 1440 * 1.2 && tier <= 2) { tier -= 1; why.push('a very high-resolution screen'); }
     if (!info.post) { tier = Math.min(tier, 1); why.push('no post-processing'); }
+    info.software = GPU_TIER[0][0].test(gpu); // no graphics card: the processor draws
     info.tier = Math.max(0, Math.min(3, tier)); info.why = why;
     info.preset = this.recommend(info.tier);
     return info;
@@ -173,6 +173,9 @@ export class PerfMode {
     this.level = level;
     this.gfx.apply(this.gfx.name, true); // (keeps the dynamic resolution's step: a changed rung is not a restart of it)
   }
+  /** Every rung at once (graphics.js rescue), and forgetting them again without a rebuild (the caller makes one). */
+  lowest() { this.history.length = 0; this.history.push(LADDER.length); this.lastChange = performance.now(); this.setLevel(LADDER.length); }
+  forget() { this.level = 0; this.caps.clear(); this.history.length = 0; this.upHold = UP_FIRST; }
   /** The next rung down that really lowers something (a rung for an option already at or below its cap is stepped over). */
   nextDown() {
     for (let i = this.level; i < LADDER.length; i++) {
@@ -184,7 +187,7 @@ export class PerfMode {
   /** Called once per frame with the frame's length. */
   govern(frame) {
     const g = this.gfx;
-    if (!this.adaptive || g.g.state !== 'play' || frame > HITCH_MS || g.hold > 0) { this.win = this.winN = 0; return; }
+    if (!this.adaptive || g.g.state !== 'play' || g.skip || g.hold > 0) { this.win = this.winN = 0; return; }
     this.win += frame; this.winN++;
     if (this.win < WINDOW) return;
     const avg = this.win / this.winN, now = performance.now(); this.win = this.winN = 0;
@@ -216,9 +219,9 @@ export class PerfMode {
   /** One frame's length (ms, from the frame before): called by graphics.js every frame. */
   frame(ms) {
     this.ring[this.at] = ms; this.at = (this.at + 1) % RING; if (this.filled < RING) this.filled++;
-    if (ms < HITCH_MS && this.gfx.g.state === 'play') { this.sessionMs += ms; this.sessionN++; }
+    if (!this.gfx.skip && this.gfx.g.state === 'play') { this.sessionMs += ms; this.sessionN++; }
     this.govern(ms);
-    if (!this.hinted && this.gfx.g.state === 'play' && this.sessionN > 900) this.hint();
+    if (!this.hinted && this.gfx.g.state === 'play' && (this.sessionN > 900 || this.sessionMs > 20000)) this.hint();
   }
   /** The JavaScript time of the whole frame (the game's updates and the submission of the picture): main.js measures it. */
   cpu(ms) { this.cpuMs += (ms - this.cpuMs) * 0.1; }

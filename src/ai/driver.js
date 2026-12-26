@@ -479,17 +479,24 @@ export class AIDriver {
     const tx = P0.x - P0.dz * this.off, tz = P0.z + P0.dx * this.off; this.drive(...this.effort(dt), this.wheel(tx, tz), dt);
   }
   /** The pedals for `acc`; uphill it takes more gas than he thought. */
-  effort(dt) { const v = this.car.vF; this.push = this.acc > 0.1 && v < 4 ? clamp((this.push || 0) + (this.acc - (v - (this.lastV ?? v)) / dt) * dt * 1.5, 0, 4) : 0; this.lastV = v; return this.pedals(this.acc); }
+  effort(dt) { const v = this.car.vF; if (this.car.shiftT > 0) { this.lastV = v; return this.pedals(this.acc); }   // (the clutch is down: more gas would not help)
+    this.push = this.acc > 0.1 && v < 4 ? clamp((this.push || 0) + (this.acc - (v - (this.lastV ?? v)) / dt) * dt * 1.5, 0, 4) : 0; this.lastV = v; return this.pedals(this.acc); }
   /** Forwards, or standing. (In reverse gear the pedals change places, car.js: the brake would drive him backwards. He stops first, then takes first gear.) */
   drive(throttle, brake, steer, dt) {
     const c = this.car; if (c.gear === -1) { if (c.vF < -0.6) { c.setControls(1, 0, steer, false, dt, true); return; } c.gear = 1; }
     c.setControls(throttle, brake, steer, false, dt, true);
   }
+  /** What the car does with the gas all the way down, and with the foot off it (m/s², both positive), in the gear it is in (gearbox.js). */
+  engine() {
+    const c = this.car, s = c.spec, B = c.box, k = B.box, G = B.ratio(Math.max(1, c.gear)) * B.final, w = this.eng ||= { pull: 0, drag: 0 };
+    const wheel = (Math.abs(c.vF) / s.wheelR) * G * (30 / Math.PI), fluid = k.kind === 'manual' ? 1 : (1 + (k.tr - 1) * clamp(1 - wheel / Math.max(c.rpm, 1) / 0.88, 0, 1)) * k.eff, heavy = s.mass * (wheel > s.idle ? 1 + (k.spin * G * G) / (s.mass * s.wheelR * s.wheelR) : 1);
+    w.pull = clamp((s.torque * (s.power ?? 1) * 0.85 * fluid * G) / s.wheelR / heavy, 0.5, DRIVE.traction); w.drag = (DRIVE.engineBrake * (k.kind === 'manual' ? 1 : 0.7) * s.torque * Math.min(1, c.rpm / s.redline) * G) / s.wheelR / heavy; return w;
+  }
   pedals(a) {
     const c = this.car, s = c.spec, v = c.vF; if (a <= 0.02 && v < 0.35) return [0, 1];
-    const drag = DRIVE.rolling + ((s.cda * 0.6) / s.mass) * v * v, gear = Math.max(1, c.gear), pull = Math.min(DRIVE.traction, (s.torque * 0.85 * s.ratios[gear - 1] * s.final) / s.wheelR / s.mass);
+    const drag = DRIVE.rolling + ((s.cda * 0.6) / s.mass) * v * v, { pull, drag: lift } = this.engine();
     if (a > -0.12) return [clamp((a + drag + 0.1 + (this.push || 0)) / pull, 0, 1), 0];
-    const lift = DRIVE.engineBrake * s.torque * Math.min(1, c.rpm / s.redline) * s.ratios[gear - 1] * s.final / s.wheelR / s.mass; return a > -(drag + lift) ? [0, 0] : [0, clamp((-a - drag - lift) / s.brake, 0.02, 1)];   // (off the gas first; the brake for what is left)
+    return a > -(drag + lift) ? [0, 0] : [0, clamp((-a - drag - lift) / s.brake, 0.02, 1)];   // (off the gas first; the brake for what is left)
   }
   /** Pure pursuit: the wheel that takes him along the arc through (x, z). Each machine by its own lock: a bike leans, a tank turns on its tracks. */
   wheel(x, z) {

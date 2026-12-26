@@ -395,6 +395,7 @@ function pavingMeshes(hAt, lines, idx, zoneAt = null) {
   const walk = new THREE.Mesh(wg, sidewalkMaterial()), kerb = new THREE.Mesh(kg, kerbMaterial());
   walk.receiveShadow = kerb.receiveShadow = true;   // (the kerb does not cast: a shadow 18 cm high, drawn again in every cascade)
   walk.name = 'sidewalks'; kerb.name = 'kerbs';
+  walk.renderOrder = 1;   // (after everything that stands on it: what is hidden behind a house or a car is then never shaded)
   console.info(`nmroads: paving ${W.P.length / 9} triangles in ${tiles.size} tiles, ${kerbRuns} kerb runs and ${skirtRuns} skirts (${K.I.length / 3} triangles), ${(performance.now() - t0).toFixed(0)} ms`);
   return [walk, kerb];
 }
@@ -694,7 +695,7 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) 
   geo.computeVertexNormals();
   const group = new THREE.Group(); group.name = 'roads';
   const mesh = new THREE.Mesh(geo, asphaltMaterial());
-  mesh.receiveShadow = true; mesh.name = 'asphalt';
+  mesh.receiveShadow = true; mesh.name = 'asphalt'; mesh.renderOrder = 1;   // (the dearest surface there is, drawn once the houses and cars that hide it are)
   group.add(mesh, ...side.meshes);
   buildPaintStrips(group, strips);
   // the signs: every candidate checked against the carriageways, the buildings, the slope, the lamps and each other, then built

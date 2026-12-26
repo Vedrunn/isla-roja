@@ -499,6 +499,15 @@ export class Sound {
     this.burst(t, { type: 'highpass', freq: 2600, level: 0.05 * level, length: 0.02, q: 0.6 });
     this.tone(t, { type: 'square', from: 1700, to: 900, level: 0.012 * level, length: 0.012 });
   }
+  /** A car's window going (`level` 0..1, with the distance in it): the crack, a wash of bright splinters, and the pieces tinkling down for a second after. */
+  glassBreak(level) {
+    if (!this.ctx || level <= 0.02 || this.ctx.currentTime - (this._glassT ?? -1) < 0.03) return;
+    const t = (this._glassT = this.ctx.currentTime) + 0.002, v = Math.min(1, level);
+    this.burst(t, { type: 'bandpass', freq: 2100, to: 1200, level: 0.34 * v, length: 0.05, q: 0.7 });
+    this.burst(t + 0.004, { type: 'highpass', freq: 6200, to: 3400, level: 0.3 * v, length: 0.3, send: 0.12 });
+    this.burst(t + 0.09, { type: 'highpass', freq: 5200, to: 6800, level: 0.12 * v, length: 0.55, send: 0.15 });
+    for (let i = 0; i < 7 + 17 * v; i++) { const d = 0.05 + Math.random() ** 1.6 * 1.1; this.tink(t + d, 2600 + Math.random() * 4800, 0.055 * v * (1.15 - d) * Math.random(), 0.015 + Math.random() * 0.03); }
+  }
   /** A car hitting a street lamp: a dull knock on the iron post, or (`down`) the clang of it falling and the lantern's glass breaking. */
   lampCrash(level, down) {
     if (!this.ctx || level <= 0.02) return;

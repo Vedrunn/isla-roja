@@ -22,12 +22,21 @@ export const PAINT_Y = ROAD_Y + 0.005; // road paint
 export const TILE = 2.5;              // metres of road one repeat of the scan covers (its stones are then their real size)
 const CELL = 500;                     // streets are merged into meshes per 500 m square, so the camera skips the ones behind it
 
+/**
+ * Hex tiling reads every map three times a pixel, once for each corner of the triangle it lies in, all with the dearest filtering: the road alone was
+ * a third of the time a slow graphics card spent on a frame. But the blend is sharp: over most of the ground one corner covers the others. A corner whose
+ * share is below this part of the largest one's is not read. (Shared by the asphalt, its paint and the setts of the pavements.)
+ */
+export const HEX_CUT = { value: 0.01 };
+export const setHexQuality = (level) => { HEX_CUT.value = { low: 0.25, medium: 0.03, high: 0.01 }[level] ?? 0.004; };
+
 // ---------------------------------------------------------------- textures
 const BASE = 'assets/road/';
 const U = {
   uDiff: { value: null }, uNor: { value: null }, uArm: { value: null }, uWearMap: { value: null },
   // x hex cells per repeat, y blend sharpness, z normal strength, w large-scale variation
   uHex: { value: new THREE.Vector4(0.85, 6, 1.0, 1.0) },
+  uHexCut: HEX_CUT,
 };
 
 /** Loads the asphalt maps (once). Await before building any road. */
@@ -47,6 +56,7 @@ export function loadRoadTextures() {
 const GLSL_PARS = /* glsl */ `
 uniform sampler2D uDiff, uNor, uArm, uWearMap;
 uniform vec4 uHex;
+uniform float uHexCut;
 const float ROAD_TILE = ${TILE.toFixed(3)};
 
 // a random pair per hex cell (integer hash: no sin(), so cells far from the origin stay random)
@@ -74,8 +84,10 @@ void asphaltAt( vec2 uv, vec2 dir2, out vec3 col, out vec3 nrm, out vec3 arm ) {
   if ( f.x + f.y < 1.0 ) { v[0] = b; v[1] = b + ivec2( 1, 0 ); v[2] = b + ivec2( 0, 1 ); w = vec3( 1.0 - f.x - f.y, f.x, f.y ); }
   else { v[0] = b + ivec2( 1, 1 ); v[1] = b + ivec2( 1, 0 ); v[2] = b + ivec2( 0, 1 ); w = vec3( f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x ); }
   vec2 dx = dFdx( uv ), dy = dFdy( uv );
-  vec3 c[3], n[3], a[3]; vec3 lw;
+  vec3 c[3], n[3], a[3]; vec3 lw = vec3( 0.0 ), share = pow( max( w, vec3( 0.0 ) ), vec3( uHex.y ) );
+  float least = max( share.x, max( share.y, share.z ) ) * uHexCut;
   for ( int i = 0; i < 3; i++ ) {
+    if ( share[i] < least ) { share[i] = 0.0; c[i] = n[i] = a[i] = vec3( 0.0 ); continue; }   // (textureGrad: the reads below may stand in a branch)
     vec4 h = hexHash( v[i] );
     vec2 cen = vec2( float( v[i].x ) + 0.5 * float( v[i].y ), 0.8660254 * float( v[i].y ) ) / uHex.x;
     float an = ( h.x - 0.5 ) * 0.3 + ( h.y < 0.5 ? 3.14159265 : 0.0 ), cs = cos( an ), sn = sin( an );
@@ -88,7 +100,7 @@ void asphaltAt( vec2 uv, vec2 dir2, out vec3 col, out vec3 nrm, out vec3 arm ) {
     a[i] = textureGrad( uArm, p, gx, gy ).rgb;
     lw[i] = dot( c[i], vec3( 0.2126, 0.7152, 0.0722 ) );
   }
-  vec3 W = mix( vec3( 1.0 ), lw * 3.0, 0.6 ) * pow( max( w, vec3( 0.0 ) ), vec3( uHex.y ) ) + 1e-6;
+  vec3 W = mix( vec3( 1.0 ), lw * 3.0, 0.6 ) * share;
   W /= W.x + W.y + W.z;
   col = c[0] * W.x + c[1] * W.y + c[2] * W.z;
   nrm = normalize( n[0] * W.x + n[1] * W.y + n[2] * W.z );
@@ -162,7 +174,7 @@ function make(paint) {
   wettable(m, paint ? 0 : 1);
   const wet = m.onBeforeCompile, wetKey = m.customProgramCacheKey;
   m.onBeforeCompile = function (sh, r) { wet.call(this, sh, r); patch(sh, paint); };
-  m.customProgramCacheKey = function () { return `${paint ? 'paint' : 'asphalt'}-v2|${wetKey.call(this)}`; };
+  m.customProgramCacheKey = function () { return `${paint ? 'paint' : 'asphalt'}-v3|${wetKey.call(this)}`; };
   return m;
 }
 /** The asphalt (shared by every street and highway). */

@@ -186,12 +186,13 @@ export class CarSounds {
   engine(spot, c, st, views, dt) {
     const k = engineOf(c); if (!k) return;
     const idle = IDLE[k], ease = (r) => 1 - Math.exp(-r * dt); let [thr] = this.pedals(c);
-    if (c.shiftT > 0 || c.health <= 0) thr = 0; if (c.limiter) thr *= Math.sin(this.C.currentTime * 75) > 0 ? 1 : 0.25;
+    if (c.health <= 0) thr = 0; else thr *= c.pull;   // (off the gas while the clutch is down; an automatic only eases)
+    if (c.limiter) thr *= Math.sin(this.C.currentTime * 75) > 0 ? 1 : 0.25;
     st.load += (thr - st.load) * ease(14);
     const g = c.rpm, rpm = g < 1300 ? idle + ((g - c.spec.idle) / (1300 - c.spec.idle)) * (1300 - idle) : g; // (the game idles every car at 800)
     st.rpm += (Math.max(idle * 0.8, rpm) - st.rpm) * ease(18);
     const on = st.on; if (on < 0.004) return;
-    const r = st.rpm, hurt = clamp((45 - c.health) / 15, 0, 1), slope = st.slope || 0, strain = clamp((slope - 0.05) / 0.07, 0, 1) * st.load, lug = c.gear > 2 && r < 1300 ? clamp((1300 - r) / 300, 0, 1) * st.load : 0;
+    const r = st.rpm, hurt = clamp((45 - c.health) / 15, 0, 1), slope = st.slope || 0, strain = clamp((slope - 0.05) / 0.07, 0, 1) * st.load, low = k === 'V8' ? 1000 : 1300, lug = c.gear > 1 && c.shiftT <= 0 && r < low ? clamp((low - r) / 300, 0, 1) * st.load : 0;
     const a = Math.sin((st.load * Math.PI) / 2), b = Math.cos((st.load * Math.PI) / 2), ok = Math.cos((Math.max(hurt, strain * 0.8, lug * 0.8) * Math.PI) / 2), cold = this.C.currentTime < st.coldTill;
     const idleName = cold ? `Engine_Idle_Cold_${k}` : k === 'V8' && (st.worn || c.health < 65) ? 'Engine_Idle_Worn_V8' : `Engine_Idle_${k}`;
     for (const [view, vol] of views) {
@@ -291,12 +292,15 @@ export class CarSounds {
     if (k && c.gear !== st.gear) {
       const from = st.gear, to = c.gear; st.gear = to;
       if (now - this.enterT > 0.6) {
-        if (c.auto) {
+        const B = c.box, kind = B.box.kind;                                                          // (the sounds keep time with the change: gearbox.js)
+        if (kind === 'auto') {
           if (to === -1) this.play('Shift_Auto_ParkToReverse', { view: V, gain: 0.8 * SHIFT }); else if (from === -1) this.play('Shift_Auto_ReverseToDrive', { view: V, gain: 0.8 * SHIFT });
-          else if (to > from) this.play('Shift_Auto_KickThrough', { gain: inn * SHIFT });
+          else if (from > 0) this.play('Shift_Auto_KickThrough', { gain: inn * SHIFT * (to < from ? 1 : B.box.firm ? 0.7 : 0.4) });
+        } else if (kind === 'semi') {                                                                  // (the bus: the lever's click, the air, and the nudge as the band takes hold)
+          this.play('Shift_Manual_Neutral', { gain: inn * SHIFT }); this.play('Brake_Servo_Hiss', { gain: 0.7 * inn, delay: 0.08 }); this.play('Driveline_Clunk', { view: V, gain: 0.6 * SHIFT, delay: B.t * 0.85 });
         } else {
-          this.play('Clutch_Pedal_Down', { gain: inn * SHIFT }); this.play(`Shift_Manual_${to === -1 ? 'Reverse' : to === 0 ? 'Neutral' : ['1st', '2nd', '3rd', '4th'][to > 4 ? (to % 2 ? 2 : 3) : to - 1]}`, { gain: inn * SHIFT, delay: 0.05 });
-          this.play('Clutch_Pedal_Up', { gain: inn * SHIFT, delay: 0.26 }); if (to && st.load > 0.4) this.play('Driveline_Clunk', { view: V, gain: 0.6 * SHIFT, delay: 0.32 });
+          this.play('Clutch_Pedal_Down', { gain: inn * SHIFT }); this.play(`Shift_Manual_${to === -1 ? 'Reverse' : to === 0 ? 'Neutral' : ['1st', '2nd', '3rd', '4th'][to > 4 ? (to % 2 ? 2 : 3) : to - 1]}`, { gain: inn * SHIFT, delay: B.t * 0.25 });
+          this.play('Clutch_Pedal_Up', { gain: inn * SHIFT, delay: B.t * 0.6 }); if (to && st.load > 0.4) this.play('Driveline_Clunk', { view: V, gain: 0.6 * SHIFT, delay: B.t * 0.72 });
         }
       }
     }

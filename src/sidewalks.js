@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { wettable } from './atmosphere.js';
 import { wearTexture, surfaceMaps } from './surfaces.js';
+import { HEX_CUT } from './roads.js';
 
 export const WALK_Y = 0.15;   // the paving's top
 export const KERB_Y = 0.18;   // the kerb's top
@@ -22,6 +23,7 @@ const KERB_STONE = 0.9;       // length of one kerb stone
 // ---------------------------------------------------------------- textures and materials
 const U = {
   uSDiff: { value: null }, uSNor: { value: null }, uSArm: { value: null }, uWearMap: { value: null },
+  uHexCut: HEX_CUT,
   uSHex: { value: new THREE.Vector4(0.7, 10, 1.0, 0) }, // x hex cells per repeat, y blend sharpness, z normal strength
   // the stones: 0 the scan's own (kept), then grey granite, red, sandy limestone, dark basalt (linear colours of an average stone)
   uPal: { value: ['#7a6450', '#7d7c78', '#8c5a48', '#a89878', '#4a4846'].map((c) => new THREE.Color(c)) },
@@ -43,6 +45,7 @@ export function loadSidewalkTextures() {
 const PARS = /* glsl */ `
 uniform sampler2D uSDiff, uSNor, uSArm, uWearMap;
 uniform vec4 uSHex;
+uniform float uHexCut;
 uniform vec3 uPal[ 5 ];
 varying vec4 vPaveA, vPaveB;
 
@@ -64,8 +67,10 @@ void settsAt( vec2 uv, ivec2 salt, out vec3 col, out vec3 nrm, out vec3 arm ) {
   if ( f.x + f.y < 1.0 ) { v[0] = b; v[1] = b + ivec2( 1, 0 ); v[2] = b + ivec2( 0, 1 ); w = vec3( 1.0 - f.x - f.y, f.x, f.y ); }
   else { v[0] = b + ivec2( 1, 1 ); v[1] = b + ivec2( 1, 0 ); v[2] = b + ivec2( 0, 1 ); w = vec3( f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x ); }
   vec2 dx = dFdx( uv ), dy = dFdy( uv );
-  vec3 c[3], n[3], a[3]; vec3 lw;
+  vec3 c[3], n[3], a[3]; vec3 lw = vec3( 0.0 ), share = pow( max( w, vec3( 0.0 ) ), vec3( uSHex.y ) );
+  float least = max( share.x, max( share.y, share.z ) ) * uHexCut;
   for ( int i = 0; i < 3; i++ ) {
+    if ( share[i] < least ) { share[i] = 0.0; c[i] = n[i] = a[i] = vec3( 0.0 ); continue; }   // (a corner that would not show is not read: roads.js)
     vec4 h = sHash( v[i] + salt );
     vec2 cen = vec2( float( v[i].x ) + 0.5 * float( v[i].y ), 0.8660254 * float( v[i].y ) ) / uSHex.x;
     float q = floor( h.x * 4.0 );
@@ -76,7 +81,7 @@ void settsAt( vec2 uv, ivec2 salt, out vec3 col, out vec3 nrm, out vec3 arm ) {
     a[i] = textureGrad( uSArm, p, gx, gy ).rgb;
     lw[i] = dot( c[i], vec3( 0.2126, 0.7152, 0.0722 ) ) + a[i].b * 0.15;
   }
-  vec3 W = mix( vec3( 1.0 ), lw * 3.0, 0.7 ) * pow( max( w, vec3( 0.0 ) ), vec3( uSHex.y ) ) + 1e-6;
+  vec3 W = mix( vec3( 1.0 ), lw * 3.0, 0.7 ) * share;
   W /= W.x + W.y + W.z;
   col = c[0] * W.x + c[1] * W.y + c[2] * W.z;
   nrm = normalize( n[0] * W.x + n[1] * W.y + n[2] * W.z );
@@ -125,7 +130,7 @@ function paveMaterial() {
         }`)
       .replace('#include <aomap_fragment>', '{ float ao = mix( 1.0, aArm.r, 0.9 ); reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= mix( 1.0, ao, 0.6 ); }');
   };
-  m.customProgramCacheKey = function () { return `setts-v1|${wetKey.call(this)}`; };
+  m.customProgramCacheKey = function () { return `setts-v2|${wetKey.call(this)}`; };
   return m;
 }
 

@@ -44,6 +44,7 @@ export const SITES = {
   hospital: [505, 295],     // Vedado
   gunshop: [665, 470],      // west Centro
   safe: [935, 470],         // east Centro, by the harbour
+  police: [687, 455],       // Centro, on the straightest level street of the old quarters: the police station (station.js)
   villa: [455, 395],        // Vedado: the villa from the Blender generator (villa.js)
   // the Almacenes del Puerto (hangars.js): the hangars' walled yard, in the middle of the Zona Industrial
   hangars: [1458, 336],

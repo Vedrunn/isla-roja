@@ -1,6 +1,7 @@
 // Police and soldiers on foot. Beat officers patrol the sidewalks. Once you are wanted, those near you go after you: to put you in a cell, or, when the
 // wanted level lets them (wanted.js lethal), with their guns out. Like the cars (police.js) they act on what they see, or on where you were last known.
 //   patrol  on the beat · chase  after him · search  looking round where he was last known · leave  walking off · down
+import { Damage } from './cardamage.js';
 import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
@@ -10,6 +11,8 @@ import { popTyre } from './ballistics.js';
 import { ground } from './ground.js';
 import { ARREST } from './wantedconfig.js';
 import { surface } from './fx.js';
+import { restWhile } from './statics.js';
+import { view } from './viewcull.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const HEAR = 95;       // officers on foot this near where you were last known join in (m)
@@ -24,6 +27,7 @@ function buildOfficer(soldier, look) {
   const human = createHuman(look && LOOKS[look] ? look : soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);
   const gun = staticGun(soldier ? 'rifle' : 'pistol', closedHands(human)); // an AK-47 or a Beretta, the same detailed models the player carries, held the same way
   human.bones.RightHand.add(gun);
+  restWhile(human.group, () => !human.mesh.visible);
   return { group: human.group, human, gun };
 }
 
@@ -103,7 +107,7 @@ export class Officers {
     if (o.hp <= 0 && o.mode !== 'down') this.knockDown(o);
   }
   knockDown(o) {
-    o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25);
+    o.mesh.human.mesh.visible = true; o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25);
     // the fall is played by deaths.js on his own skeleton, his gun still in his hand
     o.death = this.g.deaths?.start(o.mesh.human, { x: o.x, z: o.z, heading: o.heading, lethal: true, info: o.hitInfo });
     o.mesh.gun.visible = true;
@@ -262,6 +266,7 @@ export class Officers {
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol', o.x, o.z);
     if (!hit) return;
     if (car) {
+      Damage.of(car)?.fired(o.x, o.z);
       car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o);
       if (!car.spec.tank && Math.random() < (o.soldier ? 0.1 : 0.07)) { // a bullet finds a tyre
         const i = (Math.random() * car.wheels.length) | 0;
@@ -277,6 +282,9 @@ export class Officers {
     group.position.set(o.x, ground.y(o.x, o.z), o.z); group.rotation.y = o.heading;   // (on the terrain, not at sea level)
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat, and to make an arrest
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
+    // neither he nor his shadow in the view, or behind a wall: not drawn and not posed (as the passers-by: humans.js)
+    if (!view.caster(o.x, group.position.y + 0.9, o.z, 1.3, 1.9)) { human.mesh.visible = gun.visible = false; return; }
+    human.mesh.visible = true;
     const hold = o.soldier ? 'long' : chasing ? 'pistol' : null;
     human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down', stock: !!gun.userData.butt, twist: gun.userData.twist ?? 1 });
     if (o.soldier) shoulderGun(human, gun); // the AK's butt into his shoulder, his left hand on the handguard
