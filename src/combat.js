@@ -522,16 +522,10 @@ export class Combat {
     if (!was) harmed(g, ped, null, dead, ped.x, ped.z);
   }
 
-  /** A gunshot: police who hear it know at once (wanted.js), bystanders run. */
+  /** A gunshot: police who hear it know at once (wanted.js), bystanders and drivers take fright (ai/world.js). */
   alarm() {
     const g = this.g, p = g.player.inCar || g.player;
-    g.wanted.crime('shots', { x: p.x, z: p.z });
-    for (const q of g.peds.list) {
-      if (!q.b || q.down) continue;
-      const d = dist(p.x, p.z, q.x, q.z);
-      if (d > 35) continue;
-      q.fleeT = 4; q.fvx = (q.x - p.x) / (d || 1); q.fvz = (q.z - p.z) / (d || 1);
-    }
+    g.wanted.crime('shots', { x: p.x, z: p.z }); g.aiw.emit('gunfire', p.x, p.z, p);
   }
 
   /** The player takes damage. `from` ({ x, z }, optional) is where it came from, so he falls the right way if it kills him. */
@@ -596,6 +590,7 @@ export class Combat {
   bang(tone, volume, kind, x, z) {
     kind ||= tone < 400 ? 'boom' : tone >= 1650 ? 'rifle' : tone >= 1450 ? 'smg' : 'pistol';
     this.g.sound.gunshot(kind, volume);
+    if (x !== undefined) this.g.aiw.emit(kind === 'boom' ? 'explosion' : 'gunfire', x, z);   // (the people and the drivers hear it too)
     if (x !== undefined) this.g.cues?.add(x, z, kind === 'boom' ? 'boom' : 'gun'); // the visual sound cues (accessibility)
     if (kind === 'boom' && volume > 0.3) Input.rumble(volume, volume * 0.5, 400);
   }

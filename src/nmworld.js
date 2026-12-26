@@ -405,6 +405,7 @@ export function buildWorld(scene, grid, data) {
   // ---- the street graph
   const graph = makeGraph(lines);
   nameStreets(lines, graph);
+  graph.approaches = roads.approaches;   // (the stop lines, the give-ways and the crossings: ai/roadnet.js)
 
   // ---- the places the missions go: onto the nearest street (the safehouse: in front of its door)
   for (const [k, p] of Object.entries(ANCHOR_PX)) { const a = ANCHORS[k]; if (!a) continue; const [x, z] = PX(...p); a[0] = x; a[1] = z; }

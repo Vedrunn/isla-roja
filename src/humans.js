@@ -594,7 +594,7 @@ export class Crowd {
         // close by, some of them look at you as they pass (a hash of the slot picks who); the feet are fitted to the kerbs within 25 m
         const curious = (i * 0.618) % 1 < 0.6 && away < 7;
         if (curious) this.eye.set(px, footing(px, pz) + 1.6, pz);
-        h.update(t, { speed: q.down ? 0 : was.speed, down: q.down, look: curious ? this.eye : null, lookW: clamp01((7 - away) / 3), ik: away < 25 });
+        h.update(t, { speed: q.down ? 0 : was.speed, down: q.down, crouch: q.crouch || 0, look: curious ? this.eye : null, lookW: clamp01((7 - away) / 3), ik: away < 25 });
         return;
       }
       if (h) { if (q.death) { q.death.release(); q.death = null; } h.group.visible = false; }

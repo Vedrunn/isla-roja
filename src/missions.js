@@ -1,4 +1,5 @@
 // Eight missions built from a handful of step types: enterCar, goto, wait, follow, escape.
+import { DRIVERS, vary } from './ai/personality.js';
 import * as THREE from 'three';
 import { SAFEHOUSE } from './config.js';
 import { ANCHORS } from './world.js';
@@ -141,7 +142,7 @@ export class MissionRunner {
     if (s.type === 'follow') {
       const g = this.g, gr = g.graph;
       this.courier = g.spawnAI({ model: 'sedan', colors: ['#1c1c1c', '#2b2b2b'], cruise: 12, from: gr.nearest(s.from[0], s.from[1]), to: gr.nodes[gr.nearest(s.from[0], s.from[1])].adj[0].to, t: 0.3 });
-      const ai = this.courier.ai; ai.goals = s.goals.slice(1).map((p) => gr.nearest(p[0], p[1])); ai.setGoal(gr.nearest(s.goals[0][0], s.goals[0][1])); ai.stopAtGoal = true; ai.waitT = 3;
+      const ai = this.courier.ai; ai.goals = s.goals.slice(1).map((p) => gr.nearest(p[0], p[1])); ai.setGoal(gr.nearest(s.goals[0][0], s.goals[0][1])); ai.stopAtGoal = true; ai.waitT = 3; ai.P = ai.calmP = vary(DRIVERS, 'assertive'); ai.cruise = 14;   // (he has somewhere to be)
     }
     this.g.hud.objective(s.text, s.hint);
   }

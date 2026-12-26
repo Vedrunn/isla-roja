@@ -21,6 +21,9 @@ import { loadGunAssets } from './gunmodels.js';
 import { ground } from './ground.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
 import { AIDriver, Pedestrians } from './ai.js';
+import { AIWorld } from './ai/world.js';
+import { Signals } from './ai/signals.js';
+import { AIDebug } from './ai/debug.js';
 import { Police } from './police.js';
 import { WantedHud } from './wantedhud.js';
 import { TRAFFIC } from './wantedconfig.js';
@@ -120,7 +123,9 @@ G.player = new Player(scene);
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.pins = new Pins(G);     // and their pins (and El Capitolio's), on the maps and floating over the places themselves (pins.js)
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
-G.peds = new Pedestrians(scene, city.walks, grid, CROWD.medium); // people on the sidewalks of every Havana district (crowd density is no setting: always Medium)
+G.aiw = new AIWorld(G);  // the streets, the rules of the road and the news, which every driver, passer-by and policeman goes by (ai/world.js)
+G.signals = new Signals(scene); G.aidebug = new AIDebug(G);   // indicators and brake lights; what the AI thinks (F9)
+G.peds = new Pedestrians(scene, city.walks, grid, CROWD.medium, G.aiw); // people on the sidewalks of every Havana district (crowd density is no setting: always Medium)
 await progress(0.88, 'Printing the maps');
 G.hud = new HUD(city, island);
 G.radio = new Radio(G); // the car radio (radio.js)
@@ -235,7 +240,7 @@ function randomEdgeNear(px, pz, min, max, hidden = false) {
   for (let k = 0; k < (hidden ? 48 : 24); k++) {
     const [a, b] = E[Math.floor(Math.random() * E.length)];
     const mx = (N[a].x + N[b].x) / 2, mz = (N[a].z + N[b].z) / 2;
-    if (G.cars.some((c) => dist(c.x, c.z, mx, mz) < 14)) continue;
+    if (!G.aiw.room(mx, mz)) continue;
     if (hidden && dist(mx, mz, G.playerPos().x, G.playerPos().z) < 90) continue;   // (the place it is looked for round may be where he was, not where he is)
     if (hidden && !(unseen(N[a].x, N[a].z) && unseen(mx, mz) && unseen(N[b].x, N[b].z))) continue;
     return Math.random() < 0.5 ? [a, b] : [b, a];
@@ -246,9 +251,9 @@ G.randomEdgeNear = randomEdgeNear;
 function spawnTraffic(px, pz, min, max, police = false) {
   const e = randomEdgeNear(px, pz, police ? Math.max(min, 130) : min, police ? Math.min(max, 235) : max, police); if (!e) return;
   const r = G.spawnAI(police
-    ? { model: 'police', cruise: 11, from: e[0], to: e[1], t: 0.2 + Math.random() * 0.6 }
+    ? { model: 'police', cruise: 11, from: e[0], to: e[1] }
     : (() => { const model = randomModel(), big = MODELS[model].len > 6; return { model, cruise: big ? 7 + Math.random() * 2 : 9 + Math.random() * 4, from: e[0], to: e[1] }; })());
-  r.car.traffic = true;
+  r.car.traffic = true; r.ai.roll();
 }
 
 // Parked cars along the kerbs of the wide streets.
@@ -941,8 +946,8 @@ function updatePlay(dt) {
   for (const o of G.combat.officers.list) if (o.mode !== 'down') _worldPeds.push(o);
   for (const e of G.ejected.list) _worldPeds.push(e);
   const P0 = G.playerPos();
-  _world.cars = G.cars; _world.playerOnFoot = car ? null : p; _world.px = P0.x; _world.pz = P0.z; _world.tick = ++_aiTick;
-  for (const ai of G.ais) ai.update(dt, _world);
+  G.aiw.begin(dt, G.cars, _worldPeds, car || heli ? null : p, P0.x, P0.z);
+  for (const ai of G.ais) ai.update(dt);
 
   for (const c of G.cars) { c.impact = 0; c.vx0 = c.vx; c.vz0 = c.vz; } // (the speed before a crash: a thrown rider keeps it)
   const awake = sleepCars(P0);
@@ -955,6 +960,7 @@ function updatePlay(dt) {
       for (let j = 0; j < ASLEEP.length; j++) collideCars(a, ASLEEP[j]);
     }
   }
+  for (const c of G.cars) if (c.impact > 3) G.aiw.emit('crash', c.x, c.z, c, Math.min(1.5, c.impact / 9));   // (whoever is near hears it, and looks: ai/world.js)
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
   else if (!car && G.dying?.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on
@@ -1069,8 +1075,7 @@ function carEye(car) {
 // and each was stepped up to six times a frame, every step asking the ground for its slope), and two sleeping cars are not tested against
 // each other. Anything that moves it wakes it: a car that runs into it pushes it (the pair is still tested), a blast or a shot gives it
 // speed, and the player coming within SLEEP_FAR of it. Returns the cars that are awake (the same list each frame).
-const SLEEP_FAR = 120, SLEEP_V = 0.05, AWAKE = [], ASLEEP = [], _worldPeds = [], _world = { cars: null, peds: _worldPeds, playerOnFoot: null, px: 0, pz: 0, tick: 0 };
-let _aiTick = 0;
+const SLEEP_FAR = 120, SLEEP_V = 0.05, AWAKE = [], ASLEEP = [], _worldPeds = [];
 function sleepCars(P) {
   AWAKE.length = 0; ASLEEP.length = 0;
   for (const c of G.cars) {
@@ -1207,6 +1212,7 @@ function advance(dt) {
     city.grass.update(dt, camera, pushers);
   }
   island.update(camera, dt, scene.fog.far * 1.05, G.state === 'title' ? 12 : 5);
+  G.signals.update(dt, G.cars, camera.position.x, camera.position.z); G.aidebug.update(dt);
   cullCars(); cullHelis(); G.peds.crowd.cull(); // what is out of the camera's view is left out (viewcull.js)
   G.gfx.render(dt);
   Input.endFrame();

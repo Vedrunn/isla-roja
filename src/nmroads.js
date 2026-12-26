@@ -402,12 +402,12 @@ function pavingMeshes(hAt, lines, idx, zoneAt = null) {
 /**
  * Lay the roads. `lines`: [{kind, hw, pts (resampled every STEP m), yAt?(x, z) for a bridge deck, bridge?}]; `hAt` the ground;
  * `collide(x0, z0, x1, z1, h)` makes a lamp post solid; `env` is what the road signs are chosen by (signplan.js: the quarters, how built-up a place is, the game's sites).
- * Returns { group, walks, boxes, lamps, signs, idx }.
+ * Returns { group, walks, boxes, lamps, signs, idx, approaches }.
  */
 export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) {
   const idx = roadIndex(lines);
   const pos = [], road = [], dir = [], ind = [];
-  const strips = [], lampList = [], zebraStat = { now: 0 }; let joinCount = 0;
+  const strips = [], lampList = [], zebraStat = { now: 0 }, approaches = []; let joinCount = 0;   // (approaches: every way in to a junction, for the drivers: ai/roadnet.js)
   const planner = createPlanner({ zoneAt: zoneAt || (() => 'town'), density: () => 0.5, solid: () => false, districtAt: () => '', parks: [], hAt, ...env }, lines);   // (the signs: signplan.js)
   const lampCells = new Map(), cellOf = (x, z) => Math.floor(x / 16) * 100003 + Math.floor(z / 16);
   const lampNear = (x, z, r) => {   // is there a lamp within r (<= 16) m of (x, z)?
@@ -638,6 +638,10 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) 
         else { ss = e.s - dir * (a.ho + 2.0); line = false; }
         if (ss < 3 || ss > total - 3) continue;
         if (give && line && !clearStrip(ss, w)) line = false;
+        { // what the drivers are told of it: the way in, who gives way, where the stop line is, and the crossing before it
+          const c = spot(ss), z = a.zebra ? spot(cs) : null;
+          approaches.push({ x: c.x, z: c.z, dx: c.nz * dir, dz: -c.nx * dir, give: give || null, zebra: z ? [z.x, z.z] : null });
+        }
         // a zebra crossing, its bars along the traffic, across the whole carriageway
         if (a.zebra && a.paint) {
           zebraStat.now++;
@@ -705,5 +709,6 @@ export function buildRoads(scene, hAt, lines, collide, zoneAt = null, env = {}) 
   splitChildren(group, 20000, 320);   // the roads, pavements and kerbs in squares, so that only those near the player are drawn (streaming.js); big squares: each one is a draw call, and their triangles are cheap
   scene.add(group);
   const lamps = buildLamps(scene, lampList, collide);
-  return { group, walks: side.walks, boxes: side.boxes, lamps, signs, idx };
+  for (const [li, dir] of planner.oneWay) lines[li].oneWay = dir;   // (1: along its points, -1: against them)
+  return { group, walks: side.walks, boxes: side.boxes, lamps, signs, idx, approaches };
 }

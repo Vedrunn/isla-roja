@@ -413,7 +413,7 @@ export class CarSounds {
     for (const a of G.ais) {
       const c = a.car, st = c._snd; if (!st || c.police || c.army || c.spec.bike || c.health <= 0) continue;
       const held = Math.abs(c.vF) < 1.5 && a.blocker && (a.blocker === G.player || a.blocker === car); st.wait = held ? (st.wait || 0) + dt : 0;
-      if (st.wait > 2 && now > (st.honk || 0) && this.play(Math.random() < 0.65 ? 'Horn_US_Tap' : 'Horn_US_Long', { x: c.x, z: c.z, gain: 0.7, rate: 0.94 + ((c.id ?? c.x * 7) % 10) * 0.012 })) { st.honk = now + rnd(6, 15); this.honkT = 2.5; break; }
+      if (st.wait > 3.2 - 2.4 * (a.P?.horn ?? 0.5) && now > (st.honk || 0) && this.play(Math.random() < 0.65 ? 'Horn_US_Tap' : 'Horn_US_Long', { x: c.x, z: c.z, gain: 0.7, rate: 0.94 + ((c.id ?? c.x * 7) % 10) * 0.012 })) { st.honk = now + rnd(6, 15); this.honkT = 2.5; break; }
     }
   }
 
