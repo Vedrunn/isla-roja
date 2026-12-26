@@ -9,10 +9,11 @@ export const LAMP_N = 32;
 const RANGE = 28;
 export const CAR_N = 10;      // the headlights of this many cars light the road and the walls in front of them
 const CAR_RANGE = 36;
+const CAR_MAX = 6;           // the most the headlights light anything up: near the car the beam levels off towards this instead of whiting out the road and the walls (and, through the bloom, the driver's whole view)
 /** xyz: the bulb, w: its intensity (0: no lamp in this slot). `on`: 0 by day, else the night's lamp level (daynight.js). */
 export const LAMPF = {
   pos: { value: Array.from({ length: LAMP_N }, () => new THREE.Vector4()) }, on: { value: 0 }, color: { value: new THREE.Color('#ffcf85') },
-  lampCount: { value: 0 }, carCount: { value: 0 },
+  lampCount: { value: 0 }, carCount: { value: 0 }, own: -1,   // (own: the slot of the car the player looks out of in first person, -1: none)
   carP: { value: Array.from({ length: CAR_N }, () => new THREE.Vector4()) },   // xyz: the car's lamps, w: their strength (0: no car in this slot)
   carD: { value: Array.from({ length: CAR_N }, () => new THREE.Vector4(0, 0, 1, 0.8)) },   // xyz: the way they point, w: the cosine of the edge of the beam
   carC: { value: new THREE.Color('#ffeec4') },
@@ -66,10 +67,11 @@ export function lampLit(m) {
           float face = 0.34 + 0.66 * max( dot( lN, - toS ), 0.0 );
           cAcc += C.w * beam * face * cut * cut / max( r2, 5.0 );
         }
+        cAcc *= ${CAR_MAX.toFixed(1)} / ( ${CAR_MAX.toFixed(1)} + max( cAcc.r, max( cAcc.g, cAcc.b ) ) );
         reflectedLight.directDiffuse += cAcc * uLampOn * uCarC * BRDF_Lambert( material.diffuseColor );
       }`);
   };
-  m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|lampfield2'; };
+  m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|lampfield3'; };
   m.needsUpdate = true;
   return m;
 }
@@ -121,9 +123,10 @@ export function fillCars(cars, skip, cx, cz, on) {
     if (d < 90 * 90) lit.push([d, c]);
   }
   lit.sort((a, b) => a[0] - b[0]);
-  const count = Math.min(CAR_N, lit.length);
+  const count = Math.min(CAR_N, lit.length); LAMPF.own = -1;
   for (let k = 0; k < count; k++) {
     const c = lit[k][1], fx = Math.sin(c.heading), fz = Math.cos(c.heading), ahead = c.spec.len / 2 - 0.3, bike = !!c.spec.bike;
+    if (c.fpv && c.driver === 'player') LAMPF.own = k;
     P[k].set(c.x + fx * ahead, c.group.position.y + 0.78, c.z + fz * ahead, (bike ? 520 : 1050) * (c.driver === 'player' ? 1.6 : 1) * on);   // (the player's own a little stronger: it is the one whose road they are watching)
     D[k].set(fx * 0.995, -0.06, fz * 0.995, bike ? 0.9 : 0.82);
   }
