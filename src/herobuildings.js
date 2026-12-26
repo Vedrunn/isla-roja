@@ -17,6 +17,7 @@ import { view, showCount } from './viewcull.js';
 import { occluders } from './occlusion.js';
 import { SHADOW, BIG, shadowReach, shadowRuns, cascadeOf, CASCADES } from './shadows.js';
 import { HANGAR_MODELS } from './hangarmodels.js';
+import { STATION_MODELS } from './stationmodels.js';
 import { openShops, buildShopfronts, updateShopfronts } from './shops.js';
 
 /** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
@@ -82,7 +83,7 @@ export const MODELS = {
 // through its roller doors to a furnished inside of its own: a motor garage, a sugar store, a rum bodega, a railway workshop, a boat
 // shed. Bare brick, concrete and timber (TEXTURES.nave), the light of the sky through the doors and skylights baked in. Never
 // repainted. Their boxes carry their own heights (the props inside: a crate stops a man, not the camera).
-Object.assign(MODELS, HANGAR_MODELS);
+Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS);
 /** The row models (streetfronts.js lines the streets with these). */
 export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
@@ -112,6 +113,14 @@ const TEXTURES = {
     metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
     cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 },
     box: { diff: 'nave_box_diff.jpg', nor: 'nave_box_nor.jpg', mean: 0.2929 } },   // the shipping containers and skips in the hangars' yard
+  // the police station (tools/buildings/export19.py): La Celeste's coursed ashlar (its colours turn it to pale grey limestone), plaster on
+  // its rooms, and the hangars' timber, paint, steel and cloth: no map of its own
+  policia: { diff: 'ashlar_diff.jpg', nor: 'ashlar_nor.jpg', mean: 0.5308, dressed: { diff: 'dressed_diff.jpg', nor: 'dressed_nor.jpg', mean: 0.6337 },
+    door: { diff: 'nave_timber_diff.jpg', nor: 'nave_timber_nor.jpg', mean: 0.1227 },
+    inner: { diff: 'stucco_diff.jpg', nor: 'stucco_nor.jpg', mean: 0.6436 },
+    paint: { diff: 'nave_paint_diff.jpg', nor: 'nave_paint_nor.jpg', mean: 0.2702 },
+    metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
+    cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 } },
 };
 
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
@@ -132,7 +141,7 @@ export const LOOKS = {
   ceniza:  { wall: [0.8, 0.8, 0.79],   trim: [0.88, 0.88, 0.87], wood: [0.85, 0.85, 0.85], faded: true },
 };
 const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12',
-  ...Object.keys(HANGAR_MODELS)];
+  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS)];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -501,7 +510,7 @@ function glassDepth() {
  * unmirrored by it), so three.js turns their faces the right way round (it looks at the object's own matrix, not the instance's).
  */
 class Herd {
-  constructor(name, levels, dist, attrs = {}, noBox = false) { Object.assign(this, { name, levels, dist, attrs, noBox, items: [] }); }
+  constructor(name, levels, dist, attrs = {}, noBox = false, ownShadow = false) { Object.assign(this, { name, levels, dist, attrs, noBox, ownShadow, items: [] }); }
   add(matrix, center, radius, values = [], top = radius * 2) { this.items.push({ m: matrix.clone(), c: center, r: radius, top, v: values, hand: matrix.determinant() < 0 ? 1 : 0 }); }
   build(parent) {
     const keys = Object.entries(this.attrs), tmp = new THREE.Matrix4();
@@ -561,6 +570,7 @@ class Herd {
   }
   /** A box (12 triangles) round the model's plainest level, in the model's own frame: the shadow stand-in's shape. */
   shadowBox() {
+    if (this.ownShadow) return this.levels[this.levels.length - 1][0].geometry;   // (a building with an open yard beside it: its plainest level itself)
     const bb = new THREE.Box3(), part = new THREE.Box3();
     for (const { geometry } of this.levels[this.levels.length - 1]) {
       if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -631,7 +641,7 @@ class Herd {
 // What hides things behind it (occlusion.js): each building's solid blocks, drawn 0.3 m smaller than the walls and no taller than OCC_TOP of
 // the model's height (the lowest house of a row is far lower than its tallest, and the model's own height is the tallest's), standing from
 // the pavement up. Not the ruins (their floors and roofs are gone, they are seen through) and not the hangars (open to their insides).
-const OCC_INSET = 0.3, OCC_TOP = 0.55, OCC_SKIP = new Set(['ruina', 'nave']);
+const OCC_INSET = 0.3, OCC_TOP = 0.55, OCC_SKIP = new Set(['ruina', 'nave', 'policia']);
 
 /**
  * Puts up every hero building of `sites` (streetfronts.js plans them: site.hero is the model with its look, flip and stretch k) and makes
@@ -650,7 +660,7 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
     const M = materials(MODELS[id].tex);
     // (a model far bigger than a building, the hangars' yard, sets its own distances: measured from its middle, its far corners are
     // 80 m out, so it keeps its near level wherever one stands in it)
-    herds[id] = new Herd(id, assets.levels[id].map((geometry) => [{ geometry, material: M }]), MODELS[id].dist || DIST, { iWall: 3, iTrim: 3, iWood: 3, iSide: 4, iDim: 2 }, !!MODELS[id].noShadowBox);
+    herds[id] = new Herd(id, assets.levels[id].map((geometry) => [{ geometry, material: M }]), MODELS[id].dist || DIST, { iWall: 3, iTrim: 3, iWood: 3, iSide: 4, iDim: 2 }, !!MODELS[id].noShadowBox, !!MODELS[id].ownShadow);
   }
   if (b03) herds.building03 = new Herd('building03', b03.levels, b03.dist);
   const buildings = [], list = [], T = new THREE.Matrix4();
@@ -707,6 +717,12 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
           box(xa, xb, y0 * kz, y1 * kz, hh);
           if (hide && hh == null && xb - xa > 2 && (y1 - y0) * kz > 2) occluders.add([W(xa, y0 * kz), W(xb, y0 * kz), W(xb, y1 * kz), W(xa, y1 * kz)], s.y, hideTop, OCC_INSET);   // (not the piers: they are thin)
         }
+      }
+      // what stands over the rooms one can walk into (the police station's upper floor)
+      if (!shops) for (const [x0, x1, y0, y1, from, hh] of h.air || []) {
+        const [xa, xb] = flip ? [L - x1 * k, L - x0 * k] : [x0 * k, x1 * k];
+        box(xa, xb, y0 * kz, y1 * kz, hh, { y0: s.y + from, air: true });
+        if (!h.noMap && y1 - y0 > 2) occluders.add([W(xa, y0 * kz), W(xb, y0 * kz), W(xb, y1 * kz), W(xa, y1 * kz)], s.y + from + 0.3, s.y + hh - 0.7, OCC_INSET);   // (a closed storey hides what is behind it; the open one under it does not)
       }
       poly = [W(0, 0), W(L, 0), W(L, D), W(0, D)];
     } else if (h.solid) { // El Balcón: the walls' block (the balcony and the shoring over the pavement stay open to walk under)

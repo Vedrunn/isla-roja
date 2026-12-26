@@ -16,7 +16,6 @@ export const DRIVE = {
   steerIn: 7,         // keyboard steering ramp-in (1/s)
   steerOut: 11,          // ramp back to centre
   restitution: 0.2,
-  shiftTime: 0.22,      // clutch-in time per manual shift (s)
 };
 
 export const SAFEHOUSE = { x: 143.2, z: -84, carX: 149.8, carZ: -76, carH: Math.PI };

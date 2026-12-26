@@ -1,5 +1,5 @@
-// The car radio: in a car (not on a motorbike, not in the tank) T, or D-pad right, turns the dial. Four music stations and Radio Minuto,
-// which gives the time and the news; fires and downpours break into any station. The music is synthesized here from the songs of
+// The car radio: in a car (not on a motorbike, not in the tank) T, or D-pad right, turns the dial. It is off until then, every time
+// the game is started. Four music stations and Radio Minuto, which gives the time and the news; fires and downpours break into any station. The music is synthesized here from the songs of
 // radiosongs.js and the patterns of radiomusic.js; the words come from radionews.js, shown on screen and spoken from the recordings in
 // assets/audio/radio (neural voices, made by tools/radio/voices.py), through the same little speaker as the music.
 import { STATIONS, stationAfter } from './radiomusic.js';
@@ -7,7 +7,6 @@ import { songEvents } from './radiosongs.js';
 import { Newsroom, IDENTS, songIntro, clipName } from './radionews.js';
 import { quarterAt, hudName } from './districts.js';
 
-const KEY = 'isla.radio2';  // (2: everybody starts on Radio Sesenta once)
 const AHEAD = 0.3;      // s: notes are booked this far ahead, so a slow frame leaves no hole
 const LEVEL = 0.5;      // the whole radio sits under the engine and the guns
 const BULLETIN = 22;    // s between Radio Minuto's bulletins
@@ -19,8 +18,7 @@ const CSS = `#radio{position:fixed;left:50%;bottom:24%;transform:translateX(-50%
 export class Radio {
   constructor(G) {
     this.g = G; this.news = new Newsroom();
-    let saved = null; try { saved = localStorage.getItem(KEY); } catch { /* no storage: the first station */ }
-    this.id = STATIONS.some((s) => s.id === saved) ? saved : 'sesenta';
+    this.id = 'off';          // (nobody has touched the dial yet; a station chosen stays on from car to car until the game is closed)
     this.song = 0;
     this.clips = new Map(); this.voices = []; this.turnNo = 0; // recordings fetched, those sounding, and which speech is current
     this.on = false;          // playing now: in a car with a radio, a station chosen
@@ -38,7 +36,7 @@ export class Radio {
   update(turn, skip) {
     const S = this.g.sound, C = S?.ctx, car = this.car, now = performance.now() / 1000;
     if (now - this.look > 0.5) { this.look = now; this.watch(now); }
-    if (car && turn) { this.id = stationAfter(this.id); try { localStorage.setItem(KEY, this.id); } catch { /* not kept */ } this.tune(now); }
+    if (car && turn) { this.id = stationAfter(this.id); this.tune(now); }
     else if (car && !this.inCar && this.id !== 'off') this.tune(now);
     else if (car && skip) this.nextSong(now);
     this.inCar = !!car;

@@ -80,10 +80,20 @@ test('every line the radio can say has been recorded', () => {
   for (let h = 0; h < 24 * 60; h += 7) assert.ok(lines.some((l) => l.line === timeLine(`${Math.floor(h / 60)}:${h % 60}`)));
 });
 
+test('the radio is off when you get in, until the dial is turned, and then stays as you left it', () => {
+  const car = { spec: {}, model: 'sedan', health: 1 }, other = { ...car }, player = { inCar: null };
+  const radio = new Radio({ player, sound: null, cars: [], clock: { text: '12:00' }, playerPos: () => ({ x: 0, z: 0 }) });
+  radio.update(false, false); player.inCar = car; radio.update(false, false);
+  assert.equal(radio.id, 'off'); assert.equal(radio.on, false);
+  radio.update(true, false); assert.equal(radio.id, 'sesenta'); assert.equal(radio.on, true);
+  player.inCar = null; radio.update(false, false); assert.equal(radio.on, false);
+  player.inCar = other; radio.update(false, false); assert.equal(radio.on, true);
+});
+
 test('the next-song key puts the next record on, and only where there are records', () => {
   const car = { spec: {}, model: 'sedan', health: 1 };
   const radio = new Radio({ player: { inCar: car }, sound: null, cars: [], clock: { text: '12:00' }, playerPos: () => ({ x: 0, z: 0 }) });
-  radio.update(false, false);
+  radio.update(true, false);   // (off until the dial is turned: the first station is the one with records)
   const first = radio.song;
   radio.update(false, true); assert.equal(radio.song, (first + 1) % SONGS.length); assert.equal(radio.step, 0);
   radio.update(true, false); const was = radio.song; radio.update(false, true); assert.equal(radio.song, was);

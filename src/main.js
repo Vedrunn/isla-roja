@@ -22,6 +22,7 @@ import { ground } from './ground.js';
 import { Car, collideCars, randomModel, MODELS } from './car.js';
 import { AIDriver, Pedestrians } from './ai.js';
 import { Police } from './police.js';
+import { stationGuards } from './station.js';
 import { WantedHud } from './wantedhud.js';
 import { TRAFFIC } from './wantedconfig.js';
 import { Player, carPush } from './player.js';
@@ -178,6 +179,8 @@ for (const q of city.sites?.quintas || []) for (const [x, z, heading] of q.wreck
   if (c.door) { const d = c.door; d.target = d.max * 0.5; d.hold = Infinity; d.shut = false; G.doors.active.add(c); }
   G.cars.push(c);
 }
+// The patrol cars in the police station's yard (station.js): nobody in them
+for (const v of city.sites?.station?.cars || []) G.cars.push(new Car(scene, { x: v.x, z: v.z, heading: v.heading, model: v.model }));
 // In the hangars of the Almacenes del Puerto and their yard (hangars.js, hangar13.py): the game's own classics, parked where they were
 // driven in through the doors (yours to take: F), and in the yard cars and a cargo truck burnt out long ago, cold, like the Quintas' one
 for (const v of city.sites?.yard?.cars || []) {
@@ -967,6 +970,7 @@ function updatePlay(dt) {
   G.police.update(dt, G, P);
   G.cheats.update();   // (God Mode keeps health and ammunition full)
   G.combat.update(dt, P);
+  stationGuards(G, P, dt);
   G.tank.update(dt, I);
   G.ejected.update(dt, P);
   G.doors.update(dt);

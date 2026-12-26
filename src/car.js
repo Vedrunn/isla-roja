@@ -1,6 +1,7 @@
 // Cars: engine + gearbox + tyre model, per-model specs and meshes, circle collisions.
 import * as THREE from 'three';
 import { DRIVE } from './config.js';
+import { Gearbox, fit } from './gearbox.js';
 import { circleContacts } from './world.js';
 import { hitTree } from './foliage.js';
 import { LAMP_HITS, LAMP_DOWN } from './lamps.js';
@@ -21,56 +22,50 @@ import { forget } from './viewcull.js';
 import { buildVehicle, haveVehicle, setVehicleGlow } from './vehmodels.js';
 
 // ---------------------------------------------------------------- models
-// torque in Nm, mass in kg, top = speed (m/s) at redline in top gear → final drive is derived.
+// torque in Nm, mass in kg, top = speed (m/s) at redline in top gear. The gears are in gearbox.js: what the real cars had.
+// torque is the makers' brochure figure (a bare engine on a bench); power, the share of it that gets to the road, is set so that each one goes as
+// fast as its kind did in the road tests of the day (tests/gearbox.test.mjs has the times).
 export const MODELS = {
-  taxi:    { label: 'HAVANA TAXI', len: 5.5, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
+  taxi:    { label: 'HAVANA TAXI', len: 5.5, wid: 2.0, mass: 1600, torque: 360, power: 0.66, redline: 4800, top: 45, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
              colors: [['#ffe606', '#101316']] },
-  sedan:   { label: "'57 SEDAN", len: 5.4, wid: 2.0, mass: 1600, torque: 360, redline: 4800, ratios: [2.94, 1.68, 1.0], top: 45, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
+  sedan:   { label: "'57 SEDAN", len: 5.4, wid: 2.0, mass: 1600, torque: 360, power: 0.67, redline: 4800, top: 45, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.1,
              colors: [['#3fa7a0', '#efe8d8'], ['#d9566b', '#f1ead8'], ['#e8c35a', '#f1ead8'], ['#6f9fd1', '#f1ead8'], ['#232325', '#c9c2b0'], ['#b33a2e', '#efe8d8'], ['#4d7a4a', '#efe8d8']] },
-  coupe:   { label: "'55 COUPÉ", len: 5.4, wid: 2.0, mass: 1500, torque: 380, redline: 5000, ratios: [2.94, 1.68, 1.0], top: 48, wheelR: 0.36, wheelbase: 2.9, brake: 8.5, latMax: 9, grip: 8, cda: 1.0,
+  coupe:   { label: "'55 COUPÉ", len: 5.4, wid: 2.0, mass: 1500, torque: 380, power: 0.59, redline: 5000, top: 48, wheelR: 0.36, wheelbase: 2.9, brake: 8.5, latMax: 9, grip: 8, cda: 1.0,
              colors: [['#e88aa0', '#f4ecdc'], ['#8fd0b8', '#f4ecdc'], ['#f08a3c', '#f4ecdc'], ['#a31f34', '#f4ecdc'], ['#f2e6c9', '#2c2c30'], ['#2a4f8f', '#e9eef2']] },
-  cabrio:  { label: "'57 CONVERTIBLE", len: 5.4, wid: 2.0, mass: 1620, torque: 370, redline: 4900, ratios: [2.94, 1.68, 1.0], top: 46, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.15,
+  cabrio:  { label: "'57 CONVERTIBLE", len: 5.4, wid: 2.0, mass: 1620, torque: 370, power: 0.64, redline: 4900, top: 46, wheelR: 0.36, wheelbase: 3.0, brake: 8.5, latMax: 8.5, grip: 7.5, cda: 1.15,
              colors: [['#c8102e', '#f4ecdc'], ['#1f9e96', '#f4ecdc'], ['#e8789a', '#f4ecdc'], ['#2f64b0', '#f4ecdc'], ['#f1ead8', '#b3202a'], ['#17181b', '#c8102e'], ['#6fc09a', '#f4ecdc'], ['#ee7424', '#f4ecdc']] },
-  muscle:  { label: "'69 MUSCLE CAR", len: 5.0, wid: 1.98, mass: 1550, torque: 500, redline: 5800, ratios: [2.66, 1.78, 1.3, 1.0], top: 55, wheelR: 0.36, wheelbase: 2.85, brake: 9, latMax: 9.5, grip: 8, cda: 0.9,
+  muscle:  { label: "'69 MUSCLE CAR", len: 5.0, wid: 1.98, mass: 1550, torque: 500, power: 0.58, redline: 5800, top: 55, wheelR: 0.36, wheelbase: 2.85, brake: 9, latMax: 9.5, grip: 8, cda: 0.9,
              colors: [['#e8601c', '#141414'], ['#b3141f', '#f2f0ea'], ['#1b4f9c', '#f2f0ea'], ['#17181a', '#c8102e'], ['#2f5d3a', '#141414'], ['#f2b90f', '#141414'], ['#5b2a86', '#f2f0ea'], ['#cfd3d6', '#141414']] },
-  soviet:  { label: 'SOVIET SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 190, redline: 5200, ratios: [3.5, 2.26, 1.45, 1.0], top: 36, wheelR: 0.34, brake: 8.5, latMax: 8.5, grip: 8, cda: 1.0,
+  soviet:  { label: 'SOVIET SEDAN', len: 4.6, wid: 1.85, mass: 1450, torque: 190, power: 0.49, redline: 5200, top: 36, wheelR: 0.34, brake: 8.5, latMax: 8.5, grip: 8, cda: 1.0,
              colors: [['#8a9a7b', '#8a9a7b'], ['#c7c3b5', '#c7c3b5'], ['#5d7b93', '#5d7b93'], ['#9b3b2e', '#9b3b2e'], ['#e3d8b8', '#e3d8b8']] },
-  compact: { label: 'COMPACT', len: 3.7, wid: 1.6, mass: 850, torque: 85, redline: 5600, ratios: [3.8, 2.1, 1.36, 1.0], top: 33, wheelR: 0.3, brake: 9, latMax: 9, grip: 8.5, cda: 0.8,
+  compact: { label: 'COMPACT', len: 3.7, wid: 1.6, mass: 850, torque: 85, power: 0.63, redline: 5800, top: 33, wheelR: 0.3, brake: 9, latMax: 9, grip: 8.5, cda: 0.8,
              colors: [['#e6d36a', '#e6d36a'], ['#7db3c9', '#7db3c9'], ['#d0473b', '#d0473b'], ['#f0ece0', '#f0ece0']] },
-  pickup:  { label: 'PICKUP', len: 5.0, wid: 2.0, mass: 1750, torque: 320, redline: 4200, ratios: [2.9, 1.7, 1.0], top: 37, wheelR: 0.38, brake: 8, latMax: 8, grip: 7.5, cda: 1.3,
+  pickup:  { label: 'PICKUP', len: 5.0, wid: 2.0, mass: 1750, torque: 320, power: 0.59, redline: 4200, top: 37, wheelR: 0.38, brake: 8, latMax: 8, grip: 7.5, cda: 1.3,
              colors: [['#6e8f5a', '#6e8f5a'], ['#a8442c', '#a8442c'], ['#4f6f8f', '#4f6f8f'], ['#d8c9a3', '#d8c9a3']] },
   // the saloons of 1970: the Volga is a downloaded model (imported1970.js; its paints are the copies of its texture), the Chevrolet is sedans1970.js
-  volga:   { label: 'VOLGA GAZ-21', len: 4.81, wid: 1.8, mass: 1460, torque: 170, redline: 4800, ratios: [3.5, 2.26, 1.45, 1.0], top: 36, wheelR: 0.364, wheelbase: 2.67, brake: 7.8, latMax: 8, grip: 7.5, cda: 1.0,
+  volga:   { label: 'VOLGA GAZ-21', len: 4.81, wid: 1.8, mass: 1460, torque: 170, power: 0.67, redline: 4700, top: 36, wheelR: 0.364, wheelbase: 2.67, brake: 7.8, latMax: 8, grip: 7.5, cda: 1.0,
              colors: [['#7c1517', '#c9b48c'], ['#1b1d21', '#1b1d21'], ['#3a7590', '#ded8c4'], ['#41614a', '#d8cdae']] },
-  chevy:   { label: "'53 CHEVROLET", len: 4.98, wid: 1.91, mass: 1540, torque: 280, redline: 4200, ratios: [2.94, 1.68, 1.0], top: 40, wheelR: 0.36, wheelbase: 2.92, brake: 8, latMax: 8, grip: 7.2, cda: 1.15,
+  chevy:   { label: "'53 CHEVROLET", len: 4.98, wid: 1.91, mass: 1540, torque: 280, power: 0.70, redline: 4200, top: 40, wheelR: 0.36, wheelbase: 2.92, brake: 8, latMax: 8, grip: 7.2, cda: 1.15,
              colors: [['#6fb1c9', '#f1ede0'], ['#2f6b52', '#f1ede0'], ['#b3202a', '#f1ead8'], ['#8fd0b8', '#f4ecdc'], ['#17181b', '#17181b'], ['#e3b44a', '#f4ecdc'], ['#31496f', '#aeb4b8']] },
-  jeep:    { label: 'KAISER M715', len: 5.45, wid: 2.1, mass: 2600, torque: 300, redline: 4200, ratios: [3.4, 1.9, 1.0], top: 31, wheelR: 0.5, wheelbase: 3.38, brake: 8, latMax: 7, grip: 7.5, cda: 1.8, lampY: 1.15,
+  jeep:    { label: 'KAISER M715', len: 5.45, wid: 2.1, mass: 2600, torque: 300, power: 0.70, redline: 4200, top: 25.2, wheelR: 0.5, wheelbase: 3.38, brake: 8, latMax: 7, grip: 7.5, cda: 1.8, lampY: 1.15,
              colors: [['#565c42', '#565c42']] },
-  bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 420, redline: 2800, ratios: [5.5, 3.1, 1.8, 1.0], top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
+  bus:     { label: 'GUAGUA', len: 10.5, wid: 2.5, mass: 9000, torque: 610, power: 0.84, redline: 2200, top: 22, wheelR: 0.5, brake: 5.5, latMax: 4.5, grip: 5, cda: 6,
              colors: [['#c8102e', '#efe3c6'], ['#2f6f9a', '#efe3c6'], ['#e0a32e', '#efe3c6']] },
-  police:  { label: 'PATROL SEDAN', len: 5.4, wid: 2.0, mass: 1650, torque: 330, redline: 4900, ratios: [2.94, 1.68, 1.0], top: 44, wheelR: 0.36, wheelbase: 3.0, brake: 9, latMax: 9, grip: 8.5, cda: 1.1,
+  police:  { label: 'PATROL SEDAN', len: 5.4, wid: 2.0, mass: 1650, torque: 330, power: 0.82, redline: 4900, top: 44, wheelR: 0.36, wheelbase: 3.0, brake: 9, latMax: 9, grip: 8.5, cda: 1.1,
              colors: [['#f1efe8', '#1f4f9a'], ['#16171a', '#16171a'], ['#16171a', '#f1efe8']] },   // white and blue, all black, black and white (a patrol car gets one of them)
-  tank:    { label: 'AMX-30 TANK', len: 6.6, wid: 3.1, mass: 36000, torque: 2800, redline: 2400, ratios: [4.5, 2.4, 1.2], top: 17, wheelR: 0.38, wheelbase: 4.0, brake: 9, latMax: 6, grip: 12, cda: 6,
-             tracked: true, slipRpm: 900, pivot: 0.95, track: 1.255, yawResp: 3.2,
+  tank:    { label: 'AMX-30 TANK', len: 6.6, wid: 3.1, mass: 36000, torque: 2560, redline: 2200, top: 18.2, wheelR: 0.38, wheelbase: 4.0, brake: 9, latMax: 6, grip: 12, cda: 6,
+             tracked: true, pivot: 0.95, track: 1.255, yawResp: 3.2,
              colors: [['#58693a', '#2e3f25']] },
-  chopper: { label: 'CHOPPER', bike: true, len: 2.5, wid: 0.8, mass: 330, torque: 110, redline: 6500, ratios: [3.2, 2.1, 1.5, 1.0], top: 38, wheelR: 0.36, wheelbase: 1.9, brake: 9, latMax: 11, grip: 9, cda: 0.5, yawResp: 8, steerRate: 1.15, steerLow: 0.62, steerHigh: 0.06,
+  chopper: { label: 'CHOPPER', bike: true, len: 2.5, wid: 0.8, mass: 330, torque: 110, power: 0.66, redline: 5600, top: 44, wheelR: 0.36, wheelbase: 1.9, brake: 9, latMax: 11, grip: 9, cda: 0.5, yawResp: 8, steerRate: 1.15, steerLow: 0.62, steerHigh: 0.06,
              colors: [['#8c1010', '#ffd23a']] },
-  roadster: { label: 'ROADSTER', bike: true, len: 2.2, wid: 0.8, mass: 280, torque: 95, redline: 6800, ratios: [3.2, 2.1, 1.5, 1.0], top: 42, wheelR: 0.34, wheelbase: 1.62, brake: 9, latMax: 11, grip: 9, cda: 0.45, yawResp: 9, steerRate: 1.2, steerLow: 0.6, steerHigh: 0.07,
+  roadster: { label: 'ROADSTER', bike: true, len: 2.2, wid: 0.8, mass: 280, torque: 95, power: 0.62, redline: 7000, top: 50, wheelR: 0.34, wheelbase: 1.62, brake: 9, latMax: 11, grip: 9, cda: 0.45, yawResp: 9, steerRate: 1.2, steerLow: 0.6, steerHigh: 0.07,
              colors: [['#2a6db0', '#f0eadb'], ['#b0201a', '#f0eadb'], ['#2f6a4a', '#e8e2cf'], ['#17181a', '#d8d3c4']] },};
-// Regular cars have five forward gears and muscle cars six. Buses and trucks keep their own.
-const FIVE = [2.94, 2.05, 1.55, 1.22, 1.0], FIVE_SHORT = [3.6, 2.45, 1.75, 1.3, 1.0], SIX = [2.94, 2.12, 1.62, 1.28, 1.0, 0.82];
-for (const [key, s] of Object.entries(MODELS)) {
-  if (key === 'bus' || key === 'truck' || key === 'armytruck' || key === 'tank') continue;
-  if (s.muscle || /muscle/i.test(`${key} ${s.label}`)) { if (s.ratios.length !== 6) s.ratios = SIX; }
-  else if (s.ratios.length < 5) s.ratios = s.ratios[0] > 3.2 ? FIVE_SHORT : FIVE;
-}
 // The trucks are the Kaiser M715 too (the army's, and the cargo truck): the same body and the same numbers as the jeep, so they are as big as the model.
 MODELS.armytruck = { ...MODELS.jeep, label: 'ARMY TRUCK', colors: [['#4a5a2c', '#5b6b36']] };
 MODELS.truck = { ...MODELS.jeep, label: 'CARGO TRUCK', colors: [['#596037', '#7a7650']] };
-for (const s of Object.values(MODELS)) {
-  s.idle = 800;
-  s.reverse = s.ratios[0] * 1.1;
-  s.final = ((s.redline * Math.PI) / 30) * s.wheelR / (s.top * s.ratios.at(-1));
+const IDLE = { muscle: 750, volga: 580, soviet: 650, compact: 800, bus: 450, tank: 650, chopper: 800, roadster: 1000 };   // (the big American engines tick over at 520)
+for (const [model, s] of Object.entries(MODELS)) {
+  s.idle = IDLE[model] ?? 520;
   s.wheelbase ??= s.len * 0.6;
   s.r = s.wid / 2;
   const n = Math.max(2, Math.round(s.len / 2));
@@ -248,7 +243,7 @@ export class Car {
     Object.assign(this, { x, z, heading });
     this.vx = 0; this.vz = 0; this.yaw = 0;
     this.steer = 0; this.steerAngle = 0; this.steerMul = 1; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
-    this.gear = 1; this.rpm = s.idle; this.shiftT = 0; this.auto = true; this.manualBox = Math.random() < 0.5; this.limiter = false; this.wheelspin = 0;
+    this.box = new Gearbox(fit(model), s); this.auto = true; this.wheelspin = 0;   // (auto: the game changes gear, not the player)
     this.health = 100; this.driver = null;
     this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
     this.spinT = 0; this.roll = 0; this.pitch = 0; this.spin = 0; this.prevVF = 0;
@@ -319,36 +314,26 @@ export class Car {
     this.steer += Math.abs(d) < step ? d : Math.sign(d) * step;
   }
 
-  ratio(g) { return g > 0 ? this.spec.ratios[g - 1] : g < 0 ? this.spec.reverse : 0; }
-  rpmIn(g) { return (Math.abs(this.vF) / this.spec.wheelR) * this.ratio(g) * this.spec.final * (30 / Math.PI); }
+  // the gearbox (gearbox.js) keeps these. Setting `gear` puts it straight in, with no change to be made.
+  get gear() { return this.box.gear; }
+  set gear(g) { const b = this.box; b.gear = b.from = g; b.t = b.hold = 0; }
+  get rpm() { return this.box.rpm; }
+  set rpm(r) { this.box.rpm = r; }
+  get limiter() { return this.box.limiter; }
+  /** Seconds left of the change being made (0: none), and how much of the engine is getting through to the wheels (0: the clutch is down). */
+  get shiftT() { return this.box.t; }
+  get pull() { return this.box.pull; }
+  /** A car whose driver has to change gear: everything but the hydraulic automatics. */
+  get manualBox() { return this.box.manual; }
   /** Manual shifting. Returns null on success or a reason string. */
-  shiftUp() {
-    if (this.gear >= this.spec.ratios.length) return 'top';
-    if (this.gear === -1 && this.vF < -1.5) return 'grind';
-    this.gear++; this.shiftT = DRIVE.shiftTime; return null;
-  }
-  shiftDown() {
-    if (this.gear <= -1) return 'bottom';
-    if (this.gear === 0 && this.vF > 1.5) return 'grind';
-    if (this.gear > 1 && this.rpmIn(this.gear - 1) > this.spec.redline * 1.1) return 'over';
-    this.gear--; this.shiftT = DRIVE.shiftTime; return null;
-  }
+  shiftUp() { return this.box.up(this.vF, this.throttle); }
+  shiftDown() { return this.box.down(this.vF, this.throttle); }
   /** Manual box, player driving: S brakes and, once stopped, selects reverse; W brakes out of reverse into first. */
   pedalShift() {
-    if (Math.abs(this.vF) >= 0.6 || this.noReverse) return;
-    if (this.gear >= 0 && this.brake > 0 && this.throttle === 0) { this.gear = -1; this.shiftT = 0.15; }
-    else if (this.gear === -1 && this.throttle > 0 && this.brake === 0) { this.gear = 1; this.shiftT = 0.15; }
+    if (Math.abs(this.vF) >= 0.6 || this.noReverse || this.shiftT > 0) return;
+    if (this.gear >= 0 && this.brake > 0 && this.throttle === 0) { this.box.begin(-1, 1, 0.3); }
+    else if (this.gear === -1 && this.throttle > 0 && this.brake === 0) { this.box.begin(1, 1, 0.3); }
   }
-  autoShift() {
-    const s = this.spec, v = this.vF;
-    if (this.shiftT > 0) return;
-    if (this.gear === 0) this.gear = 1;
-    if (this.gear === -1) { if (this.throttle > 0 && Math.abs(v) < 0.6) this.gear = 1; return; }
-    if (this.brake > 0 && this.throttle === 0 && Math.abs(v) < 0.6 && !this.noReverse) { this.gear = -1; return; }
-    if (this.rpm > s.redline * 0.9 && this.gear < s.ratios.length) { this.gear++; this.shiftT = 0.3; }
-    else if (this.gear > 1 && this.rpm < s.redline * 0.42 && this.rpmIn(this.gear - 1) < s.redline * 0.75) { this.gear--; this.shiftT = 0.2; }
-  }
-
   step(dt, grid) {
     const s = this.spec, P = DRIVE, h = this.heading, fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx;
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
@@ -356,7 +341,7 @@ export class Car {
     const slow = (v, a) => v - sgn(v) * Math.min(Math.abs(v), a);
     if (this.burned) { this.throttle = 0; this.brake = 1; this.handbrake = true; this.steer = 0; } // a burnt-out wreck: seized, on burst tyres, it goes nowhere
     const alive = this.health > 0;
-    if (alive && this.auto) this.autoShift();
+    if (alive && this.auto) this.box.auto(vF, this.throttle, this.brake, ground.gx(this.x, this.z) * fx + ground.gz(this.x, this.z) * fz, this.noReverse, dt);
     else if (alive && this.driver === 'player') this.pedalShift();
     let thr = alive ? this.throttle : 0, brk = this.brake;
     if ((this.auto || this.driver === 'player') && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
@@ -370,25 +355,13 @@ export class Car {
     }
 
     // engine & clutch
-    const drive = this.ratio(this.gear) * s.final;
-    this.shiftT -= dt; this.wheelspin = 0;
-    if (drive === 0 || !alive) {
-      this.rpm = damp(this.rpm, alive ? s.idle + thr * (s.redline - s.idle) : 0, 5, dt);
-    } else {
-      const wheelRpm = (Math.abs(vF) / s.wheelR) * drive * (30 / Math.PI);
-      const clutchSlip = wheelRpm < 1100;
-      this.rpm = clutchSlip ? damp(this.rpm, Math.max(wheelRpm, s.idle + thr * (s.slipRpm ?? 1500)), 10, dt) : wheelRpm;
-      let t = thr * (1 - 0.22 * (this.tyreK.f + this.tyreK.r)); // a flat tyre will not put the power down
-      this.limiter = this.rpm >= s.redline;
-      if (this.limiter || this.shiftT > 0) t = 0;
-      if (this.gear === -1 && vF < -7.5) t = 0; // nobody reverses at 50 km/h: reverse tops out around 27 km/h
-      const dir = this.gear > 0 ? 1 : -1;
-      let a = (dir * t * s.torque * torqueCurve(Math.min(this.rpm, s.redline) / s.redline) * drive) / s.wheelR / s.mass;
-      const tmax = P.traction;
-      if (Math.abs(a) > tmax) { this.wheelspin = (Math.abs(a) - tmax) / tmax; a = sgn(a) * tmax; }
-      if (t === 0 && this.shiftT <= 0 && !clutchSlip) {
-        a -= sgn(vF) * Math.min(1, this.rpm / s.redline) * P.engineBrake * s.torque * drive / s.wheelR / s.mass;
-      }
+    this.wheelspin = 0;
+    if (!alive) this.rpm = damp(this.rpm, 0, 5, dt);
+    else {
+      let gas = thr * (1 - 0.22 * (this.tyreK.f + this.tyreK.r)); // a flat tyre will not put the power down
+      if (this.gear === -1 && vF < -7.5) gas = 0; // nobody reverses at 50 km/h: reverse tops out around 27 km/h
+      let a = this.box.step(dt, vF, gas, torqueCurve, P.engineBrake);
+      if (Math.abs(a) > P.traction) { this.wheelspin = (Math.abs(a) - P.traction) / P.traction; a = sgn(a) * P.traction; }
       vF += a * dt;
     }
     { // hills: uphill slows the car, downhill speeds it up, a side slope pulls it down the hill a little. (Before the brakes, so a held
@@ -504,7 +477,7 @@ export class Car {
    * there, stopped, in first gear.
    */
   place(x, z, heading) {
-    if (x !== undefined) Object.assign(this, { x, z, heading, vx: 0, vz: 0, yaw: 0, steer: 0, steerAngle: 0, gear: 1, rpm: this.spec.idle, shiftT: 0, wheelspin: 0, slip: 0 });
+    if (x !== undefined) Object.assign(this, { x, z, heading, vx: 0, vz: 0, yaw: 0, steer: 0, steerAngle: 0, wheelspin: 0, slip: 0 }), this.box.reset();
     const sp = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), L = sp.len * 0.4, Wd = sp.wid * 0.4;
     const gF = ground.y(this.x + fx * L, this.z + fz * L), gR = ground.y(this.x - fx * L, this.z - fz * L), gL = ground.y(this.x + fz * Wd, this.z - fx * Wd), gT = ground.y(this.x - fz * Wd, this.z + fx * Wd);
     this.group.position.set(this.x, (gF + gR + gL + gT) / 4, this.z);

@@ -84,7 +84,7 @@ export function planYard(s, hAt) {
 }
 
 /** The foundation under the yard and the strip and ramp out to the pavement: old concrete, darker where it is damp near the ground. */
-export function buildYardGround(scene, plan) {
+export function buildYardGround(scene, plan, name = 'hangar yard ground') {
   const { s, boxes, foot } = plan, top = new THREE.Color('#77736b'), side = new THREE.Color('#6e6a62'), damp = side.clone().multiplyScalar(0.6), parts = [];
   for (const [x0, z0, x1, z1, y] of boxes) {
     const g = new THREE.BoxGeometry(x1 - x0, y - foot, z1 - z0).translate((x0 + x1) / 2, (y + foot) / 2, (z0 + z1) / 2);
@@ -98,7 +98,7 @@ export function buildYardGround(scene, plan) {
   }
   const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
   m.position.set(s.cx, 0, s.cz); m.rotation.y = s.a; m.receiveShadow = true; m.castShadow = false;
-  m.name = 'hangar yard ground'; m.userData.at = [s.cx, s.cz];
+  m.name = name; m.userData.at = [s.cx, s.cz];
   scene.add(m);
   return m;
 }

@@ -10,6 +10,8 @@ import { popTyre } from './ballistics.js';
 import { ground } from './ground.js';
 import { ARREST } from './wantedconfig.js';
 import { surface } from './fx.js';
+import { restWhile } from './statics.js';
+import { view } from './viewcull.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const HEAR = 95;       // officers on foot this near where you were last known join in (m)
@@ -24,6 +26,7 @@ function buildOfficer(soldier, look) {
   const human = createHuman(look && LOOKS[look] ? look : soldier ? `soldier${(Math.random() * 3) | 0}` : `police${(Math.random() * 3) | 0}`);
   const gun = staticGun(soldier ? 'rifle' : 'pistol', closedHands(human)); // an AK-47 or a Beretta, the same detailed models the player carries, held the same way
   human.bones.RightHand.add(gun);
+  restWhile(human.group, () => !human.mesh.visible);
   return { group: human.group, human, gun };
 }
 
@@ -103,7 +106,7 @@ export class Officers {
     if (o.hp <= 0 && o.mode !== 'down') this.knockDown(o);
   }
   knockDown(o) {
-    o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25);
+    o.mesh.human.mesh.visible = true; o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25);
     // the fall is played by deaths.js on his own skeleton, his gun still in his hand
     o.death = this.g.deaths?.start(o.mesh.human, { x: o.x, z: o.z, heading: o.heading, lethal: true, info: o.hitInfo });
     o.mesh.gun.visible = true;
@@ -277,6 +280,9 @@ export class Officers {
     group.position.set(o.x, ground.y(o.x, o.z), o.z); group.rotation.y = o.heading;   // (on the terrain, not at sea level)
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat, and to make an arrest
     o.recoil = Math.max(0, (o.recoil || 0) - dt * 7);
+    // neither he nor his shadow in the view, or behind a wall: not drawn and not posed (as the passers-by: humans.js)
+    if (!view.caster(o.x, group.position.y + 0.9, o.z, 1.3, 1.9)) { human.mesh.visible = gun.visible = false; return; }
+    human.mesh.visible = true;
     const hold = o.soldier ? 'long' : chasing ? 'pistol' : null;
     human.update(dt, { speed: o.mode === 'down' ? 0 : speed, hold, aim: chasing && o.aimT > 0, recoil: o.recoil, down: o.mode === 'down', stock: !!gun.userData.butt, twist: gun.userData.twist ?? 1 });
     if (o.soldier) shoulderGun(human, gun); // the AK's butt into his shoulder, his left hand on the handguard
