@@ -1,6 +1,7 @@
 // Police and soldiers on foot. Beat officers patrol the sidewalks. Once you are wanted, those near you go after you: to put you in a cell, or, when the
 // wanted level lets them (wanted.js lethal), with their guns out. Like the cars (police.js) they act on what they see, or on where you were last known.
 //   patrol  on the beat · chase  after him · search  looking round where he was last known · leave  walking off · down
+import { Damage } from './cardamage.js';
 import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
@@ -265,6 +266,7 @@ export class Officers {
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol', o.x, o.z);
     if (!hit) return;
     if (car) {
+      Damage.of(car)?.fired(o.x, o.z);
       car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o);
       if (!car.spec.tank && Math.random() < (o.soldier ? 0.1 : 0.07)) { // a bullet finds a tyre
         const i = (Math.random() * car.wheels.length) | 0;

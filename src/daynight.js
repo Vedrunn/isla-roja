@@ -39,6 +39,9 @@ const ENV = { env: 1, hemi: 0.2, hemiNight: 1.05, sun: 1.25 };
 
 const WHITE = new THREE.Color('#fff3d0');
 const SHOP_I = 5, SHOP_REACH = 4;    // a lamp in a shop, on whoever is in there (candela), and how far it reaches (m)
+// Every light in the game (sun, moon, sky, lamps, windows, neon, headlights, fires) at this share of its strength: 12% down. It is applied to the
+// exposure, which every one of them goes through, so none is left out and they keep their balance; the bloom's threshold follows it (postfx.js).
+export const LIGHT_LEVEL = 0.88;
 const LAMP_I = 70;                     // a street lamp's light (candela): a warm pool on the setts and the walls round it
 const BOUNCE = new THREE.Color('#c98f5c'); // sunlight after a bounce off sandstone, tar and ochre paint
 const PHASES = [[0, 'MADRUGADA', 'SMALL HOURS'], [5, 'AMANECER', 'DAWN'], [7, 'MAÑANA', 'MORNING'], [12, 'MEDIODÍA', 'MIDDAY'], [14, 'TARDE', 'AFTERNOON'], [19, 'ATARDECER', 'DUSK'], [21, 'NOCHE', 'NIGHT']];
@@ -78,7 +81,7 @@ export class DayNight {
     // no shadows from low on the far side, into the shaded walls and up under balconies, cornices, eaves and porticos
     this.bounce = new THREE.DirectionalLight('#d9a66e', 0); scene.add(this.bounce);
     this.lampLights = Array.from({ length: 5 }, () => { const l = new THREE.PointLight('#ffcf85', 0, 26, 2); l.position.set(0, -50, 0); l.userData.lamp = -1; scene.add(l); return l; });
-    this.head = new THREE.SpotLight('#fff1c4', 0, 70, 0.6, 0.55, 1.5); this.head.position.set(0, -50, 0); scene.add(this.head, this.head.target);
+    this.head = new THREE.SpotLight('#fff1c4', 0, 70, 0.6, 0.55, 1); this.head.position.set(0, -50, 0); scene.add(this.head, this.head.target);
 
     // stars, a moon and a glow round the sun
     const n = 650, pos = new Float32Array(n * 3);
@@ -204,7 +207,7 @@ export class DayNight {
 
   /** The clock's exposure for this time of day, times the player's brightness setting (graphics.js, in stops). */
   setExposure(v) {
-    this.r.toneMappingExposure = v * Math.pow(2, this.g.gfx?.ev ?? 0);
+    this.r.toneMappingExposure = v * LIGHT_LEVEL * Math.pow(2, this.g.gfx?.ev ?? 0);
   }
 
   paintSky(sv) {
@@ -270,8 +273,11 @@ export class DayNight {
     const h = this.head;
     if (on && car) {
       const fx = Math.sin(car.heading), fz = Math.cos(car.heading), y = car.group.position.y, tx = car.x + fx * 24, tz = car.z + fz * 24;
-      h.position.set(car.x + fx * 1.6, y + 0.9, car.z + fz * 1.6); h.target.position.set(tx, Math.max(ground.y(tx, tz), y - 2), tz);
-      h.intensity = 90 * this.lamps;
+      // (at the car's nose: from further back it stood in the engine bay and lit the dashboard up in the driver's face. It falls off slowly, decay 1, so that
+      // it still reaches the people down the road without whiting out what is right in front of the bonnet.)
+      const nose = car.spec.len / 2 + 0.1;
+      h.position.set(car.x + fx * nose, y + 0.9, car.z + fz * nose); h.target.position.set(tx, Math.max(ground.y(tx, tz), y - 2), tz);
+      h.intensity = 24 * this.lamps;
     } else h.intensity = 0;
   }
 

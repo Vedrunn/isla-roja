@@ -90,6 +90,7 @@ export class Settings {
     queueMicrotask(() => {
       this.pendingGfx = false;
       const gfx = this.g.gfx, p = store.get('gfxPreset');
+      if (gfx.rescued && !gfx.pm.adaptive) gfx.pm.forget(); // (what the rescue of a crawling game held down goes back: the player has decided)
       if (p !== gfx.choice) gfx.choose(p); else gfx.apply(gfx.name);
     });
   }

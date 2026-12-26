@@ -20,6 +20,9 @@ import { useDoor, cabinView } from './carkit.js';
 import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
 import { forget } from './viewcull.js';
 import { buildVehicle, haveVehicle, setVehicleGlow } from './vehmodels.js';
+import { surface } from './fx.js';
+import { Suspension } from './suspension.js';
+import { Damage } from './cardamage.js';
 
 // ---------------------------------------------------------------- models
 // torque in Nm, mass in kg, top = speed (m/s) at redline in top gear. The gears are in gearbox.js: what the real cars had.
@@ -257,6 +260,7 @@ export class Car {
     // Cars list their wheels front pair first (left, right) then the rear pair; a bike lists the rear wheel and then the front one.
     this.flat = this.wheels.map(() => 0); this.flatTo = this.wheels.map(() => 0); this.flatMax = 0; this.tyreK = { f: 0, r: 0, l: 0, rt: 0 }; this.tyreT = Math.random() * 6;
     this.tyreU = this.wheels.map(() => null);
+    this.susp = null; this.damage = null;   // (its springs, from the first time it moves: suspension.js; what crashes have done to it: cardamage.js)
     this.squash = this.wheels.map((w) => {
       const sq = new THREE.Group(); sq.position.copy(w.position); w.parent.add(sq); sq.add(w); w.position.set(0, 0, 0); sq.userData.y0 = sq.position.y; return sq;
     });
@@ -296,7 +300,7 @@ export class Car {
   /** Standing as it was built: never driven off, nobody in it, wheels straight, door shut, nothing broken. (Then it is drawn as one mesh and its parts are left alone: carfuse.js.) */
   get atRest() {
     const B = this.body, D = this.door;
-    return !this.driver && !this.slumped && !this.wreck && this.health > 0 && Math.abs(this.spin) < 0.01 && Math.abs(this.steerAngle) < 0.002 && this.flatMax < 0.001
+    return !this.driver && !this.slumped && !this.wreck && !this.damage && this.health > 0 && Math.abs(this.spin) < 0.01 && Math.abs(this.steerAngle) < 0.002 && this.flatMax < 0.001
       && !(D && (Math.abs(D.pivot.rotation.y) > 0.001 || D.target > 0)) && Math.abs(B.rotation.x) < 0.001 && Math.abs(B.rotation.z) < 0.001 && Math.abs(B.position.y) < 0.002;
   }
   /** How many of its tyres are flat. */
@@ -343,7 +347,8 @@ export class Car {
     const alive = this.health > 0;
     if (alive && this.auto) this.box.auto(vF, this.throttle, this.brake, ground.gx(this.x, this.z) * fx + ground.gz(this.x, this.z) * fz, this.noReverse, dt);
     else if (alive && this.driver === 'player') this.pedalShift();
-    let thr = alive ? this.throttle : 0, brk = this.brake;
+    let thr = alive ? this.throttle : 0, brk = this.brake; const fly = !!this.susp && this.susp.air > 0.9;   // (off the ground: nothing to push, brake or steer against)
+    if (fly) thr = brk = 0;
     if ((this.auto || this.driver === 'player') && this.gear === -1) { const t = thr; thr = alive ? brk : 0; brk = t; }
 
     // wheelie: with the throttle open in a low gear the weight goes to the back and the front wheel comes up; brakes or throttle off drop it
@@ -393,6 +398,7 @@ export class Car {
     if (this.wheelspin > 0) grip /= 1 + this.wheelspin * 1.5;
     if (brk > 0.5 && Math.abs(vF) > 10) grip *= 0.8;            // weight off the rear under hard braking
     if (!this.driver) grip = s.grip * 1.4;
+    if (fly) grip = 0.05;
     vR *= Math.exp(-grip * dt);
     this.slip = Math.abs(vR);
 
@@ -410,7 +416,7 @@ export class Car {
     yawT = clamp(yawT, -cap, cap);
     if (flat > 0) yawT = yawT * (1 + 0.3 * K.r) + (K.l - K.rt) * 0.15 * clamp(sp / 9, 0, 1); // the tail steps out, and the car pulls towards the flat side
     if (this.handbrake && sp > 5) yawT *= P.handbrakeYaw;
-    this.yaw += (yawT - this.yaw) * Math.min(1, (this.spinT > 0 ? 2.5 : s.yawResp ?? P.yawResponse) * dt);
+    if (!fly) this.yaw += (yawT - this.yaw) * Math.min(1, (this.spinT > 0 ? 2.5 : s.yawResp ?? P.yawResponse) * dt);
     this.spinT -= dt;
 
     this.vx = fx * vF + rx * vR; this.vz = fz * vF + rz * vR;
@@ -426,7 +432,7 @@ export class Car {
 
   collideStatic(grid) {
     const s = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), e = DRIVE.restitution;
-    let worst = 0, soft = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
+    let worst = 0, soft = 0, wn = null, wo = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
     for (const off of s.offs) {
       const ox = fx * off, oz = fz * off;
       for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts, true)) {
@@ -436,26 +442,33 @@ export class Car {
         if (vn >= 0) continue;
         if (c.box.tree && -vn > treeV) { tree = c; treeV = -vn; }
         if (c.box.lamp !== undefined && -vn > lampV) { lamp = c; lampV = -vn; }
-        if (c.box.lamp !== undefined && -vn > LAMP_DOWN) { this.vx *= 0.82; this.vz *= 0.82; worst = Math.max(worst, -vn * 0.45); soft = worst; continue; } // it gives way: the car ploughs on, slowed
+        if (c.box.lamp !== undefined && -vn > LAMP_DOWN) { this.vx *= 0.82; this.vz *= 0.82; if (-vn * 0.45 > worst) { worst = -vn * 0.45; wn = c; wo = off; } soft = worst; continue; } // it gives way: the car ploughs on, slowed
         if (c.box.sign !== undefined && -vn > signV) { sign = c; signV = -vn; }
-        if (c.box.sign !== undefined && -vn > SIGN_DOWN) { this.vx *= 0.93; this.vz *= 0.93; worst = Math.max(worst, -vn * 0.25); soft = worst; continue; } // a road sign goes over the same way, with less to stop the car
+        if (c.box.sign !== undefined && -vn > SIGN_DOWN) { this.vx *= 0.93; this.vz *= 0.93; if (-vn * 0.25 > worst) { worst = -vn * 0.25; wn = c; wo = off; } soft = worst; continue; } // a road sign goes over the same way, with less to stop the car
         const pn = oz * c.nx - ox * c.nz;
         const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
         this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
         const tx = -c.nz, tz = c.nx, vt = pvx * tx + pvz * tz; if (Math.abs(vt) > 1.5) this.rub = { v: Math.abs(vt), car: false };   // (its side drags along it: carsound.js)
         this.vx -= vt * 0.15 * tx; this.vz -= vt * 0.15 * tz;
-        worst = Math.max(worst, -vn);
+        if (-vn > worst) { worst = -vn; wn = c; wo = off; }
       }
     }
-    if (worst > 2) { this.struck = worst === soft || Math.max(lampV, signV) > worst * 0.9 ? 'post' : treeV > worst * 0.9 ? 'tree' : 'wall'; this.hit(worst, 'wall', null); }   // (struck: for the sound of it)
+    if (worst > 2) { this.struck = worst === soft || Math.max(lampV, signV) > worst * 0.9 ? 'post' : treeV > worst * 0.9 ? 'tree' : 'wall'; this.hit(worst, 'wall', null, wn.nx, wn.nz, wo); }   // (struck: for the sound of it)
     if (tree) hitTree(tree.box.cx, tree.box.cz, -tree.nx, -tree.nz, treeV); // the tree swings away from the car and sheds leaves
     if (lamp) LAMP_HITS.hit?.(lamp.box.lamp, -lamp.nx, -lamp.nz, lampV); // the lamp shudders, or goes down if it was hard (lamps.js)
     if (sign) SIGN_HITS.hit?.(sign.box.sign, -sign.nx, -sign.nz, signV);  // the sign bends, or goes down if it was hard (roadsigns.js)
   }
 
-  hit(strength, kind, other) {
+  /** A knock of `strength` m/s. (nx, nz): the way it pushes the car, if known; `off`: how far towards the nose it landed. */
+  hit(strength, kind, other, nx, nz, off = 0) {
     if (strength > 4) this.spinT = 0.35;
-    if (strength > 6) this.health = Math.max(0, this.health - ((strength - 6) * 1.6) / Math.sqrt(this.mass));
+    const own = kind === 'car' && !!other?.driver && !!this.driver && other.driver !== 'player' && this.driver !== 'player' && !this.police && !other.police && strength < 11;   // two of the traffic's drivers nudging each other at a junction: it happens all day, and must not wreck the town
+    if (strength > (own ? 6 : 5)) this.health = Math.max(0, this.health - ((strength - (own ? 6 : 5)) * (own ? 1.2 : 2.4)) / Math.sqrt(this.mass));
+    if (nx !== undefined && strength > 2.5) {
+      const s = Math.sin(this.heading), c = Math.cos(this.heading), lx = nz * s - nx * c, lz = -nx * s - nz * c, v = Math.min(strength, 18);   // (towards what it hit, in the car's own frame)
+      const mark = own ? strength * 0.5 : strength; if (mark > 2.5) Damage.of(this)?.blow(mark, lx, lz, off, this.struck === 'post' || this.struck === 'tree');
+      if (!this.spec.bike) this.susp?.kick(v * 0.03, lz * v * 0.055, -lx * v * 0.06);                                                          // the body goes on when the wheels have stopped: down at that end, and back
+    }
     if (strength > this.impact) { this.impact = strength; this.impactKind = kind; this.impactWith = other; }
   }
 
@@ -483,6 +496,15 @@ export class Car {
     this.group.position.set(this.x, (gF + gR + gL + gT) / 4, this.z);
     this.group.rotation.set(Math.atan2(gR - gF, 2 * L), this.heading, Math.atan2(gL - gT, 2 * Wd), 'YXZ');
   }
+  /** The body on its springs for this frame (suspension.js): the ground under each wheel, a kerb included, and what pulls at it. */
+  spring(dt, aLong, aLat) {
+    const S = this.susp ??= new Suspension(this.spec), g = this.group, P = g.position, R = g.rotation, s = Math.sin(this.heading), c = Math.cos(this.heading), rel = this.rel ??= [0, 0, 0, 0], still = !this.driver && this.speed < 0.05;
+    for (let i = 0; i < 4; i++) { const X = S.X[i], Z = S.Z[i], h = surface.car(this.x + s * Z + c * X, this.z + c * Z - s * X) - (P.y - R.x * Z + R.z * X); rel[i] = Math.abs(h) < 0.03 ? 0 : clamp(h, -0.35, 0.35); }   // (3 cm: the road's own unevenness, and a slope that twists)
+    S.step(dt, P.y, R.x, R.z, rel, aLong, aLat); if (still) S.settle(rel);
+    this.pitch = S.dp; this.roll = S.dr; if (S.landed) { this.landed = S.landed; S.landed = 0; }
+  }
+  /** Repaired: every dent out, every window in. */
+  mend() { this.damage?.mend(); this.health = 100; }
   /**
    * Puts the model where the car is (on the ground, leaning, wheels turning, the driver in his seat...). `seen` false (main.js: out of the
    * camera's view, its shadow too): only what the game itself reads goes on (the tyres' grip, the wreck's clock, the seat's countdown), and
@@ -490,6 +512,7 @@ export class Car {
    */
   syncMesh(dt, seen = true) {
     if (!seen) {
+      if (this.susp?.on) { this.susp.rest(); this.pitch = this.roll = 0; }   // (on its springs again from rest when it comes back)
       this.prevVF = this.vF;   // (no lurch of the body from the speed it gained meanwhile when it is drawn again)
       this.easeFlats(dt);
       if (this.wreck) this.wreck.update(dt);
@@ -509,8 +532,11 @@ export class Car {
         else this.roll = damp(this.roll, upright ? -clamp(Math.atan((vF * this.yaw) / 9.81), -0.8, 0.8) : -0.15, upright ? 8 : 3, dt); // parked, it rests on its side stand
         this.pitch = damp(this.pitch, clamp(-aLong * 0.0075, -0.08, 0.11), 8, dt);                                                   // forks dive under braking, the tail squats when accelerating
       } else {
-        this.roll = damp(this.roll, clamp(vF * this.yaw * (sp.rollK ?? 0.008), -(sp.rollMax ?? 0.08), sp.rollMax ?? 0.08), 7, dt);
-        this.pitch = damp(this.pitch, clamp(-aLong * (sp.pitchK ?? 0.006), -0.06 - (sp.pitchK ?? 0) * 3, 0.06 + (sp.pitchK ?? 0) * 3), 7, dt);
+        if (!sp.tracked && (this.susp || this.driver || this.speed > 0.05)) this.spring(dt, aLong, vF * this.yaw);
+        else {
+          this.roll = damp(this.roll, clamp(vF * this.yaw * (sp.rollK ?? 0.008), -(sp.rollMax ?? 0.08), sp.rollMax ?? 0.08), 7, dt);
+          this.pitch = damp(this.pitch, clamp(-aLong * (sp.pitchK ?? 0.006), -0.06 - (sp.pitchK ?? 0) * 3, 0.06 + (sp.pitchK ?? 0) * 3), 7, dt);
+        }
       }
       this.spin += (vF * dt) / this.spec.wheelR;
       if (sp.tracked) this.spinYaw = (this.spinYaw || 0) + (this.yaw * dt * sp.track) / sp.wheelR;   // (the outer track runs faster than the inner one)
@@ -522,7 +548,7 @@ export class Car {
       for (let i = 0; i < fl.length; i++) {
         const u = this.tyreU[i];
         if (u) { u.uTyreK.value = fl[i]; u.uTyreSpin.value = this.spin; }   // (the spin too: the flat spot stays under the wheel as it turns)
-        this.squash[i].position.y = this.squash[i].userData.y0 - SINK * R * fl[i];
+        this.squash[i].position.y = this.squash[i].userData.y0 - SINK * R * fl[i] + (this.susp && fl.length === 4 ? this.susp.wheel[i] : 0);
       }
       sink.f = SINK * R * K.f; sink.r = SINK * R * K.r; sink.l = SINK * R * K.l; sink.rt = SINK * R * K.rt; sink.mean = (sink.f + sink.r) / 2;
     }
@@ -538,9 +564,12 @@ export class Car {
       // pitch about the tyre that stays on the ground, roll about the line the tyres run on
       const p = this.pitch - this.wAngle + dip, pz = p > 0 ? this.spec.wheelbase / 2 : -this.spec.wheelbase / 2;
       this.body.rotation.set(p, 0, this.roll + (this.wreckR || 0)); this.body.position.set(0, pz * Math.sin(p) + hop - sink.mean, pz * (1 - Math.cos(p)));
-    } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (sink.rt - sink.l) / (this.spec.wid * 0.8) + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -sink.mean + hop; }
+    } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (sink.rt - sink.l) / (this.spec.wid * 0.8) + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -sink.mean + hop + (this.susp ? this.susp.dy : 0); }
     if (this.seatHide > 0) this.seatHide -= dt;
-    { const lit = !!this.driver && this.health > 0; if (lit !== this._lit) { this._lit = lit; for (const h of this.halo) h.visible = lit; } }   // (the lamps' glow at night: only a car that is being driven has its lamps on)
+    { // the lamps' glow at night: only a car that is being driven has its lamps on. (Not in first person: from the driver's seat the headlamps' halos hung over the bonnet like fog, in front of the road)
+      const lit = this.driver && this.health > 0 ? (this.fpv && this.driver === 'player' ? 1 : 2) : 0;
+      if (lit !== this._lit) { this._lit = lit; this.halo.forEach((h, i) => { h.visible = lit === 2 || (lit === 1 && i % 2 === 1); }); }   // (head, tail, head, tail)
+    }
     // (peek: Calvin himself is leaning out, see driveby.js)
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004) && !(this.fpv && this.driver === 'player'); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     if (!this.spec.bike && this.model !== 'taxi' && this.model !== 'cabrio') cabinView(this, !!this.fpv && this.driver === 'player');   // (first person in a closed car: its roof is painted inside; the taxi and the convertible have none)
@@ -559,14 +588,14 @@ export class Car {
     }
     this.fusion?.rest(this.atRest);
   }
-  remove(scene) { forget(this.group); scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
+  remove(scene) { this.damage?.mend(); forget(this.group); scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
 }
 
 /** Circle-vs-circle impulses between two cars. Returns impact strength. */
 export function collideCars(a, b) {
   const reach = (a.spec.len + b.spec.len) / 2 + 1;
   if (Math.abs(a.x - b.x) > reach || Math.abs(a.z - b.z) > reach) return 0;
-  const e = DRIVE.restitution, rr = a.spec.r + b.spec.r; let worst = 0;
+  const e = DRIVE.restitution, rr = a.spec.r + b.spec.r; let worst = 0, ax = 0, az = 0, ao = 0, bo = 0;
   const afx = Math.sin(a.heading), afz = Math.cos(a.heading), bfx = Math.sin(b.heading), bfz = Math.cos(b.heading);
   for (const oa of a.spec.offs) for (const ob of b.spec.offs) {
     const rax = afx * oa, raz = afz * oa, rbx = bfx * ob, rbz = bfz * ob;
@@ -579,12 +608,13 @@ export function collideCars(a, b) {
     const vn = (vax - vbx) * nx + (vaz - vbz) * nz;
     if (vn >= 0) continue;
     const pa = raz * nx - rax * nz, pb = rbz * nx - rbx * nz;
+    if (-vn > worst) { ax = nx; az = nz; ao = oa; bo = ob; }
     const j = (-(1 + e) * vn) / (ia + ib + (pa * pa) / a.inertia + (pb * pb) / b.inertia);
     { const vt = Math.abs((vbx - vax) * nz - (vbz - vaz) * nx); if (vt > 1.5) a.rub = b.rub = { v: vt, car: true }; }
     a.vx += j * nx * ia; a.vz += j * nz * ia; a.yaw += (j * pa) / a.inertia;
     b.vx -= j * nx * ib; b.vz -= j * nz * ib; b.yaw -= (j * pb) / b.inertia;
     worst = Math.max(worst, -vn);
   }
-  if (worst > 2) { a.struck = b.struck = 'car'; a.hit(worst, 'car', b); b.hit(worst, 'car', a); }
+  if (worst > 2) { a.struck = b.struck = 'car'; a.hit(worst, 'car', b, ax, az, ao); b.hit(worst, 'car', a, -ax, -az, bo); }
   return worst;
 }

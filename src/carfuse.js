@@ -136,12 +136,13 @@ export class Fusion {
   add(at, parent, one, loose) { this.pieces.push({ at, parent, one, loose, parts: null, apart: false }); }
   /** Puts the separate meshes back (on), or the one mesh again (off), for the piece called `at`, or all of them. */
   split(at = null, on = true) {
-    this.wake();
+    this.wake(); let any = false;
     for (const p of this.pieces) {
       if ((at !== null && p.at !== at) || p.apart === on) continue;
-      p.apart = on;
+      p.apart = on; any = true;
       if (on) { p.parts ??= p.loose(); p.one.removeFromParent(); p.parent.add(...p.parts); }
       else { for (const m of p.parts) m.removeFromParent(); p.parent.add(p.one); }
     }
+    if (any) this.onSplit?.();   // (a car with dents: the meshes just put in are bent as well, cardamage.js)
   }
 }
