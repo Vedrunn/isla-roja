@@ -567,7 +567,10 @@ export class Car {
       this.body.rotation.set(p, 0, this.roll + (this.wreckR || 0)); this.body.position.set(0, pz * Math.sin(p) + hop - sink.mean, pz * (1 - Math.cos(p)));
     } else { this.body.rotation.set(this.pitch + dip, 0, this.roll + (sink.rt - sink.l) / (this.spec.wid * 0.8) + (this.wreckR || 0) + hop * 0.03); this.body.position.y = -sink.mean + hop; }
     if (this.seatHide > 0) this.seatHide -= dt;
-    { const lit = !!this.driver && this.health > 0; if (lit !== this._lit) { this._lit = lit; for (const h of this.halo) h.visible = lit; } }   // (the lamps' glow at night: only a car that is being driven has its lamps on)
+    { // the lamps' glow at night: only a car that is being driven has its lamps on. (Not in first person: from the driver's seat the headlamps' halos hung over the bonnet like fog, in front of the road)
+      const lit = this.driver && this.health > 0 ? (this.fpv && this.driver === 'player' ? 1 : 2) : 0;
+      if (lit !== this._lit) { this._lit = lit; this.halo.forEach((h, i) => { h.visible = lit === 2 || (lit === 1 && i % 2 === 1); }); }   // (head, tail, head, tail)
+    }
     // (peek: Calvin himself is leaning out, see driveby.js)
     if (this.seat) { this.seat.visible = (!!this.driver || !!this.slumped) && this.seatHide <= 0 && !(this.peek > 0.004) && !(this.fpv && this.driver === 'player'); this.seat.userData.dress(this.driver === 'player', this.steerAngle); } // show who is driving
     if (!this.spec.bike && this.model !== 'taxi' && this.model !== 'cabrio') cabinView(this, !!this.fpv && this.driver === 'player');   // (first person in a closed car: its roof is painted inside; the taxi and the convertible have none)

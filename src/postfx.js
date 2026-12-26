@@ -24,6 +24,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { WET, PUDDLE_MAP } from './atmosphere.js';
 import { VolumePass } from './volumetric.js';
+import { LIGHT_LEVEL } from './daynight.js';
 
 // ---------------------------------------------------------------- the scene, drawn once into an HDR target that keeps its depth
 class ScenePass extends Pass {
@@ -144,7 +145,7 @@ class AOPass extends GTAOPass {
 class BloomPass extends UnrealBloomPass {
   // threshold 1.3 in linear HDR (before exposure): a sunlit white wall is about 1, a lit lamp or a neon tube 3 and more
   constructor() {
-    super(new THREE.Vector2(256, 256), 0.4, 0.55, 1.3); this.scale = 1; this.highPassUniforms.smoothWidth.value = 0.5;
+    super(new THREE.Vector2(256, 256), 0.4, 0.55, 1.3 / LIGHT_LEVEL); this.scale = 1; this.highPassUniforms.smoothWidth.value = 0.5 / LIGHT_LEVEL;   // (the lights are turned down in the exposure, after the bloom: LIGHT_LEVEL)
     // no fireflies: a single pixel of the sun's mirror image on smooth water is thousands of times brighter than white, and the blur's
     // small mip levels turned it into a glowing square; capped (at 8: above any lamp or neon tube), it blooms like any other glint
     const hp = this.materialHighPassFilter;

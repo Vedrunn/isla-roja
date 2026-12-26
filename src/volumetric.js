@@ -12,6 +12,7 @@ import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { LAMPF, LAMP_N } from './lampfield.js';
 import { WET } from './atmosphere.js';
 
+const OWN_BEAM = 0.04;   // how much of his own headlights' beams the driver sees in the air in first person
 const STEPS = 12, NEAR_LAMPS = 5, LAMPS = 20, CARS = 4, MAPS = 3;
 /** How thick the air is for the sun, for the lamps and for the headlights (per metre), and how far the sun's beams are followed (m). */
 export const AIR = { sun: 0.0021, lamp: 0.0016, car: 0.0016, far: 120, damp: 1 };
@@ -142,7 +143,14 @@ export class VolumePass extends Pass {
     }
     u.uLamps.value = n;
     const cars = l.lamps > 0.03 ? Math.min(CARS, LAMPF.carCount.value) : 0;
-    for (let i = 0; i < cars; i++) { u.uCarP.value[i].copy(LAMPF.carP.value[i]); u.uCarD.value[i].copy(LAMPF.carD.value[i]); }
+    for (let i = 0; i < cars; i++) {
+      const p = u.uCarP.value[i].copy(LAMPF.carP.value[i]), d = u.uCarD.value[i].copy(LAMPF.carD.value[i]);
+      // Looking down a beam from its own end, the air throws hardly any of it back. From the driver's seat his own beams filled the whole view with white fog; and so,
+      // less, did those of a car behind that shone past his head: an eye inside a beam sees little of it.
+      if (i === LAMPF.own) { p.w *= OWN_BEAM; continue; }
+      const x = cam.x - p.x, y = cam.y - p.y, z = cam.z - p.z, a = (x * d.x + y * d.y + z * d.z) / (Math.hypot(x, y, z) || 1);
+      p.w *= 1 - 0.85 * THREE.MathUtils.smoothstep(a, d.w - 0.04, d.w + 0.1);
+    }
     u.uCars.value = cars; u.uCarK.value = AIR.car * k * (1 + 1.4 * WET.y);
     return sun || n > 0 || cars > 0;
   }
