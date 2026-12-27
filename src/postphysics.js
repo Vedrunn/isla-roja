@@ -40,14 +40,14 @@ export function shudder(L, dt) {
 
 /**
  * One step of a fall: a rod pivoting on its foot, angular acceleration k sin(a) (k = 3g / 2h: 3.8 for a lamp 4 m tall). Returns 'bounce' the first
- * time it hits the ground hard, 'rest' when it has come to rest, otherwise ''.
+ * time it hits the ground hard (L.fall.hit: how fast it was turning then), 'rest' when it has come to rest, otherwise ''.
  */
 export function fall(L, dt, k) {
   const F = L.fall; let ev = '';
   F.w += k * Math.sin(F.a) * dt; F.a += F.w * dt;
   if (F.a >= REST) {
     F.a = REST;
-    if (F.w > 0.6 && F.bounced < 2) { F.w *= -0.22; F.bounced++; if (F.bounced === 1) ev = 'bounce'; } else F.w = 0;
+    if (F.w > 0.6 && F.bounced < 2) { F.hit = F.w; F.w *= -0.22; F.bounced++; if (F.bounced === 1) ev = 'bounce'; } else F.w = 0;
   }
   if (F.w === 0 && F.a >= REST) ev = ev || 'rest';
   return ev;

@@ -790,7 +790,7 @@ function boardingStep() {
     if (b.car.door) G.doors.drive(b.car, plan.curve('door', tc) / 1.2);
     G.ejected.hold(b.ej, plan, tc);
     if (b.car.spec.bike) {
-      if (b.kind === 'unseat') { if (!b.done && tc >= plan.at('hit')) { b.done = true; shoved(b.car); G.sound.punch?.(true); } } else G.driveby.sitter.board(b.car, G.player.human, plan, tc);
+      if (b.kind === 'unseat') { if (!b.done && tc >= plan.at('hit')) { b.done = true; shoved(b.car); if (!G.sound.impacts?.blow({ x: b.car.x, y: ground.y(b.car.x, b.car.z) + 1.3, z: b.car.z, power: 0.6 })) G.sound.punch?.(true); } } else G.driveby.sitter.board(b.car, G.player.human, plan, tc);
     }
     return;
   }
@@ -975,6 +975,7 @@ function updatePlay(dt) {
   G.aircraft.update(dt, P);
   for (const c of G.cars) if (Math.abs(c.x - P.x) < 70 && Math.abs(c.z - P.z) < 70) G.fx.car(c, dt); // exhaust, tyre smoke, skid marks
   const hits = G.peds.update(dt, G.cars, P.x, P.z);
+  for (const { ped, car: by } of hits) G.sound.impacts?.runOver(ped.x, ground.y(ped.x, ped.z), ped.z, ped.hitInfo?.speed ?? by.speed);
   G.hidden = !G.aircraft.pilot && G.hideouts.check(P);   // (nobody hides in the air)
   G.police.update(dt, G, P);
   G.cheats.update();   // (God Mode keeps health and ammunition full)
@@ -1058,7 +1059,7 @@ function updatePlay(dt) {
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
-  G.sound.cars?.update(dt, G, camera);
+  G.sound.cars?.update(dt, G, camera); G.sound.impacts?.update(dt, G, camera);
   if (car && I.hit('radio')) G.sound.cars?.play('Radio_Knob', { view: 'Int', gain: G.sound.cars.fp > 0.5 ? 1 : 0.5 });
   G.radio.update(I.hit('radio'), I.hit('song'));
   G.hud.update(G, dt);

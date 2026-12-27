@@ -356,8 +356,8 @@ export class Ejected {
   actEvent(e, ev) {
     const g = this.g, fx = g.fx, n = ev.e;
     if (n === 'grab') g.sound.punch?.(false);
-    else if (n === 'hit') { g.sound.punch?.(true); if (g.rig) g.rig.shake = Math.max(g.rig.shake, 0.14); const s = Math.cos(e.car.heading), c = -Math.sin(e.car.heading); fx?.hit(e.x, ground.y(e.x, e.z) + e.y + 0.6, e.z, { x: -s, y: 0.1, z: -c }, 0.35, false); }
-    else if (n === 'land') { g.sound.thud?.(0.7); fx?.dust?.(e.x, e.z); }
+    else if (n === 'hit') { if (!g.sound.impacts?.blow({ x: e.x, y: ground.y(e.x, e.z) + 1.3, z: e.z, power: 0.6 })) g.sound.punch?.(true); if (g.rig) g.rig.shake = Math.max(g.rig.shake, 0.14); const s = Math.cos(e.car.heading), c = -Math.sin(e.car.heading); fx?.hit(e.x, ground.y(e.x, e.z) + e.y + 0.6, e.z, { x: -s, y: 0.1, z: -c }, 0.35, false); }
+    else if (n === 'land') { if (!g.sound.impacts?.land(e, { x: e.x, y: ground.y(e.x, e.z), z: e.z, v: 2.8, last: true, dead: e.dead })) g.sound.thud?.(0.7); fx?.dust?.(e.x, e.z); }
   }
   /**
    * The player's hands on him (main.js, once a frame while he is being pulled out): the two clips fit each other exactly, so there is only something to do in a car

@@ -1,6 +1,6 @@
 // Weapons, the Tab weapon wheel, shooting (on foot and from cars), player health and the combat HUD.
 import * as THREE from 'three';
-import { raycast } from './world.js';
+import { raycast, circleContacts } from './world.js';
 import { ground } from './ground.js';
 import { surface } from './fx.js';
 import { FAILS } from './missions.js';
@@ -20,6 +20,7 @@ import { Tracers, TRACER_DEFAULTS } from './tracers.js';
 
 const DAMAGE = { easy: 0.6, normal: 1, hard: 1.4 }; // damage taken at each difficulty
 
+const TOUCH = [];
 const COMBO = ['jab', 'cross', 'hook', 'hook_r'], FINISH = ['overhand', 'uppercut', 'kick', 'roundhouse'], BLADE = ['slash', 'backslash', 'slash', 'chop'];
 
 FAILS.killed = ['WASTED', 'They took you to the hospital.'];
@@ -453,6 +454,7 @@ export class Combat {
     const m = this.melee, p = this.g.player;
     if (o.lock) { m.id = null; m.from = null; m.mix = 1; m.queue = false; p.faceLock = 0; }
     const t = o.t || 0;
+    if (id === 'COMBAT_Stagger') this.g.sound.impacts?.stagger(p.x, ground.y(p.x, p.z) + 0.2, p.z);
     this.react = { id, t, dur: c.dur, lock: !!o.lock, rx: c.curve('rootx', t), rz: c.curve('rootz', t) };
     p.busy = this.react.lock;
     return true;
@@ -465,11 +467,15 @@ export class Combat {
     const r = this.react; if (!r || r.held) return;                          // (held: it runs on takedown.js's clock)
     const p = this.g.player, c = clip(r.id);
     if (!c || p.inCar || this.g.dying) { this.react = null; p.busy = false; return; }
-    r.t = Math.min(r.dur, r.t + dt);
+    const t0 = r.t; r.t = Math.min(r.dur, r.t + dt);
+    if (r.id === 'COMBAT_Knockdown') for (const e of c.events) if (e.e === 'land' && e.t > t0 && e.t <= r.t) this.g.sound.impacts?.land(r, { x: p.x, y: ground.y(p.x, p.z), z: p.z, v: 3.5 * (e.s ?? 1), last: !c.events.some((q) => q.e === 'land' && q.t > e.t) });   // he hits the ground
     const rx = c.curve('rootx', r.t), rz = c.curve('rootz', r.t), dx = rx - r.rx, dz = rz - r.rz; r.rx = rx; r.rz = rz;
     if (dx || dz) {
       const s = Math.sin(p.heading), co = Math.cos(p.heading), nx = p.x + dx * co + dz * s, nz = p.z - dx * s + dz * co;
-      if (!ground.blocked(nx, nz)) { p.x = nx; p.z = nz; p.sync(); }                          // (walls push him back out: player.js)
+      if (!ground.blocked(nx, nz)) {                                                         // (walls push him back out: player.js)
+        const vx = (nx - p.x) / Math.max(dt, 1e-3), vz = (nz - p.z) / Math.max(dt, 1e-3); p.x = nx; p.z = nz; p.sync();
+        for (const q of circleContacts(this.g.grid, nx, nz, 0.35, TOUCH)) if (q.box.sign === undefined) this.g.sound.impacts?.wall(r, nx, ground.y(nx, nz), nz, -(vx * q.nx + vz * q.nz));   // (staggered into one: it is heard)
+      }
     }
     if (r.t < r.dur) return;
     this.react = null; p.busy = false;
@@ -500,7 +506,7 @@ export class Combat {
   landBlow(id) {
     const g = this.g, mv = MOVES[id], hit = new Set(); let t = this.meleeTarget(mv.reach, id === 'stomp');
     if (!t) { if (!mv.blade) g.sound.punch(false); return; }
-    if (mv.blade) { g.sound.slash(id === 'heavy'); this.melee.stall = id === 'heavy' ? 0.075 : 0.035; } else g.sound.punch(true);
+    if (mv.blade) { g.sound.slash(id === 'heavy'); this.melee.stall = id === 'heavy' ? 0.075 : 0.035; }   // (a fist or a foot is heard in strike: how it sounds depends on what it does to him)
     g.rig.shake = Math.max(g.rig.shake, 0.08 + mv.power * 0.1); if (id === 'heavy') { g.rig.shake = Math.max(g.rig.shake, 0.3); Input.rumble(0.7, 0.4, 140); }
     for (let n = mv.sweep || 1; t && n > 0; n--) { this.strike(id, t); hit.add(t.q); t = n > 1 ? this.meleeTarget(mv.reach, false, hit) : null; if (t?.lying) t = null; }
   }
@@ -510,14 +516,16 @@ export class Combat {
     const info = { kind: 'melee', power: mv.power, dx: fx, dz: fz, time: now.t, head: id === 'uppercut' || id === 'chop' };
     const y = id === 'stomp' || t.lying ? 0.25 : id === 'kick' ? 1.15 : 1.45;
     g.fx?.hit(t.x - fx * 0.2, y, t.z - fz * 0.2, { x: fx, y: 0.1, z: fz }, mv.blade ? 0.8 + mv.power * 0.4 : 0.3 + mv.power * 0.25, false);   // a split lip, or a cut
+    const heard = (ko, up) => { if (!mv.blade && !g.sound.impacts?.blow({ x: t.x, y: ground.y(t.x, t.z) + y, z: t.z, id, power: mv.power, ko, up, info })) g.sound.punch(true); };
+    info.heard = !mv.blade && !!g.sound.impacts;
     if (t.kind === 'cop') {
-      const cop = t.q;
+      const cop = t.q, ko = cop.mode !== 'down' && cop.hp <= mv.dmg; heard(ko, !ko && cop.mode !== 'down');
       if (cop.mode === 'down') { cop.death?.struck(info, true, mv.power); return; }                        // a body on the ground is only stamped on
       this.officers.damage(cop, mv.dmg, info);
       harmed(g, cop, cop.soldier ? 'army' : 'police', cop.mode === 'down', cop.x, cop.z);
       return;
     }
-    const ped = t.q, was = ped.dead;
+    const ped = t.q, was = ped.dead; heard(!was && !ped.down && (ped.hp ?? 100) <= mv.dmg, false);
     const dead = hurtPed(g, ped, mv.dmg, info);
     if (!was) harmed(g, ped, null, dead, ped.x, ped.z);
   }

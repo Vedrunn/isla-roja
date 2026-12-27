@@ -134,12 +134,12 @@ export function buildLamps(scene, list, collide) {
       if (speed > LAMP_DOWN) { // knocked over: it pivots on its foot and falls the way it was pushed
         startFall(L, ux, uz, speed * 0.06); L.broken = true; L.flick = null; setGlow(L, 0);
         L.box.cx = L.box.cz = 1e7; // nothing stands there any more
-        if (s && near > 0) s.lampCrash?.(near, true);
+        if (s && !s.impacts?.lamp(L, speed, true) && near > 0) s.lampCrash?.(near, true);
         sparks(L, 14);
       } else { // a shudder on its springy post, and the lamp stutters
         L.vx += ux * speed * 0.022; L.vz += uz * speed * 0.022;
         if (!L.broken) startFlicker(L, rnd(0.4, 1.1), 0.25);
-        if (s && near > 0) s.lampCrash?.(near * Math.min(1, speed / 9), false);
+        if (s && !s.impacts?.lamp(L, speed, false) && near > 0) s.lampCrash?.(near * Math.min(1, speed / 9), false);
       }
       active.add(L);
     },
@@ -175,7 +175,7 @@ export function buildLamps(scene, list, collide) {
         let moved = false;
         if (L.fall) { // a rod pivoting on its foot: angular acceleration (3g / 2h) sin a; it lands short of flat (the lantern takes the blow)
           const ev = fall(L, dt, 3.8);
-          if (ev === 'bounce') { const s = api.sound, near = Math.max(0, 1 - camDist(L) / 60); if (s && near > 0) s.lampCrash?.(near, true); sparks(L, 20); }
+          if (ev === 'bounce') { const s = api.sound, near = Math.max(0, 1 - camDist(L) / 60); if (s && !s.impacts?.lampLands(L, L.fall.hit, 4) && near > 0) s.lampCrash?.(near, true); sparks(L, 20); }
           moved = true;
           if (ev === 'rest') active.delete(L);
         } else if (swinging(L)) { // the shudder: a stiff, lightly damped spring (about 1.4 swings a second)
