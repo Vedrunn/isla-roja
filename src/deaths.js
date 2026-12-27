@@ -473,7 +473,8 @@ class Death {
     this.fly = name === 'fly' || name === 'car' || this.ride;
     this.spring = SPRING.map(() => ({ x: [0, 0, 0], v: [0, 0, 0] }));
     this.gy = surface.y(o.x, o.z); this.atOnce = !!o.instant || name === 'carExit' || this.ride; this.power = power; this.look = o.look;
-    human.list[0].position.y = HIP;
+    human.list[0].position.y = HIP; this.info = o.info || null;
+    if (['spin', 'plant', 'crumple', 'clutch', 'gut'].includes(name) && !o.instant) { const e = this.events.find((q) => q.s >= 0.75); if (e) g.sound.impacts?.stumble(this, o.x, this.gy, o.z, e.t); }   // (the ones that stagger before they go down)
     this.jolts = [0.35, 0.9, 1.7].map((j) => ({ t: this.track.end + j, done: !this.lethal }));
     if (o.instant) { this.tc = this.track.end + 5; this.landed = this.pooled = true; for (const e of this.events) e.done = true; for (const j of this.jolts) j.done = true; this.bx += dx * 0.4; this.bz += dz * 0.4; this.vx = this.vz = 0; }
     this.apply(0);
@@ -525,7 +526,7 @@ class Death {
     if (this.gone) return;
     const g = this.g, fx = g.fx, dx = info?.dx ?? 0, dz = info?.dz ?? 0;
     this.jolt(0.7 + power * 0.8, 1.4);
-    g.sound.thud?.(0.4 + power * 0.5);
+    if (!info?.heard) g.sound.thud?.(0.4 + power * 0.5);                                 // (heard: the blow has made its own sound, combat.js)
     this.vx += dx * (0.5 + power) * 0.9; this.vz += dz * (0.5 + power) * 0.9;
     if (dead && !this.lethal) this.relapse();
     else if (!this.lethal && this.down) this.stall = Math.max(this.stall, 1.1 + power);   // stays down: the get-up waits
@@ -559,7 +560,7 @@ class Death {
       let k = Math.exp(-(this.landed ? (this.ride ? 0.45 : 4.2) : this.fly ? 0.25 : 0.5) * dt);
       if (this.landed && this.ride) k *= Math.max(0, sp - 6.5 * dt) / sp;
       this.vx *= k; this.vz *= k; this.bx += this.vx * dt; this.bz += this.vz * dt;
-      for (const c of circleContacts(g.grid, this.bx, this.bz, 0.35, contacts)) { this.bx += c.nx * c.pen; this.bz += c.nz * c.pen; const vn = this.vx * c.nx + this.vz * c.nz; if (vn < 0) { this.vx -= vn * c.nx * 1.4; this.vz -= vn * c.nz * 1.4; } }
+      for (const c of circleContacts(g.grid, this.bx, this.bz, 0.35, contacts)) { this.bx += c.nx * c.pen; this.bz += c.nz * c.pen; const vn = this.vx * c.nx + this.vz * c.nz; if (vn < 0) { if (vn < -1.2) g.sound.impacts?.wall(this, this.bx, this.gy, this.bz, -vn); this.vx -= vn * c.nx * 1.4; this.vz -= vn * c.nz * 1.4; } }
       if (this.landed && this.lethal && sp > 1.1) { this.slid += sp * dt; if (this.slid > 0.45) { this.slid = 0; fx?.smear(this.bx, this.bz, 0.4); } }
       // a body dragged along the road kicks up dust, and a rider's scraping gear throws sparks
       if (this.landed && this.ride && sp > 2.2 && fx) {
@@ -636,7 +637,9 @@ class Death {
 
   impact(s) {
     const g = this.g, fx = g.fx;
-    g.sound.thud?.(s * (this.fly ? 1.3 : 1));
+    // how fast he comes down: a fall from his own height at s 1 (3.5 m/s), and with a part of the speed he is thrown along at
+    const sp = Math.hypot(this.vx, this.vz), v = this.fly ? Math.hypot(3.5 * s, 0.4 * sp) : 3.5 * s, bonnet = this.name === 'car' && this.tc < 0.2;   // (bonnet: the car that throws him, heard already: main.js)
+    if (!bonnet && !g.sound.impacts?.land(this, { x: this.px, y: this.gy, z: this.pz, v, slide: sp, last: !this.events.some((e) => !e.done), dead: this.lethal, back: ['tumble', 'topple', 'sit'].includes(this.name), info: this.info })) g.sound.thud?.(s * (this.fly ? 1.3 : 1));
     this.jolt(s, 1);
     if (!this.landed) {
       this.landed = true;

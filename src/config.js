@@ -15,6 +15,10 @@ export const DRIVE = {
   yawResponse: 13,
   steerIn: 7,         // keyboard steering ramp-in (1/s)
   steerOut: 11,          // ramp back to centre
+  // the car Calvin drives: its wheels swing over and settle instead of snapping to the key (higher: quicker, more nervous)
+  steerEase: 11,         // how briskly they follow into a turn (1/s): nine tenths of the lock in ~0.38 s
+  steerEaseOut: 14,      // and back to centre, or over to the other side
+  steerEaseMax: 4,       // the fastest they ever swing (locks per second)
   restitution: 0.2,
 };
 

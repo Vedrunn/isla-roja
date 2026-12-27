@@ -86,14 +86,14 @@ export class Occupants {
     for (const c of g.cars) {
       if (c.speed < 1.8 || Math.abs(c.x - p.x) > 7 || Math.abs(c.z - p.z) > 7) continue; const d = carPush(p.x, p.z, c, 0.4); if (!d) continue; const s = Math.sin(c.heading), k = Math.cos(c.heading), z = (p.x - c.x) * s + (p.z - c.z) * k; if (p.y > topOf(c, z) - 0.25) continue;
       const l = Math.hypot(d[0], d[1]) || 1, nx = d[0] / l, nz = d[1] / l, w = c.yaw || 0, vx = c.vx + w * (p.z - c.z), vz = c.vz - w * (p.x - c.x), hit = (vx - (p.vx || 0)) * nx + (vz - (p.vz || 0)) * nz; if (hit < 1.7) continue;
-      if (hit < 3.4) { if (this.bumpT <= 0) { this.bumpT = 1; g.combat.hurt(hit * 1.6, c); g.sound.thud?.(0.35); } continue; }
+      if (hit < 3.4) { if (this.bumpT <= 0) { this.bumpT = 1; g.combat.hurt(hit * 1.6, c); if (!g.sound.impacts?.stagger(p.x, ground.y(p.x, p.z) + 0.2, p.z)) g.sound.thud?.(0.35); } continue; }
       this.knockDown(c, hit, vx, vz); return;
     }
   }
   knockDown(c, hit, vx, vz) {
     const g = this.g, p = g.player, v = Math.hypot(vx, vz) || 1; this.stats.knocked++; p.walk?.drop?.(); p.walk = null; p.human.setLevel(0); p.sync();
     const death = g.deaths.start(p.human, { x: p.x, z: p.z, heading: p.heading, lethal: false, lie: 3.5 + hit * 0.04, solid: true, info: { kind: 'car', power: clamp(hit / 11, 0.35, 1.5), dx: vx / v, dz: vz / v, own: [p.vx || 0, p.vy || 0, p.vz || 0], speed: hit } }); death.crashFrom = hit + 1.5;
-    p.y = 0; p.vy = 0; p.speed = 0; p.vx = p.vz = 0; p.crouching = false; g.dying = { t: 0, thrown: true, death }; g.combat.lastHit = { dx: vx / v, dz: vz / v, power: clamp(hit / 10, 0.4, 1.5) }; g.combat.hurt(Math.max(0, hit - 2) ** 1.5 * 1.25); g.sound.thud?.(clamp(hit / 9, 0.4, 1.2)); return death;
+    p.y = 0; p.vy = 0; p.speed = 0; p.vx = p.vz = 0; p.crouching = false; g.dying = { t: 0, thrown: true, death }; g.combat.lastHit = { dx: vx / v, dz: vz / v, power: clamp(hit / 10, 0.4, 1.5) }; g.combat.hurt(Math.max(0, hit - 2) ** 1.5 * 1.25); if (!g.sound.impacts?.runOver(p.x, ground.y(p.x, p.z), p.z, hit)) g.sound.thud?.(clamp(hit / 9, 0.4, 1.2)); return death;
   }
   /** His feet go from under him (a fall from too high, a car that drives off with him on its roof): a body with the speed `v` he had. */
   tumble(v, harm) {

@@ -1,4 +1,5 @@
 // Synthesized sound: engine, tyre screech, crash, siren and the guns. No assets.
+// (People, road signs and street lamps being hit and falling have recorded-style sounds of their own, placed in the world: impactsound.js.)
 // (The cars have sounds of their own, carsound.js, doors and crashes too: the engine made here is the motorbikes' and the tank's alone.)
 //
 // A real gunshot is, in this order:
@@ -11,6 +12,7 @@
 // Around the sample: a soft, smeared echo off the buildings that melts into a dark tail (one impulse response, quiet next to the
 // shot), the casing dropping and bouncing on the pavement, and for the shotgun and the sniper rifle the pump and the bolt.
 import { CarSounds } from './carsound.js';
+import { ImpactSounds } from './impactsound.js';
 const GUNS = {
   // crack: [highpass Hz, length s, level]   blast: [lowpass Hz at the start, at the end, length s, level]   thump: [Hz at the start, at the end, length s, level]
   // rumble: [lowpass Hz, length s, level]   drive: how hard the clipper is hit   len: sample length s   gain: loudness   echo: send to the room   pan: stereo-ish spread is not used
@@ -164,6 +166,7 @@ export class Sound {
     this.murmur = C.createGain(); this.murmur.gain.value = 0.06; noiseSrc().connect(lp).connect(this.murmur).connect(this.bus.ambient);
     this.buildRoom(C);
     this.cars = new CarSounds(this);
+    this.impacts = new ImpactSounds(this);
     setTimeout(() => this.warm(), 1500);
   }
 
@@ -381,7 +384,7 @@ export class Sound {
     this.burst(t, { type: 'bandpass', freq: 1500, level: 0.09, length: 0.05, q: 3, to: 900 });
     this.tone(t + 0.04, { type: 'triangle', from: 240, to: 140, level: 0.12, length: 0.07 });
   }
-  /** A punch: a dull thud. */
+  /** A punch: a dull thud. (One that lands is impactsound.js's `blow`; this is the one through the air, and the stand-in until the files are there.) */
   punch(hit) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
@@ -457,7 +460,7 @@ export class Sound {
     this.burst(t, { type: 'bandpass', freq: 5200, level: 0.05, length: 0.05, q: 6 });
   }
   crash(strength, car) { if (this.ctx && car) this.cars?.crash(car, strength); }
-  /** A body hitting the ground: a dull thump and a rustle of cloth (`s` is how hard, 0..1.5). */
+  /** A dull thump (`s` is how hard, 0..1.5): a car coming down on its springs, a bullet into a body on the ground. (Somebody falling is impactsound.js's `land`.) */
   thud(s = 1) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, k = Math.min(1, 0.35 + s * 0.45);
@@ -508,7 +511,7 @@ export class Sound {
     this.burst(t + 0.09, { type: 'highpass', freq: 5200, to: 6800, level: 0.12 * v, length: 0.55, send: 0.15 });
     for (let i = 0; i < 7 + 17 * v; i++) { const d = 0.05 + Math.random() ** 1.6 * 1.1; this.tink(t + d, 2600 + Math.random() * 4800, 0.055 * v * (1.15 - d) * Math.random(), 0.015 + Math.random() * 0.03); }
   }
-  /** A car hitting a street lamp: a dull knock on the iron post, or (`down`) the clang of it falling and the lantern's glass breaking. */
+  /** (The stand-in for impactsound.js until its files are there.) A car hitting a street lamp: a dull knock on the iron post, or (`down`) the clang of it falling and the lantern's glass breaking. */
   lampCrash(level, down) {
     if (!this.ctx || level <= 0.02) return;
     const t = this.ctx.currentTime + 0.002, v = Math.min(1, level);
@@ -520,7 +523,7 @@ export class Sound {
   }
 
   /**
-   * A car or a man hitting a road sign (roadsigns.js), `level` 0..1 with the distance in it: the hollow ring of the steel pole and the shiver of the plate, or
+   * (The stand-in for impactsound.js until its files are there.) A car or a man hitting a road sign (roadsigns.js), `level` 0..1 with the distance in it: the hollow ring of the steel pole and the shiver of the plate, or
    * (`down`) the pole going over: a bright clang, the thud of it on the pavement, and the plate rattling as it settles.
    */
   signCrash(level, down) {

@@ -278,11 +278,11 @@ export function buildSigns(scene, list, collide) {
       const l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, s = api.sound, near = s ? Math.max(0, 1 - camDist(S) / 60) : 0;
       if (speed > (onFoot ? SIGN_DOWN_FOOT : SIGN_DOWN) || Math.hypot(S.bx + ux * 0.05, S.bz + uz * 0.05) > 0.34) { // knocked over: it pivots on its foot, crashes down and lies there
         startFall(S, ux, uz, speed * 0.07 + 0.3); S.broken = true; S.box.cx = S.box.cz = 1e7;   // (nothing stands there any more)
-        if (s && near > 0) s.signCrash?.(near, true);
+        if (s && !s.impacts?.sign(S, speed, true, onFoot) && near > 0) s.signCrash?.(near, true);
         sparks(S, 5);
       } else { // bent: it rings, and leans a little further for good
         const b = Math.min(0.16, speed * 0.03); S.bx += ux * b; S.bz += uz * b; S.vx += ux * speed * 0.06; S.vz += uz * speed * 0.06;
-        if (s && near > 0) s.signCrash?.(near * Math.min(1, speed / 5), false);
+        if (s && !s.impacts?.sign(S, speed, false, onFoot) && near > 0) s.signCrash?.(near * Math.min(1, speed / 5), false);
       }
       active.add(S);
     },
@@ -298,7 +298,7 @@ export function buildSigns(scene, list, collide) {
         let moved = false;
         if (S.fall) { // a rod pivoting on its foot (postphysics.js): the pole is shorter than a lamp, so it comes down faster
           const ev = fall(S, dt, 5);
-          if (ev === 'bounce') { const s = api.sound, near = Math.max(0, 1 - camDist(S) / 60); if (s && near > 0) s.signCrash?.(near, true); sparks(S, 8); }
+          if (ev === 'bounce') { const s = api.sound, near = Math.max(0, 1 - camDist(S) / 60); if (s && !s.impacts?.signLands(S, S.fall.hit) && near > 0) s.signCrash?.(near, true); sparks(S, 8); }
           moved = true;
           if (ev === 'rest') active.delete(S);
         } else if (swinging(S)) { shudder(S, dt); moved = true; }

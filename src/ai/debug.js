@@ -1,6 +1,6 @@
 // What the AI is thinking: F9 while playing. A map of the streets round the player with every driver's way, what he waits for and in what mood he is, the people, the junctions and who goes first,
 // the police and their jobs, what has just happened, and the last things anybody decided. In the console: G.aiw.log, G.aiw.counts.
-const COLOR = { drive: '#7fd1ff', evade: '#ff4d4d', shaken: '#ffb347', aside: '#c9a0ff', chase: '#4d7dff', walk: '#b8e986', wait: '#ffe066', cross: '#ffffff', flee: '#ff7043', cower: '#ff1744', dodge: '#ff00aa', look: '#00e5ff', chat: '#9ccc65', stand: '#8d9a80' };
+const COLOR = { drive: '#7fd1ff', evade: '#ff4d4d', swerve: '#ff9e80', shaken: '#ffb347', aside: '#c9a0ff', chase: '#4d7dff', walk: '#b8e986', wait: '#ffe066', cross: '#ffffff', flee: '#ff7043', cower: '#ff1744', dodge: '#ff00aa', look: '#00e5ff', chat: '#9ccc65', stand: '#8d9a80' };
 const SIZE = 460, M = 95;          // (pixels, and metres from the middle to the edge)
 
 export class AIDebug {

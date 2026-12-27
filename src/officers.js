@@ -190,7 +190,7 @@ export class Officers {
       for (const c of g.cars) {
         if (Math.abs(c.x - o.x) > 8 || Math.abs(c.z - o.z) > 8 || c.speed < 4 || c.distTo(o.x, o.z) > 0.4) continue;
         if (ours(c)) { this.collide(o); continue; }                  // (he jumps clear of his own side's cars)
-        this.knockDown(o);
+        g.sound.impacts?.runOver(o.x, ground.y(o.x, o.z), o.z, c.speed); this.knockDown(o);
         if (c === g.player.inCar) W.crime(o.soldier ? 'killArmy' : 'killPolice', { x: o.x, z: o.z, victim: o });
         break;
       }
