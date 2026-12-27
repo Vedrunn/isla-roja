@@ -6,6 +6,7 @@
 // tipped) played through monotone cubic splines on the same skeleton the person walks with. The key before a landing is a hard
 // corner, so a body arrives with a thump instead of a glide; after it a damped spring layer shakes the limbs, and the body
 // slides on, bleeds into a pool and twitches. Every fall is jittered a little, so no two look the same.
+import { settle } from './physics/skin.js';
 import { Ragdoll, LIMIT } from './physics/ragdoll.js';
 import * as THREE from 'three';
 import { angleWrap, clamp } from './util.js';
@@ -714,7 +715,7 @@ export class Deaths {
   }
   update(dt) {
     now.t += dt;
-    for (const d of this.list) d.update(dt);
+    const eye = this.g.playerPos?.(); for (const d of this.list) { d.update(dt); if (d instanceof Death && !d.gone && !d.plan?.calm && !(d.car && d.tc < d.exitT) && (!eye || Math.hypot(d.px - eye.x, d.pz - eye.z) < 50)) settle(d.human, dt, (d.lifted ??= {})); }   // (nobody lies in the road up to his ribs: physics/skin.js)
     this.list = this.list.filter((d) => !d.gone);
   }
   clear() { for (const d of this.list) d.release(); this.list = []; }

@@ -9,6 +9,8 @@
 // If a file cannot be loaded the game keeps its old box-built versions (car.js, response.js).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { scarred } from './physics/deform.js';
+import { prepare } from './physics/engines.js';
 
 const BASE = 'assets/vehicles/';
 const NAMES = ['amx30', 'm715', 'cheyenne'];
@@ -71,11 +73,11 @@ export function loadVehicleModels() {
     }
     for (const m of mats.values()) {
       if (m.name === 'lamp') LAMPS.head.push(m); else if (m.name === 'tail') LAMPS.tail.push(m); else if (m.name === 'amber') LAMPS.amber.push(m);
-      if (m.transparent) m.depthWrite = false;
+      if (m.transparent) m.depthWrite = false; else if (m.name === 'paint' || m.metalness < 0.3) scarred(m);   // (now: done at the first crash its shader would have to be built again then)
     }
     MODELS[name] = gltf.scene; INFO[name] = info;
     if (name === 'cheyenne') MODELS.cheyenne_police = await variant(name, info, { paint: '#ecebe3', belly: '#2a5aa8' }, /^(army|flash|flash_arrow|roundel|missile|missile_nose|pod|pod_nose|pylon|chin_gun|chin_gun_collar|chin_turret)\d*$/);
-  })).then(() => true).catch((e) => { console.warn('vehicles:', e); for (const k of Object.keys(MODELS)) delete MODELS[k]; return false; }));
+  })).then(() => { for (const m of Object.values(MODELS)) m.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) prepare(o.geometry, o.material); }); return true; }).catch((e) => { console.warn('vehicles:', e); for (const k of Object.keys(MODELS)) delete MODELS[k]; return false; }));
 }
 
 /**
