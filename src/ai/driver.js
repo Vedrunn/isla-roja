@@ -8,7 +8,7 @@
 //               danger? Where will that car and I be in two seconds: if we touch, brake, swerve or get out of its way, whichever keeps most air between us
 //   act()       pure-pursuit steering onto the track (plus `off`, metres beside it), the pedals from the acceleration he wants
 //
-// mode: drive · evade (danger, see above) · shaken (hit or nearly hit: he stops and gets his breath back) · panic (shots: away from here) · aside (a siren behind) · back (reversing out of
+// mode: drive · evade (danger, see above) · swerve (the player scrapes past him: a jerk aside, and on he goes) · shaken (hit or nearly hit: he stops and gets his breath back) · panic (shots: away from here) · aside (a siren behind) · back (reversing out of
 // a corner) · chase (the police: straight at a place, off the track) · wait (told to stand: waitT)
 import { clamp, dist, angleWrap } from '../util.js';
 import { DRIVE } from '../config.js';
@@ -141,7 +141,7 @@ export class AIDriver {
     const c = this.car, v = Math.max(c.vF, 0), hw = c.spec.wid / 2, f = this.f ||= {}; f.gap = Infinity; f.vs = 0; f.o = null; let worst = Infinity;
     for (let i = 0; i < this.nO; i++) {
       const b = O[i]; if (b.s + b.hs < -half(c) * 0.5 || (b.s < 0 && b.vs >= v - 0.5)) continue;
-      const tau = clamp(b.gap / Math.max(v - b.vs, 2), 0, 3), mine = lat > from ? Math.min(lat, from + rate * tau) : Math.max(lat, from - rate * tau), its = b.lat + b.vl * Math.min(tau, b.ai && !b.ai.chase ? 0.6 : 1.6), need = hw + b.hl + spare;
+      const tau = clamp(b.gap / Math.max(v - b.vs, 2), 0, 3), mine = lat > from ? Math.min(lat, from + rate * tau) : Math.max(lat, from - rate * tau), its = b.lat + b.vl * Math.min(tau, b.ai && !b.ai.chase ? 0.6 : b.car.driver === 'player' ? 0.7 : 1.6), need = hw + b.hl + spare;
       if (Math.abs(its - mine) >= need && !(b.gap < 1.5 && Math.abs(b.lat - from) < need - 0.1)) continue;
       const g = b.gap, k = g - Math.max(0, v - b.vs) * 1.5 + Math.max(b.vs, 0); if (k < worst) { worst = k; f.gap = g; f.vs = b.vs; f.o = b; }
     }
@@ -183,7 +183,7 @@ export class AIDriver {
     const f = this.strip(this.offT, this.lat, this.offV, 0.3), lead = f.o; this.lead = lead ? { car: lead.car, gap: f.gap, vs: f.vs, dead: lead.dead } : null;
     if (lead && this.creepT > 0) least(this.idm(v, 1.3, f.gap, Math.max(0, lead.vs), 0.7, 0.8), 'creeps', lead.car);   // (nothing else has helped: closer up, at a walking pace)
     else if (lead && this.ignoreT <= 0) {
-      if (lead.vs < -1) { const close = v - lead.vs, t = f.gap / Math.max(close, 1); if (t < 4) least(-Math.min(HARD, Math.max(1.5, (v * v) / (2 * Math.max(f.gap * 0.45 - 1, 0.5)))), 'oncoming', lead.car); }
+      if (lead.vs < -1) { const close = v - lead.vs, t = f.gap / Math.max(close, 1); if (t < (this.passing(lead) ? 2.2 : 4)) least(-Math.min(HARD, Math.max(1.5, (v * v) / (2 * Math.max(f.gap * 0.45 - 1, 0.5)))), 'oncoming', lead.car); }
       else least(this.idm(v, v0, f.gap, Math.max(0, lead.vs), lead.dead ? Math.max(P.gap, 4.6) : P.gap, P.T), lead.dead ? 'obstacle' : 'lead', lead.car);
     }
     // --- the junction ahead
@@ -268,11 +268,11 @@ export class AIDriver {
 
   /** Where on the road: behind what is in front, in the other lane, or round it. Each way is tried in the head; the best one is kept to unless another is clearly better. */
   choose(dt, v, v0, far) {
-    const c = this.car, g = this.segs[0], P = this.P, hw = c.spec.wid / 2; this.laneT -= dt; if (this.mode === 'evade' || this.mode === 'aside') return;
+    const c = this.car, g = this.segs[0], P = this.P, hw = c.spec.wid / 2; this.laneT -= dt; if (this.mode === 'evade' || this.mode === 'aside' || this.mode === 'swerve') return;
     const r = g.road, left = g.b - this.pos, mid = r ? r.offs[g.lane] : 0, room = r ? r.hw : 3.7, f = this.strip(this.round?.on ? this.round.lat : 0, this.lat, 2.4, 0.3), o = f.o;
     // somebody comes at him in his own lane and is not going to look out for him: over to the kerb while he still rolls (once he stands he cannot get away)
-    if (r && o && o.vs < -3 && v > 0.8 && (!o.ai || o.ai.chase) && f.gap < (v - o.vs) * 4.5 && f.gap > 0) {
-      const to = room - hw - 0.35 - mid; let free = to > 1; for (let i = 0; i < this.nO && free; i++) { const b = O[i]; if (b !== o && b.vs > -1 && b.s + b.hs > 0 && b.gap < 4 + v * 2 && Math.abs(b.lat - to) < hw + b.hl + 0.2) free = false; }
+    if (r && o && o.vs < -3 && v > 0.8 && (!o.ai || o.ai.chase) && f.gap < (v - o.vs) * (this.passing(o) ? 2.2 : 4.5) && f.gap > 0) {
+      const to = Math.min(room - hw - 0.35 - mid, this.passing(o) ? Math.max(1.1, o.lat + o.hl + hw + 0.8) : 99); let free = to > 1; for (let i = 0; i < this.nO && free; i++) { const b = O[i]; if (b !== o && b.vs > -1 && b.s + b.hs > 0 && b.gap < 4 + v * 2 && Math.abs(b.lat - to) < hw + b.hl + 0.2) free = false; }
       if (free) { this.round = null; this.offT = to; this.offV = 3; if (!this.dodged) { this.dodged = true; this.w.note('keeps right', this); } return; }
     } else this.dodged = false;
     // round something: until it is behind him, or it cannot be done after all
@@ -336,33 +336,63 @@ export class AIDriver {
     const c = this.car, w = this.w, r1 = c.spec.wid / 2; if (this.mode === 'evade' && (this.modeT -= dt) <= 0) {
       const o = this.foe, dx = o ? o.x - c.x : 0, dz = o ? o.z - c.z : 0; if (o && o.speed > 2 && dx * this.dx + dz * this.dz > -2 && dx * (o.vx - c.vx) + dz * (o.vz - c.vz) < 0 && dx * dx + dz * dz < 2500) this.modeT = 0.25; else { this.set('drive'); this.offT = 0; this.foe = null; }   // (not back into his way before he has gone by)
     }
+    if (this.mode === 'evade' && this.foe?.driver === 'player' && this.foe.speed > 2 && !this.crosses(this.foe)) { this.set('drive'); this.offT = 0; this.foe = null; }   // (he has gone back to his own side)
+    a = this.scrape(a, v, dt) ?? a;
     let foe = null, when = 9, air = 9, long = 1.9;
     for (const o of w.carsNear(c.x, c.z, 55, NB)) {
       if (o === c || (this.chase && o === this.chase.car)) continue; const dx = o.x - c.x, dz = o.z - c.z, rv = Math.hypot(o.vx - c.vx, o.vz - c.vz); if (rv < 2 || dx * dx + dz * dz > (8 + rv * 2) ** 2) continue;
       const D = o.driver, tame = D && D !== 'player' && !D.chase; if (o.speed < 1.5 && (dx * this.dx + dz * this.dz < 0 || this.lead?.car === o)) continue;
       if (tame && dx * this.dx + dz * this.dz < -half(c) && Math.sin(o.heading) * this.dx + Math.cos(o.heading) * this.dz > 0.6) continue;   // (he comes from behind, the same way: he is the one to brake)
-      const head = !tame && (o.vx * this.dx + o.vz * this.dz) < -4, horizon = tame ? 1.3 : head ? 3 : 2.2;
-      for (let t = 0.15; t <= horizon; t += 0.25) { const d = this.apart(o, t, v, a, 0); if (d < air && d < 0.35) { air = d; foe = o; when = t; long = head ? 3.6 : 1.9; } if (d < 0) break; }
+      const mine = D === 'player'; if (mine && !this.crosses(o)) continue;   // (he drives past: scrape() sees to that)
+      const head = !tame && (o.vx * this.dx + o.vz * this.dz) < -4, horizon = tame ? 1.3 : head ? 3 : mine ? 1.6 : 2.2, touch = mine && !head ? 0.05 : 0.35;
+      for (let t = 0.15; t <= horizon; t += 0.25) { const d = this.apart(o, t, v, a, 0); if (d < air && d < touch) { air = d; foe = o; when = t; long = head ? 3.6 : 1.9; } if (d < 0) break; }
     }
     const calm = (x) => (this.mode === 'evade' && Math.abs(this.off) > 0.5 && v > 2.5 ? Math.min(x, -2.5) : x);   // (out of his lane among the others: he slows down, he does not drive on past them)
     if (!foe) return this.foe?.driver === 'player' ? a : calm(a);
     const D = foe.driver, tame = D && D !== 'player' && !D.chase; if (tame && w.traffic.first && this.pass?.inside && !D.pass?.inside) return calm(a);   // (he is in the junction and the other is not: the other stops)
     // the ways out: go on, brake, brake and swerve, get on with it
     const g = this.segs[0], road = g.road, mid = road ? road.offs[g.lane] : 0, room = road ? [Math.max(-2.6, -(road.hw - r1) - mid - 0.2), Math.min(3.2, road.hw - r1 - mid + 0.4)] : [-1.6, 1.6];
-    const ways = [[Math.min(a, 0), room[0]], [Math.min(a, 0), room[1]], [a, 0], [-3.5, 0], [-HARD, 0], [-HARD, room[0]], [-HARD, room[1]], [-1, room[0]], [-1, room[1]], [this.P.accel * 1.3, 0]]; let best = ways[2], bv = -Infinity; const on = best;
+    if (D === 'player') { if (foe.vx * this.dx + foe.vz * this.dz > -4) { room[0] = Math.max(room[0], -2.3); room[1] = Math.min(room[1], 2.3); } else if (room[1] > 1) room[0] = 0; }   // (head on he keeps to the right: the player will go back to his own side)
+    const ways = [[Math.min(a, 0), room[0]], [Math.min(a, 0), room[1]], [a, 0], [-3.5, 0], [-HARD, 0], [-HARD, room[0]], [-HARD, room[1]], [-1, room[0]], [-1, room[1]]]; if (D !== 'player') ways.push([this.P.accel * 1.3, 0]);   // (nobody races away from the player)
+    let best = ways[2], bv = -Infinity; const on = best;
     const same = tame && this.dx * Math.sin(foe.heading) + this.dz * Math.cos(foe.heading) > 0.6; let stops = same; if (same) for (let t = 0.15; t <= long && stops; t += 0.25) stops = this.apart(foe, t, v, -HARD, 0) > 0.02;   // (one of the queue in front: he brakes. Out of the lane and past it only if that is not enough)
     for (const q of ways) { if (tame && Math.abs(q[1]) > 0.1 && (stops || when > 0.7)) continue; if (q[0] > Math.max(a, 0) && this.lead && this.lead.gap < 5 + v * 1.6) continue; let m = 3; for (let t = 0.15; t <= long; t += 0.25) m = Math.min(m, this.apart(foe, t, v, q[0], q[1])); if (q[1]) for (let i = 0; i < this.nO; i++) { const b = O[i]; if (b.car !== foe && b.gap < 6 + v && b.s + b.hs > -3 && Math.abs(b.lat - q[1]) < r1 + b.hl + 0.1) m = Math.min(m, 0.1); } const u = Math.min(m, 1.1) * 4 - Math.abs(q[1]) * 0.12 - Math.abs(q[0] - a) * 0.03 - (tame && Math.abs(q[1]) > 0.1 ? 1.2 : 0); if (u > bv) { bv = u; best = q; } }
     if (best === on) return tame ? calm(a) : a;
     if (this.mode !== 'evade' && this.mode !== 'shaken') { this.set('evade', 0.6); if (D === 'player') w.note('avoids the player', this); }
     this.foe = foe; if (this.mode === 'evade') { this.modeT = Math.max(this.modeT, 0.35); if (Math.abs(best[1]) > 0.1) { this.offT = best[1]; this.offV = 4.2; } }
-    if (D === 'player' && foe.speed > 11 && air < 0.1 && this.P.nerve < 0.75) this.scare = 1.2 + (1 - this.P.nerve) * 2.5;
     return this.mode === 'shaken' ? Math.min(a, best[0]) : tame ? calm(best[0]) : best[0];
+  }
+  /** The player's car as look() has put it on the road (so a bend does not count as a turn towards him), or null. */
+  his() { const o = this.w.playerCar; if (o) for (let i = 0; i < this.nO; i++) if (O[i].car === o) return O[i]; return null; }
+  /** Is obstacle `b` the player, coming the other way but not in his lane (yet)? */
+  passing(b) { return b.car.driver === 'player' && !this.crosses(b.car); }
+  /** Is the player on his way into him: head on in his lane, or from the side? (Not when he only drives past, either way.) */
+  crosses(o) {
+    const b = this.his(), cs = (b ? b.vs : o.vx * this.dx + o.vz * this.dz) / Math.max(o.speed, 0.1); if (!b) return Math.abs(cs) < 0.7;   // (too far off to tell the lane)
+    if (cs > 0.7) return false; if (cs > -0.7) return true;
+    return b.s > 0 && Math.abs(b.lat - this.lat) < (this.car.spec.wid + o.spec.wid) / 2 - 0.1;
+  }
+  /** The player drives past, the same way or the other. Nobody minds that, unless he is about to scrape along him (the faster he comes, the more air he should leave): then a jerk of the wheel away from him,
+   *  as far as there is road, and on at the same speed. Returns the acceleration to use, or null: nothing of the kind. */
+  scrape(a, v, dt) {
+    const c = this.car, o = this.w.playerCar, b = o && o !== c && !this.chase ? this.his() : null; if (this.mode === 'swerve' && ((this.modeT -= dt) <= 0 || !b)) { this.set('drive'); this.offT = 0; }
+    if (!b) return null; const rs = b.vs - v, by = half(c) + half(o), there = b.s * rs < 0 ? Math.max(0, Math.abs(b.s) - by) / Math.max(Math.abs(rs), 0.1) : Math.abs(b.s) < by ? 0 : 9;   // (seconds until they are side by side)
+    if (this.mode === 'swerve') { if (there < 0.6) this.modeT = Math.max(this.modeT, 0.3); return Math.min(a, rs > 0 ? 0.2 : -1); }   // (he holds it until he has gone by)
+    if (v < 2.5 || o.speed < 6 || Math.abs(rs) < 2 || there > 1.1 - 0.3 * this.P.nerve || (this.mode !== 'drive' && this.mode !== 'aside') || this.crosses(o)) return null;
+    const r1 = c.spec.wid / 2, want = (0.3 + 0.55 * clamp((o.speed - 9) / 12, 0, 1)) * (1.2 - 0.4 * this.P.nerve), l = b.lat + b.vl * Math.min(there, 0.4) - this.lat, air = Math.abs(l) - r1 - o.spec.wid / 2; if (air > want) return null;
+    const g = this.segs[0], road = g.road, mid = road ? road.offs[g.lane] : 0, away = Math.abs(l) < 0.4 ? 1 : -Math.sign(l), edge = Math.max(0, road ? road.hw - r1 - mid * away + 0.2 : 1);   // (right behind him: over to the kerb)
+    for (const k of [1, 0.6]) {
+      const off = away * Math.min(away * this.lat + clamp(want - air + 0.5, 0.8, 1.9) * k, edge); if ((off - this.lat) * away < 0.25) continue;
+      let free = true; for (let i = 0; i < this.nO && free; i++) { const q = O[i]; if (q !== b && q.gap < 5 + v && q.s + q.hs > -half(c) - 1 && Math.abs(q.lat - off) < r1 + q.hl + 0.15) free = false; }
+      if (free) { this.round = null; this.set('swerve', 0.6); this.offT = off; this.offV = 4; return Math.min(a, rs > 0 ? 0.2 : -1); }
+    }
+    return null;
   }
   /** How far over a car can get while it goes `d` metres on (it cannot step sideways: he who brakes first cannot swerve any more). */
   sideways(d) { return Math.min(d * 0.3, d * d * 0.035); }
   /** Metres of air between him and car `o` in `t` seconds, if he accelerates by `a` and moves `side` metres over. */
   apart(o, t, v, a, side) {
-    const c = this.car, D = o.driver; if (D && D !== 'player' && D.soon) D.soon(t, P1); else { const h = o.heading + o.yaw * Math.min(t, 0.7) * 0.6, k = o.driver ? 1 : Math.max(0, 1 - t); P1.x = o.x + (Math.sin(h) * o.vF + (o.vx - Math.sin(o.heading) * o.vF)) * t * k; P1.z = o.z + (Math.cos(h) * o.vF + (o.vz - Math.cos(o.heading) * o.vF)) * t * k; P1.dx = Math.sin(o.heading + o.yaw * Math.min(t, 0.7)); P1.dz = Math.cos(o.heading + o.yaw * Math.min(t, 0.7)); }
+    const c = this.car, D = o.driver; if (D && D !== 'player' && D.soon) D.soon(t, P1); else { const h = o.heading + o.yaw * (D === 'player' ? Math.min(t, 0.4) * 0.5 : Math.min(t, 0.7) * 0.6), k = o.driver ? 1 : Math.max(0, 1 - t); P1.x = o.x + (Math.sin(h) * o.vF + (o.vx - Math.sin(o.heading) * o.vF)) * t * k; P1.z = o.z + (Math.cos(h) * o.vF + (o.vz - Math.cos(o.heading) * o.vF)) * t * k; P1.dx = Math.sin(o.heading + o.yaw * Math.min(t, 0.7)); P1.dz = Math.cos(o.heading + o.yaw * Math.min(t, 0.7)); }
     const T = a < 0 ? Math.min(t, v / -a) : t, d = Math.max(0, v * T + 0.5 * a * T * T); this.at(d, P2); const l = this.lat + clamp(side ? side - this.lat : (this.offT - this.lat) * Math.min(1, t), -this.sideways(d), this.sideways(d)), x = P2.x - P2.dz * l, z = P2.z + P2.dx * l;
     const ha = c.spec.len / 2 - c.spec.wid / 2, hb = o.spec.len / 2 - o.spec.wid / 2; let m = Infinity;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const q = (x + P2.dx * ha * i - P1.x - P1.dx * hb * j) ** 2 + (z + P2.dz * ha * i - P1.z - P1.dz * hb * j) ** 2; if (q < m) m = q; }
@@ -371,7 +401,7 @@ export class AIDriver {
 
   /** What he has heard: shots, a blast, a crash. */
   listen() {
-    const c = this.car, w = this.w, P = this.P; if (this.scare) { if (this.mode !== 'evade') { this.set('shaken', this.scare); this.scare = 0; } }
+    const c = this.car, w = this.w, P = this.P;
     if (this.pro) return; if (this.fear && w.time > this.fear.until) this.fear = null;
     if (w.eventId <= this.heard) return; const e = w.news(c.x, c.z, this.heard); this.heard = w.eventId; if (!e || e.by === c) return;
     const d = dist(e.x, e.z, c.x, c.z), front = (e.x - c.x) * this.dx + (e.z - c.z) * this.dz > 0;
@@ -475,7 +505,7 @@ export class AIDriver {
   /** The pedals for the acceleration `a`, and the wheel for the line. */
   steer(dt) {
     const c = this.car, v = c.vF;
-    const look = clamp(2.6 + Math.abs(v) * (this.mode === 'evade' ? 0.3 : 0.52), 3.4, 13) + (this.mode === 'evade' ? 0 : Math.min(4, Math.abs(this.lat - this.off) * 0.8)); this.at(look, P0);
+    const look = clamp(2.6 + Math.abs(v) * (this.mode === 'evade' || this.mode === 'swerve' ? 0.3 : 0.52), 3.4, 13) + (this.mode === 'evade' ? 0 : Math.min(4, Math.abs(this.lat - this.off) * 0.8)); this.at(look, P0);
     const tx = P0.x - P0.dz * this.off, tz = P0.z + P0.dx * this.off; this.drive(...this.effort(dt), this.wheel(tx, tz), dt);
   }
   /** The pedals for `acc`; uphill it takes more gas than he thought. */
@@ -524,7 +554,7 @@ export class AIDriver {
   /** Somebody has run into him, or he into something. */
   struck(force, by) {
     if (this.w.time - (this.hitT ?? -9) < 1.5) return; this.hitT = this.w.time; if (this.pro && (this.urgent || this.chase)) return;
-    if (by?.driver === 'player' && this.P.nerve > 0.8 && force < 6) { this.fear = { x: by.x, z: by.z, until: this.w.time + 5 }; this.replan(); return; }   // (one of those: off he goes)
+    if (by?.driver === 'player' && this.P.nerve > 0.8 && force < 6) return;   // (one of those: he drives on as if nothing had happened)
     this.round = null; this.set('shaken', clamp(1.5 + force * 0.35 + (1 - this.P.nerve) * 2.5, 2, 8));
   }
 

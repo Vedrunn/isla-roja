@@ -34,15 +34,15 @@ export class AIWorld {
   constructor(g) {
     this.g = g; this.time = 0; this.tick = 0; this.net = new RoadNet(g.graph, g.city.signs?.signs || []); this.traffic = new Traffic(this);
     this.carHash = new Hash(); this.pedHash = new Hash(); this.events = []; this.eventId = 0;
-    this.cars = []; this.sirens = []; this.peds = []; this.playerOnFoot = null; this.px = 0; this.pz = 0;
+    this.cars = []; this.sirens = []; this.peds = []; this.playerOnFoot = null; this.playerCar = null; this.px = 0; this.pz = 0;
     g.graph.ai = this;   // (a driver is given the street graph, and finds the rest through it)
     this.counts = {}; this.log = []; this.debug = null;
   }
   /** Once a step, before anybody thinks. `peds`: everybody on foot; `onFoot`: the player, if he is. */
   begin(dt, cars, peds, onFoot, px, pz) {
     this.time += dt; this.tick++; this.cars = cars; this.peds = peds; this.playerOnFoot = onFoot; this.px = px; this.pz = pz;
-    this.carHash.clear(); this.sirens.length = 0;
-    for (const c of cars) { this.carHash.add(c); c.stood = Math.abs(c.vx) + Math.abs(c.vz) < 0.5 ? (c.stood || 0) + dt : 0; if (c.siren && c.driver) this.sirens.push(c); }
+    this.carHash.clear(); this.sirens.length = 0; this.playerCar = null;
+    for (const c of cars) { this.carHash.add(c); if (c.driver === 'player') this.playerCar = c; c.stood = Math.abs(c.vx) + Math.abs(c.vz) < 0.5 ? (c.stood || 0) + dt : 0; if (c.siren && c.driver) this.sirens.push(c); }
     this.pedHash.clear(); for (const p of peds) { if (p.b === null) continue; this.track(p, dt); this.pedHash.add(p); }
     if (onFoot) { this.track(onFoot, dt); this.pedHash.add(onFoot); }
     if (this.events.length) this.events = this.events.filter((e) => this.time - e.t < EVENTS[e.type].life);

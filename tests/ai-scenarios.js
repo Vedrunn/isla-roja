@@ -5,7 +5,7 @@
 const ok = (v, what) => { if (!v) throw new Error(what); };
 const DT = 1 / 30, breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
 
-const stage = (A) => {
+export const stage = (A) => {
   const { G, T } = A, w = G.aiw, net = w.net, S = { cars: [], t: 0, last: 0, log: [], past: new Map() }, everybody = G.peds.list;
   /** An empty town round (x, z): no cars that drive, the player on the pavement 30 m off. */
   S.clear = (x, z, people = false) => {
