@@ -245,7 +245,7 @@ export class Car {
     const [c1, c2] = colors || s.colors[(Math.random() * s.colors.length) | 0];
     Object.assign(this, { x, z, heading });
     this.vx = 0; this.vz = 0; this.yaw = 0;
-    this.steer = 0; this.steerAngle = 0; this.steerMul = 1; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
+    this.steer = 0; this.steerV = 0; this.steerAngle = 0; this.steerMul = 1; this.throttle = 0; this.brake = 0; this.handbrake = false; this.noReverse = false;
     this.box = new Gearbox(fit(model), s); this.auto = true; this.wheelspin = 0;   // (auto: the game changes gear, not the player)
     this.health = 100; this.driver = null;
     this.mass = s.mass / 1500; this.inertia = (this.mass * (s.len * s.len + s.wid * s.wid)) / 12;
@@ -311,11 +311,22 @@ export class Car {
     for (const o of this.spec.offs) best = Math.min(best, Math.hypot(x - this.x - fx * o, z - this.z - fz * o));
     return best - this.spec.r;
   }
-  setControls(throttle, brake, steerTarget, handbrake, dt, noReverse = false) {
+  /** (keys: the controls come from Calvin's own keys or stick, and the wheels of a car are eased) */
+  setControls(throttle, brake, steerTarget, handbrake, dt, noReverse = false, keys = false) {
     this.throttle = throttle; this.brake = brake; this.handbrake = handbrake; this.noReverse = noReverse;
     const rate = (steerTarget === 0 || Math.sign(steerTarget) !== Math.sign(this.steer) ? DRIVE.steerOut : DRIVE.steerIn) * (this.spec.steerRate ?? 1); // buses turn the wheel slowly, bikes flick
     const d = steerTarget - this.steer, step = rate * dt;
+    if (keys && !this.spec.bike && !this.spec.tracked) { this.easeSteer(steerTarget, dt); return; }
+    this.steerV = 0;
     this.steer += Math.abs(d) < step ? d : Math.sign(d) * step;
+  }
+
+  /** The player's keys are all or nothing: the wheels gather speed, swing over and settle (a critically damped spring, solved exactly, so it is the same at any frame rate). */
+  easeSteer(target, dt) {
+    const out = target === 0 || Math.sign(target) !== Math.sign(this.steer) && this.steer !== 0, w = (out ? DRIVE.steerEaseOut : DRIVE.steerEase) * (this.spec.steerRate ?? 1);
+    const far = (2 * DRIVE.steerEaseMax) / w, e = clamp(this.steer - target, -far, far), to = this.steer - e, k = (this.steerV + w * e) * dt, f = Math.exp(-w * dt);
+    this.steer = clamp(to + (e + k) * f, -1, 1); this.steerV = (this.steerV - w * k) * f;
+    if (Math.abs(this.steer - target) < 0.001 && Math.abs(this.steerV) < 0.01) { this.steer = target; this.steerV = 0; }
   }
 
   // the gearbox (gearbox.js) keeps these. Setting `gear` puts it straight in, with no change to be made.
@@ -380,7 +391,7 @@ export class Car {
       // nearly stopped, the locked wheels hold the car where it is on any hill the road climbs (a hill start: hold Space, give it gas, let go)
       if (Math.abs(vF) < P.handbrakeHold) { vF = slow(vF, 30 * dt); vR = slow(vR, 12 * dt); }
     }
-    if (!this.driver) { vF = slow(vF, 8 * dt); this.steer = damp(this.steer, 0, 4, dt); } // nobody holds the wheel: it swings back to centre, so an empty car rolls straight
+    if (!this.driver) { vF = slow(vF, 8 * dt); this.steer = damp(this.steer, 0, 4, dt); this.steerV = 0; } // nobody holds the wheel: it swings back to centre, so an empty car rolls straight
     vF = slow(vF, (P.rolling + ((s.cda * 0.6) / s.mass) * vF * vF) * dt);
 
     // tyres
@@ -490,7 +501,7 @@ export class Car {
    * there, stopped, in first gear.
    */
   place(x, z, heading) {
-    if (x !== undefined) Object.assign(this, { x, z, heading, vx: 0, vz: 0, yaw: 0, steer: 0, steerAngle: 0, wheelspin: 0, slip: 0 }), this.box.reset();
+    if (x !== undefined) Object.assign(this, { x, z, heading, vx: 0, vz: 0, yaw: 0, steer: 0, steerV: 0, steerAngle: 0, wheelspin: 0, slip: 0 }), this.box.reset();
     const sp = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), L = sp.len * 0.4, Wd = sp.wid * 0.4;
     const gF = ground.y(this.x + fx * L, this.z + fz * L), gR = ground.y(this.x - fx * L, this.z - fz * L), gL = ground.y(this.x + fz * Wd, this.z - fx * Wd), gT = ground.y(this.x - fz * Wd, this.z + fx * Wd);
     this.group.position.set(this.x, (gF + gR + gL + gT) / 4, this.z);

@@ -937,7 +937,7 @@ function updatePlay(dt) {
 
   const car = p.inCar;
   if (car) {
-    car.setControls(I.value('accelerate'), I.value('brake'), I.axis('steerRight', 'steerLeft'), I.held('handbrake'), dt);
+    car.setControls(I.value('accelerate'), I.value('brake'), I.axis('steerRight', 'steerLeft'), I.held('handbrake'), dt, false, true);
     // on a bike: pop a wheelie (hold the throttle in a low gear to keep it; brake or let go to drop it)
     if (car.spec.bike && I.hit('wheelie')) {
       if (car.wheelie) car.wheelie = false;
