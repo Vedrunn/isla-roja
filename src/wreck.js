@@ -256,6 +256,8 @@ export function burnOut(car, scene) {
   mark.position.set(car.x, surface.y(car.x, car.z) + 0.03, car.z); scene.add(mark);
   const wreck = {
     ember, age: 0, mark,
+    /** Something that comes to light on it afterwards (the engine under a bonnet that falls off) is burnt as well. */
+    char(o) { o.traverse((m) => { if (m.isMesh && m.material) m.material = pick(m.material, false) || m.material; }); },
     update(dt) { this.age += dt; ember.value = Math.max(0, 1 - this.age / EMBER_LIFE); },
     dispose() { scene.remove(mark); for (const m of fresh) m.dispose(); if (roomRef) car.body.remove(roomRef); },
   };

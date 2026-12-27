@@ -397,6 +397,7 @@ export class Grid {
   pointIn(x, z) {
     const a = this.cells.get(this._k(Math.floor(x / this.cell), Math.floor(z / this.cell)));
     if (a) for (const b of a) {
+      if (b.prop?.gone) continue;
       const dx = x - b.cx, dz = z - b.cz, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
       if (Math.abs(lx) > b.hx || Math.abs(lz) > b.hz) continue;
       if (b.rc) { // rounded corners (a sidewalk's kerb curving round onto the next street): outside the curve is the road
@@ -418,7 +419,7 @@ export function circleContacts(grid, x, z, r, out, all = false) {
   out.length = 0;
   grid.query(x - r, z - r, x + r, z + r, qa);
   for (const b of qa) {
-    if (b.air && !all) continue;
+    if ((b.air && !all) || b.prop?.gone) continue;
     const dx = x - b.cx, dz = z - b.cz, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
     const px = lx < -b.hx ? -b.hx : lx > b.hx ? b.hx : lx, pz = lz < -b.hz ? -b.hz : lz > b.hz ? b.hz : lz;
     const ex = lx - px, ez = lz - pz, d2 = ex * ex + ez * ez;

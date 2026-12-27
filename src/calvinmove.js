@@ -142,6 +142,8 @@ export class CalvinMove {
       _p.setFromEuler(_e.set(a[0], a[1], a[2])); _q.fromArray(o.q, b * 4).premultiply(_p).toArray(o.q, b * 4);
     }
     if (this.fromT < 1) { this.fromT += dt / this.fromLen; if (this.fromT < 1) mixFrame(o, this.from, 1 - sm(this.fromT)); }
+    // over a wall or up on something (traverse.js), and out of that again
+    if (s.trav?.on) { mixFrame(o, s.trav.frame, s.trav.k); copyFrame(this.after ??= newFrame(), o); this.afterT = 0; } else if (this.afterT < 0.22) { this.afterT += dt; mixFrame(o, this.after, 1 - sm(this.afterT / 0.22)); }
     return o;
   }
 

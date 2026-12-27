@@ -182,7 +182,7 @@ export class Combat {
     this.closeWheel(false);
     this.rigs?.clear();
     this.officers.clear();
-    const p = this.g.player; p.aiming = false; p.crouching = false; p.y = 0; p.vy = 0; p.guard = false; p.busy = false;
+    const p = this.g.player; p.aiming = false; p.crouching = false; p.y = 0; p.vy = 0; p.air = false; if (p.traverse) p.traverse.on = null; p.guard = false; p.busy = false;
   }
 
   // ---------------------------------------------------------------- input
@@ -445,7 +445,7 @@ export class Combat {
     const guard = fists && (m.block || m.fightT > 0 || !!m.id) && !p.crouching;
     p.guard = guard && !this.react;
     if (guard && !this.react && !m.id && p.y === 0 && Math.abs(side) > 0.3 && I.hit('jump')) this.startReact(side > 0 ? 'COMBAT_Dodge_Left' : 'COMBAT_Dodge_Right', { lock: true }); // (side: + is left)
-    p.busy = !!this.react?.lock || this.takedown.on;
+    p.busy = !!this.react?.lock || this.takedown.on || !!p.traverse?.on;
   }
   /** Begin whole-body clip `id` (clips.js): o.t where in it to start, o.lock whether he is out of the player's hands while it plays. */
   startReact(id, o = {}) {
@@ -619,10 +619,11 @@ export class Combat {
       const rig = this.g.rig, cp = Math.cos(rig.pitch), look = (this.lookAt ??= new THREE.Vector3());
       look.set(p.x + Math.sin(rig.yaw) * cp * 20, p.mesh.position.y + 1.6 - Math.sin(rig.pitch) * 20, p.z + Math.cos(rig.yaw) * cp * 20);
       p.human.update(dt, {
-        speed: p.speed * p.moveSign, crouch: p.crouch, air: p.y > 0.05, hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
+        speed: p.speed * p.moveSign, crouch: p.crouch, air: !!p.air && (p.y > 0.05 || p.vy > 0), trav: p.traverse, hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
         fight: fighting, blade, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix, block: m.block && !this.react, react: this.react,
         reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt, twist: this.rigs.rigs[w.id]?.model.userData.twist ?? 1,
       });
+      p.traverse?.hands(p.human, p);
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
     p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004 && !p.inCar.helm) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at a steering wheel: his own arms, hands and lap are what the player sees of himself, atwheel.js; without one, nothing)

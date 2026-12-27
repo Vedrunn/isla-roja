@@ -1,0 +1,16 @@
+<!DOCTYPE html><meta charset="utf-8"><title>tests</title>
+<!-- The *.test.mjs files in the browser, for a machine without Node: /tests/run.html?cardamage,gearbox (none named: all of them). The result is in window.RESULT and on the page. -->
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/", "node:assert/strict": "/tests/node/assert.js", "node:fs": "/tests/node/sys.js", "node:zlib": "/tests/node/sys.js", "node:module": "/tests/node/sys.js" } }</script>
+<pre id="out" style="font:12px/1.5 monospace"></pre>
+<script type="module">
+const all = ['cardamage', 'carfuse', 'framelimit', 'gearbox', 'occlusion', 'pool', 'radio', 'shadows', 'statics', 'suspension'], pick = decodeURIComponent(location.search.slice(1)).split(',').filter(Boolean), out = document.getElementById('out'), res = {}, log = console.log;
+globalThis.process = { argv: [], exitCode: 0, exit: (n) => { throw new Error(`exit ${n}`); } };
+const gz = new URL('/assets/cars/crash.bin.gz', location).href; globalThis.UNPACKED = { [gz]: new Uint8Array(await new Response((await fetch(gz)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) };
+for (const n of pick.length ? pick : all) {
+  const lines = []; console.log = (...a) => lines.push(a.join(' ')); let end = 'ok'; const t = performance.now();
+  try { await import(`/tests/${n}.test.mjs`); } catch (e) { if (e.message !== 'exit 0') end = e.message === 'exit 1' ? 'FAILED' : `FAILED: ${e.stack}`; } console.log = log;
+  const passed = lines.filter((l) => /^ok\b/i.test(l.trim())).length, bad = lines.map((l, i) => (/^(FAIL|not ok|✗)/i.test(l.trim()) ? `${l} ${/^\s/.test(lines[i + 1] || '') ? lines[i + 1] : ''}` : null)).filter(Boolean); if (process.exitCode) end = 'FAILED'; process.exitCode = 0;
+  res[n] = { end, passed, bad, ms: Math.round(performance.now() - t) }; out.textContent += `${end === 'ok' && !bad.length ? 'ok    ' : 'FAILED'} ${n}: ${passed} passed, ${res[n].ms} ms${end.startsWith('FAILED:') ? `\n    ${end}` : ''}${bad.map((l) => `\n    ${l}`).join('')}\n`;
+}
+window.RESULT = res; document.title = 'tests done';
+</script>

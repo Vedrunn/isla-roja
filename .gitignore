@@ -4,3 +4,6 @@ node_modules/
 Thumbs.db
 *.log
 tools/island/preview/
+__pycache__/
+tools/engines/renders/
+tools/props/renders/

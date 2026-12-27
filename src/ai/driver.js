@@ -131,7 +131,7 @@ export class AIDriver {
       const b = obstacle(n++), fx = Math.sin(o.heading), fz = Math.cos(o.heading), cs = Math.abs(fx * P2.dx + fz * P2.dz), sn = Math.sqrt(Math.max(0, 1 - cs * cs));
       b.car = o; b.s = P2.s; b.lat = P2.lat; b.vs = o.vx * P2.dx + o.vz * P2.dz; b.vl = o.vz * P2.dx - o.vx * P2.dz; b.hs = cs * o.spec.len / 2 + sn * o.spec.wid / 2; b.hl = sn * o.spec.len / 2 + cs * o.spec.wid / 2;
       const D = o.driver; b.ai = D && D !== 'player' ? D : null;
-      b.dead = o.health <= 0 || !D || (D === 'player' ? o.stood > 3.5 : o.stood > 1.5 && (D.waitT > 0 || D.mode === 'shaken' || D.mode === 'aside' || D.jamT > 9));   // (it is not in a queue: it stands there)
+      b.dead = o.health <= 0 || o.overturned || !D || (D === 'player' ? o.stood > 3.5 : o.stood > 1.5 && (D.waitT > 0 || D.mode === 'shaken' || D.mode === 'aside' || D.jamT > 9));   // (it is not in a queue: it stands there)
       b.gap = b.s - b.hs - half;
     }
     this.nO = n;
@@ -457,7 +457,7 @@ export class AIDriver {
   // ---------------------------------------------------------------- doing
   update(dt) {
     const c = this.car; this.turnT -= dt; this.ignoreT -= dt; this.creepT -= dt; this.freeT -= dt; this.stillT = c.speed < 0.4 ? this.stillT + dt : 0;
-    if (c.health <= 0) { this.w.traffic.leave(this); c.signal = 0; this.drive(0, 1, 0, dt); return; }
+    if (c.health <= 0 || c.overturned) { this.w.traffic.leave(this); c.signal = 0; this.drive(0, 1, 0, dt); return; }
     if (this.waitT > 0) { this.waitT -= dt; if (this.pass) this.w.traffic.leave(this); if (this.waitT <= 0) this.resync(); c.signal = this.pro ? 0 : 2; this.drive(0, 1, 0, dt); return; }
     if (!this.segs.length) { this.resync(); if (!this.segs.length) { this.drive(0, 1, 0, dt); return; } }
     if (c.impact > 2.5 && c.impactKind) this.struck(c.impact, c.impactWith);

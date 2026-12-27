@@ -130,6 +130,12 @@ export function collapse(from) {
   return P;
 }
 
+/** Up from the ground, from exactly how he lies (`from`, a capture()): the get-up of the side he is on, laid along his body. For anybody, not only Calvin. */
+export function arise(from) {
+  _q.fromArray(from.q, 0); const name = _v.set(0, 0, 1).applyQuaternion(_q).y > 0 ? 'getup_back' : 'getup_front', c = clip(name); if (!c) return null; const P = new Performance(from, 0.55), g = c.sample(0, _b), w = wrap(axis(from) - axis(g)), s = Math.sin(w), k = Math.cos(w);
+  P.add(name, { at: [from.hips[0] - (k * g.hips[0] + s * g.hips[2]), from.hips[2] - (-s * g.hips[0] + k * g.hips[2]), w], rate: 1.15 }); P.lieEnd = 0; P.exit = 0; P.events.length = 0; return P;
+}
+
 /** The end of a performance as a pose over the spot where he stands then, facing ahead: calvinmove.js goes on from it. */
 export function standing(f, out = newFrame()) {
   copyFrame(out, f); const w = facing(f);

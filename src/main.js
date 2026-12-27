@@ -19,7 +19,12 @@ import { TankGun } from './tankfire.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
 import { loadGunAssets } from './gunmodels.js';
 import { ground } from './ground.js';
-import { Car, collideCars, randomModel, MODELS } from './car.js';
+import { Car, randomModel, MODELS } from './car.js';
+import { stepVehicles } from './physics/vehicles.js';
+import { Occupants } from './physics/occupants.js';
+import { Bodies, world as loose } from './physics/bodies.js';
+import { Breakables } from './physics/breakables.js';
+import { CrashFx } from './physics/crashfx.js';
 import { AIDriver, Pedestrians } from './ai.js';
 import { AIWorld } from './ai/world.js';
 import { Signals } from './ai/signals.js';
@@ -29,6 +34,7 @@ import { stationGuards } from './station.js';
 import { WantedHud } from './wantedhud.js';
 import { TRAFFIC } from './wantedconfig.js';
 import { Player, carPush } from './player.js';
+import { Traverse } from './traverse.js';
 import { CameraRig } from './camera.js';
 import { MissionRunner, MISSIONS, FAILS, PASSAGE } from './missions.js';
 import { HUD } from './hud.js';
@@ -121,9 +127,10 @@ const G = {
   save: loadSave(),
 };
 await progress(0.84, 'Hiring the extras');
-G.player = new Player(scene);
+G.player = new Player(scene); G.player.traverse = new Traverse(G);   // (over walls and up on things: traverse.js)
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.pins = new Pins(G);     // and their pins (and El Capitolio's), on the maps and floating over the places themselves (pins.js)
+G.props = new Breakables(G, scene); surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null; G.props.plant(city.streetLamps.lamps || []); G.props.load().catch((e) => console.warn('street furniture', e));   // bins, crates, drums, hydrants, benches (physics/breakables.js)
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
 G.aiw = new AIWorld(G);  // the streets, the rules of the road and the news, which every driver, passer-by and policeman goes by (ai/world.js)
 G.signals = new Signals(scene); G.aidebug = new AIDebug(G);   // indicators and brake lights; what the AI thinks (F9)
@@ -138,6 +145,8 @@ G.combat = new Combat(G, camera);
 G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
 surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
+G.bodies = loose.bodies = new Bodies(scene, 70); G.bodies.grid = grid;   // loose things: panels and wheels off cars, broken street furniture (physics/bodies.js)
+G.crashfx = new CrashFx(G);     // sparks, dust, steam and clatter where things meet (physics/crashfx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
 city.signs.sound = G.sound; city.signs.fx = G.fx;           // a road sign's ring when it is hit and its clatter when it goes over, with sparks (roadsigns.js)
@@ -145,6 +154,7 @@ G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
 G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx; G.peds.crowd.view = view; G.view = view;
 G.ejected = new Ejected(G); // drivers thrown out of the cars you take
+G.occupants = new Occupants(G);   // who is hurt, dazed, thrown out or knocked down when cars crash (physics/occupants.js)
 G.riders = new Riders(G);   // riders who come off their motorbikes (riders.js)
 G.doors = new Doors(G);     // the driver's door swings open and shut (cardoors.js)
 G.driveby = new DriveBy(G); // Calvin leaning out of a car window / turned round on a bike to shoot (driveby.js)
@@ -309,7 +319,7 @@ G.putOnFoot = (x, z, h) => {
   const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.mend(); c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
-function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.police.reset(); G.ejected.clear(); G.riders.clear(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
+function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.police.reset(); G.ejected.clear(); G.riders.clear(); G.bodies.clear(); G.props.mend(); G.occupants.reset(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
@@ -839,6 +849,7 @@ function toggleCar() {
     const c = p.inCar;
     G.driveby.release(); // (he is not leaning out of the window when he gets out)
     const sp = c.speed;
+    if (c.overturned) { if (sp < 2 && !G.occupants.crawlOut(c)) G.hud.toast('NO WAY OUT'); return; }   // (on its side or its roof)
     if (sp > BAIL_MAX) { G.hud.toast('TOO FAST TO JUMP', 'Slow down below 60 km/h'); return; }
     if (sp > WALK_OUT_MAX && bailOut(c, sp)) return; // 30-60 km/h: jump out of the side and roll
     if (c.door && !c.spec.bike && c.seat && stepOut(c)) return; // below 30 km/h: he gets out the way a man does
@@ -854,7 +865,7 @@ function toggleCar() {
   let best = null, bd = 2.2;
   for (const c of G.cars) { const d = c.distTo(p.x, p.z); if (d < bd) { bd = d; best = c; } }
   if (!best) return;
-  if (best.health <= 0) { G.hud.toast('WRECKED'); return; }
+  if (best.health <= 0 || best.overturned) { G.hud.toast('WRECKED'); return; }
   const swap = G.wanted.swapping(best); // a different car throws the police off, if they do not see it
   let ej = null;                        // the man who is dragged out of the car, if there is one
   // a car that stands still: he walks to the door, pulls the driver out and climbs in; one that is rolling is jumped into at once (the driver is thrown out as he gets in)
@@ -905,6 +916,7 @@ function ranInto(car, o) {
   return mine > 3 && mine > his;
 }
 
+G.ranInto = ranInto;
 let recycleT = 0;
 function updatePlay(dt) {
   const p = G.player; let heli = G.aircraft.pilot; let I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
@@ -955,18 +967,12 @@ function updatePlay(dt) {
 
   for (const c of G.cars) { c.impact = 0; c.vx0 = c.vx; c.vz0 = c.vz; } // (the speed before a crash: a thrown rider keeps it)
   const awake = sleepCars(P0);
-  const n = Math.ceil(dt / (1 / 120)), h = dt / n;
-  for (let s = 0; s < n; s++) {
-    for (const c of awake) c.step(h, grid);
-    for (let i = 0; i < awake.length; i++) {
-      const a = awake[i];
-      for (let j = i + 1; j < awake.length; j++) collideCars(a, awake[j]);
-      for (let j = 0; j < ASLEEP.length; j++) collideCars(a, ASLEEP[j]);
-    }
-  }
+  stepVehicles(awake, ASLEEP, dt, grid);   // (physics/vehicles.js)
   for (const c of G.cars) if (c.impact > 3) G.aiw.emit('crash', c.x, c.z, c, Math.min(1.5, c.impact / 9));   // (whoever is near hears it, and looks: ai/world.js)
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
-  updateDamage(dt, car);                              // (dents going in, glass falling: cardamage.js)
+  updateDamage(dt, car, G.cars);                              // (dents going in, glass falling: cardamage.js)
+  G.occupants.update(dt);
+  G.crashfx.update(dt); G.bodies.update(dt, G.cars, P0); G.props.update(dt);   // (sparks and dust where they met; what has come off them: physics/)
   for (const c of G.cars) if (c.landed) { landed(c, c.landed); c.landed = 0; }
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
   else if (!car && G.dying?.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on

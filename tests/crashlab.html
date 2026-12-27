@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Crash lab</title><base href="/">
+<!-- The real cars and the real physics on an empty plate, without the city: tests/crashlab.js. Open /tests/crashlab.html on the game's server. -->
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+<style>body{margin:0;background:#777;font:12px monospace;color:#fff}canvas{display:block}</style>
+<script type="module">import('/tests/crashlab.js').then(async (m) => { window.LAB = await m.boot(); document.title = 'READY'; }).catch((e) => { document.title = 'ERR'; document.body.append(e.stack); });</script>

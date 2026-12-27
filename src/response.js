@@ -120,6 +120,7 @@ export class Response {
     }
     g.combat.bang(240, clamp(1 - dist(x, z, P.x, P.z) / 260, 0, 1), undefined, x, z);
     g.rig.shake = Math.max(g.rig.shake, clamp(1 - dist(x, z, P.x, P.z) / 60, 0, 1));
+    g.props?.blast(x, z, radius * 1.3, damage);   // (street furniture: physics/breakables.js)
     blastTrees(x, z, radius * 2.2, 14); // the trees round the blast are thrown back and shed their leaves
     const d = dist(x, z, P.x, P.z);
     if (d < radius) {
