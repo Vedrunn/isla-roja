@@ -17,7 +17,7 @@ const MAT = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness
 
 /**
  * `lines`: the road lines ({pts, hw}); `spots`: { morro, radio, plaza, catedral, docks: [x0, x1], airport: {cx, cz, ang, len}, bridge: {A, B, y0, y1, hw},
- * beach } in game metres. Returns { decks } (the piers and the bridge, for the ground under a car) and fills AIRPORTS for the map.
+ * } in game metres. Returns { decks } (the piers and the bridge, for the ground under a car) and fills AIRPORTS for the map.
  */
 export function buildLandmarks(scene, grid, lines, spots) {
   // ---- what must stay clear: road centre lines (points every ~6 m with their half-width), in 64 m cells
@@ -166,11 +166,6 @@ export function buildLandmarks(scene, grid, lines, spots) {
       m.free = false;
     }, { exact: true, clip: true, r: L / 2, d: W / 2 });
   }
-
-  // ---- the beach: umbrellas in rows on the sand
-  if (spots.beach) for (const [bx, bz] of spots.beach) place(bx, bz, 0, (m) => {
-    for (let i = 0; i < 12; i++) { const x = -30 + (i % 6) * 12, z = Math.floor(i / 6) * 10; m.cyl(0.08, 0.08, 2.4, x, 0, z, 'grey', 5); m.cone(1.8, 0.7, x, 2.2, z, i % 2 ? 'red' : 'white', 8, 0); }
-  }, { solid: false, r: 32, d: 8 });
 
   // ---- the harbour: piers out from the shore with cranes on them, freighters moored alongside, the ferry terminal at the root of one
   if (spots.docks) {

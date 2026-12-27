@@ -142,15 +142,15 @@ export function reorganize(ctx) {
             const site = { kind: 'plot', plot: kind, cx, cz, hw: hwP, hd: hdH, a, c, s, y: yF + 0.1 }; addSite(site); placed.push(site);
             const pal = paintFor(q, cx, cz, null, 40);
             const wall = ['blanco', 'marfil', 'crema', 'beige', 'gris', 'arena', 'azulpal'].includes(pal.name) ? PALETTE_HEX[pal.name] : '#ece4cf';
-            plots.push({ kind, x: cx, z: cz, a, y: yF + 0.1, foot: yL, o: { w, d, h: spec.h, zc, pal: wall, trim: kind === 'villa' ? '#f4f1e8' : '#efe8d6', pw: 2 * hwP, fz: hdH - 1.2 }, plinth: [w + 0.6, d + 0.6, 0, zc],
+            plots.push({ kind, site, x: cx, z: cz, a, y: yF + 0.1, foot: yL, o: { w, d, h: spec.h, zc, pal: wall, trim: kind === 'villa' ? '#f4f1e8' : '#efe8d6', pw: 2 * hwP, fz: hdH - 1.2 }, plinth: [w + 0.6, d + 0.6, 0, zc],
               collide: [[w / 2, d / 2, 0, zc, spec.h]], label: spec.label, top: spec.top, quarter: q });
             done = true; acc = { cx, cz, W, zc };
           }
           if (!done) continue;
           const { cx, cz, W, zc } = acc;
           used[kind] = (used[kind] || 0) + 1; bump(stats.placeholders, kind);
-          // the garden: trees and palms in the back and at the sides
-          const nt = 4 + Math.floor(hash2(cx, cz, 31) * 4);
+          // the garden: trees and palms in the back and at the sides (a hotel plants its own grounds: hotels.js)
+          const nt = kind === 'hotel' ? 0 : 4 + Math.floor(hash2(cx, cz, 31) * 4);
           for (let t = 0; t < nt; t++) {
             const lx = (hash2(cx, cz, 40 + t) - 0.5) * (2 * hwP - 4), lz = -hdH + 2.5 + hash2(cx, cz, 60 + t) * (hdP * 0.55 - 3);
             if (Math.abs(lx) < w / 2 + 1.5 && lz > zc - d / 2 - 1.5 && lz < zc + d / 2 + 1.5) continue;

@@ -31,6 +31,8 @@ import { BIG, SHADOW, shadowReach } from './shadows.js';
 import { tidyRoads } from './nmstreets.js';
 import { quarterAt as quarterOf, hudName, QUARTERS, INVENTORY } from './districts.js';
 import { reorganize } from './reorganize.js';
+import { planHotels } from './hotels.js';
+import { planBeach, shapeShore } from './playa.js';
 import { buildPlaceholders, addKit, installMarkerKey, MARKERS } from './placeholders.js';
 import { DATA, PX, K, SCALE, GW, GH, OX, OZ, DISTRICTS, MARKS, WATERS, SITES, REFUGES, ANCHOR_PX, ANCHOR_NAMES, MAIN_NAMES, SIDE_NAMES } from './nmdata.js';
 
@@ -301,6 +303,10 @@ export function buildWorld(scene, grid, data) {
   // ---- the district reorganization (reorganize.js): the buildings classified and repainted by quarter, the spacious quarters thinned, their new
   // buildings (villas, mansions, hotels...) planned; El Capitolio and the Zona Industrial untouched. No building is resized.
   const reorg = data.heroes ? reorganize({ sites: fronts.sites, removeSite, addSite, inSite, lines, idx, hAt, SIDEWALK }) : { plots: [], extras: [], freed: [], stats: {} };
+  shapeShore({ H, cols, rows, S, X0, Z0, idx, inSite, quarterAt: quarterOf });   // Playa del Este's beach runs gently into the sea (playa.js)
+  // the beach hotels of Playa del Este (hotels.js) in the hotel plots; their grounds are graded here, before anything else reads the heights there
+  const hotels = planHotels({ plots: reorg.plots.filter((p) => p.kind === 'hotel'), H, cols, rows, S, X0, Z0, hAt, idx, inSite, SIDEWALK });
+  const beach = planBeach({ hAt, idx, inSite, quarterAt: quarterOf });   // the furniture of the beach (playa.js)
   // more copies of the villa (villa.js) in the spacious quarters, on lots the reorganization left open
   if (lot) for (const [q, n] of [['monteverde', 4], ['miramar', 3], ['vedado', 2]]) {
     let made = 0;
@@ -329,15 +335,16 @@ export function buildWorld(scene, grid, data) {
   const heroSites = fronts.sites, balcones = fronts.balcones.filter((b) => heroSites.includes(b));
   if (station) heroSites.push(station.site);
   if (yard) heroSites.push(...yard.sites);   // the hangars and their yard (hangars.js): hero buildings too, drawn the same way
+  heroSites.push(...hotels.sites);
   console.info('nmworld: sites', sites.filter((s) => s.kind !== 'hero').map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
   // ---- the buildings (the hero buildings alone: herobuildings.js draws every copy instanced), the roads and their lamps
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
-  const heroes = data.heroes ? buildHeroes(scene, grid, heroSites, building03Levels(), { hAt, walk: LIFT.main + WALK_Y }) : { buildings: [], list: [], update() {} };
+  const heroes = data.heroes ? buildHeroes(scene, grid, [...heroSites, ...beach.sites], building03Levels(), { hAt, walk: LIFT.main + WALK_Y }) : { buildings: [], list: [], update() {} };
   const props = yard ? buildProps(scene, yard.sites) : null;   // the user's models in the hangars and their yard (props.js)
   const houses = { buildings: heroes.buildings, list: heroes.list };
   // the placeholders: the new civil buildings of the quarters and El Morro's installation, merged per 250 m square
-  const ph = buildPlaceholders(scene, grid, reorg.plots);
+  const ph = buildPlaceholders(scene, grid, reorg.plots.filter((p) => p.kind !== 'hotel'));
   installMarkerKey(scene);
   // no pavement or lamp on the game's own sites (a building's lot starts at the back of the pavement, so the paving runs up to its front)
   const keepOff = (x, z) => inPlace(x, z, 1);
@@ -407,6 +414,10 @@ export function buildWorld(scene, grid, data) {
     const lmask = new Uint8Array(GW * GH); for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) lmask[j * GW + i] = Hs(i, j) > 2.5 ? 255 : 0;
     const lt = new THREE.DataTexture(lmask, GW, GH, THREE.RedFormat, THREE.UnsignedByteType); lt.magFilter = lt.minFilter = THREE.LinearFilter; lt.needsUpdate = true;
     sea.setLand(lt, OX, OZ, GW * SCALE, GH * SCALE);
+    // how deep the water is (the surface lies at -0.2), for the shallows and the surf: 0..255 = -1..8 m
+    const depth = new Uint8Array(GW * GH); for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) depth[j * GW + i] = Math.round((Math.min(8, Math.max(-1, -0.2 - Hs(i, j))) + 1) / 9 * 255);
+    const dt = new THREE.DataTexture(depth, GW, GH, THREE.RedFormat, THREE.UnsignedByteType); dt.magFilter = dt.minFilter = THREE.LinearFilter; dt.needsUpdate = true;
+    sea.setDepth(dt);
   }
   water.position.y = -0.2; water.renderOrder = 2; water.receiveShadow = true; scene.add(water);
   const deep = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a3a78' }));
@@ -414,7 +425,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- open ground (not a road or pavement, a house, a site, the airfield): for the trees and the grass
   const OPEN = openGround(roads, lines, houses.list, inSite, hAt, meta, X0, Z0, cols, rows, S, grid);
-  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, reorg.extras);
+  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, [...reorg.extras, ...hotels.gardens, ...beach.gardens]);
   const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && OPEN(x, z) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
@@ -423,6 +434,7 @@ export function buildWorld(scene, grid, data) {
   for (const s of quintas) { const q = buildQuinta(scene, grid, s); if (q) decks.push(...q.decks); } // each on its levelled yard
   if (station) { buildYardGround(scene, station, 'station ground'); decks.push(...station.decks); }
   if (yard) { buildYardGround(scene, yard); decks.push(...yard.decks); }   // the hangars' yard: its foundation, the ramp at its gate
+  decks.push(...hotels.decks);   // the hotels' forecourts and pool terraces
   // the poor quarter's wooden poles and sagging cables along the streets of the Zona Industrial (barrio.js)
   buildBarrio(scene, { lines, idx, zoneAt: quarterAt, gy, lamps: roads.lamps.bulbs, clear: (x, z) => !solid(x, z, 0.5), grid });
 
@@ -456,6 +468,7 @@ export function buildWorld(scene, grid, data) {
   for (const [k, text] of Object.entries(ANCHOR_NAMES)) { const a = ANCHORS[k]; if (a) labels.push({ text, x: a[0], z: a[1], kind: 'poi' }); }
   for (const p of [...parks, plaza]) labels.push({ text: p.name, x: p.cx, z: p.cz, kind: 'poi' });
   if (station) labels.push({ text: 'ESTACIÓN DE POLICÍA', x: stationLot.cx, z: stationLot.cz, kind: 'poi' });
+  labels.push(...hotels.labels);
   if (villa) labels.push({ text: 'VILLA DEL VEDADO', x: villa.cx, z: villa.cz, kind: 'poi' });
   if (quintas[0]) labels.push({ text: 'LA QUINTA', x: quintas[0].cx, z: quintas[0].cz, kind: 'poi' });
   for (const b of capitolio.buildings) labels.push({ text: b.name, x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, kind: 'poi' });
@@ -618,7 +631,20 @@ function groundMaterial() {
       {
         float gN = texture2D( uDryMap, vWetW.xz * 0.021 ).r, gF = texture2D( uDryMap, vWetW.xz * 0.37 ).g;
         float sand = 1.0 - smoothstep( 1.4, 2.8, vWetW.y + ( gN - 0.5 ) * 2.2 );
-        vec3 sandC = vec3( 0.56, 0.47, 0.31 ) * ( 0.86 + 0.24 * gF );
+        float px = fwidth( vWetW.x ) + fwidth( vWetW.z ), fine = 1.0 - smoothstep( 0.04, 0.2, px );   // (what is smaller than a pixel fades out)
+        float gB = texture2D( uDryMap, vWetW.xz * 0.083 ).g, gS = texture2D( uDryMap, vWetW.zx * 1.9 ).r;
+        // pale gold sand: broad warm and pale patches, wind ripples, grains and broken shell
+        vec3 sandC = mix( vec3( 0.60, 0.48, 0.29 ), vec3( 0.71, 0.61, 0.43 ), gN ) * ( 0.88 + 0.2 * gF );
+        float rip = sin( dot( vWetW.xz, vec2( 1.7, 4.6 ) ) + gB * 9.0 + gN * 14.0 );
+        sandC *= 1.0 + 0.075 * rip * smoothstep( 0.35, 0.7, gB ) * ( 1.0 - smoothstep( 0.1, 0.45, px ) );
+        sandC *= 1.0 + fine * ( 0.5 * smoothstep( 0.72, 0.9, gS ) - 0.22 * smoothstep( 0.3, 0.1, gS ) );
+        // the tide: sand still wet at the water's edge, and above it the line of weed and shell the last high water left
+        float lap = vWetW.y + ( gB - 0.5 ) * 0.22;
+        float wet = 1.0 - smoothstep( 0.02, 0.42, lap );
+        sandC = mix( sandC, sandC * vec3( 0.56, 0.54, 0.52 ), wet );
+        float wrack = ( 1.0 - smoothstep( 0.03, 0.09, abs( lap - 0.62 ) ) ) * smoothstep( 0.42, 0.7, gF ) * ( 1.0 - smoothstep( 0.3, 1.2, px ) );
+        sandC = mix( sandC, vec3( 0.10, 0.085, 0.045 ), wrack * 0.75 );
+        sandC = mix( sandC, sandC * vec3( 0.72, 0.86, 0.82 ), 1.0 - smoothstep( -1.6, -0.25, vWetW.y ) );   // (seen through the water)
         diffuseColor.rgb = mix( diffuseColor.rgb, sandC, sand );
         diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.06, 1.0, 0.86 ), smoothstep( 60.0, 130.0, vWetW.y ) * 0.6 );
         vec3 gNrm = normalize( cross( dFdx( vWetW ), dFdy( vWetW ) ) );
@@ -628,7 +654,7 @@ function groundMaterial() {
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.195, 0.18 ) * ( 0.75 + 0.5 * gF ), bare * 0.9 );
       }`);
   };
-  m.customProgramCacheKey = function () { return 'map1972-ground|' + key.call(this); };
+  m.customProgramCacheKey = function () { return 'map1972-ground2|' + key.call(this); };
   return m;
 }
 
@@ -764,15 +790,6 @@ function landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta) {
     spots.catedral = [[x, z], best ? Math.atan2(-(best[0] - x), -(best[1] - z)) : 0];
   }
   // (no airport: the old airfield, the Aeropuerto quarter, is left as bare levelled ground)
-  // the beach: up to three rows of umbrellas on the sand by Playa del Este
-  {
-    const [bx, bz] = KM(mark('Playa')), out = [];
-    for (let r = 0; r <= 320 && out.length < 3; r += 12) for (let k = 0; k < 24 && out.length < 3; k++) {
-      const t = (k / 24) * Math.PI * 2, x = bx + Math.cos(t) * r, z = bz + Math.sin(t) * r, h = hAt(x, z);
-      if (h > 0.5 && h < 1.6 && idx.onAny(x, z) > 8 && out.every(([px, pz]) => Math.hypot(px - x, pz - z) > 80)) out.push([x, z]);
-    }
-    spots.beach = out;
-  }
   // the harbour's piers: out from the shore below the industrial quarter
   {
     // (where, going south from the quarter, the shore comes within 260 m and deep water runs on for a pier's length past it)

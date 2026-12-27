@@ -266,3 +266,13 @@ where the town is built up, after El Balcón, the villas and the Capitolio have 
 Building 05 (La Celeste) takes every third street front of a Building 01 in place of La Fila (`ATTACHED`), butts on to a free end of rows of
 La Fila and El Malecón (`INLINE2`, after `INLINE`), and `EXTRA` puts most of its own copies round the centre of the map (`within`:
 Plaza Central and the Capitolio) before the others are drawn, plus a few more anywhere in town.
+
+## The hotels and the beach of Playa del Este
+
+`building20.py` makes three hotels (building20, 21 and 22) and `playa.py` the beach furniture (`playa_*`). Both use the shared materials
+and bake in the export scripts, and need no source files:
+
+    blender -b --factory-startup --python-exit-code 1 --python export20.py      # ONLY=building21 for one
+    blender -b --factory-startup --python-exit-code 1 --python playa.py
+
+The `bpy` module from pip runs them too (`python export20.py`).
