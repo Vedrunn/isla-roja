@@ -33,6 +33,7 @@ import { Signals } from './ai/signals.js';
 import { AIDebug } from './ai/debug.js';
 import { Police } from './police.js';
 import { stationGuards } from './station.js';
+import { gunsmith } from './armeria.js';
 import { WantedHud } from './wantedhud.js';
 import { TRAFFIC } from './wantedconfig.js';
 import { Player, carPush } from './player.js';
@@ -998,6 +999,7 @@ function updatePlay(dt) {
   G.cheats.update();   // (God Mode keeps health and ammunition full)
   G.combat.update(dt, P);
   stationGuards(G, P, dt);
+  gunsmith(G, P, dt);
   G.tank.update(dt, I);
   G.ejected.update(dt, P);
   G.doors.update(dt);
