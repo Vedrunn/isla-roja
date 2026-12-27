@@ -167,13 +167,13 @@ export class ImpactSounds {
   /** He loses his footing and will hit the ground in `T` s (deaths.js, for the falls that stagger): the steps, ending as he lands (feet only: far under the landing). */
   stumble(key, x, y, z, T) { const b = this.buffers.get('Stumble_AndFall_steps'); if (!b || T < 0.3) return; const m = this.state(key), late = T - b.duration; if (late < -0.35) return; m.steps = true; this.play('Stumble_AndFall_steps', { x, y, z, kind: 'fall', v: 1.2, lp: 20000, delay: Math.max(0, late) }); }
   /**
-   * Part of him hits the ground at `v` m/s. `slide`: how fast he goes on along it (m/s); `last`: nothing more of the fall is to come; `dead`. One body is one sound: the
+   * Part of him hits the ground at `v` m/s. `slide`: how fast he goes on along it (m/s); `last`: nothing more of the fall is to come; `dead`; `back`: flat on his back. One body is one sound: the
    * smaller landings of a fall (a knee, an arm) are only heard by themselves, or well after the big one.
    */
-  land(key, { x, y = 0, z, v, slide = 0, last = false, dead = false, info = null }) {
+  land(key, { x, y = 0, z, v, slide = 0, last = false, dead = false, back = false, info = null }) {
     if (!this.has('BodyFall_Concrete_all', 'BodyFall_Concrete_slap', 'BodyFall_Asphalt_all', 'BodyImpact_HeavyPavement_all', 'Stumble_AndFall_land', 'HitAndCollapse_land', 'BodySettle_ClothMovement_all', 'BodySettle_ClothMovement_soft')) return false;
     const m = this.state(key), now = this.C.currentTime, on = this.floor(x, z), soft = on === 'soft', o = { x, y: y + 0.2, z, kind: 'fall', v, lp: soft ? 1700 : 0, add: soft ? -4 : 0 };
-    if (!(now - m.t < 0.34 && v < m.v * 1.35)) {
+    if (!(now - m.t < (m.flat ? 0.75 : 0.34) && v < m.v * 1.35)) {                                                          // (flat: his back and arms are in that sound already)
       if (now - m.t < 0.34) this.stop(m.voice, 0.05);
       let name;
       if (v < 1.5) name = 'BodySettle_ClothMovement_soft';                                                                // laid down, or let down: cloth and a hand, no thump
@@ -181,6 +181,8 @@ export class ImpactSounds {
       else if (v > 4.8) name = 'BodyImpact_HeavyPavement_all';                                                            // thrown
       else if (info && this.memo.get(info) === 'ko') { name = 'HitAndCollapse_land'; this.memo.delete(info); } else if (m.steps) { name = 'Stumble_AndFall_land'; m.steps = false; }
       else name = on === 'hard' ? 'BodyFall_Concrete_all' : 'BodyFall_Asphalt_all';
+      if (back && /^BodyFall_(Concrete|Asphalt)_all$/.test(name) && this.has('Knockdown_GroundHit_all') && Math.random() < 0.65) { name = 'Knockdown_GroundHit_all'; if (on !== 'hard') o.lp = o.lp || 9000; }   // knocked off his feet: mostly this one, and a road is rougher and duller than a slab
+      m.flat = name.startsWith('Knockdown');
       if (name === 'BodyFall_Concrete_slap' && on !== 'hard') o.lp = Math.min(o.lp || 20000, 6500);
       const p = this.play(name, o); m.voice = p?.src ? p : null; m.t = now; m.v = v;
       if (name.startsWith('BodyImpact') && slide > 2.5 && !soft) this.play('BodyFall_Asphalt_all', { ...o, v: Math.min(3.5, slide * 0.45), delay: 0.16 });          // ...and skids along the road

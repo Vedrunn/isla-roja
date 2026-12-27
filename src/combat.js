@@ -468,7 +468,7 @@ export class Combat {
     const p = this.g.player, c = clip(r.id);
     if (!c || p.inCar || this.g.dying) { this.react = null; p.busy = false; return; }
     const t0 = r.t; r.t = Math.min(r.dur, r.t + dt);
-    if (r.id === 'COMBAT_Knockdown') for (const e of c.events) if (e.e === 'land' && e.t > t0 && e.t <= r.t) this.g.sound.impacts?.land(r, { x: p.x, y: ground.y(p.x, p.z), z: p.z, v: 3.5 * (e.s ?? 1), last: !c.events.some((q) => q.e === 'land' && q.t > e.t) });   // he hits the ground
+    if (r.id === 'COMBAT_Knockdown') for (const e of c.events) if (e.e === 'land' && e.t > t0 && e.t <= r.t) this.g.sound.impacts?.land(r, { x: p.x, y: ground.y(p.x, p.z), z: p.z, v: 3.5 * (e.s ?? 1), back: true, last: !c.events.some((q) => q.e === 'land' && q.t > e.t) });   // he hits the ground
     const rx = c.curve('rootx', r.t), rz = c.curve('rootz', r.t), dx = rx - r.rx, dz = rz - r.rz; r.rx = rx; r.rz = rz;
     if (dx || dz) {
       const s = Math.sin(p.heading), co = Math.cos(p.heading), nx = p.x + dx * co + dz * s, nz = p.z - dx * s + dz * co;

@@ -21,6 +21,7 @@ CUT = {
     'B06': [('hit', 0, 1.775), ('land', 1.782, None)],
     'C01': [('all', .033, None), ('slap', .262, None)],
     'C04': [('steps', 0, .865), ('land', .875, None)],
+    'C05': [('all', .206, None)],                       # (from the seat hitting the ground: the flat of the back follows in a tenth of a second, then the arms)
     'C06': [('all', .05, None), ('soft', .92, None)],
     'D01': [('all', .034, None)], 'D02': [('all', .036, None)],
     'D03': [('shove', 0, .195), ('steps', .204, None)],

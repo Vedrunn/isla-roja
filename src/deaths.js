@@ -635,7 +635,7 @@ class Death {
     const g = this.g, fx = g.fx;
     // how fast he comes down: a fall from his own height at s 1 (3.5 m/s), and with a part of the speed he is thrown along at
     const sp = Math.hypot(this.vx, this.vz), v = this.fly ? Math.hypot(3.5 * s, 0.4 * sp) : 3.5 * s, bonnet = this.name === 'car' && this.tc < 0.2;   // (bonnet: the car that throws him, heard already: main.js)
-    if (!bonnet && !g.sound.impacts?.land(this, { x: this.px, y: this.gy, z: this.pz, v, slide: sp, last: !this.events.some((e) => !e.done), dead: this.lethal, info: this.info })) g.sound.thud?.(s * (this.fly ? 1.3 : 1));
+    if (!bonnet && !g.sound.impacts?.land(this, { x: this.px, y: this.gy, z: this.pz, v, slide: sp, last: !this.events.some((e) => !e.done), dead: this.lethal, back: ['tumble', 'topple', 'sit'].includes(this.name), info: this.info })) g.sound.thud?.(s * (this.fly ? 1.3 : 1));
     this.jolt(s, 1);
     if (!this.landed) {
       this.landed = true;

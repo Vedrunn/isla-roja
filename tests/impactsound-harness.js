@@ -31,7 +31,7 @@ const mean = async (n, f) => { const v = []; for (let i = 0; i < n; i++) v.push(
 /** How loud each piece comes out, straight ahead at 5 m, against what was asked for (dB): { piece: dB }. */
 export async function trims() {
   await render(() => {}, { sec: 0.1 }); const out = {}, random = Math.random;
-  const kind = (n) => (/^(StreetLamp|LampPost|LampLantern)/.test(n) ? 'lampLand' : /^(StreetSign|SignP|Sign_|MetalPole)/.test(n) ? 'signLand' : /^Metal_/.test(n) ? 'scrape' : /^(Body(Fall|Impact|Settle)|Stumble|Wall|HitAndCollapse_land)/.test(n) ? 'fall' : 'blow');
+  const kind = (n) => (/^(StreetLamp|LampPost|LampLantern)/.test(n) ? 'lampLand' : /^(StreetSign|SignP|Sign_|MetalPole)/.test(n) ? 'signLand' : /^Metal_/.test(n) ? 'scrape' : /^(Body(Fall|Impact|Settle)|Knockdown|Stumble|Wall|HitAndCollapse_land)/.test(n) ? 'fall' : 'blow');
   for (const name of files.buffers.keys()) {
     const k = kind(name), v = SCALE[k][1], b = await render((S, I) => { Math.random = () => 0.5; try { I.play(name, { x: 0, y: 1.6, z: -5, kind: k, v, send: 0, add: -12 }); } finally { Math.random = random; } });   // (0.5: no change of colour or pitch; 12 dB down: clear of the peak limit)
     out[name] = +(lufs(b, k === 'fall' || k === 'blow' ? 0.2 : 0.4) - (loudness(k, v) - 12 + 20 * Math.log10(QUIET))).toFixed(1);
@@ -44,6 +44,7 @@ export async function against() {
   for (const [what, old, now, win] of [
     ['punch', (S) => S.punch(true), (S, I) => I.blow({ ...at, id: 'cross', power: 0.81 }), 0.2], ['kick', (S) => S.punch(true), (S, I) => I.blow({ ...at, id: 'kick', power: 0.81 }), 0.2],
     ['fall, road', (S) => S.thud(1), (S, I) => I.land({}, { ...at, v: 3.5 }), 0.2], ['fall, pavement', (S) => S.thud(1), (S, I) => { I.on = 'hard'; I.land({}, { ...at, v: 3.5 }); }, 0.2],
+    ['knocked on his back', (S) => S.thud(1), (S, I) => { const r = Math.random; Math.random = () => 0.5; I.on = 'hard'; I.land({}, { ...at, v: 3.5, back: true }); Math.random = r; }, 0.2],
     ['sign hit', (S) => S.signCrash(1, false), (S, I) => I.play('Sign_HeavyHit_all', { ...at, kind: 'signHit', v: 5 }), 0.4], ['sign down', (S) => S.signCrash(1, true), (S, I) => I.sign(S0(0.9), 8, true, false), 0.4],
     ['sign lands', (S) => S.signCrash(1, true), (S, I) => { const q = S0(1.5); I.memo.set(q, 'Destruction'); I.last.sign = 'MetalPole_HitsPavement_all'; I.signLands(q, 9 / 2.7); }, 0.4],
     ['lamp hit', (S) => S.lampCrash(1, false), (S, I) => I.lamp(S0(0.8), 9, false), 0.4], ['lamp down', (S) => S.lampCrash(1, true), (S, I) => I.lamp(S0(0.8), 13, true), 0.4],
