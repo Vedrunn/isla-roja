@@ -87,7 +87,7 @@ export const SETTINGS = [
     desc: 'The sea, the harbour and the wet streets mirror the city: facades, cars, lit windows and lamps.' },
   { id: 'airQ', tab: 'graphics', group: 'QUALITY', label: 'Volumetric light', type: 'choice', gfx: { low: 'off', medium: 'on', high: 'on', ultra: 'on' }, needs: 'post',
     options: [['off', 'OFF'], ['on', 'ON']],
-    desc: 'Light you can see in the air: sunbeams between the houses, the glow round the street lamps and the beams of the headlights at night.', tip: 'Worked out at a quarter of the picture\'s width and height. Sunbeams need shadows at Medium or higher.' },
+    desc: 'Light you can see in the air: sunbeams between the houses, the glow round the street lamps, the beams of the headlights at night, and the dust they catch.', tip: 'Worked out at a quarter of the picture\'s width and height. Sunbeams need shadows at Medium or higher.' },
   { id: 'aaQ', tab: 'graphics', group: 'QUALITY', label: 'Anti-aliasing', type: 'choice', gfx: { low: 'smaa', medium: 'smaa', high: 'smaa', ultra: 'msaa4' }, needs: 'post', dynamic: 'msaa',
     options: [['off', 'OFF'], ['smaa', 'SMAA'], ['msaa2', 'MSAA 2× + SMAA'], ['msaa4', 'MSAA 4× + SMAA'], ['msaa8', 'MSAA 8× + SMAA']],
     desc: 'Smooths jagged edges. SMAA is a cheap filter on the finished picture; MSAA samples the geometry several times per pixel and is much heavier.' },
