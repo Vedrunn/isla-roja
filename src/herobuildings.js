@@ -18,6 +18,7 @@ import { occluders } from './occlusion.js';
 import { SHADOW, BIG, shadowReach, shadowRuns, cascadeOf, CASCADES } from './shadows.js';
 import { HANGAR_MODELS } from './hangarmodels.js';
 import { STATION_MODELS } from './stationmodels.js';
+import { HOUSE_MODELS, houseSolids, casaMaterials } from './housemodels.js';
 import { openShops, buildShopfronts, updateShopfronts } from './shops.js';
 
 /** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
@@ -83,7 +84,7 @@ export const MODELS = {
 // through its roller doors to a furnished inside of its own: a motor garage, a sugar store, a rum bodega, a railway workshop, a boat
 // shed. Bare brick, concrete and timber (TEXTURES.nave), the light of the sky through the doors and skylights baked in. Never
 // repainted. Their boxes carry their own heights (the props inside: a crate stops a man, not the camera).
-Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS);
+Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS, HOUSE_MODELS);
 /** The row models (streetfronts.js lines the streets with these). */
 export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
@@ -123,6 +124,17 @@ const TEXTURES = {
     cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 } },
 };
 
+// the houses' set (tools/houses/textures_houses.py): lime render, cement floor tiles, plank joinery, fired clay, old paint, rusty iron and
+// zinc (the hangars'), cloth and leaves (theirs too), coral limestone. (The floor's mean is its vertex colour: it keeps its own colours.)
+TEXTURES.casa = { diff: 'casa_stucco_diff.jpg', nor: 'casa_stucco_nor.jpg', mean: 0.613,
+  dressed: { diff: 'casa_floor_diff.jpg', nor: 'casa_floor_nor.jpg', mean: 0.62 },
+  door: { diff: 'door_diff.jpg', nor: 'door_nor.jpg', mean: 0.7292 },
+  inner: { diff: 'casa_tile_diff.jpg', nor: 'casa_tile_nor.jpg', mean: 0.5585 },
+  paint: { diff: 'casa_paint_diff.jpg', nor: 'casa_paint_nor.jpg', mean: 0.6028 },
+  metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
+  cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 },
+  box: { diff: 'casa_rock_diff.jpg', nor: 'casa_rock_nor.jpg', mean: 0.4898 } };
+
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
  *  and the shutters' paint. The rows keep their own paint (cream: the model's colours as made). */
 export const LOOKS = {
@@ -141,7 +153,7 @@ export const LOOKS = {
   ceniza:  { wall: [0.8, 0.8, 0.79],   trim: [0.88, 0.88, 0.87], wood: [0.85, 0.85, 0.85], faded: true },
 };
 const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12',
-  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS)];
+  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS), ...Object.keys(HOUSE_MODELS)];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -483,6 +495,7 @@ function materials(set = 'stone') {
   const metal = mapped(T.metal, { roughness: 0.55, metalness: 0.4 }) || shared.iron, cloth = mapped(T.cloth, { roughness: 0.97 }) || shared.wood;
   // 12: the containers' painted corrugated steel (the yard of the hangars)
   const boxsteel = mapped(T.box, { roughness: 0.6, metalness: 0.25 }) || paint;
+  if (set === 'casa') casaMaterials({ stone, paint, clay: inner, rock: boxsteel, floor: dressed, metal }, NV_NOISE);
   const M = [stone, paint, metal, shared.glass, shared.stained, shared.interior, shared.shopglass, dressed, shared.lit, doorwood, inner, cloth, boxsteel];
   // double-sided: the generated wall sheets are not all wound the same way (Blender renders both sides, so it never showed)
   for (const m of M) { m.name = 'hero building'; m.side = THREE.DoubleSide; }
@@ -686,9 +699,9 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
       uz * sx, 0, -bz * kz, o[1],
       0, 0, 0, 1);
     const [cx, cz] = W(L / 2, D / 2), look = (typeof h.look === 'object' ? h.look : LOOKS[h.look]) || LOOKS.cream;   // (reorganize.js hands a quarter's paint over as an object)
-    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB], h.H);
+    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2 + (h.yard || 0), [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB], h.H);
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
-    const hide = !h.noMap && !OCC_SKIP.has(MODELS[h.id]?.tex), hideTop = s.y + Math.max(5, h.H * OCC_TOP);   // (occlusion.js)
+    const hide = !h.noMap && !h.porch && !OCC_SKIP.has(MODELS[h.id]?.tex), hideTop = s.y + Math.max(5, h.H * OCC_TOP);   // (occlusion.js)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));
     const box = (x0, x1, y0, y1, hh = null, more = null) => {   // (hh: a box of its own height, a prop inside; low ones are small)
       const n = Math.max(1, Math.ceil(((y1 - y0) * Math.abs(ub)) / 0.8));
@@ -717,6 +730,13 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
           box(xa, xb, y0 * kz, y1 * kz, hh);
           if (hide && hh == null && xb - xa > 2 && (y1 - y0) * kz > 2) occluders.add([W(xa, y0 * kz), W(xb, y0 * kz), W(xb, y1 * kz), W(xa, y1 * kz)], s.y, hideTop, OCC_INSET);   // (not the piers: they are thin)
         }
+      }
+      // the houses (housemodels.js): their garden walls, columns and railings, and what of them hides what is behind
+      if (h.porch) {
+        const span = (x0, x1) => (flip ? [L - x1 * k, L - x0 * k] : [x0 * k, x1 * k]);
+        for (const [x0, x1, y0, y1, hh] of houseSolids(h)) box(...span(x0, x1), y0 * kz, y1 * kz, hh);
+        const [ox0, ox1, oy0, oy1, oh] = h.occ, [xa, xb] = span(ox0, ox1);
+        occluders.add([W(xa, oy0 * kz), W(xb, oy0 * kz), W(xb, oy1 * kz), W(xa, oy1 * kz)], s.y, s.y + oh, 0);
       }
       // what stands over the rooms one can walk into (the police station's upper floor)
       if (!shops) for (const [x0, x1, y0, y1, from, hh] of h.air || []) {

@@ -52,6 +52,7 @@ HOUSES = {
                        old=(1.08, 0.86, 0.84)),
 }
 NOWEATHER = {3, 4, 5, 2}      # glass, stained glass, rooms, iron: no weathering
+GROUND = None                 # a ground below the floor (tools/houses): the damp rises from it, and it shades what stands on it
 TABLE = {}                    # Blender material name -> (game material, colour, alpha)
 
 
@@ -197,7 +198,7 @@ def weather(bvh, p, n, gm, al, old, top, seed):
     if gm in NOWEATHER:
         return (1.0, 1.0, 1.0)
     t = p.x if abs(n.y) >= abs(n.x) else p.y
-    z = p.z
+    z = p.z - (GROUND or 0.0)
     m = [1.0, 1.0, 1.0]
     k_w = 0.45 if gm == 1 else 1.0          # the joinery takes a little of it
     mott = 1.0 + 0.16 * (fbm(t * 0.33, z * 0.33, seed + 3) - 0.5)
@@ -247,6 +248,10 @@ def bake(obs, hid, top, rays=14, dist=1.4):
         b = len(allv)
         allv.extend(v.co.copy() for v in me.vertices)
         allp.extend([b + i for i in p.vertices] for p in me.polygons)
+    if GROUND is not None:
+        b = len(allv)
+        allv.extend(Vector((x, y, GROUND)) for x, y in ((-60, -60), (90, -60), (90, 70), (-60, 70)))
+        allp.append([b, b + 1, b + 2, b + 3])
     bvh = BVHTree.FromPolygons(allv, allp, epsilon=0.0)
     rnd = random.Random(1)
     dirs = []
