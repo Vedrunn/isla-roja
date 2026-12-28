@@ -136,6 +136,9 @@ def main():
     if 'poke' in a:
         import poke
         poke.report(model, lods[0], shell)
+    if 'outside' in a:
+        import poke
+        poke.outside(model, lods, shell)
     if 'blend' in a:
         import blendfile
         blendfile.save(model, C0, lods, a[a.index('blend') + 1])

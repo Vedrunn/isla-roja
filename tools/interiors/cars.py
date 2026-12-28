@@ -592,7 +592,7 @@ def volga(C):
     front = dict(cv=cv, bands=bn, strips=st, arm=dict(f=(0.26, 0.64), y=0.770, out=0.060, h=0.055, mat=('vinyl', 'seat')), handle=(0.76, 0.895, 180, dict(long=0.095)), crank=(0.76, 0.690, 215, dict(knob=IV, long=0.085)))
     rear = dict(z=(-0.915, D['zr'] - 0.014), cv=cv, bands=bn, strips=st, arm=dict(f=(0.30, 0.68), y=0.760, out=0.055, h=0.055, mat=('vinyl', 'seat'), ash=True), handle=(0.86, 0.895, 180, dict(long=0.095)), crank=(0.86, 0.690, 215, dict(knob=IV, long=0.085)))
     sides(C, D, X, (0.375, 1.078), front, rear, kick=(1.12, 0.98), floor_y=0.36, latch=0.80)
-    both(lambda s: [C.box(V(s * 0.780, 0.610, -0.965), (0.215, 0.160, 0.270), ('vinyl', 'seat'), r=0.022), C.box(V(s * 0.812, 0.70, -1.000), (0.080, 0.22, 0.160), ('vinyl', 'card'), r=0.012)])           # padded over the wheel
+    both(lambda s: [C.box(V(s * 0.748, 0.645, -0.965), (0.150, 0.090, 0.270), ('vinyl', 'seat'), r=0.022), C.box(V(s * 0.812, 0.70, -1.000), (0.080, 0.22, 0.160), ('vinyl', 'card'), r=0.012)])           # padded over the wheel
     # the side over the rear wheel, behind the back door
     both(lambda s: C.card(s, lambda y: -1.10, lambda y: -0.925, lambda y, z: 0.795, [0.62, 1.078], [dict(mat=('vinyl', 'card'), n=3)], nz=3))
     # ---- overhead
@@ -614,7 +614,7 @@ def chevy(C):
     D = DOORS['chevy']
     S = floor(C, 0.82, [(-0.78, 0.56), (-0.80, 0.462, .05), (0.55, 0.455, .1), (0.72, 0.462, .10), (0.915, 0.66, .04), (0.925, 1.15)], tunnel=(0.075, 0.14), mats=(('rubber', 'carpet'), ('liner', 'under')), split=4)
     mat(C, S, 0.18, 0.70, S.at(0.24), S.at(0.72), m=('carpet', 'card2'), swap=False); mat(C, S, -0.70, -0.18, S.at(0.22), S.at(0.68), m=('carpet', 'card2'), swap=False); mat(C, S, -0.72, 0.72, S.at(-0.72), S.at(-0.36), m=('carpet', 'card2'), swap=False)
-    both(lambda s: sill(C, s, -0.90, 0.92, 0.82, 0.925, 0.458))
+    both(lambda s: sill(C, s, -0.90, 0.92, 0.82, 0.898, 0.458))
 
     def sec(x):
         k, f = smooth(0.60, 0.82, abs(x)), foot(x)

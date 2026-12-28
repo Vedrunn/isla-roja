@@ -36,5 +36,17 @@ export async function boot() {
     }
     const b = await new Promise((f) => cv.toBlob(f, 'image/jpeg', 0.9)); await fetch(`/__save/${name}.jpg`, { method: 'POST', body: b }); return said.join('; ') + (T.errors.length ? ` ERRORS ${[...new Set(T.errors)].join(' ; ')}` : '');
   };
+  /** He shoots out of each car while it stands: to his left, forwards and to his right; seen from outside and from the front. */
+  Q.lean = async (name, models, ways = [1.25, 0.15, -1.3], w = 480) => {
+    Q.hour(11); const cols = ways.length * 2, h = Math.round(w * r.domElement.height / r.domElement.width), cv = document.createElement('canvas'), x = cv.getContext('2d'), said = []; cv.width = w * cols; cv.height = h * models.length; const I = G.input, held = I.held; let on = false; I.held = (id) => (id === 'vehAim' ? on : held.call(I, id));
+    G.combat.giveAll(); for (const [row, m] of models.entries()) {
+      const c = Q.car(m), M = c.group.matrixWorld; first(false); let col = 0, ok = 0;
+      for (const way of ways) { on = true; for (let i = 0; i < 70; i++) { G.rig.yaw = c.heading + way; G.rig.pitch = 0.05; G.rig.idle = 0; c.vx = c.vz = 0; G.advance(1); } ok += G.combat.driveBy ? 1 : 0; c.group.updateMatrixWorld(true);
+        for (const [f, at] of [[[2.5, 1.7, 1.9], [0.3, 1.1, 0.1]], [[-0.6, 1.9, 2.9], [0.3, 1.1, 0]]]) { const up = m === 'jeep' ? 0.6 : 0; for (let k = 0; k < 2; k++) { cam.position.set(f[0], f[1] + up, f[2]).applyMatrix4(M); cam.fov = 36; cam.updateProjectionMatrix(); cam.lookAt(new THREE.Vector3(at[0], at[1] + up, at[2]).applyMatrix4(M)); real(1 / 60); } x.drawImage(r.domElement, col++ * w, row * h, w, h); }
+        on = false; for (let i = 0; i < 20; i++) G.advance(1); }
+      said.push(`${m} ${ok}/${ways.length}`); await new Promise((f) => setTimeout(f, 0));
+    }
+    I.held = held; const b = await new Promise((f) => cv.toBlob(f, 'image/jpeg', 0.9)); await fetch(`/__save/${name}.jpg`, { method: 'POST', body: b }); return said.join('; ') + (T.errors.length ? ` ERRORS ${[...new Set(T.errors)].join(' ; ')}` : '');
+  };
   return (window.Q = Q);
 }
