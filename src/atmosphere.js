@@ -1,24 +1,58 @@
-// The weather.
-// - Air: how thick the haze is (haze.js) through the day: a low mist in the damp of the early morning that lifts as the sun climbs, clear at
-//   noon, a little thicker again at dusk and at night; thick in a shower, and steaming off the wet streets for a while after it.
+// The air and the weather.
+// - Haze: on top of the distance fog (scene.fog), a haze that is thickest at sea level and thins with height, integrated along each view
+//   ray: the far end of a street and the sea go milky while roofs and hills stand clearer, and it is a touch whiter than the fog (salt in
+//   the air off the sea). It lives in three.js's own fog chunks, so every material with fog gets it for a few instructions.
 // - Weather: tropical showers, mostly in the afternoon. Rain greys the sky and the fog, dims the sun, thickens the haze, falls as streaks
 //   round the camera and stirs the wind (foliage.js). The streets get wet as it rains and dry slowly afterwards.
 // - Wet ground: wettable(material) makes a street material darker and glossier while wet, with puddles in the low spots that mirror the
 //   sky (flat water over the stones) and rings in them while it rains.
-// - Dust: the few motes that hang in any air, seen only where light falls on them: in a sunbeam, in the glow of a street lamp.
 // Testing: ?rain=0.8 holds the rain at that strength, ?dry turns the showers off; in the console G.gfx.weather.set(1) starts one now.
 import * as THREE from 'three';
 import { wearTexture } from './surfaces.js';
 import { WIND, tickWind } from './foliage.js';
 import { inShop } from './shops.js';
-import { lightAir, thicken } from './haze.js';
-import { NO_MAP } from './shadows.js';
-import { LAMPF } from './lampfield.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const SEA_LEVEL = -0.6; // islandData.js SEA
+
+// ---------------------------------------------------------------- haze
+/** x density per metre at sea level, y how fast it thins with height (per metre), z sea level, w how much whiter than the fog it is. */
+export const HAZE = { x: 0.0007, y: 1 / 55, z: SEA_LEVEL, w: 0.3 };
+const HAZE_BASE = { density: 0.0007, white: 0.3 };
+
+// (A MeshStandardMaterial's pixels know where they are already, from vViewPosition: the fog's distance and place are worked out from that there,
+// not carried from every corner of every triangle: four numbers less for each of the millions the city has.)
+const HAZE_GLSL = `
+	// height haze (atmosphere.js): exponential in height above the sea, integrated along the ray from the eye, then the distance fog
+	float hk = max( hazeP.y, 1e-4 );
+	float h0 = max( cameraPosition.y - hazeP.z, 0.0 ), h1 = max( vFogWorld.y - hazeP.z, 0.0 ), hd = h1 - h0;
+	float hInt = abs( hd ) > 0.01 ? ( exp( - hk * h0 ) - exp( - hk * h1 ) ) / ( hk * hd ) : exp( - hk * h0 );
+	float haze = 1.0 - exp( - hazeP.x * length( vFogWorld - cameraPosition ) * hInt );
+	vec3 hazeColor = mix( fogColor, vec3( dot( fogColor, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vec3( 1.02, 1.04, 1.08 ), hazeP.w );
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, hazeColor, haze );
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );`;
+
+let installed = false;
+/** Puts the haze into three.js's fog chunks and gives every built-in material the uniform. Must run before the first shader is compiled. */
+export function installHaze() {
+  if (installed) return true;
+  const C = THREE.ShaderChunk, edits = [
+    ['fog_pars_vertex', 'varying float vFogDepth;', '#ifndef STANDARD\n\tvarying float vFogDepth;\n\tvarying vec3 vFogWorld;\n\t#endif'],
+    // the world position from the view-space one (rigid view matrix: rotate back by its transpose)
+    ['fog_vertex', 'vFogDepth = - mvPosition.z;', '#ifndef STANDARD\n\tvFogDepth = - mvPosition.z;\n\tvFogWorld = transpose( mat3( viewMatrix ) ) * ( mvPosition.xyz - viewMatrix[ 3 ].xyz );\n\t#endif'],
+    ['fog_pars_fragment', 'varying float vFogDepth;', '#ifndef STANDARD\n\tvarying float vFogDepth;\n\tvarying vec3 vFogWorld;\n\t#endif\n\tuniform vec4 hazeP;'],
+    ['fog_fragment', '#ifdef USE_FOG', '#ifdef USE_FOG\n\t#ifdef STANDARD\n\tfloat vFogDepth = vViewPosition.z;\n\tvec3 vFogWorld = - transpose( mat3( viewMatrix ) ) * ( vViewPosition + viewMatrix[ 3 ].xyz );\n\t#endif'],
+    ['fog_fragment', '\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', HAZE_GLSL],
+  ];
+  if (!edits.every(([k, a]) => C[k].includes(a))) { console.warn('atmosphere: the fog chunks are not the expected ones, no haze'); return false; }
+  for (const [k, a, b] of edits) C[k] = C[k].replace(a, b);
+  // a plain object (not a THREE.Vector4) is not cloned with the uniforms, so every material shares this one and sees it change
+  for (const k in THREE.ShaderLib) { const u = THREE.ShaderLib[k].uniforms; if (u && u.fogColor) u.hazeP = { value: HAZE }; }
+  return (installed = true);
+}
 
 // ---------------------------------------------------------------- wet ground
-/** x wetness 0..1, y rain 0..1, z time (s), w unused. Shared by every wettable material (a plain object: see haze.js). */
+/** x wetness 0..1, y rain 0..1, z time (s), w unused. Shared by every wettable material (a plain object: see installHaze). */
 export const WET = { x: 0, y: 0, z: 0, w: 0 };
 export const PUDDLE_MAP = { value: null }; // (postfx.js's reflections find the same puddles in it)
 
@@ -98,51 +132,7 @@ function rainStreaks(count = 7000) {
   return { lines, u };
 }
 
-// ---------------------------------------------------------------- dust in the air
-// A box of motes round the camera, fixed in the world and wrapped at its edges like the rain, where they have long faded out: nothing is made or moved on the
-// processor. Each works out how near the street lamps are and whether the sun reaches it (the nearest cascade, in the fragment shader: Direct3D has no such look in a
-// vertex shader), and scatters that light mostly onwards: they show against the light and hardly at all with it behind you. A mote smaller than a pixel is drawn a pixel and a half
-// wide and as much fainter, so that it does not twinkle.
-const DUST_LAMPS = 5; // the real lights at the lamps nearest the player (daynight.js lampLights)
-const DUST_VERT = `
-uniform vec3 uCam, uSunDir, uSun, uLampC; uniform float uTime, uPx; uniform mat4 uS; uniform vec4 uLamp[ ${DUST_LAMPS} ];
-attribute vec4 seed; // x, y, z in 0..1, w: its size and its own way of wandering
-varying vec3 vLamps, vSun, vMap;
-const vec3 BOX = vec3( 15.0, 7.0, 15.0 );
-void main() {
-  vec3 p = seed.xyz * BOX + vec3( 0.11, -0.012, 0.07 ) * uTime + 0.22 * sin( uTime * vec3( 0.31, 0.23, 0.27 ) + seed.w * vec3( 40.0, 70.0, 95.0 ) );
-  p = uCam + mod( p - uCam, BOX ) - BOX * 0.5;
-  vec3 v = p - uCam; float d = length( v ); vec3 dir = v / max( d, 0.01 );
-  float fade = smoothstep( 0.6, 1.6, d ) * smoothstep( 7.0, 4.0, d ) * smoothstep( 3.4, 2.4, abs( v.y ) );
-  float size = mix( 0.0025, 0.006, seed.w * seed.w ) * uPx / max( d, 0.3 ), drawn = max( size, 1.5 );
-  fade *= min( 1.0, size * size / ( drawn * drawn ) );
-  vMap = ( uS * vec4( p, 1.0 ) ).xyz; vSun = uSun * fade * ( 0.05 + min( 0.5 / pow( 1.42 - 1.3 * dot( dir, uSunDir ), 1.5 ), 2.2 ) ); vLamps = vec3( 0.0 );
-  for ( int i = 0; i < ${DUST_LAMPS}; i ++ ) { vec3 o = uLamp[ i ].xyz - p; vLamps += uLampC * uLamp[ i ].w / ( 6.0 + dot( o, o ) ); }
-  vLamps *= fade;
-  gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 ); gl_PointSize = drawn * 1.6;
-  if ( vSun.r + vLamps.r < 0.002 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
-}`;
-const DUST_FRAG = `
-uniform highp sampler2DShadow tS; varying vec3 vLamps, vSun, vMap;
-void main() {
-  bool there = all( greaterThan( vMap, vec3( 0.0 ) ) ) && all( lessThan( vMap, vec3( 1.0 ) ) );
-  vec3 light = vLamps + vSun * ( there ? textureLod( tS, vec3( vMap.xy, vMap.z - 0.0004 ), 0.0 ) : 0.0 );
-  gl_FragColor = vec4( light * smoothstep( 1.0, 0.25, length( gl_PointCoord - 0.5 ) * 2.0 ), 1.0 );
-}`;
-
-function dustMotes(count = 700) {
-  const seed = new Float32Array(count * 4); for (let i = 0; i < seed.length; i++) seed[i] = Math.random();
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 4)); // (position: unused, three needs one)
-  const u = { uCam: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Color(0, 0, 0) }, uTime: { value: 0 }, uPx: { value: 500 }, uS: { value: new THREE.Matrix4() }, tS: { value: NO_MAP },
-    uLamp: { value: Array.from({ length: DUST_LAMPS }, () => new THREE.Vector4()) }, uLampC: LAMPF.color };
-  const points = new THREE.Points(g, new THREE.ShaderMaterial({ name: 'Dust', uniforms: u, vertexShader: DUST_VERT, fragmentShader: DUST_FRAG, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
-  points.frustumCulled = false; points.renderOrder = 4; points.visible = false; points.name = 'dust';
-  return { points, u };
-}
-
 // ---------------------------------------------------------------- the weather
-const HAZE_DAY = 0.0014;                      // haze per metre at sea level on a dry noon
-const DUST_SUN = 0.09, DUST_LAMP = 0.05;      // how brightly a mote shows in the sun and by a lamp
 const GREY = new THREE.Color('#8d949c'), DARK_GREY = new THREE.Color('#5a616b');
 
 export class Weather {
@@ -154,9 +144,6 @@ export class Weather {
     this.rain = this.forced ?? 0; this.target = this.rain; this.wet = this.rain; this.left = 0; this.hourSeen = -1; this.lastHour = null; this.time = 0;
     this.envRain = this.rain; this.hooked = null;
     this.streaks = rainStreaks(); scene.add(this.streaks.lines);
-    this.dust = dustMotes(); this.dustOn = true; this.eye = camera.position.clone(); this.speed = 0; scene.add(this.dust.points);
-    // (just before they are drawn: the sun's map and its matrix are this frame's then)
-    this.dust.points.onBeforeRender = () => { const u = this.dust.u, l = this.sunlight()?.shadow; if (l?.map) { u.tS.value = l.map.texture; u.uS.value.copy(l.matrix); } else { u.tS.value = NO_MAP; u.uSun.value.setRGB(0, 0, 0); } };
   }
 
   /** Start (or stop, 0) a shower of this strength now, for `hours` of game time. */
@@ -188,7 +175,6 @@ export class Weather {
       const hide = clamp(1 - 1.6 * r, 0, 1); // the clouds close over the moon and the stars (gone in a proper shower)
       u.moonI.value *= hide; u.mglow.value *= hide; u.starsK.value *= hide;
       this.sun.intensity *= 1 - (0.72 + 0.23 * (clock.night ?? 0)) * r; // overcast: little direct sun, and no moonlight to speak of
-      lightAir(fog, u.top.value, c.air, v, mv, e, (1 - r) * (1 - r)); // (and no bright side to the air)
     };
     this.tmp = new THREE.Color();
     this.hooked = clock;
@@ -210,7 +196,7 @@ export class Weather {
     this.wet = this.rain > 0.05 ? Math.min(1, this.wet + (dt * this.rain) / 40) : Math.max(0, this.wet - dt / (clock?.night > 0.5 ? 400 : 200));
     this.time += dt;
     WET.x = this.wet; WET.y = this.rain; WET.z = this.time;
-    this.air(clock);
+    HAZE.x = HAZE_BASE.density * (1 + 2.5 * this.rain); HAZE.w = HAZE_BASE.white + 0.3 * this.rain;
     WIND.value.x = 0.35 + 0.9 * this.rain; tickWind(dt);
     // the environment (reflections, sky light) is redone when the sky has changed enough
     if (clock?.sky && Math.abs(this.rain - this.envRain) > 0.06) { this.envRain = this.rain; clock.sky.dirty = true; }
@@ -220,28 +206,5 @@ export class Weather {
       s.u.uCam.value.copy(cam.position); s.u.uTime.value = this.time; s.u.uRain.value = this.rain;
       const light = clamp(1 - (clock?.night ?? 0) * 0.75, 0.25, 1); s.u.uColor.value.set('#aab4c0').multiplyScalar(light);
     }
-    this.motes(dt, clock);
-  }
-
-  /** How thick the haze is now. */
-  air(clock) {
-    const h = clock?.hour ?? 12, dawn = Math.exp(-(((h - 6.8) / 1.6) ** 2)), dusk = Math.exp(-(((h - 20) / 1.8) ** 2)), night = clock?.night ?? 0;
-    const steam = this.wet * (1 - this.rain); // (off the wet streets once the rain has gone)
-    thicken(HAZE_DAY * (1 + 1.4 * dawn + 0.35 * dusk + 0.4 * night) * (1 + 2.2 * this.rain + 0.7 * steam), 60 - 26 * dawn - 14 * steam, (this.time * 0.02) % (Math.PI * 10));
-  }
-
-  /** The nearest cascade's light, if the sun's shadows are being drawn (what the dust is lit by). */
-  sunlight() { const l = this.g.gfx?.fx?.air.light?.(); return l && l.on ? l.csm?.lights[0] : null; }
-  motes(dt, clock) {
-    const d = this.dust, u = d.u, cam = this.camera, sun = this.sunlight(), lamps = clock?.lamps ?? 0;
-    // (from a moving car they would be streaks: they fade as the eye speeds up; a jump of the camera is not speed)
-    const moved = this.eye.distanceTo(cam.position); if (dt > 0 && moved < 8) this.speed += (moved / dt - this.speed) * Math.min(1, dt * 4);
-    this.eye.copy(cam.position);
-    const k = this.dustOn ? clamp((14 - this.speed) / 8, 0, 1) * clamp(1 - 4 * this.rain - 0.6 * this.wet, 0, 1) : 0; // (rain washes them out of the air)
-    d.points.visible = k > 0.01 && (!!sun || lamps > 0.03);
-    if (!d.points.visible) return;
-    u.uCam.value.copy(cam.position); u.uTime.value = this.time; u.uPx.value = this.g.renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
-    if (sun) { u.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * DUST_SUN * k); u.uSunDir.value.copy(this.g.gfx.shadows.csm.lightDirection).negate(); } else u.uSun.value.setRGB(0, 0, 0);
-    u.uLamp.value.forEach((v, i) => { const l = clock?.lampLights?.[i]; if (l) v.set(l.position.x, l.position.y, l.position.z, l.intensity * DUST_LAMP * k); });
   }
 }

@@ -1,7 +1,6 @@
 // The sky, and the light it throws on everything.
 //   By day: a photographed sky (assets/sky/havana-sky.hdr: Poly Haven's CC0 "kloofendal_48d_partly_cloudy_puresky" by Greg Zaal and
-//   Jarod Guest, cut to the upper half with its sun taken out), seen through the haze (haze.js: the air in
-//   front of it is the air in front of the far end of the street, so the two meet without a line), drifting slowly.
+//   Jarod Guest, cut to the upper half with its sun taken out), its horizon melting into the clock's haze, drifting slowly.
 //   At dawn, dusk and night: the clock's own colours (daynight.js STOPS), with the photo's clouds lit from the sun's side, then by the
 //   moon and the glow of the city. A sun disc and a moon in HDR, so the bloom catches them; the stars are drawn first and show only
 //   through the clear night sky.
@@ -9,7 +8,6 @@
 // time and is pre-filtered (PMREM): scene.environment, the reflections and the ambient light of every PBR material.
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { AIR_GLSL, AIR_UNIFORMS, hazeOver, lightAir } from './haze.js';
 
 const SKY_URL = './assets/sky/havana-sky.hdr';
 const ENV_SIZE = 128;       // cube face size of the environment: sharp enough for chrome and wet streets, cheap to redo
@@ -27,9 +25,8 @@ void main() {
 }`;
 
 const FRAG = /* glsl */`
-${AIR_GLSL}
 uniform sampler2D tSky;
-uniform float airVeil, hasSky, rot, envPass, dayK, photoK, glow, mglow, sunI, moonI, starsK, cityK, cloudK;
+uniform float hasSky, rot, envPass, dayK, photoK, glow, mglow, sunI, moonI, starsK, cityK, cloudK;
 uniform vec3 hor, top, fogC, ground, sunDir, sunCol, moonDir, glowCol, cloudLit, cloudShade, cityCol;
 varying vec3 vDir;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -53,9 +50,8 @@ void main() {
     vec3 low = mix(sky, lit * lum(P) * 1.6, cloud);
     sky = mix(low, P * photoK, dayK);                                                           // by day, the photograph itself
   }
-  vec3 air = airColor(fogC, d);              // all of it is behind the haze: the lower one looks, the more there is in the way
-  sky = mix(air, sky, (1.0 - pow(1.0 - up, 12.0)) * exp(-airVeil / (up + 0.02)));
-  if (y < 0.0) sky = mix(air, ground, envPass * smoothstep(0.0, -0.08, y)); // under the horizon: haze on screen, the ground in reflections
+  sky = mix(sky, fogC, pow(1.0 - up, 12.0)); // the haze at the horizon is the fog's own colour: far hills melt into it
+  if (y < 0.0) sky = mix(fogC, ground, envPass * smoothstep(0.0, -0.08, y)); // under the horizon: haze on screen, the ground in reflections
   float alpha = max(1.0 - starsK, cloud);   // the stars, drawn first, show through only the clear night sky
   if (envPass < 0.5) {                      // the discs (in reflections the sun's own light makes the highlights)
     float veil = 1.0 - 0.92 * cloud;
@@ -72,7 +68,6 @@ export class Sky {
     this.r = renderer; this.scene = scene; this.dirty = true; this.envRT = null; this.t0 = performance.now();
     const col = (c) => ({ value: new THREE.Color(c) }), num = (v) => ({ value: v }), vec = () => ({ value: new THREE.Vector3(0, 1, 0) });
     this.u = {
-      ...AIR_UNIFORMS, airVeil: num(0.05),
       tSky: { value: null }, hasSky: num(0), rot: num(0), envPass: num(0), dayK: num(1), photoK: num(1), glow: num(0), mglow: num(0),
       sunI: num(0), moonI: num(0), starsK: num(0), cityK: num(0), cloudK: num(1),
       hor: col('#f2d1a0'), top: col('#5e93b8'), fogC: col('#e6c79a'), ground: col('#4a3d30'), sunDir: vec(), sunCol: col('#fff3d0'), moonDir: vec(),
@@ -117,7 +112,6 @@ export class Sky {
     // clouds when the sun is low: lit by its colour on the near side, the sky's own colour in the shade, the city from below at night
     u.cloudLit.value.copy(c.sun).multiplyScalar(0.55 * Math.min(c.sunI, 1.6));
     u.cloudShade.value.copy(c.hor).lerp(c.top, 0.5).multiplyScalar(0.6).add(this.tmp().copy(u.cityCol.value).multiplyScalar(0.008 * c.lamps));
-    lightAir(c.fog, c.top, c.air, v, mv, e);
     // the ground under the horizon, for the reflections and the light bounced up off the streets
     const skyLum = 0.2126 * (c.hor.r + c.top.r) / 2 + 0.7152 * (c.hor.g + c.top.g) / 2 + 0.0722 * (c.hor.b + c.top.b) / 2;
     u.ground.value.copy(c.hg).multiplyScalar(0.8 * c.sunI * Math.max(v.y, 0) + 1.5 * skyLum).add(this.tmp().copy(u.cityCol.value).multiplyScalar(0.006 * c.lamps));
@@ -126,7 +120,7 @@ export class Sky {
 
   /** Every frame: keep the dome round the camera and let the clouds drift. */
   follow(camera) {
-    this.mesh.position.copy(camera.position); this.u.airVeil.value = hazeOver(camera.position.y);
+    this.mesh.position.copy(camera.position);
     this.u.rot.value = ((performance.now() - this.t0) / 1000) * DRIFT;
   }
 
