@@ -16,6 +16,7 @@ import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
 import { withParked, view } from './viewcull.js';
 import { ground } from './ground.js';
+import { flushMarks } from './physics/marks.js';
 import { limitedBy, Hitches, UNPLAYABLE_FPS } from './framelimit.js';
 
 // the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
@@ -376,7 +377,7 @@ export class Graphics {
     this.weather?.update(dt);
     this.shadows?.update(this.g.clock?.sunVec);
     if (this.warm && this.g.clock) { this.warm = false; this.warmShaders(); } // (once the scene has all its lights: they are part of every program)
-    this.pm.gpuBegin();
+    this.pm.gpuBegin(); flushMarks(this.r);   // (new bullet holes and dents on the cars)
     // indoors (room.js) the still meshes that no door or window shows are left out of the frame
     const room = view.room, restore = room ? room.hide(this.scene) : null;
     if (this.wasIndoors && !room && this.shadows) this.shadows.wasLit = false;   // (the maps drawn indoors lack them: all again)

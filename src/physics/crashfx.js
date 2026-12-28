@@ -8,8 +8,9 @@ import { surface } from '../fx.js';
 import { heard } from './parts.js';
 import { onTorn } from '../cardamage.js';
 import { landings } from './rollover.js';
+import * as THREE from 'three';
 
-const rnd = (a, b) => a + Math.random() * (b - a), NEAR = 90;
+const rnd = (a, b) => a + Math.random() * (b - a), NEAR = 90, HISS = new THREE.Vector3();
 export class CrashFx {
   constructor(g) { this.g = g; this.quiet = new Map(); this.count = { sparks: 0, dust: 0 }; onTorn((...a) => this.broke(...a)); heard.hit = (b, v) => this.clatter(b, v); landings.on = (...a) => this.landing(...a); }
   /** A car that is rolling over comes down on part of itself (rollover.js). */
@@ -36,6 +37,23 @@ export class CrashFx {
     else if (wall && c.struck !== 'post') { this.dust(at.x, y, at.z, Math.round(2 + 17 * k), bx * 0.5, bz * 0.5, [0.62, 0.57, 0.5], 0.8 + 0.8 * k, 0.2 + 0.25 * k); this.chips(at.x, y, at.z, Math.round(3 + 14 * k), bx, bz, [0.6, 0.55, 0.47], 1.4); }
     else this.dust(at.x, y - 0.3, at.z, Math.round(1 + 6 * k), bx * 0.4, bz * 0.4, [0.36, 0.33, 0.3], 0.8, 0.16);
   }
+  /** What a bullet or a blow knocks off at one spot: `kind` 'paint' (sheet metal with paint on), 'steel', 'glass', 'dust', 'cut' or 'blade' (a machete on paint, on chrome). `n`: the way out of the metal; `k` how much. Less of it further off, nothing past sixty metres. */
+  spall(at, n, kind, car, k = 1) {
+    const d = this.dist(at.x, at.z); if (d > 60 || !n) return; k *= d < 18 ? 1 : d < 35 ? 0.55 : 0.25; const { drops, smoke } = this.g.fx, x = at.x + n.x * 0.015, y = at.y + n.y * 0.015, z = at.z + n.z * 0.015, n0 = (v) => Math.floor(v * k + Math.random());
+    const spark = (c, v, long) => { this.count.sparks += c; for (; c > 0; c--) { const s = v * rnd(0.35, 1); drops.emit({ x, y, z, vx: n.x * s + rnd(-1, 1) * v * 0.55, vy: n.y * s + rnd(-0.3, 0.8) * v * 0.5, vz: n.z * s + rnd(-1, 1) * v * 0.55, life: rnd(0.08, 0.26) * long, s0: rnd(0.01, 0.02), s1: 0.005, a: 1, r: 1, g: rnd(0.6, 0.88), b: rnd(0.25, 0.5), grav: 9.8, drag: 1, kind: 2 }); } };
+    const flakes = (c, col, v, size) => { for (; c > 0; c--) drops.emit({ x, y, z, vx: n.x * rnd(0.4, 1) * v + rnd(-0.5, 0.5) * v, vy: n.y * v + rnd(0, 0.8) * v, vz: n.z * rnd(0.4, 1) * v + rnd(-0.5, 0.5) * v, life: rnd(0.35, 0.8), s0: rnd(0.008, 0.018) * size, a: 1, r: col[0] * rnd(0.75, 1.1), g: col[1] * rnd(0.75, 1.1), b: col[2] * rnd(0.75, 1.1), grav: 9.8, drag: 0.6, kind: 2 }); };
+    const puff = (c, col, a, s) => { for (; c > 0; c--) smoke.emit({ x, y, z, vx: n.x * rnd(0.3, 1), vy: n.y * 0.4 + rnd(0, 0.35), vz: n.z * rnd(0.3, 1), life: rnd(0.25, 0.6), s0: 0.03, s1: s * rnd(0.7, 1.2), a, r: col[0], g: col[1], b: col[2], drag: 3, rise: 0.05 }); };
+    if (kind === 'paint') { spark(n0(4), 4.5, 1); flakes(n0(3.5), this.paint(car), 2.2, 1); puff(n0(1.1), [0.55, 0.53, 0.5], 0.22, 0.2); }
+    else if (kind === 'steel') { spark(n0(8), 5.5, 1.15); puff(n0(0.7), [0.5, 0.5, 0.5], 0.16, 0.16); }
+    else if (kind === 'glass') { flakes(n0(9), [0.82, 0.9, 0.9], 1.9, 0.9); puff(n0(1), [0.8, 0.84, 0.84], 0.16, 0.18); }
+    else if (kind === 'cut') { spark(n0(3), 2.8, 0.8); flakes(n0(5), this.paint(car), 1.5, 0.9); }
+    else if (kind === 'blade') spark(n0(8), 3.4, 1);
+    else if (kind === 'dust') puff(n0(3), [0.5, 0.46, 0.4], 0.14, 0.3);
+  }
+  /** Bits of a tyre. */
+  rubber(at, dir, n) { if (this.dist(at.x, at.z) > 50) return; for (; n > 0; n--) this.g.fx.drops.emit({ x: at.x, y: at.y, z: at.z, vx: -(dir?.x || 0) * rnd(0.4, 1.8) + rnd(-0.8, 0.8), vy: rnd(0.3, 1.6), vz: -(dir?.z || 0) * rnd(0.4, 1.8) + rnd(-0.8, 0.8), life: rnd(0.3, 0.7), s0: rnd(0.012, 0.03), s1: 0.012, a: 1, r: 0.05, g: 0.05, b: 0.05, grav: 9.8, drag: 0.4, kind: 2 }); }
+  /** The air hissing out of a tyre stirs the dust under it. */
+  hiss(x, y, z, side) { this.g.fx.smoke.emit({ x, y: y + 0.05, z, vx: side.x * rnd(0.4, 1.1), vy: rnd(0, 0.25), vz: side.z * rnd(0.4, 1.1), life: rnd(0.35, 0.8), s0: 0.05, s1: rnd(0.18, 0.32), a: 0.12, r: 0.62, g: 0.59, b: 0.54, drag: 2.6, rise: 0.05 }); }
   paint(c) { const m = (this.colours ??= new Map()), h = c.paint?.[0] || '#777777'; if (!m.has(h)) { const n = parseInt(h.slice(1), 16); m.set(h, [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255].map((v) => v ** 2.2 * 0.8)); } return m.get(h); }
   /** A part of a car gives (cardamage.js say()). */
   broke(what, c, x, y, z) {
@@ -65,6 +83,7 @@ export class CrashFx {
         if (this.dist(s.x, s.z) < 70) { const w = clamp(s.power / 60e3, 0, 1), n = (this.rest = (this.rest || 0) + w * 150 * dt) | 0; this.rest -= n; const y = surface.car(s.x, s.z) + (s.low ? 0.05 : rnd(0.35, 0.85)); s.low = false; if (n) this.sparks(s.x, y, s.z, n, s.vx * -0.25, 0.4, s.vz * -0.25, 1.6, 0.9); if (!s.metal && Math.random() < w * dt * 22) this.dust(s.x, y, s.z, 1, -s.vx * 0.1, -s.vz * 0.1, [0.6, 0.55, 0.48], 0.6, 0.22); }
         s.power = 0;
       }
+      if (c.airLoss && !c.offView && Math.abs(c.vF) < 9) for (let i = 0; i < c.airLoss.length; i++) if (c.airLoss[i] > 0 && Math.random() < dt * 9 && this.dist(c.x, c.z) < 30) { c.wheelAt(i, HISS); const X = HISS.x - c.x, Z = HISS.z - c.z, cs = Math.cos(c.heading), sn = Math.sin(c.heading), s = Math.sign(X * cs - Z * sn) || 1; this.hiss(HISS.x + cs * s * 0.12, surface.car(c.x, c.z), HISS.z - sn * s * 0.12, { x: cs * s, z: -sn * s }); }
       const d = c.damage; if (!d || c.offView) continue; const v = c.speed, sn = Math.sin(c.heading), cs = Math.cos(c.heading);
       if (c.leak > 0 && !c.cold) { c.leak = Math.max(0, c.leak - dt / 75); if (Math.random() < dt * 26 * c.leak) { const x = rnd(-0.35, 0.35), z = c.spec.len / 2 - 0.45 - c.frame.faces[0].mean() * 0.8; this.steam(c, c.x + x * cs + z * sn, surface.car(c.x, c.z) + 0.85, c.z - x * sn + z * cs); } if (c.driver && c.health > 30) c.health = Math.max(30, c.health - dt * 0.35 * c.leak); }   // (it runs hot without its water, and weakens)
       for (const [n, l] of d.loose) if (v > 3 && (n.startsWith('bumper') || n === 'exhaust') && Math.random() < dt * Math.min(60, v * 5)) { const x = -(l.mid[0] || 0) - Math.sign(l.def.hang.at[0] || 0) * 0.75, z = l.mid[2] - (n === 'exhaust' ? 0.4 : 0); this.sparks(c.x + x * cs + z * sn, surface.car(c.x, c.z) + 0.06, c.z - x * sn + z * cs, 1, c.vx * 0.5, 0.8, c.vz * 0.5, 1); }

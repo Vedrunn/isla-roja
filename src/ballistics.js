@@ -1,5 +1,5 @@
 // What a bullet meets and what it does: heads, bodies, car windows and the drivers behind them.
-import { Damage } from './cardamage.js';
+import { aimAt, shoot, shootTyre, wheelHit } from './carhits.js';
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { FAILS } from './missions.js';
@@ -46,7 +46,7 @@ export function driverHead(car) {
 // [bone, radius, lift along the bone, head?]
 const BODY = [['Head', 0.14, 0.1, true], ['Chest', 0.2, 0.14, false], ['Spine', 0.19, 0.05, false], ['Hips', 0.19, 0, false], ['LeftThigh', 0.12, 0.1, false], ['RightThigh', 0.12, 0.1, false],
   ['LeftShin', 0.1, 0.12, false], ['RightShin', 0.1, 0.12, false], ['LeftUpperArm', 0.08, 0.1, false], ['RightUpperArm', 0.08, 0.1, false]];
-const _b = new THREE.Vector3(), _w = new THREE.Vector3();
+const _b = new THREE.Vector3();
 /** Distance to the first part of a body lying on the ground (a Death in progress or finished) that a ray meets, and whether it was the head. */
 function lyingBody(o, d, death, max) {
   const dx = death.bx - o.x, dz = death.bz - o.z;
@@ -80,10 +80,10 @@ function groundHit(o, d, max) {
 }
 
 /** First thing a ray meets. Returns { t, kind, target, head, lying }. Windows do not stop bullets. */
-export function trace(g, officers, o, d, range) {
+export function trace(g, officers, o, d, range, skip = null) {
   let t = range * raycast(g.grid, o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range);
   t = Math.min(t, groundHit(o, d, t));
-  const hit = { t, kind: null, target: null, head: false, lying: false };
+  const hit = { t, kind: null, target: null, head: false, lying: false, on: null, rim: false };   // (on: what of a car it met, carhits.js)
   const take = (k, kind, target, head = false, lying = false) => { if (k < hit.t) Object.assign(hit, { t: k, kind, target, head, lying }); };
   const person = (kind, q) => {
     if (Math.abs(q.x - o.x) > hit.t + 1 || Math.abs(q.z - o.z) > hit.t + 1) return;
@@ -96,7 +96,7 @@ export function trace(g, officers, o, d, range) {
   for (const q of g.peds.list) if (q.b) { if (!q.down) person('ped', q); else lying('ped', q); }
   for (const h of g.response.helis) if (h.mode !== 'wreck') take(sphere(o, d, h.x, h.y, h.z, 4.2, hit.t), 'heli', h);
   for (const car of g.cars) {
-    if (car === g.player.inCar || Math.abs(car.x - o.x) > range + 8 || Math.abs(car.z - o.z) > range + 8) continue;
+    if (car === g.player.inCar || car === skip || Math.abs(car.x - o.x) > hit.t + 8 || Math.abs(car.z - o.z) > hit.t + 8) continue;
     const head = driverHead(car);
     // metal reaches up to the window line; above it there is only glass
     const cy = car.group?.position.y || 0; // the car stands on the terrain
@@ -107,18 +107,15 @@ export function trace(g, officers, o, d, range) {
       take(exposed(sphere(o, d, head.x, head.y, head.z, 0.19, hit.t)), 'driver', car, true);
       take(exposed(sphere(o, d, head.x, head.y - 0.36, head.z, 0.25, hit.t)), 'driver', car);
     }
+    // its own shape: a round over the bonnet or under the sill goes on its way. (Its driver behind the glass is not saved by the pillar in between, but the round leaves its holes)
+    const w = wheelHit(car, o, d, hit.t), tyre = w && !(car.spec.bike && w.rim) ? { t: w.t, i: w.i, rim: w.rim } : null;   // (the wheels: what of them shows under the wing. Between a bike's spokes there is nothing to hit)
+    const on = aimAt(car, o, d, hit.t + 0.6), mine = hit.kind === 'driver' && hit.target === car; if (mine) hit.on = null;
+    if (on) { if (mine) { if (on.p && on.t < hit.t && o.y + d.y * on.t < cy + belt - 0.08) take(on.t, 'car', car); hit.on = on; if (hit.kind === 'driver') { if (on.t > hit.t) on.p = null; on.panes = on.panes.filter((q) => q.t < hit.t); } } else if (on.p && on.t < hit.t) { take(on.t, 'car', car); hit.on = on; } else if (!on.p && on.panes.length && on.panes[0].t < hit.t) (hit.through ??= []).push(on); }
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-    for (const off of car.spec.offs) take(cylinder(o, d, car.x + fx * off, car.z + fz * off, car.spec.r * 0.85, belt + 0.3, hit.t, cy - 0.3), 'car', car);
-    // the tyres stick out past the body: a shot that goes low meets the wheel first (a flat tyre is only rubber on the road, not worth a shot)
-    if (car.flatTo && !car.spec.tank) {
-      for (let i = 0; i < car.wheels.length; i++) {
-        if (car.flatTo[i] >= 1) continue;
-        car.wheelAt(i, _w);
-        const k = sphere(o, d, _w.x, _w.y, _w.z, car.spec.wheelR * 1.12, hit.t);
-        if (k < hit.t) { take(k, 'tyre', car); hit.wheel = i; }
-      }
-    }
+    if (on === undefined && !(tyre && car.spec.bike)) for (const off of car.spec.offs) take(cylinder(o, d, car.x + fx * off, car.z + fz * off, car.spec.r * 0.85, belt + 0.3, hit.t, cy - 0.3), 'car', car), hit.kind === 'car' && hit.target === car && (hit.on = null);
+    if (tyre && tyre.t < hit.t) { take(tyre.t, 'tyre', car); hit.on = null; hit.wheel = tyre.i; hit.rim = tyre.rim; }
   }
+  if (hit.through) hit.through = hit.through.filter((q) => q.panes[0].t < hit.t);   // (in by one window and out by another, and on)
   hit.x = o.x + d.x * hit.t; hit.y = o.y + d.y * hit.t; hit.z = o.z + d.z * hit.t; hit.d = d; // where it landed, and which way it was going
   return hit;
 }
@@ -166,18 +163,25 @@ export function popTyre(g, car, i, dir = null) {
   if (car.driver === 'player') { g.rig.shake = Math.max(g.rig.shake, 0.6); g.hud.toast('TYRE BLOWN', 'The car pulls to the flat side', true); }
 }
 
+/** Wheel `i` has a hole in it (`did` 'leak': its first; 'more'): bits of rubber, and the air goes. */
+export function leakTyre(g, car, i, at, did) {
+  g.crashfx?.rubber(at, at.d, 4);
+  if (did !== 'leak') return; if (car.driver && car.driver !== 'player' && car.driver.cruise && !car.police && !car.army) car.driver.cruise = Math.min(car.driver.cruise, 11);
+  if (car.driver === 'player') g.hud.toast('TYRE HIT', 'It is losing air', true);
+}
+
+/** Somebody's round, from `from` towards `to`, has found wheel `i`. */
+export function hitTyre(g, car, i, gun, from, to) {
+  car.wheelAt(i, _b); const x = to.x - from.x, z = to.z - from.z, l = Math.hypot(x, z) || 1, hit = { x: _b.x, y: _b.y, z: _b.z, wheel: i, rim: false, d: { x: x / l, y: 0, z: z / l } }, did = shootTyre(g, car, hit, gun);
+  if (did === 'burst') popTyre(g, car, i, hit.d); else if (did) leakTyre(g, car, i, hit, did);
+}
+
 /** The crime of hurting, or killing (`dead`), somebody at (x, z). `who`: 'army', 'police' or anybody else. Their own man tells his station if he lives. */
 export function harmed(g, victim, who, dead, x, z) {
   const kind = who === 'army' ? 'Army' : who === 'police' ? 'Police' : null;
   if (kind) g.wanted.crime('assault' + kind, { x, z, victim, told: !dead });
   else if (!dead) g.wanted.crime('assault', { x, z, victim });
   if (dead) g.wanted.crime(kind ? 'kill' + kind : 'murder', { x, z, victim });
-}
-/** A bullet that meets a car above the doors breaks the window it goes in by (cardamage.js). */
-function throughGlass(car, hit) {
-  const cy = car.group?.position.y || 0; if (!hit.d || hit.y - cy < 0.88 || car.wreck) return;
-  const s = Math.sin(car.heading), c = Math.cos(car.heading), local = (x, z) => ({ x: x * c - z * s, z: x * s + z * c }), d = local(hit.d.x, hit.d.z), o = local(hit.x - hit.d.x * 1.5 - car.x, hit.z - hit.d.z * 1.5 - car.z);
-  Damage.of(car)?.shot({ x: o.x, y: hit.y - hit.d.y * 1.5 - cy, z: o.z }, { x: d.x, y: hit.d.y, z: d.z });
 }
 /** A bullet of the player's has hit a vehicle: his fire, if it burns. Shooting at the police or the army is a crime of its own. */
 function shotUp(g, car) {
@@ -186,7 +190,8 @@ function shotUp(g, car) {
 }
 
 /** Apply a bullet hit. */
-export function apply(g, combat, hit, damage) {
+export function apply(g, combat, hit, damage, gun = 'pistol') {
+  if (hit.through) for (const on of hit.through) { shoot(g, on, gun, damage, hit.t); shotUp(g, on.car); }
   if (!hit.kind) return;
   const t = hit.target, harm = hit.head ? LETHAL : damage;
   combat.hitT = 0.12; combat.headshot = hit.head; g.sound.tick(hit.head);
@@ -200,7 +205,7 @@ export function apply(g, combat, hit, damage) {
     const was = t.dead, dead = hurtPed(g, t, harm, hitInfo(t.hitInfo, hit, damage));
     if (!was) harmed(g, t, null, dead, t.x, t.z);
   } else if (hit.kind === 'driver') {
-    throughGlass(t, hit);
+    if (hit.on) shoot(g, hit.on, gun, damage, hit.t);
     const who = t.army ? 'army' : t.police ? 'police' : null, man = (t.driverId ??= { life: 0 });   // (the man is the victim, not the car)
     t.driverHp = (t.driverHp ?? 100) - harm;
     if (t.driverHp <= 0) killDriver(g, t, hitInfo(null, hit, damage));
@@ -210,11 +215,11 @@ export function apply(g, combat, hit, damage) {
     g.wanted.crime('shotAtHeli', { told: true });
     g.response.hitHeli(t, damage);
   } else if (hit.kind === 'tyre') {
-    if (t.puncture(hit.wheel)) popTyre(g, t, hit.wheel, hit.d);
+    const did = shootTyre(g, t, hit, gun); if (did === 'burst') popTyre(g, t, hit.wheel, hit.d); else if (did) leakTyre(g, t, hit.wheel, hit, did);
     t.health = Math.max(0, t.health - (damage * 0.03) / Math.sqrt(t.mass));
     shotUp(g, t);
   } else {
-    throughGlass(t, hit);
+    if (hit.on) shoot(g, hit.on, gun, damage, hit.t); else { g.crashfx?.spall(hit, { x: -hit.d.x, y: 0.2, z: -hit.d.z }, 'steel', null, 0.9); g.sound.impacts?.strike?.('metal', 'C96', hit, 0.8); }   // (a bike, a tank)
     t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
     shotUp(g, t);
   }

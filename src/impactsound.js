@@ -1,5 +1,6 @@
 // The sounds of things being hit and falling, placed in the world: road signs, street lamps, people going down, fists. The files are in assets/audio/impacts
-// (made by tools/impactsounds/convert.py from the ImpactAudio library; impacts.json lists the pieces and how loud each is). audio.js owns the mixer: signs and
+// (made by tools/impactsounds/convert.py from the ImpactAudio library; impacts.json lists the pieces and how loud each is), and what bullets and the machete do to cars in
+// assets/audio/hits (tools/impactsounds/hits.py, from the weapon library). audio.js owns the mixer: signs and
 // lamps play into its 'ambient' bus, bodies and blows into 'weapon'.
 //
 //   how hard     every sound is told the speed of the impact (m/s) and gets its loudness from it (SCALE: 22 dB for ten times the speed, as real ones do);
@@ -13,7 +14,7 @@
 import { clamp } from './util.js';
 import { raycast } from './world.js';
 
-const DIR = 'assets/audio/impacts/', HEAR = 75, VOICES = 18, AIR = 343;
+const DIR = 'assets/audio/impacts/', HITS = 'assets/audio/hits/', HEAR = 75, VOICES = 18, AIR = 343;
 /** 14 % quieter than the other sounds of the game. */
 export const QUIET = 0.86;
 /** No single sound peaks higher than this (a gunshot next to him is 1): the thinnest of them would have to, to be as loud as their force asks. */
@@ -21,6 +22,7 @@ const PEAK = 1.15;
 /** [LUFS, at so many m/s, never louder than]. The levels are those of the synthesized punch, thud, signCrash and lampCrash (audio.js) that these replaced. */
 export const SCALE = {
   blow: [-25, 8, -20], fall: [-23.5, 3.5, -17], signHit: [-26, 5, -20], signDown: [-19.3, 8, -14.5], signLand: [-19.3, 9, -15.5],
+  hitMetal: [-26, 8, -21], hitGlass: [-26, 8, -21], hitBlade: [-25, 8, -21],
   lampHit: [-24.5, 9, -20], lampDown: [-14.3, 13, -11], lampLand: [-14.3, 11, -11.5], scrape: [-26, 8, -20], settle: [-40, 1, -36],
 };
 /** How loud an impact of this kind at `v` m/s is, before QUIET (LUFS, near by). */
@@ -39,10 +41,12 @@ export class ImpactSounds {
     fetch(`${DIR}impacts.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then(async (j) => {
       const all = Object.entries(j).flatMap(([n, e]) => Object.keys(e).map((p) => `${n}_${p}`)); this.index = j;          // (all of it, at once: 0.8 MB, and a hit cannot wait for its sound)
       await Promise.all(Array.from({ length: 4 }, async () => { for (let k; (k = all.shift());) await this.load(k); }));
+      const h = await fetch(`${HITS}hits.json`); if (!h.ok) return; const more = await h.json(), keys = Object.entries(more).flatMap(([n, e]) => Object.keys(e).map((p) => `${n}_${p}`)); Object.assign(this.index, more);
+      await Promise.all(Array.from({ length: 4 }, async () => { for (let k; (k = keys.shift());) await this.load(k, HITS); }));
     }).catch((e) => console.warn('impact sounds: could not load', e?.message || e));
   }
-  async load(key) {
-    try { const r = await fetch(`${DIR}${key}.ogg`); if (!r.ok) throw new Error(r.status); this.buffers.set(key, await this.C.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.warn('impact sounds:', key, e?.message || e); }
+  async load(key, dir = DIR) {
+    try { const r = await fetch(`${dir}${key}.ogg`); if (!r.ok) throw new Error(r.status); this.buffers.set(key, await this.C.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.warn('impact sounds:', key, e?.message || e); }
   }
   /** Are these sounds there? (If not, audio.js makes the old synthesized one.) */
   has(...names) { return names.every((n) => this.buffers.has(n)); }
@@ -139,6 +143,14 @@ export class ImpactSounds {
       else if (!by && q.voice?.src && !q.voice.gone && (q.off = (q.off || 0) + 0.06) > 0.4 && now - q.voice.t0 > 0.9) { this.stop(q.voice, 0.3); q.voice = null; q.t = now + 1; }
       q.car = by;
     }
+  }
+
+  // ---------------------------------------------------------------- on cars (carhits.js)
+  /** A bullet or a blade meets `what` ('metal', 'sheet', 'glass') of a car at `at`: the sound of `from` ('K98', 'C96', 'TOM', 'MCH'), `k` 0..1 how hard. Pellets and bursts: no more than one every 45 ms. */
+  strike(what, from, at, k = 1, dull = false) {
+    const now = this.C.currentTime, key = what === 'glass' ? 'g' : 'm'; if (now - (this.struck?.[key] ?? -9) < 0.045) return; (this.struck ??= {})[key] = now;
+    const name = `${from}_Hit_${what === 'glass' ? 'Glass' : what === 'sheet' ? 'Sheet' : 'Metal'}`, e = this.index?.[name]; if (!e) return;
+    this.play(`${name}_${this.pick(name, Object.keys(e))}`, { x: at.x, y: at.y, z: at.z, kind: from === 'MCH' ? 'hitBlade' : what === 'glass' ? 'hitGlass' : 'hitMetal', v: 8 * k, lp: dull ? 2600 : 0 });
   }
 
   // ---------------------------------------------------------------- blows

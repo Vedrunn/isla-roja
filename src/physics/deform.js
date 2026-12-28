@@ -6,6 +6,7 @@
 // that is a number per vertex, `scar`, which the car's shader turns into scratches, primer and bare steel (scarred()).
 import * as THREE from 'three';
 import { FRONT, REAR, LEFT, RIGHT } from './structure.js';
+import { MARK_UNIFORMS, MARK_VERTEX, MARK_VERTEX_MAIN, MARK_METAL } from './marks.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), smooth = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
 export const GRID = [20, 12, 52];
@@ -157,13 +158,13 @@ float scarNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.
   return mix(mix(mix(scarHash(i), scarHash(i + vec3(1, 0, 0)), f.x), mix(scarHash(i + vec3(0, 1, 0)), scarHash(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(scarHash(i + vec3(0, 0, 1)), scarHash(i + vec3(1, 0, 1)), f.x), mix(scarHash(i + vec3(0, 1, 1)), scarHash(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
 `;
 const done = new WeakSet();
-/** Makes a car's material show `scar`: long scratches first, then flaking to primer, then bare steel with rust-brown edges. A car without the attribute reads as 0 and looks as it always did. */
+/** Makes a car's material show `scar` and the marks of bullets and blows (marks.js): long scratches first, then flaking to primer, then bare steel with rust-brown edges. A car without the attribute reads as 0 and looks as it always did. */
 export function scarred(m) {
   if (done.has(m)) return m; done.add(m);
   const was = m.onBeforeCompile, base = m.customProgramCacheKey();   // (asked for now: by default it is the text of onBeforeCompile, which is about to be the same for all)
   m.onBeforeCompile = function (s, r) {
-    was?.call(this, s, r);
-    s.vertexShader = 'attribute float scar;\nvarying float vScar; varying vec3 vScarP;\n' + swap(s.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\n  vScar = scar; vScarP = position;');
+    was?.call(this, s, r); Object.assign(s.uniforms, MARK_UNIFORMS);
+    s.vertexShader = 'attribute float scar;\nvarying float vScar; varying vec3 vScarP;\n' + MARK_VERTEX + swap(s.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>\n  vScar = scar; vScarP = position;${MARK_VERTEX_MAIN}`);
     let f = s.fragmentShader;
     f = swap(f, '#include <normal_fragment_begin>', `float scarK = 0.0;
   if (vScar > 0.004) {
@@ -177,16 +178,30 @@ export function scarred(m) {
     diffuseColor.rgb *= 1.0 - 0.28 * smoothstep(0.25, 1.0, s0) * (1.0 - scarK);
     roughnessFactor = mix(roughnessFactor, mix(0.5, 0.8, edge), scarK); metalnessFactor = mix(metalnessFactor, 0.55 * (1.0 - edge), scarK);
   }
+  if (vHurt > 1.5) { // bullet holes, dents and cuts
+    float mpx = max(1e-5, length(fwidth(vRest)) * 0.7);
+    if (mpx < 0.05) { metalMarks(mpx);
+      float grit = scarNoise(vRest * 90.0), chrome = smoothstep(0.55, 0.85, metalnessFactor);
+      vec3 bare = mix(vec3(0.21, 0.205, 0.195), vec3(0.36, 0.35, 0.335), grit), under = vec3(0.085, 0.04, 0.028) * (0.7 + 0.6 * grit);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(bare, under, mkPrime * (1.0 - chrome)), mkBare * (1.0 - 0.6 * chrome)); roughnessFactor = mix(roughnessFactor, mix(0.42, 0.85, mkPrime), mkBare * (1.0 - 0.5 * chrome)); metalnessFactor = mix(metalnessFactor, 0.7 * (1.0 - mkPrime), mkBare * (1.0 - chrome));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.022), mkDark * 0.85); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.86 + 0.012, mkDull); roughnessFactor = mix(roughnessFactor, 0.8, max(mkDark * 0.8, mkDull * 0.45));
+      diffuseColor.rgb *= 1.0 - mkHole; roughnessFactor = mix(roughnessFactor, 1.0, mkHole); metalnessFactor *= 1.0 - mkHole; totalEmissiveRadiance *= 1.0 - mkHole;
+    }
+  }
   #include <normal_fragment_begin>
+  if (vHurt > 1.5) { // the shape of them, in the light (and in the clear coat, which goes with the metal)
+    vec3 mx = dFdx(-vViewPosition), my = dFdy(-vViewPosition), r1 = cross(my, normal), r2 = cross(normal, mx); float det = dot(mx, r1), hx = clamp(dot(mkSlope, dFdx(vRest)), -0.02, 0.02), hy = clamp(dot(mkSlope, dFdy(vRest)), -0.02, 0.02);
+    normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); nonPerturbedNormal = normal;
+  }
   if (vScar > 0.03) { // beaten metal: small dents and a crease or two, in the light only
     vec3 q = vScarP; float w = smoothstep(0.03, 0.5, vScar), h = (scarNoise(q * 7.0) * 0.011 + scarNoise(q * 17.0) * 0.0045) * w, c = abs(scarNoise(q * vec3(3.1, 5.3, 3.1) + 4.0) - 0.5); h -= (1.0 - smoothstep(0.0, 0.035, c)) * 0.004 * w;
     vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1); normal = normalize(abs(det) * normal - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
   }`);
     f = swap(f, '#include <lights_fragment_begin>', `#ifdef USE_CLEARCOAT
-  material.clearcoat *= 1.0 - scarK; material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.45, clamp(vScar * 1.6, 0.0, 0.8));
+  material.clearcoat *= (1.0 - scarK) * (1.0 - max(mkBare, mkHole)) * (1.0 - 0.7 * mkDark); material.clearcoatRoughness = mix(mix(material.clearcoatRoughness, 0.45, clamp(vScar * 1.6, 0.0, 0.8)), 0.6, 0.75 * mkDull);
   #endif
   #include <lights_fragment_begin>`);
-    s.fragmentShader = NOISE + f;
+    s.fragmentShader = NOISE + MARK_METAL + f;
   };
   m.customProgramCacheKey = () => base + '|scar'; return m;
 }
