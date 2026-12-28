@@ -320,7 +320,9 @@ function follow(human, skel) {
   skel.update = () => {
     const t = performance.now(), dt = Math.min(0.1, (t - last) / 1000); last = t;
     f.frame = human.frame;
-    f.tick(dt, handsOf(human.w, !!human.seated, human.wheel));
+    const want = handsOf(human.w, !!human.seated, human.wheel);
+    f.shape = human.seated ? null : human.fingers || null;   // (what his hands are closed on: bankacts.js; in a seat they are on the wheel)
+    f.tick(dt, want);
     f.apply();
     update();
   };
@@ -353,7 +355,7 @@ export function createHuman(look = 'calvin', level = 1) {
     frame: null, moves: clipped ? new CalvinMove() : null,
     /** Switch to a coarser or finer model (the skeleton stays the same). */
     reset() {   // everything he carries over from one frame to the next, as on the day he was made (a new start after a death; or a number in it has gone bad, which would stay for good)
-      for (const k in w) if (k !== 'twist') w[k] = 0; w.twist = 1; this.phase = 0; this.seated = false; this.frame = null;
+      for (const k in w) if (k !== 'twist') w[k] = 0; w.twist = 1; this.phase = 0; this.seated = false; this.frame = null; this.fingers = null;
       Object.assign(this.motion, new Motion(), { lock: this.motion.lock }); this.motion.lock?.reset(); if (this.moves) this.moves = new CalvinMove();
       list.forEach((b, i) => { b.position.copy(rest[i].p); b.quaternion.copy(rest[i].q); b.scale.set(1, 1, 1); }); mesh.position.set(0, 0, 0); mesh.quaternion.identity(); group.quaternion.identity(); if (!(group.scale.y > 0)) group.scale.setScalar(1);
       const f = this.follow; if (f) { f.state = { L: [0, 0, 0, 0], R: [0, 0, 0, 0] }; f.f.fill(0); f.clipW = f.jaw = f.blink = 0; f.eye = [0, 0]; f.eyeTo = [0, 0]; }

@@ -122,7 +122,7 @@ export class Fusion {
    * one mesh, and once they have been worked out, for as long as it has not been moved, the matrices of its ~60 parts are left alone.
    */
   rest(still) {
-    if (!still || !this.build || this.pieces.some((p) => p.apart && p.at !== 'far')) { this.wake(); return; }
+    if (!still || !this.build || this.lod.cabin?.level === 0 || this.pieces.some((p) => p.apart && p.at !== 'far')) { this.wake(); return; }
     const g = this.group, A = this.at, p = g.position, r = g.rotation;
     const same = A[0] === p.x && A[1] === p.y && A[2] === p.z && A[3] === r.x && A[4] === r.y && A[5] === r.z;
     if (this.parked && same) return;

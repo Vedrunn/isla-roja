@@ -1,13 +1,13 @@
 // Police and soldiers on foot. Beat officers patrol the sidewalks. Once you are wanted, those near you go after you: to put you in a cell, or, when the
 // wanted level lets them (wanted.js lethal), with their guns out. Like the cars (police.js) they act on what they see, or on where you were last known.
 //   patrol  on the beat · chase  after him · search  looking round where he was last known · leave  walking off · down
-import { Damage } from './cardamage.js';
+import { strayRound } from './carhits.js';
 import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
 import { clamp, dist, angleWrap } from './util.js';
 import { createHuman, LOOKS } from './humans.js';
 import { staticGun, closedHands, shoulderGun } from './weaponrig.js';
-import { popTyre } from './ballistics.js';
+import { hitTyre } from './ballistics.js';
 import { ground } from './ground.js';
 import { ARREST } from './wantedconfig.js';
 import { surface } from './fx.js';
@@ -266,11 +266,11 @@ export class Officers {
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol', o.x, o.z);
     if (!hit) return;
     if (car) {
-      Damage.of(car)?.fired(o.x, o.z);
+      strayRound(this.g, car, from.x, from.y, from.z, o.soldier ? 'rifle' : 'pistol', o.soldier ? 30 : 34);
       car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o);
       if (!car.spec.tank && Math.random() < (o.soldier ? 0.1 : 0.07)) { // a bullet finds a tyre
         const i = (Math.random() * car.wheels.length) | 0;
-        if (car.puncture(i)) popTyre(this.g, car, i);
+        hitTyre(this.g, car, i, o.soldier ? 'rifle' : 'pistol', from, to);
       }
     }
     else { this.combat.hurt(o.soldier ? 6 : 7, o); this.g.fx?.hit(P.x, ground.y(P.x, P.z) + 1.3, P.z, { x: Math.sin(o.heading), y: 0.1, z: Math.cos(o.heading) }, 0.8, false); } // he is hit: blood

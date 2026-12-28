@@ -1,5 +1,6 @@
 // The Banco Nacional in the city: its lot (nmworld.js findSite; tools/buildings/building24.py and export24.py make its mesh, a hero building
-// herobuildings.js draws, and its plan, bankmodels.js), the people in it, the vault's door and the money, and the robbery (its rules: heist.js).
+// herobuildings.js draws, and its plan, bankmodels.js), the people in it, the vault's door, the money and the bag it goes into, and the robbery
+// (its rules: heist.js). What his body does there is bankacts.js, the moving things bankprops.js, moneybag.js, the sounds bankaudio.js.
 // The tellers, the manager and the clients are passers-by who stay where they are put (ai.js `staff`: they can be struck, shot, and are
 // witnesses like anyone else); the guards are officers on their posts (officers.js).
 import * as THREE from 'three';
@@ -11,13 +12,18 @@ import { CIVILIANS, LOOKS } from './looks.js';
 import { view } from './viewcull.js';
 import { occluders } from './occlusion.js';
 import { Room } from './room.js';
-import { Acts, AlarmBell } from './bankfx.js';
+import { AlarmBell } from './bankfx.js';
+import { Acts, SWUNG } from './bankacts.js';
+import { Drawer, Sack, Heap, AlarmLamp, slip, NOTE } from './bankprops.js';
+import { MoneyBag } from './moneybag.js';
+import { BankSounds } from './bankaudio.js';
 
 const H = BANK_MODELS[BANK.id];
 const RISER = 0.04;                      // the ramps' steps (m): a car rolls up them
 const INSIDE_LAMP = 0.2, DIM = [0.4, 0.4, 0.4];
 const PEOPLE_IN = 34, PEOPLE_OUT = 40;   // the staff are there while he is this near the middle of the lot (m)
 const GUARD_IN = 60, GUARD_OUT = 75;
+const HOME = 9;                          // the safehouse's doorstep (m)
 const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const money = (v) => '$' + v.toLocaleString('en-US');
 
@@ -60,8 +66,11 @@ export class Bank {
     this.heading = (dx, dy) => Math.atan2(u[0] * dx + b[0] * dy, u[1] * dx + b[1] * dy);
     this.center = this.W(BANK.W / 2, BANK.LB / 2);
     this.held = 0; this.holding = null; this.swing = 0; this.gunSeen = false; this.present = false; this.guards = []; this.guardT = 0;
-    this.doorBox = this.addDoorBox();
-    this.acts = new Acts(this); this.swingT = 0; this.squadT = 0;
+    this.doorBox = this.addDoorBox(); this.leafBox = this.addLeafBox();
+    this.sounds = new BankSounds(G.sound, (x, y, z) => this.zoneAt(x, y, z), () => this.heist.open);
+    this.loops = []; this.wheelAngle = 0; this.dialAngle = 0; this.boltsDrawn = 0; this.opening = false; this.coast = 0; this.hauling = false; this.wired = false; this.dirty = false; this.saveT = 0;
+    this.backT = 0; this.chatter = 3; this.framed = true;
+    this.acts = new Acts(this); this.squadT = 0;
     this.bells = new AlarmBell(this, [[12.6, BANK.PY - 0.15, 3.3, 'out'], [BANK.HINGE[0] + BANK.DOOR_W / 2, BANK.HINGE[1] - 0.01, 3.7, 'in']]);
     this.addWalls();
     this.addStaff();
@@ -74,9 +83,29 @@ export class Bank {
     const [hxw, hy] = BANK.HINGE, [cx, cz] = this.W(hxw + BANK.DOOR_W / 2, hy - 0.08);
     return this.G.grid.add({ cx, cz, hx: BANK.DOOR_W / 2, hz: 0.12, a: this.lot.a, h: this.top + 2.6, y0: 0 });
   }
-  setDoorBox(shut) {
-    const b = this.doorBox;
-    b.air = !shut; b.y0 = shut ? 0 : -999; b.h = shut ? this.top + 2.6 : -999;   // (the grid keeps it in its cells: an open door is one nothing meets)
+  /** Where the door's leaf stands when it is open. */
+  addLeafBox() {
+    const [hxw, hy] = BANK.HINGE, [X, Z] = this.W(hxw, hy), a = this.lot.a - SWUNG, half = BANK.DOOR_W / 2;
+    const b = this.G.grid.add({ cx: X + Math.cos(a) * half, cz: Z - Math.sin(a) * half, hx: half, hz: 0.13, a, h: this.top + 2.6, y0: 0 });
+    this.solid(b, false);
+    return b;
+  }
+  solid(b, on) { b.air = !on; b.y0 = on ? 0 : -999; b.h = on ? this.top + 2.6 : -999; }   // (the grid keeps it in its cells: one switched off is one nothing meets)
+  setDoorBox(shut) { this.solid(this.doorBox, shut); if (shut) this.solid(this.leafBox, false); }
+
+  /** Which room a point of the world is in: the sounds' echo and what muffles them. */
+  zoneAt(x, y, z) {
+    const [px, py] = this.B(x, z);
+    if (!this.within(px, py) || y > this.top + BANK.CEIL) return 'out';
+    return py > BANK.HINGE[1] + 0.1 && px > BANK.VAULT[0] && px < BANK.VAULT[1] ? 'vault' : 'hall';
+  }
+  get indoors() { const p = this.G.player; return !!this.lot && !p.inCar && this.within(...this.B(p.x, p.z)); }
+  /** A footstep of his (carsound.js): true if it was on the bank's marble and has been heard as that. */
+  step(gain) {
+    if (!this.indoors) return false;
+    const p = this.G.player;
+    this.sounds.play('step', { x: p.x, y: this.top + 0.05, z: p.z }, { gain: gain * 1.2 });
+    return true;
   }
 
   /** What the walls hide (the walk-in buildings are left out of occlusion.js, herobuildings.js OCC_SKIP): from inside, all but what shows
@@ -127,35 +156,112 @@ export class Bank {
     this.present = on;
   }
 
-  /** The door of the vault and the money: small models of their own (export24.py), in plain materials by their group. */
+  /** The door of the vault and its wheel (small models of their own, export24.py); the drawers, the sacks, the notes and the bag (bankprops.js, moneybag.js). */
   async loadProps() {
     const plain = (roughness, metalness) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
     const mats = [];
     for (let i = 0; i < 12; i++) mats[i] = i === 2 ? plain(0.45, 0.4) : plain(0.9, 0);
-    const got = await Promise.all(['bank_door', 'bank_sack', 'bank_cash', 'bank_wheel'].map((n) => fetchIRB(`assets/buildings/${n}.irb`)));
-    const [door, sack, cash, wheel] = got, s = this.lot, scene = this.G.scene;
-    const group = new THREE.Group(); group.name = 'bank props'; scene.add(group); this.props = group;
-    const put = (geo, x, y, z, turn = 0) => {
-      const m = new THREE.Mesh(geo, mats), [X, Z] = this.W(x, y);
-      m.position.set(X, this.top + z, Z); m.rotation.y = s.a + turn; m.castShadow = false; m.receiveShadow = true; group.add(m); return m;
-    };
-    this.door = put(door, BANK.HINGE[0], BANK.HINGE[1], 0);
+    const [door, wheel, dial, bolts, keepers] = await Promise.all(['bank_door', 'bank_wheel', 'bank_dial', 'bank_bolts', 'bank_keepers'].map((n) => fetchIRB(`assets/buildings/${n}.irb`)));
+    const s = this.lot, scene = this.G.scene, [X, Z] = this.W(0, 0);
+    // everything that moves hangs from one group in the bank's frame: (x, height, -y)
+    const root = new THREE.Group(); root.name = 'bank props'; root.position.set(X, this.top, Z); root.rotation.y = s.a; scene.add(root);
+    const mesh = (geo) => { const m = new THREE.Mesh(geo, mats); m.receiveShadow = true; return m; };
+    const leaf = mesh(door); leaf.position.set(BANK.HINGE[0], 0, -BANK.HINGE[1]); root.add(leaf);
+    const hand = mesh(wheel); hand.position.set(BANK.HUB[0], BANK.HUB[1], 0); leaf.add(hand);
+    this.door = leaf; this.wheel = hand;
+    this.dial = mesh(dial); this.dial.position.set(BANK.DIAL[0], BANK.DIAL[1], 0); leaf.add(this.dial);
+    this.bolts = mesh(bolts); leaf.add(this.bolts);
+    const catches = mesh(keepers); catches.position.copy(leaf.position); root.add(catches);
+    const front = BANK.VAULT[1] - BANK.CAB_D;
+    const drawers = BANK.BOXES.map(([, y]) => new Drawer(root, { at: [front, BANK.DRAWER.Z, -y], width: BANK.DRAWER.W, height: BANK.DRAWER.H, depth: 0.42, travel: 0.38, value: RULES.UNIT.box }));
+    const [dx, dy, dz, dw, dh] = BANK.DESK_DRAWER;
+    const desk = new Drawer(root, { at: [dx, dz, -dy], turn: -Math.PI / 2, width: dw, height: dh, depth: 0.52, travel: 0.34, wood: true, plate: slip() });
+    const sacks = BANK.SACKS.map(([x, y], i) => new Sack(root, x, y, (i - 1.5) * 0.3));
+    const stacks = BANK.STACKS.map(([, y]) => {
+      const slots = [];   // (on the table, four to a layer; the ones at his side of it are the first he takes)
+      for (let layer = 0; layer < 2; layer++) for (const x of [8.46, 8.635]) for (const z of [-0.042, 0.042]) slots.push([x, 0.862 + NOTE.H / 2 + layer * (NOTE.H + 0.001), -y + z, ((slots.length * 7) % 5 - 2) * 0.025]);
+      return new Heap(root, slots, RULES.UNIT.stack);
+    });
+    const lamps = [new AlarmLamp(root, BANK.HINGE[0] + 0.3, BANK.HINGE[1] - 0.01, 3.7), new AlarmLamp(root, 12.0, BANK.PY - 0.15, 3.3)];
+    this.props = { root, drawers, desk, sacks, stacks, lamps };
+    this.bags = Array.from({ length: RULES.BAGS }, () => new MoneyBag(scene));
+    const at = (kind, i, p, reach, stand, face) => ({ kind, i, at: p, reach, stand, face });
     this.loot = [
-      ...BANK.SACKS.map(([x, y], i) => ({ kind: 'sack', i, at: [x, y], reach: 1.35, mesh: put(sack, x, y, 0, (i - 1.5) * 0.3) })),
-      ...BANK.STACKS.map(([x, y], i) => ({ kind: 'stack', i, at: [x, y], reach: 1.3, mesh: put(cash, x, y, 0.86, Math.PI / 2) })),
-      ...BANK.BOXES.map(([x, y], i) => ({ kind: 'box', i, at: [x, y], reach: 1.0, mesh: null })),
+      ...BANK.SACKS.map(([x, y], i) => at('sack', i, [x, y], 1.35, [x, y - 0.56], [0, 1])),
+      ...BANK.STACKS.map(([, y], i) => at('stack', i, [8.55, y], 1.3, [9.09, y - 0.1], [-1, 0])),
+      ...BANK.BOXES.map(([, y], i) => at('box', i, [front, y], 1.25, [13.56, y - 0.12], [1, 0])),
     ];
-    for (const l of this.loot) if (l.mesh) { l.mesh.visible = this.heist.has(l.kind, l.i); l.home = l.mesh.position.clone(); }
-    this.acts.fit({ door: this.door, wheel, sack, mats, hub: BANK.HUB, boxes: BANK.BOXES });
+    this.furnish();
   }
 
+  // ---------------------------------------------------------------- what moves, as it stands
+  /** Everything where the rules and the saved game have it. */
+  furnish() {
+    if (!this.props) return;
+    const h = this.heist, d = this.saved;
+    this.setSwing(h.open ? 1 : 0); this.setDoorBox(!h.open); this.solid(this.leafBox, h.open); this.opening = false; this.setBolts(h.open ? 1 : 0); this.setDial(0); this.stopGroan();
+    for (const q of [...this.props.drawers, this.props.desk]) q.set(0);
+    this.props.sacks.forEach((k, i) => k.shape(h.left('sack', i), h.left('sack', i) < h.full('sack', i) ? 1 : 0));
+    this.syncMoney();
+    const places = d?.places || [d?.at];
+    this.bags.forEach((bag, i) => {
+      const at = places[i], good = Array.isArray(at) && at.length === 4 && at.every(Number.isFinite);
+      if (h.bags[i].held) { bag.state = i === h.active ? 'hand' : 'back'; bag.side = 1; }
+      else if (good) bag.place(...at);
+      else this.alleyBag(i);
+      bag.zip = 0; bag.shown = undefined;
+    });
+  }
+  /** The bag he is at (heist.js `active`: the one in his hand). */
+  get bag() { return this.bags?.[this.heist.active]; }
+  /** An empty bag against the wall in the alley: a friend's doing. */
+  alleyBag(i) {
+    const [X, Z] = this.W(BANK.ALLEY_BAG[0], BANK.ALLEY_BAG[1] + i * 0.78);
+    this.bags[i].place(X, this.top, Z, this.heading(0, 1) - Math.PI / 2);
+  }
+  /** The notes to be seen are the notes that are there. */
+  syncMoney() {
+    const P = this.props, h = this.heist; if (!P) return;
+    P.stacks.forEach((k, i) => k.set(h.left('stack', i)));
+    P.drawers.forEach((k, i) => k.heap.set(h.left('box', i)));
+    P.sacks.forEach((k, i) => k.shape(h.left('sack', i), k.open));
+    this.dirty = true;
+  }
+  /** Something that stays was changed: write it down soon. */
+  changed() { this.dirty = true; this.saveT = 0; }
+  keep() {
+    if (!this.G.save || !this.bags) return;
+    const d = this.heist.save();
+    d.places = this.bags.map((b, i) => {
+      d.bags[i].held = carried(b);
+      return carried(b) || b.state === 'gone' ? null : [b.at.x, b.floorAt, b.at.z, b.yaw];
+    });
+    this.saved = this.G.save.heist = d;
+    this.ctx.writeSave();
+    this.dirty = false;
+  }
+  setSwing(v) { this.swing = v; if (this.door) this.door.rotation.y = -v * SWUNG; }
+  setWheel(a) { this.wheelAngle = a; if (this.wheel) this.wheel.rotation.z = a; }
+  setDial(a) { this.dialAngle = a; if (this.dial) this.dial.rotation.z = a; }
+  /** The bolt bars: 0 out into the frame (locked), 1 drawn back into the door. */
+  setBolts(k) { this.boltsDrawn = k; if (this.bolts) this.bolts.position.x = -0.17 * k; }
+  shutVault() { this.heist.open = false; this.setSwing(0); this.setDoorBox(true); this.opening = false; this.changed(); }
+
   get acting() { return !!this.acts?.busy; }
-  hands(human) { this.acts?.hands(human); }
+  /** After the animation has posed him (combat.js): his hands on what he is at, and the bag in them. */
+  hands(human, dt) {
+    if (!this.lot || !this.bags) return;
+    this.acts.apply(human, dt);
+    this.bags.forEach((b, i) => {
+      if (b.state === 'hand') b.inHand(dt, human, this.acts.floor());
+      b.update(dt, this.heist.bags[i].count, human, this.heist.bags[i].bag / RULES.LIMIT);
+    });
+  }
 
   makeHud() {
     if (typeof document === 'undefined') return;
     const css = document.createElement('style');
-    css.textContent = `#bank-hud { position: absolute; top: 12vh; left: 50%; transform: translateX(-50%); text-align: center; font: 500 clamp(11px, .75vw, 16px)/1.7 var(--display); letter-spacing: .24em; text-transform: uppercase; color: #f3e9d0; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5); white-space: nowrap; }
+    css.textContent = `#bank-hud { position: absolute; bottom: 19vh; left: 50%; transform: translateX(-50%); text-align: center; font: 500 clamp(11px, .75vw, 16px)/1.7 var(--display); letter-spacing: .24em; text-transform: uppercase; color: #f3e9d0; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5); white-space: nowrap; }
 #bank-hud[hidden] { display: none; }
 #bank-hud .alarm { color: #ff6a55; }
 #bank-hud .bar { width: 220px; height: 5px; margin: 6px auto 0; background: rgba(0,0,0,.45); }
@@ -192,20 +298,25 @@ export class Bank {
     G.hud.toast('¡ALARMA!', 'The police are on their way', true, true);
   }
 
-  /** Arrested or killed: what he carries goes back to the bank. */
+  /** Arrested or killed: what he carries goes back to the bank. A bag left lying somewhere stays there. */
   lost() {
     if (!this.lot) return;
-    this.acts.stop(); this.acts.walk = null; this.bells.stop(); this.squadT = 0; this.acts.carry(0);
+    this.acts.abort(); this.bells.stop(); this.squadT = 0;
+    const had = this.bags.map(carried);
+    had.forEach((on, i) => (this.heist.bags[i].held = on));
     const v = this.heist.lose();
+    had.forEach((on, i) => on && this.alleyBag(i));
     if (v) this.recovered = v;   // (said once he is up again: the result screen covers anything said now)
+    this.syncMoney(); this.changed(); this.keep();
   }
-  /** A new game. */
+  /** A new game, or one taken up again. */
   reset() {
     if (!this.lot) return;
     this.dropGuards();
-    this.acts.restock(); this.bells.stop(); this.squadT = 0; this.acts.carry(0);
-    this.recovered = 0; this.heist = new Heist(); this.swing = 0; this.swingT = 0; this.setDoorBox(true); this.setStaff(false, false);
-    for (const l of this.loot || []) if (l.mesh) l.mesh.visible = true;
+    this.acts.abort(); this.bells.stop(); this.sounds.silence(); this.squadT = 0;
+    this.recovered = 0; this.heist = new Heist(); this.saved = this.G.save?.heist || null; this.heist.restore(this.saved);
+    this.wired = this.heist.open; this.setWheel(0); this.setStaff(false, false);
+    this.furnish();
   }
 
   /** A guard on his feet has (X, Z) in view: near enough, before his eyes, and no wall or tall furniture of the bank between. */
@@ -244,14 +355,25 @@ export class Bank {
     this.guards = [];
   }
 
-  /** The thing at hand that the use key does, or a word about why not: { key, label, hold, done } or { label }. */
+  /** Is bag `i` where he can fill it: on him, or lying beside him (of his frame's px, py)? */
+  bagAtHand(i, px, py) {
+    const b = this.bags?.[i]; if (!b || b.state === 'gone') return false;
+    if (b.state !== 'floor') return true;
+    const [x, y] = this.B(b.group.position.x, b.group.position.z);
+    return Math.hypot(px - x, py - y) < 2.4;
+  }
+
+  /** The thing at hand that the use key does, or a word about why not: { key, label, hold, done }, { key, label, tap } or { label }. */
   offer(px, py, day, gun) {
-    const h = this.heist, near = (x, y, r) => Math.hypot(px - x, py - y) < r;
+    const h = this.heist, acts = this.acts, near = (x, y, r) => Math.hypot(px - x, py - y) < r, P = this.props;
     if (!h.open && near(...BANK.WHEEL, 1.3)) {
-      const act = { key: 'wheel', kind: 'wheel', stand: [BANK.HINGE[0] + BANK.HUB[0], BANK.HINGE[1] - 0.86], face: [0, 1], view: [-1, 0.14] };
-      return h.combo ? { key: 'wheel', label: 'HOLD · OPEN THE VAULT', hold: RULES.HOLD.wheel, act, done: () => this.openVault() }
+      const stand = [BANK.HINGE[0] + BANK.HUB[0], BANK.HINGE[1] - 0.86];
+      return h.combo ? { key: 'wheel', label: 'HOLD · OPEN THE VAULT', hold: RULES.HOLD.wheel, stand, view: [-0.6, 0.8], done: () => this.openVault() }
         : { label: day ? 'THE VAULT · THE MANAGER KNOWS THE COMBINATION' : 'THE VAULT · THE COMBINATION IS SOMEWHERE HERE' };
     }
+    // the open door: from the hall side of it
+    if (h.open && !this.opening && px > BANK.HINGE[0] - 0.2 && near(BANK.HINGE[0] + 0.55, BANK.HINGE[1] - 1.7, 0.95)) return { key: 'close', label: 'CLOSE THE VAULT', tap: () => acts.run('closeVault', acts.closeVault()) };
+    const desk = P.desk, atDesk = near(desk.base.x, 18.1, 1.25);
     if (!h.combo) {
       const m = this.staff.find((p) => p.role === 'manager');
       if (day && m.b && !m.down) {   // (with nobody to make talk, the desk)
@@ -259,35 +381,40 @@ export class Bank {
         return gun ? { key: 'combo', label: 'HOLD · “THE COMBINATION!”', hold: RULES.HOLD.combo, done: () => this.learn('«Cuatro · dieciocho · sesenta y uno…»', 'The manager gives you the combination') }
           : { label: 'DRAW A GUN TO MAKE THE MANAGER TALK' };
       }
-      return near(...BANK.DESK, 1.3) ? { key: 'desk', label: 'HOLD · SEARCH THE DESK', hold: RULES.HOLD.desk, done: () => this.learn('LA COMBINACIÓN', 'Pencilled inside the top drawer') } : null;
+      return atDesk ? { key: 'desk', label: 'SEARCH THE DESK', tap: () => acts.run('desk', acts.searchDesk()) } : null;
     }
-    if (!h.open) return null;
-    let best = null, bd = Infinity;
-    for (const l of this.loot || []) {
+    if (atDesk && desk.out > 0.05) return { key: 'shutdesk', label: 'SHUT THE DRAWER', tap: () => acts.run('shut', acts.shutDrawer({ kind: 'desk', face: [0, -1] })) };
+    let best = null, bd = Infinity, open = null, od = Infinity;
+    for (const l of this.loot) {
       const d = Math.hypot(px - l.at[0], py - l.at[1]);
-      if (d < l.reach && d < bd && h.has(l.kind, l.i)) { best = l; bd = d; }
+      if (d >= l.reach) continue;
+      if (h.open && d < bd && h.has(l.kind, l.i)) { best = l; bd = d; }
+      if (l.kind === 'box' && d < od && P.drawers[l.i].out > 0.05) { open = l; od = d; }
     }
-    if (!best) return null;
-    const label = { sack: 'HOLD · TAKE THE SACK', stack: 'HOLD · TAKE THE NOTES', box: 'HOLD · BREAK THE DEPOSIT BOX' }[best.kind];
-    const [x, y] = best.at, [stand, face] = best.kind === 'sack' ? [[x, y - 0.55], [0, 1]] : best.kind === 'stack' ? [[x + 0.72, y], [-1, 0]] : [[13.42, y], [1, 0]];
-    const key = best.kind + best.i;
-    return { key, label, hold: RULES.HOLD[best.kind], act: { key, kind: best.kind, l: best, stand, face, view: best.kind === 'sack' ? [x < 11.3 ? -0.75 : 0.75, 0.66] : [face[0] * 0.72, 0.7] }, done: () => this.grab(best) };
+    const shut = open && { key: 'shut' + open.i, label: 'SHUT THE DRAWER', tap: () => acts.run('shut', acts.shutDrawer(open)) };
+    if (!best) return shut;
+    const have = h.bags.map((_, i) => i).filter((i) => this.bagAtHand(i, px, py));
+    if (!have.length) return shut || { label: 'YOU NEED THE BAG · IT WAITS IN THE ALLEY' };
+    if (!have.some((i) => h.fits(best.kind, i))) return shut || { label: have.length < RULES.BAGS ? 'THE BAG IS FULL · THERE IS ANOTHER IN THE ALLEY' : 'BOTH BAGS ARE FULL' };
+    const label = { sack: 'TAKE THE PAYROLL', stack: 'TAKE THE NOTES', box: 'EMPTY THE DRAWER' }[best.kind];
+    return { key: best.kind + best.i, label, view: true, face: best.face, tap: () => acts.run('collect', acts.collect(best)) };
   }
-  learn(es, en) { this.heist.learn(); this.G.hud.toast(es, en, false, true); }
+  learn(es, en) { this.heist.learn(); this.G.hud.toast(es, en, false, true); this.changed(); }
+  /** The bolts are drawn: he hauls the door open (bankacts.js), and its own weight takes it the rest of the way (swingDoor). */
   openVault() {
     if (!this.heist.openVault()) return;
-    this.setDoorBox(false); this.swingT = 0;
-    this.acts.stop(); this.acts.stepBack(BANK.HINGE[0] + 2.65, BANK.HINGE[1] - 1.33, -0.7, 0.7);
-    this.vaultAlarm();
+    this.setDoorBox(false); this.setBolts(1); this.opening = true; this.coast = 0; this.changed();
+    const w = this.acts.wheel; w.k = 0; w.loop?.stop(); w.loop = null;
+    const [X, Z] = this.W(BANK.HINGE[0] + 1.1, BANK.HINGE[1] - 0.9), p = this.G.player;
+    if (Math.hypot(p.x - X, p.z - Z) < 2.5) this.hauling = this.acts.run('vault', this.acts.haulDoor());   // (the door waits for his hands)
   }
   /** The vault is wired: the bells, five stars at once, and a squad at the door a few seconds later. */
   vaultAlarm() {
-    const G = this.G, P = G.playerPos(), S = G.sound;
+    const G = this.G, P = G.playerPos();
     this.squadT = 7;
     this.bells.ring(150);
     G.wanted.crime('vaultRobbery', { x: P.x, z: P.z, told: true });
     G.hud.toast('¡ALARMA GENERAL!', 'The army is on its way', true, true);
-    const C = S.ctx; if (C) S.tone(C.currentTime + 0.002, { type: 'square', from: 150, to: 40, level: 0.7, length: 0.5 });   // (the bolts)
   }
   /** Soldiers into the street, far enough off not to be seen arriving. */
   squad() {
@@ -297,11 +424,100 @@ export class Bank {
       if (!G.grid.pointIn(X, Z)) O.add(X, Z, { mode: 'chase', soldier: true, aware: 1, heading: this.heading(x < 11 ? 1 : -1, 0) });
     }
   }
-  grab(l) {
-    const v = this.heist.take(l.kind, l.i); if (!v) return;
-    if (l.mesh) l.mesh.visible = false;
-    if (l.kind === 'box') this.acts.drawer(l.i, 1);
-    this.G.sound.coin?.();
+
+  /** The hinges' groan while the door moves at `w` rad/s. */
+  groan(w) {
+    if (!this.door) return;
+    const at = this.door.localToWorld(new THREE.Vector3(1.4, 1.1, 0));
+    if (!this.hinges) { this.hinges = this.sounds.loop('groan', at); this.loops.push(this.hinges); }
+    this.hinges.drive(0.2 + w * 1.1, at);
+  }
+  stopGroan() { if (!this.hinges) return; this.hinges.stop(); const i = this.loops.indexOf(this.hinges); if (i >= 0) this.loops.splice(i, 1); this.hinges = null; }
+
+  /** The door going on by itself once nobody has hold of it: it loses a little speed on the way and meets its stop. */
+  swingDoor(dt) {
+    // (the alarm's contact is at the door: it goes as the door leaves its frame)
+    if (this.heist.open && !this.wired && this.swing > 0.03) { this.wired = true; this.vaultAlarm(); this.changed(); }
+    if (!this.opening || !this.door || this.hauling) return;
+    this.coast = Math.max(0.2, this.coast - 0.2 * dt);
+    const a = Math.min(SWUNG, this.swing * SWUNG + this.coast * dt);
+    this.setSwing(a / SWUNG); this.groan(this.coast);
+    if (a >= SWUNG) {
+      this.opening = false; this.stopGroan(); this.solid(this.leafBox, true);
+      this.sounds.play('boom', this.door.localToWorld(new THREE.Vector3(1.6, 1.1, 0)), { gain: 0.3 + this.coast * 0.6 });
+    }
+  }
+
+  /** The bag: where it goes when he needs his hands, what the bag key does, and the money going to his account at home. */
+  keepBag(dt, input, foot, prompted) {
+    const G = this.G, h = this.heist, p = G.player, P = G.playerPos(), acts = this.acts;
+    // both hands wanted: the wheel, the vault's door, a long gun, his fists, a climb; the bag in his hand goes on his back until they are free
+    const c = G.combat, long = c.armed && !c.blade && c.weapon.id !== 'pistol' && c.weapon.id !== 'revolver', m = c.melee;
+    const busy = acts.wheel.k > 0.01 || acts.name === 'vault' || acts.name === 'closeVault'
+      || (!acts.busy && (long || (!c.armed && (!!m?.id || m?.fightT > 0 || m?.block)) || !!c.react || !!c.takedown?.on || !!p.traverse?.on));
+    this.backT = busy ? 0.6 : this.backT - dt;
+    // he has set the one in his hand down, and has the other: that is the one in his hand now
+    if (!acts.busy && !carried(this.bag)) { const i = this.bags.findIndex(carried); if (i >= 0) h.active = i; }
+    this.bags.forEach((bag, i) => {
+      h.bags[i].held = carried(bag);
+      if (!carried(bag)) return;
+      if (i === h.active) {
+        if (bag.state === 'hand' && busy) { bag.turnTo('back', this.bags.some((o, j) => j !== i && o.state === 'back') ? -1 : 1); this.sounds.play('cloth', bag.group.position); }
+        else if (bag.state === 'back' && this.backT <= 0 && !acts.busy) { bag.turnTo('hand'); this.sounds.play('cloth', bag.group.position); }
+      } else if (bag.state === 'hand' && !acts.gen) bag.turnTo('back', 1);
+      bag.group.visible = !p.inCar && !G.aircraft?.pilot;
+    });
+    const home = dist(P.x, P.z, SAFEHOUSE.x, SAFEHOUSE.z) < HOME, mine = this.bags.some(carried);
+    if (foot && !acts.busy) {
+      let near = -1, nd = 1.4;
+      this.bags.forEach((b, i) => { const d = dist(P.x, P.z, b.group.position.x, b.group.position.z); if (b.state === 'floor' && d < nd && Math.abs(b.floorAt - acts.floor()) < 0.6) { near = i; nd = d; } });
+      if (home && mine) near = -1;   // (at home the key sets them down, one after the other)
+      const can = near >= 0 || (mine && !p.air);
+      if (can && !prompted && (near >= 0 || (home && h.total))) G.hud.prompt(this.ctx.kn('bag'), near >= 0 ? (mine ? 'TAKE THE OTHER BAG TOO' : 'PICK UP THE BAG') : G.wanted.level ? 'SET THE BAG DOWN · THE MONEY STAYS IN IT WHILE THEY ARE AFTER YOU' : 'SET THE BAG DOWN · THE MONEY GOES TO YOUR ACCOUNT');
+      if (can && input.hit('bag')) acts.run(near >= 0 ? 'pickUp' : 'putDown', near >= 0 ? acts.pickUp(near) : acts.putDown());
+    }
+    const alive = !G.dying && G.combat.health > 0, [AX, AZ] = this.W(...BANK.ALLEY_BAG);
+    this.bags.forEach((bag, i) => {
+      if (bag.state === 'floor') {
+        const held = h.bags[i];
+        bag.update(dt, held.count, null, held.bag / RULES.LIMIT);
+        // set down at home, with nobody after him: what is in it is his
+        const there = dist(bag.group.position.x, bag.group.position.z, SAFEHOUSE.x, SAFEHOUSE.z) < HOME;
+        bag.lie = there && held.bag && G.wanted.level === 0 && alive ? (bag.lie || 0) + dt : 0;
+        if (bag.lie > 1.1) {
+          const got = h.deliver(G.wanted.level, true, i);
+          if (got) {
+            G.save.cash = (G.save.cash || 0) + got;
+            this.sounds.play('banked', bag.group.position);
+            G.hud.toast('A SALVO', `${money(got)} is in your account`, false, true);
+            bag.state = 'gone'; bag.group.visible = false; bag.lie = 0; this.changed(); this.keep();
+          }
+        }
+      } else if (bag.state === 'gone' && dist(P.x, P.z, AX, AZ) > 60) { this.alleyBag(i); this.changed(); }
+      if (p.inCar && carried(bag)) bag.group.visible = false;
+    });
+  }
+
+  /** The bank at its work, and the lamps with the bells. */
+  life(dt, day, d) {
+    for (const l of this.props.lamps) l.update(dt, this.bells.on);
+    if (this.bells.on && !this.rang) this.sounds.play('relay', { x: this.center[0], y: this.top + 3, z: this.center[1] });
+    this.rang = this.bells.on;
+    if (!day || d > 30 || this.heist.alarm || (this.chatter -= dt) > 0) return;
+    this.chatter = 1.5 + Math.random() * 4.5;
+    const at = this.staff.filter((p) => p.b && !p.down && !p.up && p.role !== 'client'), p = at[Math.floor(Math.random() * at.length)];
+    if (p) this.sounds.play(['typing', 'typing', 'stamp', 'riffle'][Math.floor(Math.random() * 4)], { x: p.x, y: this.top + 1.1, z: p.z }, { gain: 0.8 });
+  }
+
+  /** While he is at something the camera comes round to where his hands show, unless the player turns it himself. */
+  frame(dt) {
+    const rig = this.G.rig;
+    if (!this.acts.busy) { this.framed = true; this.left = null; }
+    else if (this.left !== null && Math.abs(turn(this.left, rig.yaw)) > 0.025) this.framed = false;   // (he has moved the camera: it is his)
+    if (!this.framed || this.view === null || this.view === undefined || !this.acts.busy) { this.left = null; return; }
+    if (rig.first) { rig.pitch += (0.42 - rig.pitch) * (1 - Math.exp(-3 * dt)); rig.yaw += turn(rig.yaw, this.G.player.heading) * (1 - Math.exp(-3 * dt)); }
+    else { rig.yaw += turn(rig.yaw, this.view) * (1 - Math.exp(-2.4 * dt)); rig.pitch += (0.34 - rig.pitch) * (1 - Math.exp(-2 * dt)); }
+    this.left = rig.yaw;
   }
 
   update(dt, input) {
@@ -312,18 +528,20 @@ export class Bank {
     if (!this.present && d < PEOPLE_IN) this.setStaff(true, day);
     else if (this.present && d > PEOPLE_OUT) this.setStaff(false, day);
     this.keepGuards(d, day, dt);
-    if (h.tick(dt, d > GUARD_OUT)) { this.setDoorBox(true); this.swing = 0; this.swingT = 0; this.acts.restock(); this.bells.stop(); for (const l of this.loot || []) if (l.mesh) l.mesh.visible = true; }
+    if (h.tick(dt, d > GUARD_OUT)) {
+      this.wired = false; this.setWheel(0); this.bells.stop();
+      // (an empty bag left lying goes back to the alley with the money)
+      if (this.bags) this.saved = { places: this.bags.map((b, i) => (b.state === 'floor' && h.bags[i].bag ? [b.at.x, b.floorAt, b.at.z, b.yaw] : null)) };
+      this.furnish();
+    }
     this.bells.update(dt, d, inside);
     if (this.recovered && !G.dying) { G.hud.toast('THE BANK MONEY IS GONE', `${money(this.recovered)} recovered by the police`, true, true); this.recovered = 0; }
     if (this.squadT > 0 && (this.squadT -= dt) <= 0) this.squad();
-    // ---- the door's swing (the bolts first, then slowly: it is heavy), and what stands in view
-    if (h.open) {
-      const was = this.swingT; this.swingT += dt;
-      const t = Math.max(0, Math.min(1, (this.swingT - 0.5) / 2.6)); this.swing = t * t * (3 - 2 * t);
-      const C = G.sound.ctx;
-      if (C && was < 3.1 && Math.floor(this.swingT / 0.55) > Math.floor(was / 0.55)) G.sound.tone(C.currentTime + 0.002, { type: 'sawtooth', from: 190 + Math.random() * 60, to: 320, level: 0.09, length: 0.45 });
-    } else this.swing = 0;
-    if (this.props) { this.props.visible = d < 60; if (this.door) this.door.rotation.y = this.lot.a - this.swing * 1.75; }
+    this.sounds.update(G.rig.cam);
+    if (!this.props) return;
+    this.props.root.visible = d < 60;
+    this.swingDoor(dt);
+    this.life(dt, day, d);
     // ---- the alarm
     const gun = G.wanted.gunOut;
     const behind = inside && BANK.RESTRICTED.some(([x0, x1, y0, y1]) => px > x0 && px < x1 && py > y0 && py < y1);
@@ -340,43 +558,55 @@ export class Bank {
       if (!p.b || p.down) continue;
       p.up = h.alarm || (gun && inside);
       p.cower = shots && p.role === 'client';
-      const want = p.up && !p.cower ? Math.atan2(P.x - p.x, P.z - p.z) : p.home[2];
-      p.heading += Math.atan2(Math.sin(want - p.heading), Math.cos(want - p.heading)) * (1 - Math.exp(-4 * dt));
+      const look = p.up && !p.cower ? Math.atan2(P.x - p.x, P.z - p.z) : p.home[2];
+      p.heading += turn(p.heading, look) * (1 - Math.exp(-4 * dt));
     }
     // ---- the use key
-    G.player.load = h.load;
-    let prompt = null, doing = null;
-    if (foot && this.within(px, py) && this.loot) {
-      // (mid-act the thing in hand stays the thing in hand, though he has been moved to stand to it)
+    const acts = this.acts;
+    let prompt = null, holding = false;
+    if (inside && this.loot && !acts.gen) {
+      // (mid-hold the thing in hand stays the thing in hand, though he has been moved to stand to it)
       prompt = this.holding && this.pending?.key === this.holding && input.raw('interact') ? this.pending : this.offer(px, py, day, gun);
       this.pending = prompt;
     }
     if (prompt?.hold) {
       const down = input.raw('interact');
       if (this.holding !== prompt.key) { this.holding = prompt.key; this.held = 0; }
-      this.held = down ? this.held + dt : 0;
+      const turning = down && prompt.key === 'wheel';
+      this.held = down && (!turning || acts.wheel.k > 0.85) ? this.held + dt : down ? this.held : 0;
       G.hud.prompt(this.ctx.kn('interact'), prompt.label, down);
-      if (down && prompt.act) { doing = prompt.act; G.player.load = 0; }   // (his hands are full: he stands)
-      if (this.held >= prompt.hold) { this.held = 0; this.holding = null; this.pending = null; prompt.done(); doing = null; if (prompt.act) this.acts.stop(); }
-    } else { this.holding = null; this.held = 0; if (prompt) G.hud.prompt('·', prompt.label); }
-    this.acts.update(dt, doing, doing ? Math.min(1, this.held / prompt.hold) : 0);
-    if (this.acts.walk) G.player.load = 0;
-    this.acts.carry(h.sacks);
-    // ---- the getaway
-    const alive = !G.dying && G.combat.health > 0;   // (a man going down gets nothing home, even on his own doorstep)
-    const got = h.deliver(G.wanted.level, alive && dist(P.x, P.z, SAFEHOUSE.x, SAFEHOUSE.z) < 9);
-    if (got) {
-      G.save.cash = (G.save.cash || 0) + got; this.ctx.writeSave(); G.sound.coin?.();
-      G.hud.toast('A SALVO', `${money(got)} is yours`, false, true);
+      holding = turning;
+      if (turning) this.view = this.heading(...prompt.view);
+      if (this.held >= prompt.hold) { this.held = 0; this.holding = null; this.pending = null; holding = false; prompt.done(); }
+    } else {
+      this.holding = null; this.held = 0;
+      if (prompt?.tap) {
+        G.hud.prompt(this.ctx.kn('interact'), prompt.label);
+        if (input.hit('interact')) {
+          if (prompt.view) this.view = this.heading(prompt.face[0] * 0.55 + prompt.face[1] * 0.83, prompt.face[1] * 0.55 - prompt.face[0] * 0.83);
+          else this.view = null;
+          this.framed = true; prompt.tap();
+        }
+      } else if (prompt) G.hud.prompt('·', prompt.label);
     }
+    acts.turnWheel(dt, holding, this.held);
+    acts.update(dt, input);
+    this.keepBag(dt, input, foot, !!prompt);
+    this.frame(dt);
+    G.player.load = h.load;
+    if (this.dirty && (this.saveT -= dt) <= 0) { this.keep(); this.saveT = 2; }
     // ---- the bank's own corner of the screen
     const lines = [];
+    if (acts.dialing !== null) lines.push([`Combination · ${['4', '18', '61'].map((n, i) => (i < acts.dialing ? `${n} ✓` : i === acts.dialing ? `‹ ${n} ›` : '··')).join('  ')}`]);
     if (h.countdown !== null && d < 60) lines.push([`Silent alarm in ${Math.ceil(h.countdown)} s`, 'alarm']);
     else if (h.alarm && inside) lines.push(['¡Alarma!', 'alarm']);
-    if (h.bag) lines.push([`Bag ${money(h.bag)} · ${G.wanted.level ? 'lose the police' : 'take it to the safehouse'}`]);
+    h.bags.forEach((b) => { if (b.bag) lines.push([`Bag ${money(b.bag)}${b.bag >= RULES.LIMIT ? ' · full' : ` of ${money(RULES.LIMIT)}`} · ${!b.held ? 'it lies where you left it' : G.wanted.level ? 'lose the police' : 'set it down at the safehouse'}`]); });
     this.show(lines, this.holding && this.held > 0 ? Math.min(1, this.held / prompt.hold) : null);
   }
 }
+
+const turn = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+const carried = (b) => b.state === 'hand' || b.state === 'back';
 
 /** Does the segment (ax, ay)-(bx, by) cross the box? */
 function crosses(ax, ay, bx, by, x0, x1, y0, y1) {

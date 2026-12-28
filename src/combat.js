@@ -6,7 +6,8 @@ import { ground } from './ground.js';
 import { surface } from './fx.js';
 import { FAILS } from './missions.js';
 import { Officers } from './officers.js';
-import { trace, apply, hurtPed, harmed } from './ballistics.js';
+import { trace, apply, hurtPed, harmed, popTyre, leakTyre } from './ballistics.js';
+import { CarBlows } from './carblows.js';
 import { clamp, dist } from './util.js';
 import { now } from './deaths.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
@@ -353,7 +354,7 @@ export class Combat {
       const open = raycast(g.grid, from.x, chestY, from.z, end.x, end.y, end.z);
       if (open < 0.97) { end.set(from.x + (end.x - from.x) * open, chestY + (end.y - chestY) * open, from.z + (end.z - from.z) * open); hit.kind = null; }
       this.shots.push({ end, est: muzzle, dir: d }); // (its trail is drawn once the gun has been posed for this frame: see trailShots)
-      apply(g, this, hit, w.damage);
+      apply(g, this, hit, w.damage, w.id);
     }
     // the gun throws the aim (recoil.js; the camera takes it from the next frame on: this round went where the crosshair was)
     const steady = car ? 0.55 : (p.crouching ? 0.78 : 1) * (this.zoom ? 0.9 : 1) * (p.speed ? 1.12 : 1);
@@ -402,6 +403,7 @@ export class Combat {
     return n >= COMBO.length ? FINISH[(Math.random() * FINISH.length) | 0] : COMBO[n];
   }
   startMove(id) {
+    { const T = this.meleeTarget(2.6, id === 'stomp'), C = T || id === 'stomp' || !this.cars ? null : this.cars.find(); if (this.cars) { if (C && id !== 'heavy') id = this.cars.move(C); this.cars.start(id, C); } }   // (nobody there, but a car: carblows.js)
     const m = this.melee, p = this.g.player, prev = m.id && MOVES[m.id];
     m.from = prev ? { id: m.id, u: Math.min(1, m.t / prev.len) } : null; m.mix = prev ? 0 : 1;
     m.id = id; m.t = (prev?.blade && MOVES[id].chain) || 0; m.stall = 0; m.hitDone = false;
@@ -412,6 +414,7 @@ export class Combat {
     const t = this.meleeTarget(2.6, id === 'stomp');
     m.target = t;
     if (t) p.heading = Math.atan2(t.x - p.x, t.z - p.z);   // he squares up to the man he is hitting
+    else if (this.cars?.at) p.heading = this.cars.at.yaw;
     p.faceLock = (MOVES[id].len - m.t) * 0.85; p.sync();
     if (MOVES[id].blade) this.g.sound.swish(MOVES[id].hit * MOVES[id].len - m.t, id === 'heavy');
   }
@@ -432,6 +435,7 @@ export class Combat {
     if (mv.near && m.target && !m.target.lying && u < mv.hit) {   // too close for this blow: half a step back while he winds up
       const t = m.target, q = t.q || t, d = dist(p.x, p.z, q.x, q.z); if (d < mv.near && d > 0.01) { const s = Math.min(mv.near - d, 3.4 * dt); p.x += ((p.x - q.x) / d) * s; p.z += ((p.z - q.z) / d) * s; }
     }
+    if (!m.target) this.cars?.step(dt, m.id, u);
     if (!m.hitDone && u >= mv.hit) { m.hitDone = true; this.landBlow(m.id); }
     if (m.queue && u >= mv.cancel) this.startMove(m.queue === 'heavy' ? 'heavy' : this.nextMove(this.meleeTarget(2.4)));
     else if (u >= 1) { m.id = null; m.from = null; m.mix = 1; m.idle = 0; p.faceLock = 0; }
@@ -439,7 +443,7 @@ export class Combat {
   /** The room in front of him the blow that is going needs until it has landed, and is pulled back: { reach, y, fan } (elbowroom.js), or null. */
   blowRoom() {
     const m = this.melee, mv = m.id && MOVES[m.id]; if (!mv?.room || this.armed) return null;
-    return m.t / mv.len < mv.hit + 0.18 ? mv.room : null;
+    return m.t / mv.len < mv.hit + 0.18 ? (!m.target && this.cars?.room(m.id)) || mv.room : null;
   }
   /**
    * With the fists (or the machete) and on his feet: with bare fists the aim button holds the guard up as a cover (COMBAT_Block_Hold); the guard is up for a while after every
@@ -514,11 +518,13 @@ export class Combat {
   /** The blow arrives: whoever is there takes it (the strong cut goes through several, if they stand together). */
   landBlow(id) {
     const g = this.g, mv = MOVES[id], hit = new Set(); let t = this.meleeTarget(mv.reach, id === 'stomp');
-    if (!t) { if (!mv.blade) g.sound.punch(false); return; }
+    if (!t) { if (!this.cars?.land(id) && !mv.blade) g.sound.punch(false); return; }
     if (mv.blade) { g.sound.slash(id === 'heavy'); this.melee.stall = id === 'heavy' ? 0.075 : 0.035; }   // (a fist or a foot is heard in strike: how it sounds depends on what it does to him)
     g.rig.shake = Math.max(g.rig.shake, 0.08 + mv.power * 0.1); if (id === 'heavy') { g.rig.shake = Math.max(g.rig.shake, 0.3); Input.rumble(0.7, 0.4, 140); }
     for (let n = mv.sweep || 1; t && n > 0; n--) { this.strike(id, t); hit.add(t.q); t = n > 1 ? this.meleeTarget(mv.reach, false, hit) : null; if (t?.lying) t = null; }
   }
+  /** The machete has been in tyre `i` of a car (`did`: carhits.js cutTyre). */
+  tyreHurt(car, i, at, d, did) { if (did === 'burst') popTyre(this.g, car, i, d); else if (did) leakTyre(this.g, car, i, { x: at.x, y: at.y, z: at.z, d }, did); }
   /** One man (`t`, from meleeTarget) takes the blow `id`. */
   strike(id, t) {
     const g = this.g, p = g.player, mv = MOVES[id], fx = Math.sin(p.heading), fz = Math.cos(p.heading);
@@ -615,7 +621,7 @@ export class Combat {
 
   // ---------------------------------------------------------------- the player's guns and animation
   /** The guns in Calvin's hand: detailed models with moving parts, animated by weaponrig.js. */
-  buildArms() { this.room = new ElbowRoom(this.g); this.rigs = new WeaponRigs(this.g, this.g.player.human); }
+  buildArms() { this.room = new ElbowRoom(this.g); this.cars = new CarBlows(this.g); this.rigs = new WeaponRigs(this.g, this.g.player.human); }
 
   /** Animate Calvin: walking, crouching, jumping and whatever the hands are doing. */
   pose(dt) {
@@ -638,12 +644,13 @@ export class Combat {
       const rig = this.g.rig, cp = Math.cos(rig.pitch), look = (this.lookAt ??= new THREE.Vector3());
       look.set(p.x + Math.sin(rig.yaw) * cp * 20, p.mesh.position.y + 1.6 - Math.sin(rig.pitch) * 20, p.z + Math.cos(rig.yaw) * cp * 20);
       p.human.update(dt, {
-        speed: p.speed * p.moveSign, crouch: p.crouch, air: !!p.air && (p.y > 0.05 || p.vy > 0), trav: p.traverse, hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
+        speed: p.speed * p.moveSign, crouch: p.crouch, air: !!p.air && (p.y > 0.05 || p.vy > 0), trav: p.traverse, floor: p.traverse?.under(p), hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
         fight: fighting, blade, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix, block: m.block && !this.react, react: this.react,
         reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt, twist: this.rigs.rigs[w.id]?.model.userData.twist ?? 1,
       });
+      if (m.id && !m.target) this.cars.pose(p.human, m.id, m.t / MOVES[m.id].len);
       p.traverse?.hands(p.human, p);
-      this.g.bank?.hands(p.human);   // (his hands on the vault's wheel or the money: bank.js)
+      this.g.bank?.hands(p.human, dt);   // (his hands on the vault's wheel or the money, and the bag in them: bank.js)
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
     p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004 && !p.inCar.helm) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at a steering wheel: his own arms, hands and lap are what the player sees of himself, atwheel.js; without one, nothing)

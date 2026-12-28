@@ -32,6 +32,7 @@ export class HeroFollow {
     this.rig = rig; this.bones = bones; this.extra = bones.slice(rig.drivers);
     this.rules = rig.rules.map((r) => ({ ...r, axis: r.axis ? new THREE.Vector3(...r.axis) : null }));
     this.hands = { L: rig.hands.L.map((f) => ({ ...f, ax: new THREE.Vector3(...f.axis) })), R: rig.hands.R.map((f) => ({ ...f, ax: new THREE.Vector3(...f.axis) })) };
+    this.shape = null;   // { L, R: { a: 15 joint angles, opp, w } }: the fingers set joint by joint (handshapes.js), over all else by w
     this.state = { L: [0, 0, 0, 0], R: [0, 0, 0, 0] };   // per hand: grip, fist, closed on a steering wheel, round a handle (the machete)
     this.frame = null;                              // the pose of an animation clip (clips.js), when one is playing: it has every finger joint and the jaw
     this.clipW = 0; this.f = new Float32Array(30); this.jaw = 0; this.jawBone = bones.findIndex((b) => b.name === 'jaw');
@@ -81,19 +82,21 @@ export class HeroFollow {
       q.identity().slerp(_t, r.k);
     }
     for (const s of ['L', 'R']) {
-      const [g, f, h, k] = this.state[s], cw = this.clipW, off = s === 'L' ? 0 : 15;
+      const [g, f, h, k] = this.state[s], cw = this.clipW, off = s === 'L' ? 0 : 15, o = this.shape?.[s];
       this.hands[s].forEach((fin, n) => {
         for (let j = 0; j < 3; j++) {
           let a = fin.relax[j] + (this.f[off + n * 3 + j] - fin.relax[j]) * cw;
           a += (fin.grip[j] - a) * g;
           a += (fin.fist[j] - a) * f;
           if (k > 0.001) a += ((n === 1 ? this.hands[s][2] : fin).grip[j] - a) * k; // (round a handle as round a pistol grip, but the forefinger closes too)
+          if (o && o.w > 0) a += (o.a[n * 3 + j] - a) * o.w;
           B[fin.bones[j]].quaternion.setFromAxisAngle(fin.ax, a);
         }
+        if (n === 0 && o && o.w > 0) B[fin.bones[0]].quaternion.premultiply(_q.setFromAxisAngle(Y, (s === 'L' ? -1 : 1) * o.opp * o.w));   // (the thumb across to the palm)
       });
       // as the hand shuts it goes over into the clenched fist (fistjoints.js): the fingers side by side on the palm, the thumb locked across them
-      const o = (1 - g) * (1 - k) * Math.max(f, cw * Math.min(1, Math.max(0, (this.f[off + 6] - 0.95) / 0.45)));
-      if (o > 0.001) this.hands[s].forEach((fin, n) => { for (let j = 0; j < 3; j++) B[fin.bones[j]].quaternion.slerp(FIST_JOINTS[s][n * 3 + j], o); });
+      const shut = (1 - g) * (1 - k) * Math.max(f, cw * Math.min(1, Math.max(0, (this.f[off + 6] - 0.95) / 0.45))) * (1 - (o?.w || 0));
+      if (shut > 0.001) this.hands[s].forEach((fin, n) => { for (let j = 0; j < 3; j++) B[fin.bones[j]].quaternion.slerp(FIST_JOINTS[s][n * 3 + j], shut); });
       if (h > 0.001) this.hands[s].forEach((fin, n) => { for (let j = 0; j < 3; j++) B[fin.bones[j]].quaternion.slerp(WHEEL_JOINTS[s][n * 3 + j], h); });
     }
     if (this.jawBone >= 0) B[this.jawBone].quaternion.setFromAxisAngle(X, this.jaw);

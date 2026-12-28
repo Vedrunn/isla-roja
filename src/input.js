@@ -31,6 +31,7 @@ export const ACTIONS = [
   { id: 'fire', ctx: 'foot', label: 'Shoot · punch · slash', keys: ['Mouse0'], pad: 'Pad7' },
   { id: 'reload', ctx: 'both', label: 'Reload', keys: ['KeyR'], pad: 'Pad1' },
   { id: 'interact', ctx: 'both', label: 'Get in / out of a car', keys: ['KeyF'], pad: 'Pad3' },
+  { id: 'bag', ctx: 'foot', label: 'Pick up / set down the bag', keys: ['KeyG'], pad: 'Pad12' },
   { id: 'wheel', ctx: 'both', label: 'Weapon wheel', keys: ['Tab'], pad: 'Pad14' },
   // vehicle
   { id: 'accelerate', ctx: 'vehicle', label: 'Accelerate', keys: ['KeyW', 'ArrowUp'], pad: 'Pad7' },

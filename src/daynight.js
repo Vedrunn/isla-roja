@@ -8,7 +8,9 @@ import { ground } from './ground.js';
 import { NIGHT } from './city.js';
 import { setCarGlow } from './car.js';
 import { setKitGlow, useSceneEnv } from './carkit.js';
+import { setInteriorGlow } from './interiors.js';
 import { Sky } from './sky.js';
+import { lightAir } from './haze.js';
 import { fillLamps, fillCars } from './lampfield.js';
 import { inShop } from './shops.js';
 
@@ -19,19 +21,19 @@ const DEG = Math.PI / 180;
 const SOUTH = 0.35;                    // the sun crosses the sky a little to the south of overhead
 
 // What the world looks like for each height of the sun (in degrees; below zero is under the horizon).
-// hor / top: sky at the horizon and overhead. fog: distance haze. sun: colour and strength of the sun. hs / hg / hi: sky and ground colour and strength of the
+// hor / top: sky at the horizon and overhead. fog: the haze in the distance, air: the light in it round the sun (haze.js). sun: colour and strength of the sun. hs / hg / hi: sky and ground colour and strength of the
 // ambient light. moon: strength of the moonlight. lamps: how much of the night's lights are on (lamps, windows, headlights). stars. exp: exposure.
 const STOPS = [
-  { e: -90, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#4a60a6', hg: '#1b1f2e', hi: 1.0, moon: 1.15, lamps: 1, stars: 1, exp: 1.6 },
-  { e: -14, hor: '#0b1330', top: '#03060f', fog: '#0a1126', sun: '#ff9a50', sunI: 0, hs: '#4a60a6', hg: '#1b1f2e', hi: 1.0, moon: 1.15, lamps: 1, stars: 1, exp: 1.6 },
-  { e: -7, hor: '#27305f', top: '#0c1634', fog: '#222a52', sun: '#ff8a4a', sunI: 0, hs: '#5c64a8', hg: '#1b1a26', hi: 0.92, moon: 0.95, lamps: 1, stars: 0.7, exp: 1.45 },
-  { e: -2, hor: '#b5604a', top: '#2c3868', fog: '#9a6458', sun: '#ff6f3a', sunI: 0.15, hs: '#ff9a7a', hg: '#3d3234', hi: 0.7, moon: 0.28, lamps: 0.9, stars: 0.15, exp: 1.1 },
-  { e: 3, hor: '#f0905a', top: '#5f7fb0', fog: '#e59d72', sun: '#ff8f45', sunI: 0.9, hs: '#ffc19a', hg: '#5f4c42', hi: 0.85, moon: 0, lamps: 0.45, stars: 0, exp: 1.06 },
-  { e: 12, hor: '#f5c590', top: '#5f93bb', fog: '#eac396', sun: '#ffc27a', sunI: 1.9, hs: '#ffe3c0', hg: '#6b5a48', hi: 1.0, moon: 0, lamps: 0, stars: 0, exp: 1.05 },
-  { e: 40, hor: '#f2d1a0', top: '#5e93b8', fog: '#e6c79a', sun: '#ffd7a0', sunI: 2.6, hs: '#fff1d6', hg: '#6b5a48', hi: 1.1, moon: 0, lamps: 0, stars: 0, exp: 1.05 },
-  { e: 90, hor: '#f2d1a0', top: '#5e93b8', fog: '#e6c79a', sun: '#ffd7a0', sunI: 2.6, hs: '#fff1d6', hg: '#6b5a48', hi: 1.1, moon: 0, lamps: 0, stars: 0, exp: 1.05 },
+  { e: -90, hor: '#0b1330', top: '#03060f', fog: '#232228', air: '#1a2236', sun: '#ff9a50', sunI: 0, hs: '#4a60a6', hg: '#1b1f2e', hi: 1.0, moon: 1.15, lamps: 1, stars: 1, exp: 1.6 },
+  { e: -14, hor: '#0b1330', top: '#03060f', fog: '#232228', air: '#1a2236', sun: '#ff9a50', sunI: 0, hs: '#4a60a6', hg: '#1b1f2e', hi: 1.0, moon: 1.15, lamps: 1, stars: 1, exp: 1.6 },
+  { e: -7, hor: '#27305f', top: '#0c1634', fog: '#33334a', air: '#3a2228', sun: '#ff8a4a', sunI: 0, hs: '#5c64a8', hg: '#1b1a26', hi: 0.92, moon: 0.95, lamps: 1, stars: 0.7, exp: 1.45 },
+  { e: -2, hor: '#b5604a', top: '#2c3868', fog: '#80666a', air: '#a04a2c', sun: '#ff6f3a', sunI: 0.15, hs: '#ff9a7a', hg: '#3d3234', hi: 0.7, moon: 0.28, lamps: 0.9, stars: 0.15, exp: 1.1 },
+  { e: 3, hor: '#f0905a', top: '#5f7fb0', fog: '#c49c88', air: '#c06c38', sun: '#ff8f45', sunI: 0.9, hs: '#ffc19a', hg: '#5f4c42', hi: 0.85, moon: 0, lamps: 0.45, stars: 0, exp: 1.06 },
+  { e: 12, hor: '#f5c590', top: '#5f93bb', fog: '#c6bcaa', air: '#a07c4c', sun: '#ffc27a', sunI: 1.9, hs: '#ffe3c0', hg: '#6b5a48', hi: 1.0, moon: 0, lamps: 0, stars: 0, exp: 1.05 },
+  { e: 40, hor: '#f2d1a0', top: '#5e93b8', fog: '#b4bfc4', air: '#5c5138', sun: '#ffd7a0', sunI: 2.6, hs: '#fff1d6', hg: '#6b5a48', hi: 1.1, moon: 0, lamps: 0, stars: 0, exp: 1.05 },
+  { e: 90, hor: '#f2d1a0', top: '#5e93b8', fog: '#b4bfc4', air: '#5c5138', sun: '#ffd7a0', sunI: 2.6, hs: '#fff1d6', hg: '#6b5a48', hi: 1.1, moon: 0, lamps: 0, stars: 0, exp: 1.05 },
 ];
-const COLORS = ['hor', 'top', 'fog', 'sun', 'hs', 'hg'], NUMBERS = ['sunI', 'hi', 'moon', 'lamps', 'stars', 'exp'];
+const COLORS = ['hor', 'top', 'fog', 'air', 'sun', 'hs', 'hg'], NUMBERS = ['sunI', 'hi', 'moon', 'lamps', 'stars', 'exp'];
 for (const s of STOPS) for (const k of COLORS) s[k] = new THREE.Color(s[k]);
 // With the sky's environment map (sky.js) the ambient light comes from the sky itself (image-based light, about 3x the hemisphere light
 // for the same colours), so the hemisphere light is only a small fill and the sun is a little stronger: harder, warmer contrast.
@@ -175,7 +177,7 @@ export class DayNight {
       this.glowShown = this.lamps; NIGHT.value = this.lamps;
       const lm = this.city.lampMat; if (lm) lm.emissiveIntensity = 0.35 + 2.6 * this.lamps;
       this.city.lampGlow?.(this.lamps);
-      setCarGlow(this.lamps); setKitGlow(this.lamps);
+      setCarGlow(this.lamps); setKitGlow(this.lamps); setInteriorGlow(this.lamps);
       this.g.sound.setNight?.(this.lamps);
     }
     this.stars.material.opacity = c.stars;
@@ -190,6 +192,7 @@ export class DayNight {
       if (P) this.nightLights(P);
       return;
     }
+    lightAir(c.fog, c.top, c.air, v, this.moonVec, e);
     if (cam) {
       this.city.sunDir.copy(v);
       const disc = this.city.sunDisc; disc.visible = e > -4; disc.material.color.copy(c.sun).lerp(WHITE, clamp(e / 25, 0, 1));

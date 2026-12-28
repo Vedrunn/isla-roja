@@ -4,12 +4,14 @@ import { Car, MODELS } from '/src/car.js';
 import { Grid } from '/src/world.js';
 import { loadCrash, updateDamage } from '/src/cardamage.js';
 import { loadVehicleModels } from '/src/vehmodels.js';
+import { loadInteriors } from '/src/interiors.js';
 import { stepVehicles } from '/src/physics/vehicles.js';
 import { equivalent, stageOf } from '/src/physics/structure.js';
 import * as stages from '/src/physics/stages.js';
 import { Bodies, world } from '/src/physics/bodies.js';
 import { Damage } from '/src/cardamage.js';
 import { sunMaps } from '/src/shadows.js';
+import { flushAll } from '/src/physics/marks.js';
 
 export async function boot() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; sunMaps(renderer);
@@ -18,7 +20,7 @@ export async function boot() {
   const sun = new THREE.DirectionalLight('#fff2dc', 3.2); sun.position.set(9, 14, 8); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 60 }); sun.shadow.mapSize.set(2048, 2048);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#6d6a64', roughness: 1 })); floor.receiveShadow = true;
   scene.add(sun, sun.target, new THREE.HemisphereLight('#cfe0ff', '#7a7264', 1.5), floor);
-  await Promise.all([loadCrash(), loadVehicleModels()]);
+  await Promise.all([loadCrash(), loadVehicleModels(), loadInteriors()]);
   world.bodies = new Bodies(scene, 80);
   const L = { stages, Damage, world, THREE, renderer, scene, sun, MODELS, cars: [], grid: new Grid(), camera: new THREE.PerspectiveCamera(32, 1, 0.1, 300) };
   L.car = (model, x = 0, z = 0, heading = 0, v = 0, o = {}) => { const c = new Car(scene, { model, x, z, heading, ...o }); c.vx = Math.sin(heading) * v; c.vz = Math.cos(heading) * v; c.driver = o.driver ?? null; c.syncMesh(0); L.cars.push(c); return c; };
@@ -28,7 +30,7 @@ export async function boot() {
   L.wall = (x, z, hx, hz, a = 0, o = {}) => { const b = L.grid.add({ cx: x, cz: z, hx, hz, a, h: 3, ...o }); const m = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, o.h ?? 1.6, hz * 2), new THREE.MeshStandardMaterial({ color: '#b8a58c' })); m.position.set(x, (o.h ?? 1.6) / 2, z); m.rotation.y = a; m.castShadow = true; scene.add(m); (L.blocks ||= []).push(m); return b; };
   /** Pictures side by side: views = [{ at: [x,y,z], from: [dx,dy,dz], fov }], w × h each, `cols` across. The canvas shows them. */
   L.shot = (views, w = 400, h = 300, cols = 3) => {
-    const rows = Math.ceil(views.length / cols); renderer.setPixelRatio(1); renderer.setSize(w * cols, h * rows); renderer.setScissorTest(true);
+    flushAll(); const rows = Math.ceil(views.length / cols); renderer.setPixelRatio(1); renderer.setSize(w * cols, h * rows); renderer.setScissorTest(true);
     views.forEach((v, i) => { const X = (i % cols) * w, Y = (rows - 1 - Math.floor(i / cols)) * h; renderer.setViewport(X, Y, w, h); renderer.setScissor(X, Y, w, h); const c = L.camera, [x, y, z] = v.at; c.aspect = w / h; c.fov = v.fov || 32; c.updateProjectionMatrix(); c.position.set(x + v.from[0], y + v.from[1], z + v.from[2]); c.lookAt(x, y, z); sun.position.set(x + 9, 14, z + 8); sun.target.position.set(x, 0, z); renderer.render(scene, c); });
     renderer.setScissorTest(false); return `${w * cols}x${h * rows}`;
   };

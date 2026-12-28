@@ -5,6 +5,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVERIES } from './livery.js';
 import { RIM } from './wheelgrip.js';
 import { scarred } from './physics/deform.js';
+import { starred } from './physics/marks.js';
+import { Cabin, hasCabin, cabinProbe } from './interiors.js';
 import { Fusion, finish, fuse, fuseWhole, kitted, setGlow, tagged } from './carfuse.js';
 
 const FAR = 28; // metres from the camera where the simpler model takes over
@@ -35,6 +37,7 @@ function shared() {
     std({ vertexColors: true, roughness: 0.15, metalness: 0.2, emissive: '#fff0b0', emissiveIntensity: 0.45 }),
     std({ vertexColors: true, roughness: 0.2, metalness: 0.2, emissive: '#ff2020', emissiveIntensity: 0.35 }),
   ];
+  for (const i of [0, 1]) scarred(common[i]); starred(common[2]);   // (what bullets and blows leave on them: physics/marks.js)
   setGlow(common[3], common[4]);
   return common;
 }
@@ -77,7 +80,7 @@ const kitPaint = (c1, c2) => cache(kitPaints, `${c1}|${c2}`, () => {
 /** One mesh in each of the materials that only a car taken apart is drawn with (Fusion.split): wreck.js builds their programs ahead of time, or the first step into a car in first person would wait for them. */
 export function looseMeshes(geo) {
   const p = paint('#777777'), all = [...shared().filter((m) => !m.transparent), p, both(p)];
-  return all.map((m) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = false; return o; });
+  return [...all.map((m) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = false; return o; }), ...cabinProbe(geo)];
 }
 
 /** 1970 paint, the way Mafia II shows it: the palettes in car.js are bright, so every body colour is pulled back to a dusty, slightly darker, warm tone.
@@ -96,7 +99,7 @@ export function vintage(hex, k = 1) { // k < 1 mutes further (walls, roofs)
 const WARM_GREY = new THREE.Color('#8b8070');
 
 function texture(t) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; }
-const picture = (url) => cache(pictures, url, () => std({ map: texture(new THREE.TextureLoader().load(url)), roughness: 0.5 }));
+const picture = (url) => cache(pictures, url, () => scarred(std({ map: texture(new THREE.TextureLoader().load(url)), roughness: 0.5 })));
 
 /** A made-up private plate, drawn once per number and reused. */
 const plate = (n) => cache(plates, n, () => {
@@ -106,7 +109,7 @@ const plate = (n) => cache(plates, n, () => {
   g.strokeStyle = '#1e1e1e'; g.lineWidth = 6; g.strokeRect(5, 5, 246, 86);
   g.fillStyle = '#141414'; g.font = 'bold 52px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(`P ${100 + ((n * 137) % 899)} ${100 + ((n * 311) % 899)}`, 128, 52, 220);
-  return std({ map: texture(new THREE.CanvasTexture(c)), roughness: 0.5 });
+  return scarred(std({ map: texture(new THREE.CanvasTexture(c)), roughness: 0.5 }));
 });
 
 /** A downloaded model (imported1970.js) keeps its author's texture, on draw groups 16 and up: one sheet per group, with a ready-recoloured copy of it per paint. */
@@ -389,9 +392,10 @@ function farShape(data, c1, c2, livery = null, lamps = true) {
 /** The body's detail levels; the near wheels follow the body's level, so a wheel is never shown twice or missing at the switch. A parked car's near
  *  level is `whole`, everything in one mesh (carfuse.js), in place of the body and the wheels. */
 class CarLOD extends THREE.LOD {
-  constructor() { super(); this.wheels = []; this.whole = null; this.parked = false; }
+  constructor() { super(); this.wheels = []; this.whole = null; this.parked = false; this.cabin = null; }
   update(camera) {
     super.update(camera);
+    this.cabin?.update(camera);   // (first: a parked car somebody comes close to is a car in pieces again)
     const near = this.getCurrentLevel() === 0, parked = this.parked && !!this.whole;
     if (this.whole) this.whole.visible = near && parked;
     if (parked) this.levels[0].object.visible = false;
@@ -463,11 +467,12 @@ export function makeCar(data, c1, c2, o = null) {
     const m = new THREE.Mesh(farShape(data, c1, c2, o?.livery, false), farMaterial()); m.castShadow = true;
     return [m, ...farParts.filter(lamp).map((part) => new THREE.Mesh(part.geo, materialFor(part.group)))];
   });
-  lod.addLevel(meshes('body', data.body, spec, wheelAt), 0); lod.addLevel(far, FAR, 0.08);
+  const nearBody = meshes('body', data.body, spec, wheelAt); lod.addLevel(nearBody, 0); lod.addLevel(far, FAR, 0.08);
 
   group.add(body);
   body.add(lod);
   const seat = driverFigure(data.driver); body.add(seat);
+  const inside = o?.cabin || data.cabin; if (hasCabin(inside)) lod.cabin = new Cabin(inside, { lod, fusion, door, helm, body }, c1, c2);   // (interiors.js)
 
   const lights = []; // roof lamps: left red, right blue; each car flashes its own
   if (data.lamps) [['#c61a1a', '#ff0000'], ['#1c46c8', '#0044ff']].forEach(([color, glow], i) => {
@@ -496,5 +501,5 @@ export function makeCar(data, c1, c2, o = null) {
     for (const part of s.rest) mesh(g, part, materialFor(part.group));
     return g;
   };
-  return { group, body, wheels, pivots, lights, seat, door, helm, fusion };
+  return { group, body, wheels, pivots, lights, seat, door, helm, fusion, interior: lod.cabin };
 }

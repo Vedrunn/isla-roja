@@ -14,6 +14,7 @@ import { loadVillaAssets } from './villa.js';
 import { loadBuilding03 } from './building03.js';
 import { loadQuinta } from './quinta.js';
 import { loadVehicleModels } from './vehmodels.js';
+import { loadInteriors, readyCabins } from './interiors.js';
 import { loadClips } from './clips.js';
 import { TankGun } from './tankfire.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
@@ -61,7 +62,7 @@ import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { burnOut } from './wreck.js';
-import { loadCrash, updateDamage, onGlass, damageStats } from './cardamage.js';
+import { loadCrash, primeAhead, updateDamage, onGlass, damageStats } from './cardamage.js';
 import { Aircraft } from './aircraft.js';
 import { Pins } from './pins.js';
 import { Places, START_CASH } from './places.js';
@@ -70,6 +71,7 @@ import { BG_FPS } from './perfmode.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
 import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
+import { installUiStyle } from './uistyles.js';
 import { Navigator } from './route.js';
 import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsmenu.js';
@@ -113,7 +115,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadQuinta(), loadCapitolio(), loadVehicleModels(), loadClips()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
+const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadQuinta(), loadCapitolio(), loadVehicleModels(), loadInteriors(), loadClips()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
 await progress(0.3, 'Drawing the streets of Havana');
 const havana = buildWorld(scene, grid, mapData); // ground, sea, roads, houses, landmarks, the street graph and the places the missions go (nmworld.js)
 const { city, island, graph } = havana;
@@ -338,7 +340,7 @@ function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
 function setState(s) {
   if (s === 'pause' && G.state === 'play') G.menu?.sfx('select'); // (the pause menu sounds like the main menu: settingsmenu.js sfx)
-  G.state = s;
+  G.state = s; document.body.dataset.state = s;   // (the interface hides what belongs to the street while a screen is up)
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop', 'settings']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
   if (s !== 'play') G.radio?.pause();
@@ -411,10 +413,12 @@ document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && G.state === 'play') { Input.endFrame(); setState('pause'); }
 });
 document.addEventListener('pointerlockerror', () => { if (G.state === 'play' && !document.pointerLockElement) lockTimer = lockTimer || setTimeout(() => requestLock(2), 400); });
+/** 'HARBOUR RUM' -> 'Harbour Rum': the plain styles set it in capitals again, the script ones cannot use capitals. */
+const nameCase = (t) => t.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
 G.openBrief = (m) => {
   const i = MISSIONS.indexOf(m);
   $('brief-num').textContent = `FILE No. ${String(i + 1).padStart(2, '0')} · OPERATION ${ROMAN[i]}`;
-  $('brief-title').textContent = m.title; $('brief-en').textContent = m.sub;
+  $('brief-title').textContent = nameCase(m.title); $('brief-en').textContent = m.sub;
   $('brief-text').innerHTML = m.brief.map((p) => `<p>${p}</p>`).join('');
   $('brief-reward').textContent = `PAYMENT: $${m.reward}`;
   G.pendingMission = m; setState('brief');
@@ -425,13 +429,13 @@ G.missionEnded = (m, win, reason) => {
     const cash = Math.round(m.reward * 0.25); // pocket money for the gun shop and the hospital, apart from the passage fund
     G.save.done = Math.max(G.save.done, MISSIONS.indexOf(m) + 1); G.save.pesos += m.reward; G.save.cash = (G.save.cash || 0) + cash; G.combat.saveArms();
     $('res-stamp').textContent = 'COMPLETE'; $('res-stamp').className = 'stamp ok';
-    $('res-title').textContent = m.title; $('res-reason').textContent = 'Nobody will remember your face.';
+    $('res-title').textContent = nameCase(m.title); $('res-reason').textContent = 'Nobody will remember your face.';
     $('res-reward').textContent = `+$${m.reward}  ·  PASSAGE $${G.save.pesos} / $${PASSAGE}  ·  +$${cash} CASH`;
     $('res-keys').innerHTML = '<b>ENTER</b> CONTINUE';
   } else {
     const [es, en] = FAILS[reason] || ['FAILED', ''];
     $('res-stamp').textContent = 'FAILED'; $('res-stamp').className = 'stamp';
-    $('res-title').textContent = es; $('res-reason').textContent = en;
+    $('res-title').textContent = nameCase(es); $('res-reason').textContent = en;
     $('res-reward').textContent = m ? m.title : '';
     $('res-keys').innerHTML = m ? '<b>R</b> RETRY &nbsp; <b>ENTER</b> CONTINUE' : '<b>ENTER</b> CONTINUE';
   }
@@ -959,7 +963,7 @@ function updatePlay(dt) {
   if (G.combat.takedown.on) I = IDLE;   // (the silent kill: only the view is still his)
   dt *= G.timeScale ?? 1;         // debugging: G.timeScale = 0.1 in the console plays the game in slow motion
   G.dtPlay = dt;                   // ... and the clock with it
-  if (I.hit('map')) { G.hud.openMap($('bigmap-canvas'), G); setState('bigmap'); document.exitPointerLock?.(); return; }
+  if (I.hit('map')) { setState('bigmap'); G.hud.openMap($('bigmap-canvas'), G); document.exitPointerLock?.(); return; }
   if (Input.hit('camera')) G.settings.toggleCamera();
   if (Input.hit('mute')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', '', false, true);
   if (Input.hit('fps')) G.settings.cyclePerf();
@@ -1004,7 +1008,7 @@ function updatePlay(dt) {
   stepVehicles(awake, ASLEEP, dt, grid);   // (physics/vehicles.js)
   for (const c of G.cars) if (c.impact > 3) G.aiw.emit('crash', c.x, c.z, c, Math.min(1.5, c.impact / 9));   // (whoever is near hears it, and looks: ai/world.js)
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
-  updateDamage(dt, car, G.cars);                              // (dents going in, glass falling: cardamage.js)
+  updateDamage(dt, car, G.cars, G.player);                              // (dents going in, glass falling: cardamage.js)
   G.occupants.update(dt);
   around.cars = G.cars; G.crashfx.update(dt); G.bodies.update(dt, G.cars, P0); G.props.update(dt);   // (sparks and dust where they met; what has come off them: physics/)
   for (const c of G.cars) if (c.landed) { landed(c, c.landed); c.landed = 0; }
@@ -1090,10 +1094,11 @@ function updatePlay(dt) {
   // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls, nor in the silent kill (his eyes would be in the other man's back)
   const first = G.rig.first && !G.dying && !G.combat.takedown.on && !G.aircraft.pilot && !G.combat.scopeFov && !(car && G.combat.driveBy);
   if (car) car.fpv = first; else if (G.playerCar) G.playerCar.fpv = false;
+  { const cut = first && car && !car.spec.bike ? 0.1 : 0.25; if (camera.near !== cut) { camera.near = cut; camera.updateProjectionMatrix(); } }   // (at the wheel the pillar, the visor and the edge of the roof are closer to his eyes than 25 cm)
   p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {
     fp: first, eye: first && car ? carEye(car) : null,
-    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 18 : 0,
+    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 18 : 0, wid: car ? car.spec.wid : 0, air: !!heli,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : heli ? false : G.combat.armed, zoom: heli ? false : G.combat.zoom,
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);
@@ -1278,10 +1283,11 @@ function advance(dt) {
   Input.endFrame();
 }
 await progress(0.97, 'The sun goes down over Havana');
+installUiStyle(); // the windows in the menu's language (uistyles.js): last, when every piece of the interface is on the page
 G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 onGlass((level, x, z) => { const P = G.playerPos(), k = Math.max(0, 1 - Math.hypot(x - P.x, z - P.z) / 70); G.sound.glassBreak?.(level * k * k); });
-G.damageStats = damageStats; loadCrash();   // (0.9 MB, while the menu is up)
-ready((o) => G.gfx.ahead(o)); fetchEngines();   // (what is under the bonnets: in the graphics card before anybody crashes)
+G.damageStats = damageStats; loadCrash(); primeAhead(() => G.cars, () => G.state !== 'play');   // (0.9 MB, while the menu is up)
+ready((o) => G.gfx.ahead(o)); fetchEngines(); readyCabins();   // (what is under the bonnets: in the graphics card before anybody crashes)
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)
 setState('title');

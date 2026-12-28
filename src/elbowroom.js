@@ -59,7 +59,7 @@ export class ElbowRoom {
     }
     const down = DOWN[g.combat.react?.id]; if (down) this.fallen(p, dt, down);
     if (p.y < 0.25 && !p.walk) this.bodies(p, dt);
-    if (!p.walk && p.y < 0.3) { this.ahead(p, dt, front); this.limbs(p, dt); }
+    if (!p.walk && !p.placed && p.y < 0.3) { this.ahead(p, dt, front); this.limbs(p, dt); }   // (`placed`: his hands are meant to be at the thing: bankacts.js)
     if (p.x === was[0] && p.z === was[1]) return;
     for (const c of circleContacts(g.grid, p.x, p.z, 0.35, tc)) if (!(c.box.h <= p.mesh.position.y + 0.35)) { p.x += c.nx * c.pen; p.z += c.nz * c.pen; }
     if (!p.walk && p.y < 0.3) for (const car of g.cars) if (Math.abs(car.x - p.x) < car.spec.len && Math.abs(car.z - p.z) < car.spec.len) { const d = carPush(p.x, p.z, car, 0.35); if (d) { p.x += d[0]; p.z += d[1]; } }
@@ -114,6 +114,7 @@ export class ElbowRoom {
       M.setFromMatrixPosition(B[b].matrixWorld); const dx = M.x - ox, dz = M.z - oz, x = p.x + dx * c + dz * s, z = p.z - dx * s + dz * c, y = M.y;
       if (Math.abs(dx) + Math.abs(dz) > 2.6) continue;
       for (const q of circleContacts(g.grid, x, z, r, tc)) if (q.box.sign === undefined && !q.box.prop && y < q.box.h && y > (q.box.y0 || -1e9)) add(q.nx * q.pen, q.nz * q.pen);
+      if (g.combat.cars?.striking(b)) continue;                                              // (the fist or boot that is meant to be at the car: carblows.js puts it on the metal, not in it)
       for (const car of g.cars) {
         if (car.speed > 1 || Math.abs(car.x - p.x) > car.spec.len || Math.abs(car.z - p.z) > car.spec.len) continue;
         const cab = CAB[car.model], h = y - base; if (car.spec.bike ? h < 0.9 : h < HOOD || (cab && h < cab[3] && inCab(x, z, car, cab))) { const d = carPush(x, z, car, r - (car.spec.bike ? 0.12 : 0)); if (d) add(d[0], d[1]); }

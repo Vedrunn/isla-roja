@@ -442,7 +442,7 @@ const {Name} = {{
   wheel: '{wheel.pack()}',
   farWheel: '{wfar.pack()}',
 }};
-export const build{name.capitalize()} = (c1, c2) => makeCar({Name}, c1, c2);
+export const build{name.capitalize()} = (c1, c2) => makeCar({Name}, c1, c2, {{ cabin: '{name}' }});
 """
 
 

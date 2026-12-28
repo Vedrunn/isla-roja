@@ -21,7 +21,7 @@ import { buildMuscle } from './muscle.js';
 import { buildCruiser } from './cruiser.js';
 import { buildChopper, buildRoadster } from './vehicles.js';
 import { useDoor, cabinView } from './carkit.js';
-import { SINK, makeFlattenable, findTyre } from './tyreflat.js';
+import { letDown, makeFlattenable, findTyre } from './tyreflat.js';
 import { forget } from './viewcull.js';
 import { buildVehicle, haveVehicle, setVehicleGlow } from './vehmodels.js';
 import { surface } from './fx.js';
@@ -262,8 +262,9 @@ export class Car {
     // tyres: 0 (inflated) .. 1 (flat), eased towards flatTo; each wheel gets a wrapper that lowers its hub without the move spinning with the wheel, and a
     // flat tyre is pressed flat at the bottom only (tyreflat.js, in the shader of its own copy of the tyre's material, made when it is first needed).
     // Cars list their wheels front pair first (left, right) then the rear pair; a bike lists the rear wheel and then the front one.
-    this.flat = this.wheels.map(() => 0); this.flatTo = this.wheels.map(() => 0); this.flatMax = 0; this.tyreK = { f: 0, r: 0, l: 0, rt: 0 }; this.tyreT = Math.random() * 6;
+    this.flat = this.wheels.map(() => 0); this.flatTo = this.wheels.map(() => 0); this.flatMax = 0; this.tyreK = { f: 0, r: 0, l: 0, rt: 0, rag: 0 }; this.tyreT = Math.random() * 6;
     this.tyreU = this.wheels.map(() => null);
+    this.airLoss = this.wheels.map(() => 0); this.rag = this.wheels.map(() => 0);   // (each tyre: how fast its air is going, of the whole a second; how much of its rubber is gone, 0..1)
     this.bent = [0, 0, 0, 0]; this.lost = [false, false, false, false]; this.leak = 0; this.engineDead = false; this.rolling = null; this.overturned = false; this.tipW = 0; this.trip = 0; this.slid = 0;   // (each wheel: how far out of true, 0..1, and torn off; a burst radiator, 1; an engine that is scrap)
     this.susp = null; this.damage = null;   // (its springs, from the first time it moves: suspension.js; what crashes have done to it: cardamage.js)
     this.squash = this.wheels.map((w) => {
@@ -280,7 +281,7 @@ export class Car {
       }
     }
     // a police car always has a police officer at the wheel; bikes seat their rider themselves, posed on the bars and pegs
-    if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : null);
+    if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : model === 'jeep' || model === 'armytruck' ? `soldier${(Math.random() * 3) | 0}` : null);
     scene.add(this.group);
   }
   get len() { return this.spec.len; }
@@ -291,9 +292,17 @@ export class Car {
   get speed() { return Math.hypot(this.vx, this.vz); }
   /** A bullet through wheel `i`: the tyre goes flat (the squash, the handling and the sound follow). False if it already was, or the machine has no tyres to shoot. */
   puncture(i) {
-    if (this.spec.tank || this.flatTo[i] >= 1) return false;
-    this.prepTyre(i); this.flatTo[i] = 1; return true;
+    if (this.spec.tracked || this.flatTo[i] >= 1) return false;
+    this.prepTyre(i); this.flatTo[i] = 1; this.airLoss[i] = 0; return true;
   }
+  /** A hole in tyre `i` that lets out `rate` of its air a second (they add up; faster than 1.2 it bursts). Returns 'burst', 'leak' (its first hole), 'more', or null where there is nothing to let out. */
+  pierce(i, rate) {
+    if (this.spec.tracked || this.lost[i]) return null; if (this.flatTo[i] >= 1) { this.tear(i, 0.06); return null; }
+    const was = this.airLoss[i], sum = was + rate; if (sum > 1.2) return this.puncture(i) ? 'burst' : null;
+    this.prepTyre(i); this.airLoss[i] = sum; return was ? 'more' : 'leak';
+  }
+  /** Tyre `i` loses `k` of its rubber: only one that is flat comes apart. Past a half it is on its rim. */
+  tear(i, k) { if (this.spec.tracked || this.flat[i] < 0.6 || this.lost[i]) return false; const was = this.rag[i]; this.rag[i] = Math.min(1, was + k); return was < 0.5 && this.rag[i] >= 0.5; }
   /** Give wheel `i`'s tyre its own material that can be pressed flat at the bottom (tyreflat.js). Done once, when the tyre first needs it. */
   prepTyre(i) {
     if (this.tyreU[i] || this.spec.tank) return;
@@ -308,7 +317,7 @@ export class Car {
   /** Standing as it was built: never driven off, nobody in it, wheels straight, door shut, nothing broken. (Then it is drawn as one mesh and its parts are left alone: carfuse.js.) */
   get atRest() {
     const B = this.body, D = this.door;
-    return !this.driver && !this.slumped && !this.wreck && !this.damage && this.health > 0 && Math.abs(this.spin) < 0.01 && Math.abs(this.steerAngle) < 0.002 && this.flatMax < 0.001
+    return !this.driver && !this.slumped && !this.wreck && !this.damage?.touched && this.health > 0 && Math.abs(this.spin) < 0.01 && Math.abs(this.steerAngle) < 0.002 && this.flatMax < 0.001
       && !(D && (Math.abs(D.pivot.rotation.y) > 0.001 || D.target > 0)) && Math.abs(B.rotation.x) < 0.001 && Math.abs(B.rotation.z) < 0.001 && Math.abs(B.position.y) < 0.002;
   }
   /** How many of its tyres are flat. */
@@ -411,12 +420,12 @@ export class Car {
 
     // tyres
     const K = this.tyreK, flat = K.f + K.r; // 0..2: how flat the front and the rear pair are
-    if (flat > 0) vF = slow(vF, flat * 1.7 * Math.min(1, Math.abs(vF) / 6) * dt); // the rim drags
+    if (flat > 0) vF = slow(vF, (flat * 1.7 + K.rag * 0.7) * Math.min(1, Math.abs(vF) / 6) * dt); // the rim drags, more once it is bare
     let grip = s.grip;
     if (this.handbrake) grip *= 1 - (1 - P.handbrakeGrip) * Math.min(1, Math.max(0, (Math.abs(vF) - 3) / 5)); // it slides only on the move: a parked car keeps its grip on a side slope
     if (flat > 0) {
       // a flat tyre will not hold the car: it sways on its rim, more at the back and the faster it goes, and it lets go of the road much sooner
-      grip *= 1 - 0.46 * K.r - 0.28 * K.f;
+      grip *= (1 - 0.46 * K.r - 0.28 * K.f) * (1 - 0.06 * K.rag);
       this.tyreT += dt;
       vR += (Math.sin(this.tyreT * 6.3) + 0.6 * Math.sin(this.tyreT * 9.7 + 1)) * (K.r * 3.4 + K.f * 1.9) * Math.min(1, Math.abs(vF) / 14) * dt * 3;
     }
@@ -438,7 +447,7 @@ export class Car {
       yawT = Math.abs(yawT) < Math.abs(yawLean) ? yawT : yawLean;
       yawT *= 1 - 0.55 * (this.wAngle / 0.8); // hard to steer with the front wheel in the air
     }
-    const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4)) * (1 - 0.34 * Math.max(K.f, K.r))) / Math.max(sp, 1);
+    const cap = (s.latMax * (this.handbrake ? 1.8 : 1 + Math.min(0.5, this.wheelspin * 0.4)) * (1 - 0.34 * Math.max(K.f, K.r)) * (1 - 0.05 * K.rag)) / Math.max(sp, 1);
     yawT = clamp(yawT, -cap, cap);
     if (flat > 0) yawT = yawT * (1 + 0.3 * K.r) + (K.l - K.rt) * 0.15 * clamp(sp / 9, 0, 1); // the tail steps out, and the car pulls towards the flat side
     if (this.handbrake && sp > 5) yawT *= P.handbrakeYaw;
@@ -524,11 +533,15 @@ export class Car {
   /** Tyres going flat (or mended): each eases towards where it is going; sets flatMax (the sound) and tyreK (the grip reads it). */
   easeFlats(dt) {
     const fl = this.flat, to = this.flatTo, K = this.tyreK; let mx = 0;
+    let rag = 0; const sp = this.speed;
     for (let i = 0; i < fl.length; i++) {
+      if (this.airLoss[i] > 0 && to[i] < 1) { to[i] = Math.min(1, to[i] + this.airLoss[i] * (1 - 0.55 * to[i]) * (sp > 3 ? 1.35 : 1) * Math.max(dt, 0)); if (to[i] > 0.985) { to[i] = 1; this.airLoss[i] = 0; } }   // (the last of the air goes slowest; the weight of a car on the move squeezes it out)
+      if (fl[i] > 0.9 && sp > 4 && this.rag[i] < 1 && dt > 0) this.tear(i, (sp * dt * (1 + 0.12 * Math.min(12, this.slip))) / 420);   // (driven on flat, it is cut to pieces between the rim and the road in some four hundred metres)
+      rag += this.rag[i];
       if (fl[i] !== to[i]) fl[i] = Math.abs(to[i] - fl[i]) < 0.004 ? to[i] : fl[i] + (to[i] - fl[i]) * (1 - Math.exp(-7 * Math.max(dt, 0.016)));
       if (fl[i] > mx) mx = fl[i];
     }
-    this.flatMax = mx;
+    this.flatMax = mx; K.rag = rag;
     if (this.spec.bike) { K.r = fl[0]; K.f = fl[1]; K.l = K.rt = 0; }
     else { K.f = (fl[0] + fl[1]) / 2; K.r = (fl[2] + fl[3]) / 2; K.l = (fl[0] + fl[2]) / 2; K.rt = (fl[1] + fl[3]) / 2; }
     return fl;
@@ -554,7 +567,7 @@ export class Car {
     this.pitch = S.dp; this.roll = S.dr; if (S.landed) { this.landed = S.landed; S.landed = 0; }
   }
   /** Repaired: every dent out, every window in. */
-  mend() { this.damage?.mend(); this.structure?.reset(); this.touching?.clear(); this.health = 100; }
+  mend() { this.damage?.mend(); this.structure?.reset(); this.touching?.clear(); this.health = 100; this._popped = null; this.flatTo.fill(0); this.airLoss.fill(0); this.rag.fill(0); }
   /**
    * Puts the model where the car is (on the ground, leaning, wheels turning, the driver in his seat...). `seen` false (main.js: out of the
    * camera's view, its shadow too): only what the game itself reads goes on (the tyres' grip, the wreck's clock, the seat's countdown), and
@@ -598,11 +611,11 @@ export class Car {
       const R = this.spec.wheelR;
       for (let i = 0; i < fl.length; i++) {
         const u = this.tyreU[i];
-        if (u) { u.uTyreK.value = fl[i]; u.uTyreSpin.value = this.spin; }   // (the spin too: the flat spot stays under the wheel as it turns)
-        this.squash[i].position.y = this.squash[i].userData.y0 - SINK * R * fl[i] + (this.susp && fl.length === 4 ? this.susp.wheel[i] : 0);
+        if (u) { u.uTyreK.value = fl[i]; u.uTyreSpin.value = this.spin; u.uTyreRag.value = this.rag[i]; }   // (the spin too: the flat spot stays under the wheel as it turns)
+        this.squash[i].position.y = this.squash[i].userData.y0 - letDown(R, fl[i], this.rag[i]) + (this.susp && fl.length === 4 ? this.susp.wheel[i] : 0);
       }
-      const down = (a, b) => { const w = (i) => (this.lost[i] ? R - 0.13 : SINK * R * (fl[i] || 0)); return (w(a) + w(b)) / 2; };   // (a corner without its wheel is down on the hub)
-      if (fl.length === 4) { sink.f = down(0, 1); sink.r = down(2, 3); sink.l = down(0, 2); sink.rt = down(1, 3); } else { sink.f = SINK * R * K.f; sink.r = SINK * R * K.r; sink.l = sink.rt = 0; } sink.mean = (sink.f + sink.r) / 2;
+      const down = (a, b) => { const w = (i) => (this.lost[i] ? R - 0.13 : letDown(R, fl[i] || 0, this.rag[i])); return (w(a) + w(b)) / 2; };   // (a corner without its wheel is down on the hub)
+      if (fl.length === 4) { sink.f = down(0, 1); sink.r = down(2, 3); sink.l = down(0, 2); sink.rt = down(1, 3); } else { sink.f = letDown(R, K.f, this.rag[1]); sink.r = letDown(R, K.r, this.rag[0]); sink.l = sink.rt = 0; } sink.mean = (sink.f + sink.r) / 2;
     }
     let hop = 0;
     if (this.popV !== undefined && (this.popV !== 0 || this.popY > 0)) { // the blast of a burning wreck lifts it off its wheels, and it drops back, bouncing smaller
@@ -633,6 +646,7 @@ export class Car {
     else for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.helm) this.helm.turn(-this.steerAngle * 4);   // (the steering wheel turns about 4 times as far as the tyres, to the left when they do; Calvin's hands go with it, atwheel.js)
+    if (this.interior && this.driver === 'player') this.interior.gauges(Math.abs(this.vF) * (this.model === 'volga' ? 3.6 : 2.23694), Math.max(0, this.rpm) / this.spec.redline, this.health > 0 ? 0.62 : 0.05);   // (the needles, for whoever can read them)
     if (this.lights.length) {
       const on = (performance.now() / 160) % 2 < 1;
       this.lights[0].material.emissiveIntensity = this.siren ? (on ? 3 : 0.2) : 0;

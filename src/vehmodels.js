@@ -10,7 +10,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { scarred } from './physics/deform.js';
+import { starred } from './physics/marks.js';
 import { prepare } from './physics/engines.js';
+import { driverFigure } from './carkit.js';
+import { Cabin, hasCabin } from './interiors.js';
 
 const BASE = 'assets/vehicles/';
 const NAMES = ['amx30', 'm715', 'cheyenne'];
@@ -73,7 +76,7 @@ export function loadVehicleModels() {
     }
     for (const m of mats.values()) {
       if (m.name === 'lamp') LAMPS.head.push(m); else if (m.name === 'tail') LAMPS.tail.push(m); else if (m.name === 'amber') LAMPS.amber.push(m);
-      if (m.transparent) m.depthWrite = false; else if (m.name === 'paint' || m.metalness < 0.3) scarred(m);   // (now: done at the first crash its shader would have to be built again then)
+      if (m.transparent) { m.depthWrite = false; starred(m); } else if (!/^(lamp|tail|amber)$/.test(m.name)) scarred(m);   // (now: done at the first crash its shader would have to be built again then)
     }
     MODELS[name] = gltf.scene; INFO[name] = info;
     if (name === 'cheyenne') MODELS.cheyenne_police = await variant(name, info, { paint: '#ecebe3', belly: '#2a5aa8' }, /^(army|flash|flash_arrow|roundel|missile|missile_nose|pod|pod_nose|pylon|chin_gun|chin_gun_collar|chin_turret)\d*$/);
@@ -170,6 +173,24 @@ class TrackBelt {
 
 const TANK_R = { road: 0.38, idler: 0.33, sprocket: 0.35, roller: 0.105 };
 
+// The truck's place at the wheel: the figure in the seat, and the steering wheel (centre, the rim's middle line, how far it leans), as tools/interiors has them.
+const TRUCK = { driver: { x: 0.42, y: 1.347, z: -0.125 }, helm: { x: 0.42, y: 1.5, z: 0.28, Rc: 0.2, tilt: 0.62 }, paint: '#565c42' }, CAB_FAR = 45;
+/** What carkit.js's CarLOD is to a car's cabin: told by the renderer where the camera is. The model itself has one level; its cabin is not drawn beyond CAB_FAR metres. */
+class CabHost extends THREE.LOD {
+  constructor() { super(); this.far = false; this.cabin = null; }
+  getCurrentLevel() { return this.far ? 1 : 0; }
+  update(camera) { this.far = _p.setFromMatrixPosition(this.matrixWorld).distanceToSquared(_s.setFromMatrixPosition(camera.matrixWorld)) > CAB_FAR * CAB_FAR; this.cabin.update(camera); }
+}
+function truckCab(body) {
+  if (!hasCabin('m715')) return {};
+  const h = TRUCK.helm, pivot = new THREE.Group(), spin = new THREE.Group(); pivot.position.set(h.x, h.y, h.z); pivot.add(spin); body.add(pivot);
+  const sn = Math.sin(h.tilt), cs = Math.cos(h.tilt);
+  const helm = { pivot, spin, Rc: h.Rc, u: new THREE.Vector3(0, cs, sn), n: new THREE.Vector3(0, -sn, cs), angle: 0, turn(a) { this.angle = a; spin.quaternion.setFromAxisAngle(this.n, a); spin.updateMatrix(); } };
+  const host = new CabHost(); body.add(host); host.cabin = new Cabin('m715', { lod: host, helm, body }, TRUCK.paint, TRUCK.paint);
+  const seat = driverFigure(TRUCK.driver); body.add(seat);
+  return { seat, helm, interior: host.cabin };
+}
+
 /** A vehicle from the model files: { group, body, wheels, pivots, lights } in the shape car.js builds its own. kind: 'tank' (the AMX-30), anything else (the M715). */
 export function buildVehicle(kind, spec) {
   const src = MODELS[kind === 'tank' ? 'amx30' : 'm715']; if (!src) return null;
@@ -202,7 +223,7 @@ export function buildVehicle(kind, spec) {
     if (body.userData.gun) body.userData.gun.userData.z0 = body.userData.gun.position.z;
   }
   group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { group, body, wheels, pivots, lights: [] };
+  return { group, body, wheels, pivots, lights: [], ...(kind === 'tank' ? null : truckCab(body)) };
 }
 
 /** The Cheyenne for response.js buildHeli / aircraft.js: { group, rotor, tail, tailAxis, gear }. `police`: white and blue, unarmed. `scale`: the model is full size (16.6 m); the group's origin is under the

@@ -1,27 +1,16 @@
 // The world map and the radar, drawn from the live world rather than from a picture: land, sea, shelf and hills from the terrain's own heights,
 // the towns from the city's blocks, streets and houses, the highways, bridges and railways from the island's roads, the airfields and the marks
 // from their data. Move a road, a block or a bridge and both maps follow, because there is nothing else for them to draw from.
-// Two palettes over the same geometry: ATLAS (the pause-screen map, bright) and RADAR (the minimap, darker so the streets and the route read at speed).
+// Two palettes over the same geometry: ATLAS (the map, M) and RADAR (the minimap, its streets brighter so they and the route read at speed).
+import { INK, NOIR, NOIR_RADAR } from './uidials.js';
 import { OX, OZ, GW, GH, SCALE, SEA, HM, EMAX, K, AIRPORTS, MARKS, REGIONS, WATERS, CITIES, DISTRICTS } from './nmdata.js';
 
 const BX0 = OX, BZ0 = OZ, BW = GW * SCALE, BH = GH * SCALE;
 const mix = (a, b, t) => a + (b - a) * t, clamp01 = (t) => Math.max(0, Math.min(1, t));
 const lerp3 = (A, B, t) => [mix(A[0], B[0], t), mix(A[1], B[1], t), mix(A[2], B[2], t)];
 
-export const ATLAS = {
-  deep: [40, 82, 118], shallow: [92, 160, 184], reef: [146, 200, 204], lake: [86, 148, 178],
-  beach: [234, 223, 182], low: [196, 210, 156], mid: [164, 182, 124], high: [150, 146, 110], peak: [196, 188, 168], coast: [70, 66, 52],
-  urban: '#d3cdc0', block: '#ece7dc', plaza: '#e2d9c6', green: '#a6c98a', bld: '#d8d0c0', bldEdge: '#c2b8a4',
-  street: '#ffffff', streetCase: '#a39d90', avenue: '#fff1c2', avenueCase: '#a08c58',
-  major: '#f5c044', majorCase: '#7f5c10', minor: '#fff0bd', minorCase: '#9c8a55', rural: '#ffffff', ruralCase: '#8a8578', dirt: '#a5835a',
-  rail: '#3c3c3c', railTie: '#f4f1ea', bridge: '#242424', runway: '#5a5a5a', apron: '#c4c0b6', veil: null,
-};
-export const RADAR = {
-  ...ATLAS, veil: 'rgba(16,22,28,.46)', urban: '#565b5e', block: '#676c6e', plaza: '#707476', green: '#4c6a46', bld: '#7a7f81', bldEdge: '#7a7f81',
-  street: '#d2d6d9', streetCase: '#26292c', avenue: '#eceff1', avenueCase: '#26292c',
-  major: '#f4f6f7', majorCase: '#15171a', minor: '#dde1e3', minorCase: '#26292c', rural: '#c3c8cb', ruralCase: '#26292c', dirt: '#a08e70', // highways white by width: colour is kept for the GPS route
-  rail: '#17191b', railTie: '#9da3a8', bridge: '#0c0d0e', runway: '#2a2b2d', apron: '#505457',
-};
+// The colours are the interface's own (uidials.js): one set for the map (M), one for the minimap.
+export const ATLAS = NOIR, RADAR = NOIR_RADAR;
 
 const GREEN = new Set(['park', 'garden', 'grove']);
 const RANK = { rural: 0, mountain: 1, regional: 1, coastal: 2, national: 2, link: 2 };
@@ -164,12 +153,14 @@ export const BLIP = { red: '#d6283c', gold: '#d99a14', teal: '#129aa0', blue: '#
 
 export function blip(g, x, y, icon, cat, r = 9) {
   g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 3;
-  g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r + 1.6, 0, 7); g.fill(); g.shadowBlur = 0;
-  g.fillStyle = BLIP[cat] || cat; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  g.fillStyle = BLIP[cat] || cat; g.beginPath(); g.arc(x, y, r + 1.2, 0, 7); g.fill(); g.shadowBlur = 0;
+  g.fillStyle = INK.dot; g.beginPath(); g.arc(x, y, r - 0.4, 0, 7); g.fill();   // (a dark disc with its kind's colour as the rim)
   g.fillStyle = '#fff'; g.font = `700 ${Math.round(r * 1.25)}px "Segoe UI Symbol", "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(GLYPH[icon] || '●', x, y + r * 0.06); g.restore();
 }
 
+/** A word's colour and halo on the map. */
+const word = (kind) => ({ color: INK[kind], halo: kind === 'water' ? INK.waterHalo : INK.halo });
 function label(g, placed, text, x, y, { size = 12, weight = 600, color = '#1d1d1d', halo = 'rgba(255,255,255,.9)', track = 0, italic = false, font = 'Oswald, "Arial Narrow", sans-serif' } = {}) {
   g.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${font}`;
   const s = track ? text.split('').join(' '.repeat(track)) : text, w = g.measureText(s).width, h = size;
@@ -208,17 +199,18 @@ export function drawAtlas(G, { k = 0.25, box = null, legend = true, detail = nul
 }
 
 /** The map's words and symbols over a drawn view: `S` turns world metres into canvas pixels, the canvas is W x H. */
-export function drawAtlasLabels(g, G, S, k, W, H, zoom = k >= 0.5) {
-  const placed = [];
+/** `taken`: boxes [x0, y0, x1, y1] where the screen's own type stands: no word of the map goes under it. */
+export function drawAtlasLabels(g, G, S, k, W, H, zoom = k >= 0.5, taken = []) {
+  const placed = [...taken];
   // labels, the most important first (a label that would cover one already placed is left out)
-  for (const [t, kp, s] of CITIES) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: Math.round(26 * s * Math.max(1, k / 0.25) ** 0.3), weight: 700, track: 1, color: '#151515' }); }
-  for (const [t, kp, s] of WATERS) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: Math.round(16 * s + 3), weight: 500, italic: true, color: '#e9f3f7', halo: 'rgba(20,50,80,.55)', track: 2 }); }
+  for (const [t, kp, s] of CITIES) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: Math.round(26 * s * Math.max(1, k / 0.25) ** 0.3), weight: 700, track: 1, ...word('city') }); }
+  for (const [t, kp, s] of WATERS) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: Math.round(16 * s + 3), weight: 500, italic: true, ...word('water'), track: 2 }); }
   // the marks: a round symbol each, its name beside it when the map is close enough
   const marks = MARKS.map(([name, kp, icon, cat]) => { const [x, y] = S(...K(...kp)); return { name, x, y, icon, cat }; }).filter((m) => m.x > 0 && m.y > 0 && m.x < W && m.y < H);
   for (const mk of marks) placed.push([mk.x - 11, mk.y - 11, mk.x + 11, mk.y + 11]);
   // the quarters of the city by name, at every zoom (a little bigger as the map comes closer)
-  for (const d of DISTRICTS) { const [x, y] = S(d.p[0], d.p[1]); if (x > 0 && y > 0 && x < W && y < H) label(g, placed, d.name, x, y, { size: Math.round(11 + 6 * Math.min(1, k / 0.9)), weight: 700, track: 1, color: '#8a1a24', halo: 'rgba(255,252,240,.92)' }); }
-  if (zoom) for (const t of towns(G)) { const [x, y] = S(t.x, t.z); if (x > 0 && y > 0 && x < W && y < H) label(g, placed, t.name, x, y, { size: 13, weight: 600, track: 1, color: '#2a2a2a' }); }
+  for (const d of DISTRICTS) { const [x, y] = S(d.p[0], d.p[1]); if (x > 0 && y > 0 && x < W && y < H) label(g, placed, d.name, x, y, { size: Math.round(11 + 6 * Math.min(1, k / 0.9)), weight: 700, track: 1, ...word('district') }); }
+  if (zoom) for (const t of towns(G)) { const [x, y] = S(t.x, t.z); if (x > 0 && y > 0 && x < W && y < H) label(g, placed, t.name, x, y, { size: 13, weight: 600, track: 1, ...word('town') }); }
   if (zoom) for (const l of G.city.labels || []) { // street names, laid along their street and kept upright
     if (l.kind !== 'street') continue;
     let best = null, bd = 900;
@@ -229,11 +221,11 @@ export function drawAtlasLabels(g, G, S, k, W, H, zoom = k >= 0.5) {
     const box = [x - hx, y - hy, x + hx, y + hy];
     if (box[0] < 2 || box[1] < 2 || box[2] > W - 2 || box[3] > H - 2 || placed.some((b) => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
     placed.push(box); g.save(); g.translate(x, y); g.rotate(a); g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 3; g.strokeText(l.text, 0, 0); g.fillStyle = '#4a4740'; g.fillText(l.text, 0, 0); g.restore();
+    const wd = word('street'); g.strokeStyle = wd.halo; g.lineWidth = 3; g.strokeText(l.text, 0, 0); g.fillStyle = wd.color; g.fillText(l.text, 0, 0); g.restore();
   }
-  for (const [t, kp] of REGIONS) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: 11, weight: 500, track: 3, color: '#4b4a3c', halo: 'rgba(240,236,220,.75)' }); }
+  for (const [t, kp] of REGIONS) { const [x, y] = S(...K(...kp)); label(g, placed, t, x, y, { size: 11, weight: 500, track: 3, ...word('region') }); }
   for (const mk of marks) blip(g, mk.x, mk.y, mk.icon, mk.cat, zoom ? 9 : 7.5);
-  if (zoom) for (const mk of marks) label(g, placed, mk.name, mk.x, mk.y + 21, { size: 10.5, weight: 500, color: '#222' });
+  if (zoom) for (const mk of marks) label(g, placed, mk.name, mk.x, mk.y + 21, { size: 10.5, weight: 500, ...word('mark') });
 }
 
 /** North arrow, scale bar and the key. */

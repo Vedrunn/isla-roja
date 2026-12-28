@@ -49,13 +49,13 @@ export function partition(geo, defs, m, material, key) {
   let by = cutOf.get(geo); if (!by) cutOf.set(geo, (by = new Map())); if (by.has(key)) return by.get(key);
   const names = ['', ...Object.keys(defs)], list = Object.values(defs), I = geo.index?.array || Uint32Array.from({ length: geo.attributes.position.count }, (_, i) => i), P = geo.attributes.position, kit = geo.attributes.kit?.array, one = kitOf(material), ox = m.elements[12], oy = m.elements[13], oz = m.elements[14], off = [ox, oy, oz];
   const attrs = Object.entries(geo.attributes), size = attrs.reduce((s, [, a]) => s + a.itemSize, 0), at = {}; { let k = 0; for (const [n, a] of attrs) { at[n] = k; k += a.itemSize; } }
-  const pull = (i) => { const v = new Array(size); let k = 0; for (const [, a] of attrs) for (let c = 0; c < a.itemSize; c++) v[k++] = a.getComponent(i, c); return v; };
+  const pull = (i) => { const v = new Array(size); let k = 0; for (const [, a] of attrs) for (let c = 0; c < a.itemSize; c++) v[k++] = a.getComponent(i, c); return v; }, Q = P.array instanceof Float32Array && !P.isInterleavedBufferAttribute ? P.array : Float32Array.from({ length: P.count * 3 }, (_, i) => P.getComponent((i / 3) | 0, i % 3));
   const extra = [], index = [], part = [], n0 = P.count, lo = [0, 0, 0], hi = [0, 0, 0], emit = (poly, id) => { const b = n0 + extra.length; extra.push(...poly); for (let i = 1; i < poly.length - 1; i++) { index.push(b, b + i, b + i + 1); part.push(id); } };
   const pos = at.position, clip = (poly, axis, value, above) => { const inn = [], out = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], da = (a[pos + axis] - value) * above, db = (b[pos + axis] - value) * above; (da >= 0 ? inn : out).push(a); if ((da < 0 && db > 0) || (da > 0 && db < 0)) { const t = da / (da - db), v = a.map((x, k) => x + (b[k] - x) * t); inn.push(v); out.push(v); } } return [inn, out]; };
   const same = (a, b) => a.length === b.length;
   for (let i = 0; i < I.length; i += 3) {
     const a = I[i], b = I[i + 1], c = I[i + 2], k = kit ? kit[a] : one;
-    for (let x = 0; x < 3; x++) { const u = P.getComponent(a, x), v = P.getComponent(b, x), w = P.getComponent(c, x); lo[x] = Math.min(u, v, w) + off[x]; hi[x] = Math.max(u, v, w) + off[x]; }
+    for (let x = 0; x < 3; x++) { const u = Q[a * 3 + x], v = Q[b * 3 + x], w = Q[c * 3 + x]; lo[x] = (u < v ? (u < w ? u : w) : v < w ? v : w) + off[x]; hi[x] = (u > v ? (u > w ? u : w) : v > w ? v : w) + off[x]; }
     let whole = 0, cuts = null;
     for (let d = 0; d < list.length; d++) { const { box: B, kit: only } = list[d]; if (!B || (only && !only.includes(k)) || k === 4) continue; if (hi[0] <= B[0] || lo[0] >= B[1] || hi[1] <= B[2] || lo[1] >= B[3] || hi[2] <= B[4] || lo[2] >= B[5]) continue;
       if (only) { const x = (lo[0] + hi[0]) / 2, y = (lo[1] + hi[1]) / 2, z = (lo[2] + hi[2]) / 2; if (x > B[0] && x < B[1] && y > B[2] && y < B[3] && z > B[4] && z < B[5]) { whole = d + 1; break; } continue; }      // (chrome: whole pieces, not sheets)
@@ -74,7 +74,8 @@ export function partition(geo, defs, m, material, key) {
 /** The triangles (I) of panel `id` (`part`: which panel each is in; null: all of them) of a (bent) piece as a shape of its own, about `mid`; what each of its vertices was (userData.from) is kept, to bend it on with the car. */
 export function lift(geo, I, part, id, m, mid) {
   const map = new Map(), order = [], index = []; for (let t = 0; t < I.length / 3; t++) if (!part || part[t] === id) for (let k = 0; k < 3; k++) { const v = I[t * 3 + k]; let n = map.get(v); if (n === undefined) { map.set(v, (n = order.length)); order.push(v); } index.push(n); }
-  if (!index.length) return null; const out = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(geo.attributes)) { const A = new Float32Array(order.length * a.itemSize); for (let i = 0; i < order.length; i++) for (let c = 0; c < a.itemSize; c++) A[i * a.itemSize + c] = a.array[order[i] * a.itemSize + c]; out.setAttribute(n, new THREE.BufferAttribute(A, a.itemSize)); }
+  if (!index.length) return null; const out = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(geo.attributes)) { if (n === 'hurt') continue; const A = new Float32Array(order.length * a.itemSize);   // (one number for the whole mesh: cardamage.js dress())
+    for (let i = 0; i < order.length; i++) for (let c = 0; c < a.itemSize; c++) A[i * a.itemSize + c] = a.array[order[i] * a.itemSize + c]; out.setAttribute(n, new THREE.BufferAttribute(A, a.itemSize)); }
   out.setIndex(index); out.userData.from = order; out.translate(m.elements[12] - mid[0], m.elements[13] - mid[1], m.elements[14] - mid[2]); return out;
 }
 
@@ -118,13 +119,13 @@ export class Loose {
     this.body = world.bodies.add({ mesh: g, x: at.x, y: Math.max(at.y, surface.y(at.x, at.z) + 0.08), z: at.z, q: HQ, vx: car.vx + car.yaw * rz + push[0] * k + push[2] * s, vy: (car.vyBody || 0) + push[1], vz: car.vz - car.yaw * rx - push[0] * s + push[2] * k, wx: r() * 7, wy: r() * 5 + car.yaw, wz: r() * 7,
       mass: this.def.kg, hx: half.x, hy: half.y, hz: half.z, bounce: 0.24, grip: 0.42, life: 70, from: car, drag: this.def.kg > 15 ? 0.012 : 0.006, kind: 'metal', onHit: hitSound, onGone: () => this.free() }); return this.body;
   }
-  free() { for (const m of this.meshes) m.mesh.geometry.dispose(); this.pivot.removeFromParent(); }
+  free() { for (const m of this.meshes) { m.mesh.geometry.deleteAttribute('hurt'); m.mesh.geometry.dispose(); } this.pivot.removeFromParent(); }
 }
 /** Told when a loose thing hits something: (body, m/s). crashfx.js sets it. */
 export const heard = { hit: null }; const hitSound = (b, v) => heard.hit?.(b, v);
 const twins = new Map();
 /** The back of a panel shows once it is off. */
-export function twoSided(m) { if (m.transparent) return m; if (!twins.has(m)) { const t = m.clone(); t.side = THREE.DoubleSide; t.onBeforeCompile = m.onBeforeCompile; t.customProgramCacheKey = m.customProgramCacheKey; twins.set(m, t); } return twins.get(m); }
+export function twoSided(m) { if (m.transparent || m.userData.cabin) return m; if (!twins.has(m)) { const t = m.clone(); t.side = THREE.DoubleSide; t.onBeforeCompile = m.onBeforeCompile; t.customProgramCacheKey = m.customProgramCacheKey; twins.set(m, t); } return twins.get(m); }
 
 /** A wheel that has come off: a copy of it rolls away. */
 export function throwWheel(car, i, push = [0, 0, 0]) {

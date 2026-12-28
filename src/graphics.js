@@ -5,7 +5,8 @@ import { setLoadRadius, warmingShaders } from './streaming.js';
 import * as THREE from 'three';
 import { PostFX } from './postfx.js';
 import { Shadows, sunMaps } from './shadows.js';
-import { installHaze, Weather } from './atmosphere.js';
+import { installHaze } from './haze.js';
+import { Weather } from './atmosphere.js';
 import { setStoneQuality } from './stone.js';
 import { setHexQuality } from './roads.js';
 import { setLampCap } from './lampfield.js';
@@ -16,9 +17,10 @@ import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
 import { withParked, view } from './viewcull.js';
 import { ground } from './ground.js';
+import { flushMarks } from './physics/marks.js';
 import { limitedBy, Hitches, UNPLAYABLE_FPS } from './framelimit.js';
 
-// the height and salt haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
+// the haze goes into three.js's fog chunks here, at load, before any shader is compiled (?nohaze: without, for testing)
 if (!new URLSearchParams(location.search).has('nohaze')) attempt(() => installHaze());
 
 // The post chain (postfx.js) runs at every level the graphics card allows; the levels choose which passes and how sharp they are.
@@ -84,7 +86,7 @@ export class Graphics {
     this.shadows = new URLSearchParams(location.search).has('nocsm') ? null : attempt(() => new Shadows(renderer, scene, camera, sun)); // ?nocsm: the old single map
     if (!this.shadows) sunMaps(renderer); // (the one map is read as the cascades' are)
     // what lights the air (volumetric.js): the sun's cascades while they are being drawn, the lamps and the headlights after dark
-    if (this.fx) this.fx.air.light = () => { const c = this.g.clock, s = this.shadows; return c && { csm: s?.csm, on: !!s?.csm && renderer.shadowMap.enabled && sun.intensity > 0.01, sun, real: c.lampLights, lamps: c.lamps, hour: c.hour }; };
+    if (this.fx) this.fx.air.light = () => { const c = this.g.clock, s = this.shadows; return c && { csm: s?.csm, on: !!s?.csm && renderer.shadowMap.enabled && sun.intensity > 0.01, sun, real: c.lampLights, lamps: c.lamps }; };
     this.weather = attempt(() => new Weather(G, scene, camera, sun)); // showers, wet streets, the wind in the trees (atmosphere.js)
     this.pm = new PerfMode(this); // the performance presets, the adaptive governor and the frame monitor (perfmode.js); compose() below asks it for every option
     const forced = new URLSearchParams(location.search).get('gfx');
@@ -153,8 +155,7 @@ export class Graphics {
     const R = p.radius, fog = this.scene.fog;
     if (R) { fog.near = R * 0.4; fog.far = R * 1.12; }
     else { fog.near = 300; fog.far = 2400; }   // the whole island: the haze of the far hills
-    // The camera sees no further than the haze: past fog.far everything is the fog's colour (the fog is linear in view depth, as the far plane
-    // is), so nothing there is worth a draw. three.js leaves out whatever lies past the far plane, which makes the render distance hold for
+    // The camera sees no further than the haze: past fog.far (measured from the eye: haze.js) everything is the air's colour, so nothing there is worth a draw. three.js leaves out whatever lies past the far plane, which makes the render distance hold for
     // everything at once (parked aircraft, vehicles, the bridge, landmarks), not only for what streams itself. What ignores the fog on purpose
     // (the sky, sun, moon, stars, map pins, the lamps' glow at night) is held on the far plane instead of cut (streaming.js).
     const far = Math.round(fog.far + 15), cam = this.camera;
@@ -184,7 +185,7 @@ export class Graphics {
     setLoadRadius(p.radius); this.setFog(p); // the island has real distances
     this.usePost = !!this.fx;
     const grade = document.getElementById('grade'); if (grade) grade.style.display = this.usePost ? 'none' : '';
-    this.fx?.apply(p);
+    this.fx?.apply(p); if (this.weather) this.weather.dustOn = !!p.air;
     this.anisotropy(p.aniso);
     this.look();
     this.hold = 2500; this.acc = 0; this.n = 0; this.slow = 0; // ignore the hitch of switching
@@ -376,7 +377,7 @@ export class Graphics {
     this.weather?.update(dt);
     this.shadows?.update(this.g.clock?.sunVec);
     if (this.warm && this.g.clock) { this.warm = false; this.warmShaders(); } // (once the scene has all its lights: they are part of every program)
-    this.pm.gpuBegin();
+    this.pm.gpuBegin(); flushMarks(this.r);   // (new bullet holes and dents on the cars)
     // indoors (room.js) the still meshes that no door or window shows are left out of the frame
     const room = view.room, restore = room ? room.hide(this.scene) : null;
     if (this.wasIndoors && !room && this.shadows) this.shadows.wasLit = false;   // (the maps drawn indoors lack them: all again)

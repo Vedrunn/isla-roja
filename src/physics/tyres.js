@@ -31,14 +31,14 @@ export function tyres(car, dt, a, brk, fly) {
   const shift = clamp((T.along * C.h * m) / L, -W * C.front * 0.9, W * (1 - C.front) * 0.9), roll = (T.side * C.h * m) / (2 * half), F = W * C.front - shift, R = W * (1 - C.front) + shift;
   N[0] = F / 2 - roll * 0.55; N[1] = F / 2 + roll * 0.55; N[2] = R / 2 - roll * 0.45; N[3] = R / 2 + roll * 0.45; for (let i = 0; i < 4; i++) if (N[i] < 0) { N[i ^ 1] += N[i]; N[i] = 0; } for (let i = 0; i < 4; i++) if (N[i] < 0) N[i] = 0;
   const idle = !car.driver, mu0 = (s.latMax / G) * 1.06, near = W / 4;
-  const grip = (i) => mu0 * (i < 2 ? 0.97 : 1.04) * (1 - 0.07 * (N[i] / near - 1)) * (1 - 0.42 * (car.flat[i] || 0)) * (car.lost[i] ? 0.55 : 1);
+  const grip = (i) => mu0 * (i < 2 ? 0.97 : 1.04) * (1 - 0.07 * (N[i] / near - 1)) * (1 - 0.42 * (car.flat[i] || 0)) * (1 - 0.2 * (car.rag?.[i] || 0)) * (car.lost[i] ? 0.55 : 1);
   // the pull of the engine, through the differential (or two)
   FD[0] = FD[1] = FD[2] = FD[3] = 0; if (a) { const ax = C.four ? [0, 2] : [2]; let ask = 0, got = 0; for (const k of ax) { const each = (a * m) / ax.length / 2, l = car.lost[k] ? 0 : grip(k) * 1.05 * N[k], r = car.lost[k + 1] ? 0 : grip(k + 1) * 1.05 * N[k + 1], most = Math.min(l, r), cap = C.lsd ? [Math.min(l, most * 2.2), Math.min(r, most * 2.2)] : [most, most]; for (let j = 0; j < 2; j++) { FD[k + j] = clamp(each, -cap[j] * 0.96, cap[j] * 0.96); ask += Math.abs(each); got += Math.abs(FD[k + j]); } } if (ask > got * 1.045 && got > 0) car.wheelspin = Math.min(3, ask / got - 1); else if (ask > 0 && got === 0) car.wheelspin = 3; }
   let Fu = 0, Fv = 0, M = 0, lead = 0; const share = m / 4, eff = (m * 0.2) / dt;
   for (let i = 0; i < 4; i++) {
     const X = i & 1 ? -half : half, Z = i < 2 ? zf : zr, fu = u - w * X, fv = v + w * Z, toe = (car.bent[i] || 0) * 0.09 * (i & 1 ? -1 : 1), d = (i < 2 ? car.steerAngle : 0) + toe, c = Math.cos(d), k = Math.sin(d), al = fu * c + fv * k, si = fv * c - fu * k, mu = grip(i), cap = mu * N[i], sp = Math.hypot(al, si);
     if (Math.abs(fv) > Math.abs(lead)) lead = fv;
-    let brake = s.brake * brk * m * (i < 2 ? 0.32 : 0.18) + (car.flat[i] || 0) * 0.85 * share * 4 * 0.5 * Math.min(1, sp / 6) + (car.bent[i] || 0) * 0.7 * share * Math.min(1, sp / 3), fa, fs;
+    let brake = s.brake * brk * m * (i < 2 ? 0.32 : 0.18) + ((car.flat[i] || 0) + 0.35 * (car.rag?.[i] || 0)) * 0.85 * share * 4 * 0.5 * Math.min(1, sp / 6) + (car.bent[i] || 0) * 0.7 * share * Math.min(1, sp / 3), fa, fs;
     const locked = car.lost[i] || idle || (car.handbrake && i > 1) || brake > cap * 1.06;
     if (locked) { // it slides, and drags the way it is going
       const f = Math.min(cap * (idle ? 0.95 : 0.86), sp * eff); fa = sp > 1e-6 ? (-al / sp) * f : 0; fs = sp > 1e-6 ? (-si / sp) * f : 0; if (!idle && FD[i] && !car.handbrake) fa += FD[i] * 0.5;

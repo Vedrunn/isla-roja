@@ -85,9 +85,7 @@ def scene(level=0):
     extras = []
     E.geo.Q['lathe'] = 1.0; E.H.LOD['far'] = E.H.LOD['box'] = False; E.parts.LOD['far'] = False
     for name, build, spots in (('bank_door', B.door, [(B.HINGE[0], B.HINGE[1], 0.0, -math.radians(100))]),
-                               ('bank_wheel', B.wheel, [(B.HINGE[0] + B.HUB[0] * math.cos(-math.radians(100)), B.HINGE[1] + B.HUB[0] * math.sin(-math.radians(100)), B.HUB[1], -math.radians(100))]),
-                               ('bank_sack', B.sack, [(x, y, 0.0, 0.0) for x, y in B.SACKS]),
-                               ('bank_cash', B.cash, [(x, y, 0.86, math.pi / 2) for x, y in B.STACKS])):
+                               ('bank_wheel', B.wheel, [(B.HINGE[0] + B.HUB[0] * math.cos(-math.radians(100)), B.HINGE[1] + B.HUB[0] * math.sin(-math.radians(100)), B.HUB[1], -math.radians(100))])):
         E.H.HANGARS[name] = dict(seed=202, doors='')
         po = E.to_objects(name, build(), 'near')
         pout = E.bake(po, name, 4.0, rays=8, sky_rays=8, dist=0.4)

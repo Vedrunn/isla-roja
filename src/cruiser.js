@@ -55,7 +55,7 @@ function glowTexture() {
 
 export function buildCruiser(c1, c2) {
   const blackCar = new THREE.Color(c1).getHSL(_hsl).l < 0.3, blackWhite = blackCar && new THREE.Color(c2).getHSL(_hsl).l > 0.6;   // (a black car, or a black and white one with white doors)
-  const car = buildSedan(c1, c2, blackWhite ? { livery: 'blackwhite' } : undefined), { roof, skin } = measure(car), body = car.body;   // (the black and white car is painted on the body: livery.js)
+  const car = buildSedan(c1, c2, blackWhite ? { cabin: 'police', livery: 'blackwhite' } : { cabin: 'police' }), { roof, skin } = measure(car), body = car.body;   // (the black and white car is painted on the body: livery.js)
 
   // ---- the light bar
   const bar = new THREE.Group(); bar.position.set(0, roof, -0.12); body.add(bar);

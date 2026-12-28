@@ -35,6 +35,21 @@ function settle(x, v, dt, w) {
   for (const a of ['x', 'y', 'z']) { const t = v[a] + w * x[a]; x[a] = (x[a] + t * dt) * e; v[a] = (v[a] - w * t * dt) * e; }
 }
 const CAR_PITCH = 0;      // in first person in a car the view rests a little below the horizon (rad), so that the wheel and the hands on it are in it
+const CAR_UP = 0.45;      // how far up the mouse can take the chase camera behind a car (rad of mouse travel: the whole way from the usual view to the lowest one)
+const CAR_LOW = 0.75;     // and how high over the road the camera is there (m)
+const CAR_EDGE = 0.9;     // the wheels nearest the camera stay inside this much of the half picture height
+/**
+ * The steepest the chase camera may look up (rad, below the horizon negative) from (cx, cy, cz) along the heading (fx, fz) with the whole car still in the
+ * picture, down to where its near end stands on the road.
+ */
+function carLimit(cam, t, cx, cy, cz, fx, fz) {
+  const sh = Math.sin(t.heading), ch = Math.cos(t.heading), l = (t.len || 5) / 2, w = (t.wid || 1.9) / 2; let low = 9;
+  for (const a of [-l, l]) for (const b of [-w, w]) {
+    const x = t.x + sh * a + ch * b, z = t.z + ch * a - sh * b;
+    low = Math.min(low, Math.atan2(ground.y(x, z) - cy, (x - cx) * fx + (z - cz) * fz));
+  }
+  return low + Math.atan(Math.tan(cam.fov * Math.PI / 360) * CAR_EDGE);
+}
 export class CameraRig {
   constructor(camera) {
     this.cam = camera; this.yaw = 0; this.cur = 6; this.shake = 0; this.look = new THREE.Vector3(); this.pitch = 0; this.idle = 9; this.free = false;
@@ -178,10 +193,13 @@ export class CameraRig {
     const px = t.x, py = (inCar ? 1.5 : 1.6) + (t.ground || 0), pz = t.z;
     const rise = height + (t.ground || 0) - py; // (height is over the ground under the car: the island's streets lie well above the sea)
     const len = Math.hypot(want, rise);
-    // looking down swings the camera up and back; looking up only turns the view (the camera stays at shoulder height, so it never sinks into the ground)
+    // looking down swings the camera up and back. Looking up behind a car, the camera sinks to just over the road as the view tilts up, so that the car stays in
+    // the picture down to its bumper (CAR_UP); in a helicopter it only turns the view.
     // (the mouse cannot take the pitch past where the camera stops climbing: there is no dead zone to move through before the view answers)
     const base = Math.atan2(rise, want); if (this.pitch > 1.2 - base) this.pitch = Math.max(0, 1.2 - base);
-    const el = clamp(base + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
+    const car = inCar && !t.air; if (car) this.pitch = Math.max(this.pitch, -CAR_UP);
+    const up = car ? clamp(-this.pitch / CAR_UP, 0, 1) : 0, lowEl = Math.asin(clamp(((t.ground || 0) + CAR_LOW - py) / len, -1, 1));
+    const el = car ? Math.min(1.2, base + Math.max(0, this.pitch) + (lowEl - base) * up) : clamp(base + (this.pitch > 0 ? this.pitch : this.pitch * 0.25), 0.03, 1.2), flat = Math.cos(el) * len;
     const dx = -fx * flat, dy = Math.sin(el) * len, dz = -fz * flat;
     const hit = raycast(grid, px, py, pz, px + dx, py + dy, pz + dz);
     const allowed = Math.max(0.6, Math.min(len * hit - 0.4, smallClear(grid, px, pz, dx / flat, dz / flat, flat, 0.75, py, dy / flat) * len / flat));
@@ -192,9 +210,16 @@ export class CameraRig {
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const s = this.shake * this.shake * 0.4 * store.get('camShake') / 100;
     this.cam.position.set(cx + (Math.random() - 0.5) * s, cy + lift + (Math.random() - 0.5) * s, cz + (Math.random() - 0.5) * s);
-    if (this.pitch < -0.02) { // looking up: aim the view along the pitched direction so the sky (and a helicopter) comes into frame
-      const up = Math.min(1.3, -this.pitch * 1.25), cu = Math.cos(up);
-      this.cam.lookAt(this.look.set(this.cam.position.x + fx * cu * 20, this.cam.position.y + Math.sin(up) * 20, this.cam.position.z + fz * cu * 20));
+    if (car) {
+      // ahead of the car as a rule, but never so high that the end of the car nearest the camera drops out of the picture; looking all the way up is exactly that high.
+      // (a wall that has pushed the camera right up to the car does not turn the view down at its boot: the limit is taken from no nearer than 0.7 of the way back)
+      const kr = Math.max(k, 0.7), most = carLimit(this.cam, t, px + dx * kr, Math.max(cy, py + dy * kr), pz + dz * kr, fx, fz);
+      const lx = px + fx * 4, lz = pz + fz * 4, far = Math.max(0.5, Math.hypot(lx - cx, lz - cz)), rest = Math.min(most, Math.atan2(1.2 + (t.ground || 0) - cy, far));
+      this.look.set(lx, cy + Math.tan(clamp(rest + (most - rest) * up, -1.45, 1.3)) * far, lz);
+      this.cam.lookAt(this.look);
+    } else if (this.pitch < -0.02) { // looking up: aim the view along the pitched direction so the sky (and a helicopter) comes into frame
+      const tilt = Math.min(1.3, -this.pitch * 1.25), cu = Math.cos(tilt);
+      this.cam.lookAt(this.look.set(this.cam.position.x + fx * cu * 20, this.cam.position.y + Math.sin(tilt) * 20, this.cam.position.z + fz * cu * 20));
     } else {
       this.look.set(px + fx * (inCar ? 4 : 1.5), (inCar ? 1.2 : 1.4) + lift + (t.ground || 0), pz + fz * (inCar ? 4 : 1.5));
       this.cam.lookAt(this.look);
