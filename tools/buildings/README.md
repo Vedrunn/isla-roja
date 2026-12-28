@@ -269,10 +269,10 @@ Plaza Central and the Capitolio) before the others are drawn, plus a few more an
 
 ## The hotels and the beach of Playa del Este
 
-`building20.py` makes three hotels (building20, 21 and 22) and `playa.py` the beach furniture (`playa_*`). Both use the shared materials
+`building21.py` makes three hotels (building21, 22 and 23) and `playa.py` the beach furniture (`playa_*`). Both use the shared materials
 and bake in the export scripts, and need no source files:
 
-    blender -b --factory-startup --python-exit-code 1 --python export20.py      # ONLY=building21 for one
+    blender -b --factory-startup --python-exit-code 1 --python export21.py      # ONLY=building22 for one
     blender -b --factory-startup --python-exit-code 1 --python playa.py
 
-The `bpy` module from pip runs them too (`python export20.py`).
+The `bpy` module from pip runs them too (`python export21.py`).

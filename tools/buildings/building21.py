@@ -1,9 +1,9 @@
 # The beach hotels of Playa del Este (buildings 20, 21, 22): the Cuba of 1970 living in its 1950s modernism, salt-worn.
-#   building20 HOTEL MARAZUL    a six-storey slab: pilotis and a glazed lobby behind a breeze-block screen, a porte-cochère, balconies with
+#   building21 HOTEL MARAZUL    a six-storey slab: pilotis and a glazed lobby behind a breeze-block screen, a porte-cochère, balconies with
 #                               turquoise panels to the street and to the sea, a stair tower behind sun-breaker fins, its name on the roof
-#   building21 HOTEL ATLÁNTICO  a low four-storey block: long ribbon balconies with iron rails and coral spandrels, a rounded end, a shell
+#   building22 HOTEL ATLÁNTICO  a low four-storey block: long ribbon balconies with iron rails and coral spandrels, a rounded end, a shell
 #                               canopy on two columns, a roof terrace under a pergola
-#   building22 HOTEL CARIBE     a seven-storey tower behind a concrete egg-crate sun-breaker between two three-storey wings, mosaic murals
+#   building23 HOTEL CARIBE     a seven-storey tower behind a concrete egg-crate sun-breaker between two three-storey wings, mosaic murals
 # All stand on one plot shape, 36 x 13 m, front on y = 0 facing -y (the street), back to +y (the sea). Outside the walls: a paved forecourt
 # to the street and a pool terrace behind. The insides cannot be entered: the lobby is glass, the doors are shut.
 # Levels: 0 near (everything), 1 far (solid balustrades, a plain screen, no small things), 2 box (volumes, floor bands, glass, roof).
@@ -681,7 +681,7 @@ def caribe():
     return b
 
 
-HOTELS = {'building20': marazul, 'building21': atlantico, 'building22': caribe}
+HOTELS = {'building21': marazul, 'building22': atlantico, 'building23': caribe}
 
 
 def build(name, level):

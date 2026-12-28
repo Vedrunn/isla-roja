@@ -6,9 +6,9 @@
 import bpy, sys, os, math, random, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import building20 as H
+import building21 as H
 import export02 as E2
-import export20  # the hotels' palette (and it fills E2.SHARED)
+import export21  # the hotels' palette (and it fills E2.SHARED)
 from export_game import write
 from geo import V
 

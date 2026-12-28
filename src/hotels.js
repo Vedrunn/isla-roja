@@ -1,10 +1,10 @@
-// The beach hotels of Playa del Este (tools/buildings/building20.py): three modelled hotels in the plots the district reorganization lays
+// The beach hotels of Playa del Este (tools/buildings/building21.py): three modelled hotels in the plots the district reorganization lays
 // out for hotels (reorganize.js). They are hero buildings like the rest of the city (herobuildings.js: three detail levels, instanced,
 // culled, occluding, their rooms lit at night). This file says what each one is (size and solid boxes, in the model's own frame), grades
 // each plot level with its pavement so one walks and drives straight up to the door, and lays the walkable paving. One cannot go inside.
 
 /** The front of the building stands this far in front of the plot's middle; the model's grounds reach 11.6 m in front of it and 6.4 m
- *  behind it (building20.py APRON_Y, TERRACE_Y). */
+ *  behind it (building21.py APRON_Y, TERRACE_Y). */
 const FRONT = 4, APRON = 11.6, TERRACE = 6.4, LA = 36, LB = 13;
 
 // ---- the solid boxes: [x from, x to, y from, y to, height] (x along the front from its left end, y back from the front; no height: the
@@ -21,18 +21,18 @@ const HOTEL = (name, H, boxes) => ({ name, kind: 'row', LA, LB, H, flat: 3.5, te
   dist: [0, 55, 130], ownShadow: true });
 
 export const HOTEL_MODELS = {
-  building20: HOTEL('Hotel Marazul', 25.5, [[0, LA, 3, LB], [2, 11, 2.05, 2.25, 3.7],
+  building21: HOTEL('Hotel Marazul', 25.5, [[0, LA, 3, LB], [2, 11, 2.05, 2.25, 3.7],
     ...Array.from({ length: 7 }, (_, i) => post(0.45 + (i * (LA - 0.9)) / 6, 0.45, 0.28, 4)), post(12.6, -5.9, 0.3), post(23.4, -5.9, 0.3), ...grounds(18, 5, 17)]),
-  building21: HOTEL('Hotel Atlántico', 17, [[0, 29.5, 0.6, LB], [29.5, 33, 0.9, 12.1, 14.5], [33, 35.6, 2.8, 10.2, 14.5], [25.4, 26.5, -0.95, 0.6, 16],
+  building22: HOTEL('Hotel Atlántico', 17, [[0, 29.5, 0.6, LB], [29.5, 33, 0.9, 12.1, 14.5], [33, 35.6, 2.8, 10.2, 14.5], [25.4, 26.5, -0.95, 0.6, 16],
     post(9.4, -4.8, 0.15), post(18.6, -4.8, 0.15), ...grounds(14, 4, 16)]),
-  building22: HOTEL('Hotel Caribe', 27, [[10.5, 25.5, 0.5, LB], [0, 10.5, 1.6, LB, 10.4], [25.5, LA, 1.6, LB, 10.4], [0.5, 10, 0.85, 1.05, 2.7], [26, 35.5, 0.85, 1.05, 2.7],
+  building23: HOTEL('Hotel Caribe', 27, [[10.5, 25.5, 0.5, LB], [0, 10.5, 1.6, LB, 10.4], [25.5, LA, 1.6, LB, 10.4], [0.5, 10, 0.85, 1.05, 2.7], [26, 35.5, 0.85, 1.05, 2.7],
     ...[3, 11].map((i) => post(11.5 + (13 * i) / 14, -2.15 - 3.6 * Math.sin((Math.PI * i) / 14), 0.12)), ...grounds(18, 13, 24)]),
 };
 
 /** Which hotel and which paint each plot takes, west to east: no two neighbours alike. */
 const CAST = [
-  ['building20', [1.0, 1.0, 1.0]], ['building21', [1.05, 0.95, 0.78]], ['building22', [0.86, 0.98, 1.08]],
-  ['building21', [1.08, 0.9, 0.84]], ['building20', [1.03, 0.97, 0.82]],
+  ['building21', [1.0, 1.0, 1.0]], ['building22', [1.05, 0.95, 0.78]], ['building23', [0.86, 0.98, 1.08]],
+  ['building22', [1.08, 0.9, 0.84]], ['building21', [1.03, 0.97, 0.82]],
 ];
 
 /**
