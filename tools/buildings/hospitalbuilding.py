@@ -1,4 +1,4 @@
-# Building 20: the Hospital Universitario General Calixto García, in Vedado. After what is recorded of the real one: a campus of masonry
+# The Hospital Universitario General Calixto García, in Vedado. After what is recorded of the real one: a campus of masonry
 # pavilions on a rise by the University, brick walls under flat concrete roofs, the fronts finished in the warm cream of Capellanía
 # limestone and its stone-dust stucco, the outside columns of the same stone left rough. Here: a rusticated retaining wall along the
 # street with the great stair cut into it and a ramp for the ambulances, an iron fence on stone piers, a forecourt, the entrance pavilion
@@ -15,7 +15,7 @@ import hangar13 as H
 from hangar13 import bx, beam3, cyl, face, reveal
 import building19 as B
 
-ID, NAME = 'building20', 'Hospital Calixto García'
+ID, NAME = 'hospitalbuilding', 'Hospital Calixto García'
 LA, LB = 62.0, 66.5
 ORIGIN = (32.0, 29.0)          # model x = lot x + 32, model y = 29 - lot z (the lot's frame: nmworld.js findSite)
 HEIGHT = 15.0

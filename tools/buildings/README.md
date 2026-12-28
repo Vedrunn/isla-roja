@@ -239,18 +239,18 @@ for one, `SHOTS=front,door,inside,inside2,back` (or `yard,gate` for building18).
 In the game `hangars.js` puts the yard on a lot in the middle of the Zona Industrial (`SITES.hangars`), levelled above its highest
 ground on a concrete foundation, with a ramp from the pavement at the gateway; the rows of ruins then close up round it.
 
-## Building 20: the Hospital Calixto García
+## The Hospital Calixto García (hospitalbuilding)
 
-`building20.py` models the Hospital Universitario General Calixto García on a 62 × 66.5 m lot in Vedado: a terrace on a rusticated
+`hospitalbuilding.py` models the Hospital Universitario General Calixto García on a 62 × 66.5 m lot in Vedado: a terrace on a rusticated
 retaining wall over the street, the great stair, the ambulances' ramp, the entrance pavilion behind a six-column portico, two two-storey
 wings with arcades and galleries, a rear pavilion and the court between them. It is **not** a survey of the real hospital. It follows
 written descriptions (masonry pavilions under flat roofs, Capellanía limestone and stone-dust stucco, rough-cut stone columns); no
 photograph was to hand when it was modelled, and the monumental stair and columned entrance are from memory, unchecked.
 
-    blender -b --factory-startup --python-exit-code 1 --python export20.py          # or: python export20.py  (with the bpy module)
-    blender -b --factory-startup --python-exit-code 1 --python render20.py -- out/  # previews (Cycles; env SHOTS=, SCALE=, SAMPLES=)
+    blender -b --factory-startup --python-exit-code 1 --python export_hospitalbuilding.py          # or: python export_hospitalbuilding.py  (with the bpy module)
+    blender -b --factory-startup --python-exit-code 1 --python render_hospitalbuilding.py -- out/  # previews (Cycles; env SHOTS=, SCALE=, SAMPLES=)
 
-It writes `assets/buildings/building20{,_far,_box}.irb` and `src/hospitalmodels.js` (solids, lamps, lawns, planting). It draws with the
+It writes `assets/buildings/hospitalbuilding{,_far,_box}.irb` and `src/hospitalmodels.js` (solids, lamps, lawns, planting). It draws with the
 police station's maps (`TEXTURES.policia`), so it adds no texture. `src/hospital.js` puts it on its lot, gives the stair, ramp and
 terrace their ground, and paves the strip between the wall and the street's pavement.
 

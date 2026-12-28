@@ -1,11 +1,11 @@
-# Preview renders of the Hospital Calixto García (building20.py) as the game shows it: the baked colours times the game's maps. Not part of the game.
-# usage: blender -b --factory-startup --python-exit-code 1 --python render20.py -- <out dir>   (env SHOTS=aerial,front..., LEVEL=0, SCALE=0.5, SAMPLES=16)
+# Preview renders of the Hospital Calixto García (hospitalbuilding.py) as the game shows it: the baked colours times the game's maps. Not part of the game.
+# usage: blender -b --factory-startup --python-exit-code 1 --python render_hospitalbuilding.py -- <out dir>   (env SHOTS=aerial,front..., LEVEL=0, SCALE=0.5, SAMPLES=16)
 import bpy, sys, os, math
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 OUT = sys.argv[sys.argv.index('--') + 1]
 sys.argv = [sys.argv[0], '--', OUT]
-import export20 as X
+import export_hospitalbuilding as X
 from mathutils import Vector
 E, B = X.E, X.B
 TEX = os.path.join(HERE, '..', '..', 'assets', 'buildings')

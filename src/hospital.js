@@ -1,4 +1,4 @@
-// The Hospital Universitario General Calixto García, in Vedado (tools/buildings/building20.py and export20.py make its mesh, a hero
+// The Hospital Universitario General Calixto García, in Vedado (tools/buildings/hospitalbuilding.py and export_hospitalbuilding.py make its mesh, a hero
 // building herobuildings.js draws, and its plan, hospitalmodels.js). It stands on a terrace over the street: the great stair up from the
 // pavement to the portico, the ambulances' ramp beside it, the pavilions round their court. This puts it on its lot (nmworld.js findSite
 // chose the middle of it), gives the feet and the wheels their ground on the terrace, the stair and the ramp, paves the strip between
