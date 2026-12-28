@@ -1,7 +1,8 @@
-// Light you can see in the air. The haze of atmosphere.js is the same everywhere; this is where the light falls through it:
+// Light you can see in the air. The haze (haze.js) does not know what stands in the light; this is where the light falls through it:
 // - by day the sun, wherever it is not in a shadow: from the eye along each view ray, a dozen looks into the shadow cascades (shadows.js) say how
 //   much of the way lies in the sun, so that beams stand between the houses and under the trees. Strongest looking towards a low sun, in the
-//   damp of the early morning; faint at noon; none under a shower's clouds.
+//   damp of the early morning; faint at noon; none under a shower's clouds. As thick as the haze is, thinner with
+//   height as it is, and a little uneven, so that a beam has some life in it.
 // - by night the street lamps: how much of a lamp's light a view ray meets has an exact answer (the integral of 1 / distance² along a line), so
 //   each lamp costs one line of arithmetic and no looks at all. And the headlights of the nearest cars, whose beams are stepped through.
 // The light is only added: what the air takes away is the haze's business. It is worked out at a quarter of the picture's width and height (one pixel
@@ -10,19 +11,20 @@ import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { LAMPF, LAMP_N } from './lampfield.js';
-import { WET } from './atmosphere.js';
+import { WET, PUDDLE_MAP } from './atmosphere.js';
+import { HAZE, AIR_UNIFORMS } from './haze.js';
 import { NO_MAP } from './shadows.js';
 
 const OWN_BEAM = 0.04;   // how much of his own headlights' beams the driver sees in the air in first person
 const STEPS = 12, NEAR_LAMPS = 5, LAMPS = 20, CARS = 4, MAPS = 3;
 /** How thick the air is for the sun, for the lamps and for the headlights (per metre), and how far the sun's beams are followed (m). */
-export const AIR = { sun: 0.0021, lamp: 0.0016, car: 0.0016, far: 120, damp: 1 };
+export const AIR = { sun: 0.0014, lamp: 0.0016, car: 0.0016, far: 120, damp: 1 };
 
 const MarchShader = /* glsl */`
   #include <packing>
   uniform highp sampler2D tDepth; uniform highp sampler2DShadow tS0, tS1, tS2; uniform float uMap; uniform mat4 uS[ ${MAPS} ]; uniform vec3 uSplit;
   uniform mat4 uProjInv, uCamWorld; uniform vec3 uCam, uSunDir, uSun, uLampC, uCarC; uniform float uFar, uCarK;
-  uniform vec4 uLamp[ ${LAMPS} ]; uniform int uLamps, uCars; uniform vec4 uCarP[ ${CARS} ]; uniform vec4 uCarD[ ${CARS} ];
+  uniform vec4 hazeP, airSun; uniform sampler2D tUneven; uniform vec4 uLamp[ ${LAMPS} ]; uniform int uLamps, uCars; uniform vec4 uCarP[ ${CARS} ]; uniform vec4 uCarD[ ${CARS} ];
   varying vec2 vUv;
   // (the maps are depth textures that compare as they are read, shadows.js: at the middle of a texel, so that it is that texel alone)
   float open1( sampler2DShadow t, vec3 p ) { return any( lessThan( p, vec3( 0.0 ) ) ) || any( greaterThan( p, vec3( 1.0 ) ) ) ? 1.0 : textureLod( t, vec3( ( floor( p.xy * uMap ) + 0.5 ) / uMap, p.z - 0.0004 ), 0.0 ); }
@@ -43,7 +45,8 @@ const MarchShader = /* glsl */`
       for ( int i = 0; i < ${STEPS}; i ++ ) {
         float s = ( float( i ) + jit ) / ${STEPS.toFixed(1)}, t = D * s * s;                       // (closer together near the eye)
         vec3 w = uCam + ray * t;
-        sum += 2.0 * s * sunAt( w, t * toZ ) * exp( - max( w.y, 0.0 ) * 0.012 );
+        float uneven = 0.55 + 0.9 * textureLod( tUneven, w.xz * 0.021 + vec2( w.y * 0.03, airSun.w * 0.12732395 ), 2.0 ).b;   // (4 tiles in the 10 pi the drift goes round in: no jump)
+        sum += 2.0 * s * sunAt( w, t * toZ ) * uneven * exp( - hazeP.y * max( w.y - hazeP.z, 0.0 ) );
       }
       acc += uSun * ( hg + 0.02 ) * sum * D / ${STEPS.toFixed(1)};
     }
@@ -95,7 +98,7 @@ const target = () => { const t = new THREE.WebGLRenderTarget(2, 2, { type: THREE
 const vec4s = (n) => Array.from({ length: n }, () => new THREE.Vector4());
 
 export class VolumePass extends Pass {
-  /** `depth`: the scene's depth texture. `light()` gives this frame's lights: { csm, on (the maps are being drawn), sun (Light), real (the lamps lit by point lights), hour }. */
+  /** `depth`: the scene's depth texture. `light()` gives this frame's lights: { csm, on (the maps are being drawn), sun (Light), real (the lamps lit by point lights), lamps (how much they are on) }. */
   constructor(camera, depth) {
     super();
     this.camera = camera; this.light = null; this.strength = 1; this.active = true;
@@ -105,6 +108,7 @@ export class VolumePass extends Pass {
       tDepth: { value: depth }, tS0: { value: NO_MAP }, tS1: { value: NO_MAP }, tS2: { value: NO_MAP }, uMap: { value: 1024 }, uS: { value: Array.from({ length: MAPS }, () => new THREE.Matrix4()) }, uSplit: { value: new THREE.Vector3() },
       uProjInv: proj, uCamWorld: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3() }, uSun: { value: new THREE.Color() }, uFar: { value: AIR.far },
       uLamp: { value: vec4s(LAMPS) }, uLamps: { value: 0 }, uLampC: LAMPF.color, uCars: { value: 0 }, uCarP: { value: vec4s(CARS) }, uCarD: { value: vec4s(CARS) }, uCarC: LAMPF.carC, uCarK: { value: 0 },
+      hazeP: AIR_UNIFORMS.hazeP, airSun: AIR_UNIFORMS.airSun, tUneven: PUDDLE_MAP,
     };
     this.march = quad(MarchShader, this.u);
     this.smooth = quad(SmoothShader, { tAir: { value: this.a.texture }, uTexel: texel });
@@ -123,8 +127,8 @@ export class VolumePass extends Pass {
     const k = this.strength, L = l.csm?.lights, sun = l.on && L && L.every((q, i) => i >= MAPS || q.shadow.map);
     u.uSun.value.setRGB(0, 0, 0);
     if (sun) {
-      const dawn = Math.exp(-(((l.hour - 7) / 1.6) ** 2)), dry = 1 - 0.75 * WET.y;                    // (the damp of the early morning)
-      u.uSun.value.copy(l.sun.color).multiplyScalar(l.sun.intensity * AIR.sun * AIR.damp * (1 + 1.6 * dawn) * dry * k);
+      const thick = HAZE.x / 0.0014, dry = 1 - 0.9 * WET.y;                    // (the damp of the early morning; no beams through a shower's clouds)
+      u.uSun.value.copy(l.sun.color).multiplyScalar(l.sun.intensity * AIR.sun * AIR.damp * thick * dry * k);
       u.uSunDir.value.copy(l.csm.lightDirection).negate();
       const s = [0, 0, 0];
       for (let i = 0; i < MAPS; i++) {
