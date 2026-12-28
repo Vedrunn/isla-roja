@@ -1,0 +1,10 @@
+// People who are shot, struck, blown over or run down in the street, up to ten at a time: how far each is under the ground while he falls, lies and gets up, and joints bent the wrong way. await downed(G) in the running game.
+import { make } from './sink.js';
+export async function downed(G, sec = 6) {
+  const S = await make({ G }), P = G.playerPos(), now = () => G.now?.t ?? 0, kinds = [['shot', 1], ['shot', 1], ['shot', 1], ['shot', 1], ['melee', 0], ['melee', 0], ['melee', 1], ['car', 0], ['car', 1], ['blast', 1]];
+  const L = G.peds.list.filter((q) => !q.down && !q.dead && q.x !== undefined).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, kinds.length), W = L.map(() => ({ m: 0, at: '', knee: 0, elbow: 0, n: 0 }));
+  L.forEach((q, i) => { const a = (i / L.length) * 6.28; q.x = P.x + Math.sin(a) * (3 + (i % 3) * 2); q.z = P.z + Math.cos(a) * (3 + (i % 3) * 2); }); G.advance(20);
+  L.forEach((q, i) => { const [kind, dead] = kinds[i], a = Math.random() * 6.28; q.hitInfo = { kind, dx: Math.sin(a), dz: Math.cos(a), power: 0.5 + Math.random() * 0.6, speed: 9, part: i % 2 ? 'head' : 'chest' }; q.down = true; q.dead = !!dead; q.downT = dead ? 60 : 4; });
+  for (let i = 0; i < sec * 60; i++) { G.combat.health = 100; G.advance(1); if (i % 5) continue; L.forEach((q, k) => { const D = q.death; if (!D || D.gone) return; const h = D.human, d = S.deep(h), j = S.joints(h), w = W[k]; w.n++; w.fall = D.phys ? 'body' : D.name || D.fall || 'clip'; if (d.m > w.m) { w.m = d.m; w.at = `${d.at} ${(i / 60).toFixed(1)} s`; } if (!D.rise) { w.knee = Math.max(w.knee, j.knee); w.elbow = Math.max(w.elbow, j.elbow); } }); if (i % 60 === 0) await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); }
+  return W.map((w, i) => `${kinds[i][0]}${kinds[i][1] ? ', dead' : ''} (${w.fall}, ${w.n} looks): ${(w.m * 100).toFixed(1)} cm ${w.at}; knee ${w.knee.toFixed(0)}°, elbow ${w.elbow.toFixed(0)}° the wrong way`).join('\n');
+}

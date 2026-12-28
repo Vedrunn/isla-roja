@@ -1,0 +1,19 @@
+// Where the time of a slow frame goes: (await import('/tests/where.js')).where(C) after C = the crash game of tests/crash-game.js. The methods of the crash's objects and the calls to the graphics card are timed, each without what it calls.
+export async function where(C, cases = ['wall', 'wall', 'crate', 'crate']) {
+  const G = C.G, gl = G.renderer.getContext(), mid = C.road.l * 0.5, off = G.gfx.render, stack = [], T = new Map(), undo = [], out = [];
+  const wrap = (o, k, name) => { let f; try { f = o[k]; } catch { return; } if (typeof f !== 'function' || k === 'constructor' || /^class\b/.test(Function.prototype.toString.call(f))) return; const own = Object.getOwnPropertyDescriptor(o, k), w = function (...a) { const t = performance.now(); stack.push(0); try { return f.apply(this, a); } finally { const d = performance.now() - t, inner = stack.pop(), e = T.get(name) || [0, 0, 0]; e[0] += d - inner; e[1]++; e[2] += d; T.set(name, e); if (stack.length) stack[stack.length - 1] += d; } }; try { o[k] = w; undo.push(() => { if (own) Object.defineProperty(o, k, own); else delete o[k]; }); } catch { /* fixed */ } };
+  const all = (o, name) => { if (!o) return; for (const k of Object.getOwnPropertyNames(o)) { const d = Object.getOwnPropertyDescriptor(o, k); if (d?.value && typeof d.value === 'function') wrap(o, k, `${name}.${k}`); } };
+  const { Damage } = await import('/src/cardamage.js'), { Car } = await import('/src/car.js'); all(Damage.prototype, 'Damage'); all(Car.prototype, 'Car');
+  for (const [k, o] of Object.entries(G)) if (o && typeof o === 'object' && !Array.isArray(o) && !(o instanceof Map) && Object.getPrototypeOf(o) !== Object.prototype && !['renderer', 'scene', 'cars'].includes(k)) all(Object.getPrototypeOf(o), k);
+  for (const k of ['bufferData', 'bufferSubData', 'texImage2D', 'texSubImage2D', 'texStorage2D', 'compressedTexImage2D', 'generateMipmap', 'compileShader', 'linkProgram', 'getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'readPixels', 'drawElements', 'drawElementsInstanced', 'drawArrays', 'finish', 'getError', 'clientWaitSync', 'fenceSync']) wrap(gl, k, `gl.${k}`);
+  wrap(G.renderer, 'render', 'renderer.render'); wrap(G.renderer, 'compile', 'renderer.compile');
+  const born = new WeakMap(), link = gl.linkProgram, log = gl.getProgramInfoLog, late = []; gl.linkProgram = function (p) { born.set(p, performance.now()); return link.call(this, p); }; gl.getProgramInfoLog = function (p) { const t = performance.now(), r = log.call(this, p), d = performance.now() - t, q = G.renderer.info.programs.find((x) => x.program === p); if (d > 20) late.push(`${q?.name || q?.type} ${q?.cacheKey.length} ${d.toFixed(0)} ms, ${born.has(p) ? `linked ${(t - born.get(p)).toFixed(0)} ms before` : 'linked long before'}, used ${q?.usedTimes}, ${(q?.cacheKey.match(/#[a-z]+[^,]{0,20}|wreck[^,]{0,20}|glass[^,]{0,20}/g) || []).join(' ')}`); return r; };
+  undo.push(() => { gl.linkProgram = link; gl.getProgramInfoLog = log; });
+  try {
+    for (const [i, what] of cases.entries()) {
+      C.empty(); G.props.mend(); if (what === 'wall') { C.wall(mid + 12); C.drive(C.car('sedan', mid - 6, 0, 0, 34), 34); } else { G.props.put('crate', ...C.at(mid + 6, 0), 0, 0, true); C.drive(C.car('jeep', mid - 6, 0, 0, 14), 14); }
+      let worst = 0, text = ''; for (let n = 0; n < 60; n++) { T.clear(); delete G.gfx.render; const t = performance.now(); G.advance(1); const mid2 = performance.now(); gl.finish(); const ms = performance.now() - t; if (n > 1 && ms > worst) { worst = ms; text = `${what} ${i}: frame ${n} took ${ms.toFixed(0)} ms (${(performance.now() - mid2).toFixed(0)} of it waiting for the card): ` + [...T].sort((a, b) => b[1][0] - a[1][0]).slice(0, 7).map(([k, e]) => `${k} ${e[0].toFixed(0)} ms in ${e[1]}`).join(', '); } }
+      out.push(text);
+    }
+  } finally { for (const u of undo.reverse()) u(); G.gfx.render = off; } return out.concat(late.map((l) => `late: ${l}`)).join('\n');
+}

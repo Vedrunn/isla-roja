@@ -10,7 +10,7 @@ import { Damage } from '../cardamage.js';
 import { killDriver, harmed } from '../ballistics.js';
 import { ground } from '../ground.js';
 import { carPush } from '../player.js';
-import { topOf } from './ragdoll.js';
+import { topOf } from './carshapes.js';
 
 const WINDOW = 0.14, HIP = 0.96, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), rnd = (a, b) => a + Math.random() * (b - a);
 /** The change of speed (m/s) that half of the drivers do not survive, without a belt. */
