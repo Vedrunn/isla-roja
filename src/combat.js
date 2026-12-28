@@ -543,6 +543,7 @@ export class Combat {
   alarm() {
     const g = this.g, p = g.player.inCar || g.player;
     g.wanted.crime('shots', { x: p.x, z: p.z }); g.aiw.emit('gunfire', p.x, p.z, p);
+    g.bank?.shot();
   }
 
   /** The player takes damage. `from` ({ x, z }, optional) is where it came from, so he falls the right way if it kills him. */
@@ -625,7 +626,7 @@ export class Combat {
       if (this.recoil < 1e-4 && Math.abs(this.recoilV) < 1e-3) this.recoil = this.recoilV = 0;
       this.recoil = clamp(this.recoil, 0, 1.4);
     }
-    const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
+    const hold = !this.armed || this.g.bank?.acting ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
     if (!this.armed) this.stepMelee(dt); else if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; p.faceLock = 0; } // (put the gun away mid-move: the move stops)
     this.stepReact(dt);
     this.room.settle(dt, this.blowRoom());          // out of people, walls and cars, as far as his arms, the gun or the blow need (elbowroom.js)
@@ -642,13 +643,14 @@ export class Combat {
         reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt, twist: this.rigs.rigs[w.id]?.model.userData.twist ?? 1,
       });
       p.traverse?.hands(p.human, p);
+      this.g.bank?.hands(p.human);   // (his hands on the vault's wheel or the money: bank.js)
     } else db.update(dt, this.driveBy, { long: hold === 'long', recoil: this.recoil * 0.5, reloading: this.reloadT > 0 }); // leaning out of the window / turned round on the bike
     const out = ride && db.shown; // his own figure is out in the vehicle, with the gun
     p.mesh.visible = (!ride || (out && !(p.inCar.fpv && db.k < 0.004 && !p.inCar.helm) && !(p.inCar.seatHide > 0))) && !this.scopeFov;   // (first person at a steering wheel: his own arms, hands and lap are what the player sees of himself, atwheel.js; without one, nothing)
     if (ride || !p.mesh.visible) p.human.shade?.hide();
     // the gun in hand: its moving parts, the left hand and the things that fall
     this.rigs.update(dt, {
-      show: (!ride || (out && db.k > 0.004)) && (this.armed || blade), id: w.id, index: this.index, clip: this.ammo[this.index].clip,
+      show: (!ride || (out && db.k > 0.004)) && (this.armed || blade) && !this.g.bank?.acting, id: w.id, index: this.index, clip: this.ammo[this.index].clip,
       reloadU: this.reloadT > 0 ? Math.min(1, 1 - this.reloadT / (this.reloadLen || w.reload)) : -1, reloadEmpty: this.reloadEmpty,
     });
   }

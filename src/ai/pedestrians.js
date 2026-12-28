@@ -212,6 +212,7 @@ export class Pedestrians {
   update(dt, cars, px, pz) {
     const hits = [], w = this.w;
     for (const p of this.list) {
+      if (p.staff) { if (p.down && !p.dead && (p.downT -= dt) <= 0 && !(p.death && !p.death.gone && !p.death.done)) p.down = false; continue; }   // (the bank's people stay where bank.js puts them)
       const dd = p.b ? dist(p.x, p.z, px, pz) : Infinity;
       if (dd > this.R + 10) { this.respawn(p, px, pz, dd > this.R * 1.8 ? 8 : this.R * 0.52, this.R); if (!p.b) continue; }   // (those that wander out of range come back at its far side; after a jump across the island they fill in all round)
       if (p.down) {

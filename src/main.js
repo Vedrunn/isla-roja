@@ -42,6 +42,7 @@ import { CameraRig } from './camera.js';
 import { MissionRunner, MISSIONS, FAILS, PASSAGE } from './missions.js';
 import { HUD } from './hud.js';
 import { Sound } from './audio.js';
+import { Bank } from './bank.js';
 import { Radio } from './radio.js';
 import { SAFEHOUSE } from './config.js';
 import { dist, ROMAN, clamp, angleWrap } from './util.js';
@@ -173,6 +174,7 @@ G.aircraft = new Aircraft(G, city.helipads);   // the three helicopters on the a
 G.renderer = renderer; G.gfx = new Graphics(G, renderer, camera, sun, scene);
 G.clock = new DayNight(G, { scene, sun, hemi, renderer, city, camera }); // the 24-hour clock, the sun and moon, the night
 G.cues = new Cues(G);         // the visual sound cues (accessibility)
+G.bank = new Bank(G, { kn, writeSave: () => writeSave() }); // the Banco Nacional: its people, its vault and the robbery (bank.js, heist.js)
 G.settings = new Settings(G); // every setting, pushed into the system it belongs to (settings.js; the values are kept by prefs.js)
 G.menu = new SettingsMenu(G); // the settings screen (settingsmenu.js)
 installHudStyle(); // the quiet HUD look (hudstyle.js)
@@ -437,6 +439,7 @@ G.missionEnded = (m, win, reason) => {
 };
 
 function arrested(reason = 'arrest') {
+  G.bank.lost();
   const m = G.missions.active;
   if (m) { G.missions.end(false, reason); return; }
   G.missionEnded(null, false, reason);
@@ -1079,6 +1082,7 @@ function updatePlay(dt) {
     if (near) G.hud.prompt(kn('interact'), near.driver instanceof AIDriver ? 'STEAL CAR' : 'GET IN');
     if (G.combat.takedown.offer(dt)) G.hud.prompt(kn('reload'), 'SILENT KILL', I.raw('reload'));
   }
+  G.bank.update(dt, I);   // (after the prompts: indoors its own is the one that counts)
   G.missions.update(dt);
   G.places.update(dt); G.pins.update(dt, camera);
 
@@ -1165,6 +1169,7 @@ function cullHelis() {
 function startGame(fresh) {
   if (fresh) { G.save = { done: 0, pesos: 0, cash: START_CASH }; G.combat.initArms(); G.clock.set(START_HOUR); writeSave(); }
   G.wanted.reset('new game');
+  G.bank.reset();
   G.putOnFoot(SAFEHOUSE.x, SAFEHOUSE.z, Math.PI);
   for (let i = 0; i < 20; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 25, 160);
   for (let i = 0; i < 2; i++) spawnTraffic(SAFEHOUSE.x, SAFEHOUSE.z, 100, 230, true);

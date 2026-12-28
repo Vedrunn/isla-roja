@@ -10,6 +10,7 @@ export const PIN_DEFS = [
   { id: 'gunshop', name: 'ARMERÍA', color: '#ff8a00', glyph: 'gun' },          // orange
   { id: 'police', name: 'POLICÍA', color: '#17358a', glyph: 'star' },          // navy, with a star
   { id: 'capitolio', name: 'EL CAPITOLIO', color: '#8a4dff', glyph: 'dome' },  // violet
+  { id: 'bank', name: 'BANCO', color: '#00857a', glyph: 'bank' },              // teal, with a portico
 ];
 
 /** A pin, tip at (x, y): a teardrop in `color` with a white disc and the place's symbol. `k` scales it (1 = 18 px tall head and a 28 px pin). */
@@ -23,6 +24,7 @@ export function drawPin(ctx, x, y, color, glyph, k = 1) {
   if (glyph === 'cross') { ctx.fillRect(x - u * 0.2, cy - u * 0.62, u * 0.4, u * 1.24); ctx.fillRect(x - u * 0.62, cy - u * 0.2, u * 1.24, u * 0.4); }
   else if (glyph === 'gun') { ctx.fillRect(x - u * 0.7, cy - u * 0.38, u * 1.35, u * 0.36); ctx.fillRect(x - u * 0.62, cy - u * 0.05, u * 0.5, u * 0.22); ctx.beginPath(); ctx.moveTo(x - u * 0.15, cy - u * 0.05); ctx.lineTo(x + u * 0.28, cy - u * 0.05); ctx.lineTo(x + u * 0.12, cy + u * 0.62); ctx.lineTo(x - u * 0.28, cy + u * 0.62); ctx.closePath(); ctx.fill(); }
   else if (glyph === 'star') { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = Math.PI * i / 5, q = u * (i % 2 ? 0.33 : 0.86); ctx.lineTo(x + Math.sin(a) * q, cy - Math.cos(a) * q); } ctx.closePath(); ctx.fill(); }
+  else if (glyph === 'bank') { ctx.beginPath(); ctx.moveTo(x - u * 0.72, cy - u * 0.24); ctx.lineTo(x, cy - u * 0.68); ctx.lineTo(x + u * 0.72, cy - u * 0.24); ctx.closePath(); ctx.fill(); for (const k of [-0.5, -0.1, 0.3]) ctx.fillRect(x + u * k, cy - u * 0.12, u * 0.2, u * 0.56); ctx.fillRect(x - u * 0.68, cy + u * 0.48, u * 1.36, u * 0.16); }
   else { ctx.beginPath(); ctx.arc(x, cy + u * 0.18, u * 0.52, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.fillRect(x - u * 0.64, cy + u * 0.18, u * 1.28, u * 0.3); ctx.fillRect(x - u * 0.7, cy + u * 0.52, u * 1.4, u * 0.14); ctx.fillRect(x - u * 0.05, cy - u * 0.62, u * 0.1, u * 0.3); }
   ctx.restore();
 }
@@ -36,6 +38,7 @@ export class Pins {
       hospital: s.hospital && { x: s.hospital.cx, z: s.hospital.cz, top: 20 },
       gunshop: s.shop && { x: s.shop.cx, z: s.shop.cz, top: 16 },
       police: s.station && { x: s.station.cx, z: s.station.cz, top: 24 },
+      bank: s.bank && { x: s.bank.cx, z: s.bank.cz, top: 26 },
       capitolio: cap && { x: (cap.x0 + cap.x1) / 2, z: (cap.z0 + cap.z1) / 2, top: Math.max(0, (cap.h || 94) - ground.y((cap.x0 + cap.x1) / 2, (cap.z0 + cap.z1) / 2)) + 14 },
     };
     for (const d of PIN_DEFS) {

@@ -23,6 +23,8 @@ import { planYard, buildYardGround, YARD } from './hangars.js';
 import { STATION, planStation } from './station.js';
 import { planHospital, buildHospitalGrounds } from './hospital.js';
 import { ARMERIA, planArmeria } from './armeria.js';
+import { planBank } from './bank.js';
+import { BANK } from './bankmodels.js';
 import { loadProps, buildProps } from './props.js';
 import { loadParks, planParks, gradeParks, buildParks } from './parks.js';
 import { buildBarrio } from './barrio.js';
@@ -320,7 +322,10 @@ export function buildWorld(scene, grid, data) {
   // ---- the police station (station.js) in Centro, on a straight street. Its lot is chosen here and the streets planned as if it were not there
   // (they draw on one run of chance: a lot kept free here would change houses all over the city); then the houses on it make way
   const stationLot = data.heroes ? findSite('police', SITES.police, STATION.LA / 2, STATION.LB / 2, 1, 120, false, 12) : null, station = stationLot ? planStation(stationLot, hAt) : null;
+  // ---- the Banco Nacional (bank.js), the same way: its lot first, then out of the planner's way, then back
+  const bankLot = data.heroes ? findSite('bank', SITES.bank, BANK.LA / 2, BANK.LB / 2, 1.2, 200, false, 12) : null, bank = bankLot ? planBank(bankLot, hAt) : null;
   if (stationLot) removeSite(stationLot);
+  if (bankLot) removeSite(bankLot);
   // ---- the street fronts (streetfronts.js): where the generated houses stood, every street front lined wall to wall with the hero
   // buildings alone: La Esquina (and now and then El Balcón) on every square corner, rows of La Fila, El Malecón and La Celeste between
   const fronts = data.heroes ? planStreetFronts({ lines, hAt, houses: data.houses, sitesAt, addSite, SIDEWALK, Y0: LIFT.main + WALK_Y,
@@ -332,6 +337,7 @@ export function buildWorld(scene, grid, data) {
     addSite(lot);
   };
   if (stationLot) clearFor(stationLot);
+  if (bankLot) clearFor(bankLot);
   // ---- the Calixto García hospital (hospital.js): its whole lot, wider and deeper than the middle of it chosen above
   const calixto = data.heroes && hospital ? planHospital(hospital, hAt, (x, z) => idx.onAny(x, z), SIDEWALK) : null;
   if (calixto) { removeSite(hospital); hospital = calixto.s; clearFor(hospital); }
@@ -370,6 +376,7 @@ export function buildWorld(scene, grid, data) {
   if (station) heroSites.push(station.site);
   if (calixto) heroSites.push(calixto.site);
   if (armeria) heroSites.push(armeria.site);
+  if (bank) heroSites.push(bank.site);
   if (yard) heroSites.push(...yard.sites);   // the hangars and their yard (hangars.js): hero buildings too, drawn the same way
   heroSites.push(...hotels.sites);
   console.info('nmworld: sites', sites.filter((s) => s.kind !== 'hero').map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
@@ -495,6 +502,7 @@ export function buildWorld(scene, grid, data) {
   if (station) { buildYardGround(scene, station, 'station ground'); decks.push(...station.decks); }
   if (calixto) { buildHospitalGrounds(scene, calixto, grassArea, PAVINGS[quarterAt(...calixto.lot.front)] || PAVINGS.centro); decks.push(...calixto.decks); }
   if (armeria) { buildYardGround(scene, armeria, 'gun shop ground', heroMaps('nave').dressed && { ...heroMaps('nave').dressed, tile: 4 }); decks.push(...armeria.decks); addRoom(armeria.site, ARMERIA.ROOM, armeria.top); }
+  if (bank) { buildYardGround(scene, bank, 'bank ground'); decks.push(...bank.decks); bankLot.plan = bank; }
   if (yard) { buildYardGround(scene, yard); decks.push(...yard.decks); }   // the hangars' yard: its foundation, the ramp at its gate
   decks.push(...hotels.decks);   // the hotels' forecourts and pool terraces
   // the poor quarter's wooden poles and sagging cables along the streets of the Zona Industrial (barrio.js)
@@ -529,6 +537,7 @@ export function buildWorld(scene, grid, data) {
   for (const l of lines) if (l.name) { const m = l.pts[Math.floor(l.pts.length / 2)]; labels.push({ text: l.name, x: m[0], z: m[1], kind: 'street' }); }
   for (const [k, text] of Object.entries(ANCHOR_NAMES)) { const a = ANCHORS[k]; if (a) labels.push({ text, x: a[0], z: a[1], kind: 'poi' }); }
   for (const p of [...parks, plaza]) labels.push({ text: p.name, x: p.cx, z: p.cz, kind: 'poi' });
+  if (bank) labels.push({ text: 'BANCO NACIONAL', x: bankLot.cx, z: bankLot.cz, kind: 'poi' });
   if (station) labels.push({ text: 'ESTACIÓN DE POLICÍA', x: stationLot.cx, z: stationLot.cz, kind: 'poi' });
   labels.push(...hotels.labels);
   if (villa) labels.push({ text: 'VILLA DEL VEDADO', x: villa.cx, z: villa.cz, kind: 'poi' });
@@ -553,6 +562,7 @@ export function buildWorld(scene, grid, data) {
   if (calixto) streetLamps.bulbs.push(...calixto.bulbs);
   if (armeria) streetLamps.bulbs.push(...shop.bulbs);
   if (greens) streetLamps.bulbs.push(...greens.bulbs);
+  if (bank) streetLamps.bulbs.push(...bankLot.bulbs);
   if (yard) streetLamps.bulbs.push(...yard.s.bulbs);   // the hangars' and their yard's lamps (hangars.js): they light it after dark as the street lamps do
   let lampGlow = (v) => streetLamps.setNight(v);
   if (streetLamps.bulbs.length) {
@@ -601,7 +611,7 @@ export function buildWorld(scene, grid, data) {
     else if (o.name === 'villa terrace') streamer.add(o);
     else if (o.name === 'quinta') streamer.add(o, new THREE.Sphere(o.position.clone(), 60));
     else if (o.name === 'quinta ground' || o.name === 'quinta trees') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
-    else if (o.name === 'station ground' || o.name === 'gun shop ground') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
+    else if (o.name === 'station ground' || o.name === 'gun shop ground' || o.name === 'bank ground') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
     else if (o.name === 'hangar yard ground') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 90));
     else if (o.name === 'capitolio') streamer.add(o, new THREE.Sphere(new THREE.Vector3(cap.site.cx, 0, cap.site.cz), 280));
   }
@@ -611,7 +621,7 @@ export function buildWorld(scene, grid, data) {
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : streetLamps.bulbs[i][4] ?? 1), grass: grassArea,
-    pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones, yard: yardLot, station: stationLot },
+    pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones, yard: yardLot, station: stationLot, bank: bankLot },
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       props?.update(cam);
@@ -672,6 +682,7 @@ export function buildWorld(scene, grid, data) {
   if (hospital) mk(hospital.cx, hospital.cz, 'HOSPITAL', 'shop', 14);
   if (shop) mk(shop.cx, shop.cz, 'GUN SHOP', 'shop', 8);
   if (station) mk(stationLot.cx, stationLot.cz, 'POLICE STATION', 'shop', 18);
+  if (bank) mk(bankLot.cx, bankLot.cz, 'BANK', 'shop', 18);
   if (safe) mk(safe.cx, safe.cz, 'SAFEHOUSE', 'shop', 9);
   for (const v of villas) mk(v.cx, v.cz, 'VILLA (CLASSICAL MODEL)', 'landmark', 14);
   const byQuarter = {};

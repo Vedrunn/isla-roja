@@ -87,7 +87,7 @@ export class Player {
     const lock = this.faceLock > 0;                  // in the middle of a blow he keeps his eyes on the man and hardly moves (combat.js)
     if (lock) this.faceLock -= dt;
     else if (!this.busy && (moving || square)) { const most = this.aiming ? Infinity : 10 * dt, a = angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt)); this.heading += Math.max(-most, Math.min(most, a)); }   // (10 rad/s: turning right round takes him a third of a second)
-    const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.2 : this.guard ? 1.1 : run ? 5.6 : 2) * (lock ? 0.3 : 1) * easeIn;
+    const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.2 : this.guard ? 1.1 : run ? 5.6 : 2) * (lock ? 0.3 : 1) * easeIn * (this.load ?? 1);
     if (this.air) { if (moving) this.drive(Math.max(want, this.speed * 0.98), dir, 5, dt); }   // (in the air he goes on as he was going: he can only steer a little)
     else this.drive(want, dir, aw || lock ? Infinity : want ? GAIN : this.speed > 1.2 ? LOSE : REST, dt);
     if (!this.air) this.room?.brake(this, grid, cars);                              // (what is ahead of him stops him before his arms and knees are in it: elbowroom.js)

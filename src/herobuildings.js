@@ -23,6 +23,7 @@ import { PLAYA_MODELS } from './playa.js';
 import { HOUSE_MODELS, houseSolids, casaMaterials } from './housemodels.js';
 import { HOSPITAL_MODELS } from './hospitalmodels.js';
 import { ARMERIA_MODELS } from './armeriamodels.js';
+import { BANK_MODELS } from './bankmodels.js';
 import { openShops, buildShopfronts, updateShopfronts } from './shops.js';
 
 /** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
@@ -88,7 +89,7 @@ export const MODELS = {
 // through its roller doors to a furnished inside of its own: a motor garage, a sugar store, a rum bodega, a railway workshop, a boat
 // shed. Bare brick, concrete and timber (TEXTURES.nave), the light of the sky through the doors and skylights baked in. Never
 // repainted. Their boxes carry their own heights (the props inside: a crate stops a man, not the camera).
-Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS, ARMERIA_MODELS, HOSPITAL_MODELS, HOUSE_MODELS, HOTEL_MODELS, PLAYA_MODELS);
+Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS, ARMERIA_MODELS, HOSPITAL_MODELS, HOUSE_MODELS, HOTEL_MODELS, PLAYA_MODELS, BANK_MODELS);
 /** The row models (streetfronts.js lines the streets with these). */
 export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
@@ -169,7 +170,7 @@ export const LOOKS = {
   ceniza:  { wall: [0.8, 0.8, 0.79],   trim: [0.88, 0.88, 0.87], wood: [0.85, 0.85, 0.85], faded: true },
 };
 const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12',
-  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS), ...Object.keys(ARMERIA_MODELS), ...Object.keys(HOSPITAL_MODELS), ...Object.keys(HOUSE_MODELS), ...Object.keys(HOTEL_MODELS), ...Object.keys(PLAYA_MODELS)];
+  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS), ...Object.keys(ARMERIA_MODELS), ...Object.keys(HOSPITAL_MODELS), ...Object.keys(HOUSE_MODELS), ...Object.keys(HOTEL_MODELS), ...Object.keys(PLAYA_MODELS), ...Object.keys(BANK_MODELS)];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -643,7 +644,8 @@ class Herd {
           continue;
         }
         // (the finer model comes in where it always did and stays 3 m longer: walking along the line between two levels swapped the house to and fro)
-        const was = it.lv ?? 2, lv = d < this.dist[1] + (was < 1 ? 3 : 0) ? 0 : d < this.dist[2] + (was < 2 ? 3 : 0) ? 1 : 2; it.lv = lv;
+        const was = it.lv ?? 2; let lv = d < this.dist[1] + (was < 1 ? 3 : 0) ? 0 : d < this.dist[2] + (was < 2 ? 3 : 0) ? 1 : 2; it.lv = lv;
+        if (lv === 0 && view.room && !view.room.holds(it.c.x, it.c.z)) lv = 1;   // (seen through a barred window from indoors: the plainer one does)
         const L = H.lv[lv];
         L.list[L.count++] = i;
       }

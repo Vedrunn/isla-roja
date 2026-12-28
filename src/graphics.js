@@ -14,7 +14,7 @@ import { setTreeLod, setLeafDensity } from './foliage.js';
 import { PerfMode, LADDER } from './perfmode.js';
 import { store } from './prefs.js';
 import { Input, keyName } from './input.js';
-import { withParked } from './viewcull.js';
+import { withParked, view } from './viewcull.js';
 import { ground } from './ground.js';
 import { limitedBy, Hitches, UNPLAYABLE_FPS } from './framelimit.js';
 
@@ -377,8 +377,13 @@ export class Graphics {
     this.shadows?.update(this.g.clock?.sunVec);
     if (this.warm && this.g.clock) { this.warm = false; this.warmShaders(); } // (once the scene has all its lights: they are part of every program)
     this.pm.gpuBegin();
+    // indoors (room.js) the still meshes that no door or window shows are left out of the frame
+    const room = view.room, restore = room ? room.hide(this.scene) : null;
+    if (this.wasIndoors && !room && this.shadows) this.shadows.wasLit = false;   // (the maps drawn indoors lack them: all again)
+    this.wasIndoors = !!room;
     if (this.usePost) { this.fx.setDof(store.get('dof') ? this.cinematic() : null); this.fx.render(dt); }
     else this.r.render(this.scene, this.camera);
+    restore?.();
     this.pm.gpuEnd();
     this.hintEl.classList.toggle('hidden', !(this.g.state === 'play' && !document.pointerLockElement && store.get('lookHint') && !Input.padActive));
     if (this.perf !== 'off') {

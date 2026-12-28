@@ -19,6 +19,7 @@ export class View {
     this.pad = THREE.MathUtils.degToRad(padDeg);
     this.frustum = new THREE.Frustum(); this.cam = new THREE.PerspectiveCamera(); this.pos = new THREE.Vector3();
     this.occ = null;     // the depth buffer of what is behind a wall (occlusion.js), or none: then only the frustum counts
+    this.rooms = []; this.room = null;   // the rooms the camera can be in (room.js: the bank), and the one it is in
     this.on = false;     // false: not set yet, or not a perspective camera; then everything counts as seen
     this.throwX = 0; this.throwZ = 0; this.shadows = false; // per metre of height, where a shadow falls (setLight)
     this._pv = new THREE.Matrix4(); this._inv = new THREE.Matrix4(); this._f = new Float64Array(24); // (the frustum's planes, flat: they are asked thousands of times a frame)
@@ -34,6 +35,7 @@ export class View {
     const c = this.cam; c.fov = THREE.MathUtils.radToDeg(v2 * 2); c.aspect = Math.tan(h2) / Math.tan(v2); c.near = 0.05; c.far = far || cam.far; c.updateProjectionMatrix();
     this.frustum.setFromProjectionMatrix(this._pv.multiplyMatrices(c.projectionMatrix, this._inv.copy(cam.matrixWorld).invert()));
     for (let i = 0; i < 6; i++) { const p = this.frustum.planes[i], F = this._f, o = i * 4; F[o] = p.normal.x; F[o + 1] = p.normal.y; F[o + 2] = p.normal.z; F[o + 3] = p.constant; }
+    this.room = this.rooms.find((room) => room.enter(this.pos, this.frustum)) || null;
     this.on = true; return this;
   }
   /** The direction the shadows are cast in (from the light towards the ground), or null: no shadows. */
@@ -47,11 +49,12 @@ export class View {
     if (!this.on) return true;
     const F = this._f;
     for (let o = 0; o < 24; o += 4) if (F[o] * x + F[o + 1] * y + F[o + 2] * z + F[o + 3] < -r) return false;
-    return !(this.occ && this.occ.hidden(x, y, z, r));
+    return !(this.room && !this.room.sees(x, y, z, r)) && !(this.occ && this.occ.hidden(x, y, z, r));
   }
   /** Is a ball wholly inside the view (then all of what is in it is seen)? */
   inside(x, y, z, r) {
     if (!this.on) return true;
+    if (this.room) return false;
     if (this.occ?.active && this.dist(x, z) < 400 + r) return false; // (near enough to hide something behind a wall: each one is tested)
     for (const p of this.frustum.planes) if (p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant < r) return false;
     return true;

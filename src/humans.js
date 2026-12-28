@@ -284,6 +284,12 @@ function compose(p, w, phase, time, s) {
   if (w.fight > 0.001) hips += fightPose(p, w.fight, s.cur, s.from, s.mix ?? 1, move, s.blade);
   if (s.recoil > 0) { p[B.RightUpperArm][0] -= 0.2 * s.recoil; p[B.LeftUpperArm][0] -= 0.14 * s.recoil; p[B.Chest][0] -= 0.06 * s.recoil; }
 
+  // hands up (a robbery: bank.js)
+  if (w.up > 0.001) {
+    const k = w.up;
+    to(p, B.LeftUpperArm, -2.7, 0, 0.42, k); to(p, B.RightUpperArm, -2.7, 0, -0.42, k); to(p, B.LeftForearm, -0.4, 0, 0, k); to(p, B.RightForearm, -0.4, 0, 0, k);
+  }
+
   // knocked down: limbs go slack (the body itself is tipped over by the caller)
   if (w.down > 0.001) {
     const k = w.down;
@@ -320,7 +326,7 @@ function follow(human, skel) {
   };
   return f;
 }
-const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0, twist: 1, blade: 0 });
+const blank = () => ({ move: 0, run: 0, crouch: 0, air: 0, aim: 0, long: 0, hold: 0, reload: 0, down: 0, fight: 0, stock: 0, twist: 1, blade: 0, up: 0 });
 /** How far (radians, to the right) the chest turns to hold a rifle that has a true-length stock (s.stock). */
 export const STOCK_TWIST = -0.6;
 
@@ -365,7 +371,7 @@ export function createHuman(look = 'calvin', level = 1) {
       ease('move', clamp01(v / 1.1), 10); ease('run', clamp01((v - 2.9) / 2.2), 8);
       ease('crouch', s.crouch || 0, 16); ease('air', s.air ? 1 : 0, 16);
       ease('hold', s.hold ? 1 : 0, 14); if (s.hold) ease('long', s.hold === 'long' ? 1 : 0, 18); ease('stock', s.stock && s.hold === 'long' ? 1 : 0, 12); ease('twist', s.twist ?? 1, 12);
-      ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7); ease('fight', s.fight ? 1 : 0, s.fight ? 14 : 6); ease('blade', s.blade ? 1 : 0, 14);
+      ease('aim', s.aim && s.hold ? 1 : 0, 18); ease('reload', s.reload ? 1 : 0, 12); ease('down', s.down ? 1 : 0, 7); ease('fight', s.fight ? 1 : 0, s.fight ? 14 : 6); ease('blade', s.blade ? 1 : 0, 14); ease('up', s.up ? 1 : 0, 9);
       // longer strides when running, so the feet keep pace with the ground
       this.phase += (speed * dt * Math.PI * 2) / lerp(1.4, 2.8, w.run);
       this.time += dt;
@@ -579,11 +585,12 @@ export class Crowd {
       if (dt > 0) was.speed += ((step < 1.5 ? Math.min(5.5, step / dt) : 0) - was.speed) * (1 - Math.exp(-8 * dt));
       was.x = q.x; was.z = q.z;
       if (away < 48) {
-        if (!h) { h = this.near[i] = createHuman(CIVILIANS[variant], 2); this.scene.add(h.group); const man = h; restWhile(man.group, () => !man.group.visible || !man.mesh.visible); }   // (statics.js)
+        if (!h) { h = this.near[i] = createHuman(q.look || CIVILIANS[variant], 2); this.scene.add(h.group); const man = h; restWhile(man.group, () => !man.group.visible || !man.mesh.visible); }   // (statics.js)
         if (!h.group.visible) { h.w.move = h.w.run = 0; h.motion.reset(); } // (back from a far standing copy: start from standing too)
         h.group.visible = true;
-        h.mesh.castShadow = away < 32;
-        if (away < 12) h.setLevel(1); else if (away > 16) h.setLevel(2);   // the detailed model only when they are close
+        h.mesh.castShadow = away < 32 && !q.staff;   // (the bank's people are indoors: no sun on them)
+        const close = q.staff ? 3 : 12;                // (and there are many of them in one room: detailed only face to face)
+        if (away < close) h.setLevel(1); else if (away > close + 2) h.setLevel(2);   // the detailed model only when they are close
         // somebody who goes down in front of us is handed to deaths.js, which plays the fall (and the getting up); a body that was
         // already lying when we came near simply appears in its final pose
         const D = this.deaths;
@@ -602,7 +609,7 @@ export class Crowd {
         // close by, some of them look at you as they pass (a hash of the slot picks who); the feet are fitted to the kerbs within 25 m
         const curious = (i * 0.618) % 1 < 0.6 && away < 7;
         if (curious) this.eye.set(px, footing(px, pz) + 1.6, pz);
-        h.update(t, { speed: q.down ? 0 : was.speed, down: q.down, crouch: q.crouch || 0, look: curious ? this.eye : null, lookW: clamp01((7 - away) / 3), ik: away < 25 });
+        h.update(t, { speed: q.down ? 0 : was.speed, down: q.down, up: q.up && !q.down, crouch: q.cower ? 1 : q.crouch || 0, look: curious ? this.eye : null, lookW: clamp01((7 - away) / 3), ik: away < 25 });
         return;
       }
       if (h) { if (q.death) { q.death.release(); q.death = null; } h.group.visible = false; }
