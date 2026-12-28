@@ -124,7 +124,7 @@ export class Loose {
 export const heard = { hit: null }; const hitSound = (b, v) => heard.hit?.(b, v);
 const twins = new Map();
 /** The back of a panel shows once it is off. */
-export function twoSided(m) { if (m.transparent) return m; if (!twins.has(m)) { const t = m.clone(); t.side = THREE.DoubleSide; t.onBeforeCompile = m.onBeforeCompile; t.customProgramCacheKey = m.customProgramCacheKey; twins.set(m, t); } return twins.get(m); }
+export function twoSided(m) { if (m.transparent || m.userData.cabin) return m; if (!twins.has(m)) { const t = m.clone(); t.side = THREE.DoubleSide; t.onBeforeCompile = m.onBeforeCompile; t.customProgramCacheKey = m.customProgramCacheKey; twins.set(m, t); } return twins.get(m); }
 
 /** A wheel that has come off: a copy of it rolls away. */
 export function throwWheel(car, i, push = [0, 0, 0]) {

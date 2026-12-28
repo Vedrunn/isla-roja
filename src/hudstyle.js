@@ -31,7 +31,7 @@ body[data-hud] #weapon-ammo { justify-content: flex-end; } body[data-hud] #weapo
 body[data-hud] #vitals .v-mag { height: 11px; border: 0; background: none; } body[data-hud] #vitals .v-mag span { display: none; }
 body[data-hud] #vitals .v-mag em { inset: 0; text-align: right; color: #f2c14e; font-size: 9px; letter-spacing: 4px; text-shadow: 0 1px 2px #000; }
 body[data-hud] #vitals .v-bullets { display: flex; justify-content: flex-end; }
-body[data-hud] #vitals .v-bullets u { background: rgba(240,220,174,.14); }
+body[data-hud] #vitals .v-bullets u { background: rgba(240,220,174,.14); } body[data-hud] #vitals .v-bullets u.on { background: linear-gradient(90deg, #f2d68a, #b8862c 60%, #8a6120); }
 body[data-hud] #vitals .v-hp { display: none; } /* the health is the arc round the minimap (hud.js) */
 body[data-hud] #vitals .v-slots { gap: 2px; margin-top: 2px; }
 body[data-hud] #vitals .v-slot { border: 1px solid transparent; color: rgba(240,220,174,.7); --gun-dark: #1b130c; opacity: .55; }

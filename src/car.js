@@ -280,7 +280,7 @@ export class Car {
       }
     }
     // a police car always has a police officer at the wheel; bikes seat their rider themselves, posed on the bars and pegs
-    if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : null);
+    if (this.seat && !s.bike) seatDriver(this.seat, this.police ? `police${(Math.random() * 3) | 0}` : model === 'jeep' || model === 'armytruck' ? `soldier${(Math.random() * 3) | 0}` : null);
     scene.add(this.group);
   }
   get len() { return this.spec.len; }
@@ -633,6 +633,7 @@ export class Car {
     else for (const w of this.wheels) w.rotation.x = this.spin;
     for (const p of this.pivots) p.rotation.y = this.steerAngle;
     if (this.helm) this.helm.turn(-this.steerAngle * 4);   // (the steering wheel turns about 4 times as far as the tyres, to the left when they do; Calvin's hands go with it, atwheel.js)
+    if (this.interior && this.driver === 'player') this.interior.gauges(Math.abs(this.vF) * (this.model === 'volga' ? 3.6 : 2.23694), Math.max(0, this.rpm) / this.spec.redline, this.health > 0 ? 0.62 : 0.05);   // (the needles, for whoever can read them)
     if (this.lights.length) {
       const on = (performance.now() / 160) % 2 < 1;
       this.lights[0].material.emissiveIntensity = this.siren ? (on ? 3 : 0.2) : 0;

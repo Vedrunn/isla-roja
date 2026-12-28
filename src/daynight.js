@@ -8,6 +8,7 @@ import { ground } from './ground.js';
 import { NIGHT } from './city.js';
 import { setCarGlow } from './car.js';
 import { setKitGlow, useSceneEnv } from './carkit.js';
+import { setInteriorGlow } from './interiors.js';
 import { Sky } from './sky.js';
 import { fillLamps, fillCars } from './lampfield.js';
 import { inShop } from './shops.js';
@@ -175,7 +176,7 @@ export class DayNight {
       this.glowShown = this.lamps; NIGHT.value = this.lamps;
       const lm = this.city.lampMat; if (lm) lm.emissiveIntensity = 0.35 + 2.6 * this.lamps;
       this.city.lampGlow?.(this.lamps);
-      setCarGlow(this.lamps); setKitGlow(this.lamps);
+      setCarGlow(this.lamps); setKitGlow(this.lamps); setInteriorGlow(this.lamps);
       this.g.sound.setNight?.(this.lamps);
     }
     this.stars.material.opacity = c.stars;

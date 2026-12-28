@@ -31,7 +31,7 @@ const CSS = GUN_CSS + `
 #shop { background: rgba(20,14,10,.74); }
 .shop-card { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; background: var(--paper); color: var(--ink); padding: 22px 28px 16px; box-shadow: 10px 10px 0 rgba(0,0,0,.45); border-top: 14px solid var(--red); }
 .shop-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding-bottom: 8px; margin-bottom: 14px; border-bottom: 2px solid var(--ink); }
-.shop-card h3 { font-size: 34px; letter-spacing: 3px; line-height: 1; }
+.shop-card h3 { text-transform: uppercase; font-size: 34px; letter-spacing: 3px; line-height: 1; }
 .shop-card .sub { font-family: var(--type); opacity: .6; margin-top: 4px; }
 .shop-card .cash { font-size: 26px; letter-spacing: 2px; color: #2d6b2d; white-space: nowrap; }
 .shop-card .cash small { display: block; font: 11px var(--type); letter-spacing: 0; color: var(--ink); opacity: .55; text-align: right; }
@@ -180,7 +180,7 @@ export class Places {
   // ---------------------------------------------------------------- the shop window
   buildShopUI() {
     const el = document.createElement('div'); el.id = 'shop'; el.className = 'screen hidden';
-    el.innerHTML = `<div class="shop-card"><div class="shop-head"><div><h3>ARMERÍA EL CAZADOR</h3><div class="sub">Caza, pesca y defensa personal · se habla inglés</div></div><div class="cash"></div></div>
+    el.innerHTML = `<div class="shop-card"><div class="shop-head"><div><h3>Armería El Cazador</h3><div class="sub">Caza, pesca y defensa personal · se habla inglés</div></div><div class="cash"></div></div>
       <div class="shop-grid"></div><div class="keys"><b>ESC</b> LEAVE &nbsp; <b>1–6</b> BUY &nbsp; <button class="leave">LEAVE</button></div></div>`;
     document.body.append(el);
     this.shopEl = el; this.listEl = el.querySelector('.shop-grid'); this.shopCash = el.querySelector('.cash');

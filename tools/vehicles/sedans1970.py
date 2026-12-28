@@ -1496,7 +1496,7 @@ const {name.upper()} = {{
   wheel: '{pack(wheel)}',
   farWheel: '{pack(wfar)}',
 }};
-export const build{name.capitalize()} = (c1, c2) => makeCar({name.upper()}, c1, c2);
+export const build{name.capitalize()} = (c1, c2) => makeCar({name.upper()}, c1, c2, {{ cabin: '{name}' }});
 """
     print('EXPORT', name, 'near', tris(near), 'far', tris(far), 'wheel', tris(wheel), 'wheel far', tris(wfar), 'bytes', len(js))
     print('WHEELS', f"'{d['x']},{d['y']},{d['z']}': {{ x: {st['x']}, y: {st['y']}, z: {st['z']}, R: {st['R']}, tilt: {st['tilt']} }},")

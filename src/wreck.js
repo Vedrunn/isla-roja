@@ -221,19 +221,20 @@ export function burnOut(car, scene) {
     const key = `${wheel ? 'w' : 'b'}`;
     let m = made.get(src); if (m?.[key]) return m[key];
     let kind = 0;
-    if (src.transparent && src.opacity < 0.9) kind = 6;                                             // glass
+    if (src.userData.cabin) kind = 5;                                                               // (a door's lining, on the road with it)
+    else if (src.transparent && src.opacity < 0.9) kind = 6;                                             // glass
     else if (src.emissive && src.emissive.getHex() !== 0) kind = 4;                                 // lamps (a glow colour; every lit material has an emissiveIntensity)
     else if (src.userData.coat) kind = wheel ? 3 : 0;                                               // a downloaded model's painted texture
     else if (src.metalness > 0.7) kind = 1;                                                         // chrome
     else if (src.vertexColors || src.map) kind = wheel ? 3 : 2;                                     // trim, rubber, upholstery
     else if (wheel) kind = 3;
-    const out = kind === 6 ? null : burnt(src, kind, !wheel && kind !== 4, ember);
+    const out = kind === 6 ? null : burnt(src, kind, !wheel && kind !== 4 && kind !== 5, ember);
     if (out) fresh.push(out);
     (m ??= {})[key] = out; made.set(src, m);
     return out;
   };
   car.group.traverse((o) => {
-    if (!o.isMesh || !o.material) return;
+    if (!o.isMesh || !o.material || o.userData.cabin) return;
     const wheel = wheelMeshes.has(o), list = Array.isArray(o.material) ? o.material : [o.material], out = list.map((s) => pick(s, wheel));
     if (out.some((m) => !m)) { // glass
       if (detailed) { o.visible = false; return; }
@@ -243,7 +244,7 @@ export function burnOut(car, scene) {
   });
   if (detailed) {
     const mat = burnt({ color: new THREE.Color('#2a2724'), side: THREE.DoubleSide }, 5, false, ember); fresh.push(mat);
-    roomRef = interior(car, mat); car.body.add(roomRef);
+    if (car.interior) { car.interior.eye = car.seat.children[0].position.y + 1.58; car.interior.burn(mat); } else { roomRef = interior(car, mat); car.body.add(roomRef); }   // (its own seats and dashboard, burnt: interiors.js)
   }
   damage?.shatterAll();
   // tyres burst, the door hangs open, the lamps are out, the whole car settles lopsided
