@@ -1,5 +1,6 @@
 // What Calvin does with his body in the bank, as sequences in time: walking to the thing, bending to it, his hand on the handle, the
-// drawer coming out with it, each bundle lifted out and let into the bag, the bag set down and taken up, the vault's door pushed shut.
+// drawer coming out with it, each handful lifted out and let into the bag, the bag drawn from behind him, set down and taken up, the
+// vault's door pushed shut.
 // Each sequence is a generator stepped once a frame; it moves the man (position and the pose asked of bankrig.js), the things
 // (bankprops.js, moneybag.js) and the sounds (bankaudio.js) together, so none of them can get ahead of the others. Money moves in
 // heist.js only at the instant it is seen to: a bundle leaves its place when his fingers close on it, and counts as in the bag when it
@@ -10,6 +11,7 @@ import { fingerPose, newFingers } from './handshapes.js';
 import { bundleMesh, NOTE } from './bankprops.js';
 import { B } from './rig.js';
 import { BANK } from './bankmodels.js';
+import { BAG } from './bagmesh.js';
 import { RULES } from './heist.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -19,16 +21,20 @@ const turn = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const rnd = (a, b) => a + Math.random() * (b - a);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
+const smooth = (u) => { const v = clamp(u); return v * v * (3 - 2 * v); };
+const HAND_SPEED = 3.3;      // m/s: no hand is moved faster than this (over and above the body that carries it)
+/** How long a hand takes over `d` m: at its quickest it does 3 m/s (a man in a hurry). */
+const reachTime = (d, least = 0.28) => clamp((1.875 * d) / 3, least, 0.6);
 /** How a bundle sits in a hand: across the palm, flat to it. */
 const HOLD = [1, -1].map((side) => {
   const x = new THREE.Vector3(0, 0, 1), y = new THREE.Vector3(-side, 0, 0), z = new THREE.Vector3().crossVectors(x, y);
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 });
-export const DRAWER_TIME = 0.95;
+export const DRAWER_TIME = 0.75;
 export const SWUNG = 1.75;   // how far the vault's door goes round (rad)
 const TAU = Math.PI * 2;
 // ---- the combination: right to 4, left to 18, right to 61 (the dial's angle at each stop), each so long; then across to the wheel
-const STOPS = [0, TAU * (0.04 - 2), TAU * (0.18 - 1), TAU * (0.61 - 2)], STOP_TIME = 1.25, DIALLED = STOP_TIME * 3, ACROSS = 0.6;
+const STOPS = [0, TAU * (0.04 - 2), TAU * (0.18 - 1), TAU * (0.61 - 2)], STOP_TIME = 1.25, DIALLED = STOP_TIME * 3, ACROSS = 0.8;
 
 export class Acts {
   /** `bank`: its G, heist, W(x, y), top, heading(dx, dy), lot, sounds; `bag`, `props` once they are there. */
@@ -39,6 +45,8 @@ export class Acts {
     this.wheel = { k: 0, t: 0, spin: 0, beat: 0, loop: null }; this.dialing = null;
     this.carryW = 0; this.lean = 0;
     this.fingers = { L: newFingers(), R: newFingers() }; this.time = 0;
+    this.stepping = 0;                  // (walking up to the vault's dial: how long he has been at it)
+    this.was = { L: { on: false, pos: new THREE.Vector3(), base: new THREE.Vector3() }, R: { on: false, pos: new THREE.Vector3(), base: new THREE.Vector3() } };
   }
 
   get G() { return this.bank.G; }
@@ -57,7 +65,9 @@ export class Acts {
     this.dropHands(); this.bank.heist.putBack(); this.bank.syncMoney();
     for (const f of this.falling) this.G.scene.remove(f.mesh);
     this.falling = [];
-    this.wheel.k = 0; this.wheel.loop?.stop(); this.wheel.loop = null; this.dialing = null;
+    this.wheel.k = 0; this.wheel.loop?.stop(); this.wheel.loop = null; this.dialing = null; this.stepping = 0;
+    this.was.L.on = this.was.R.on = false;
+    for (const b of this.bank.bags || []) { b.from = null; b.zip = 0; b.unfold = 1; }
     this.bank.hauling = false; this.fingers.L.w = this.fingers.R.w = 0;
     if (this.bank.heist.open && this.bank.door && this.bank.swing < 1) this.bank.opening = true;   // (let go of half way, the door goes on by itself)
     for (const l of this.bank.loops || []) l.stop();
@@ -99,19 +109,23 @@ export class Acts {
   /** After the animation has posed him (combat.js): the pose laid over it, and what is in his hands put there. */
   apply(human, dt) {
     const bag = this.bank.bag, h = this.pose.hands.L;
+    const sling = this.bank.bags.find((b) => b.from && (b.state === 'hand' || b.state === 'back'));   // (on its way to his back or off it)
+    const idle = !this.gen && this.wheel.k < 0.05;
     // carrying, and nothing else going on: the left arm holds the bag a little clear of his leg
-    const carry = bag?.state === 'hand' && !this.gen && this.wheel.k < 0.05;
+    const carry = !sling && bag?.state === 'hand' && idle;
     if (carry) this.carryW = Math.max(this.carryW, h.w);   // (an arm that already holds it goes on holding)
     this.carryW += ((carry ? 1 : 0) - this.carryW) * ease(9, dt);
-    if (!this.gen && this.wheel.k < 0.05) {
-      if (this.carryW > 0.01) {
-        palmAt(human, 1, _a);
-        const yaw = human.group.rotation.y, side = 0.075 + 0.05 * bag.group.visible;
-        _a.x += Math.cos(yaw) * side; _a.z -= Math.sin(yaw) * side; _a.y += 0.01;
-        if (h.w < 0.01) h.pos.copy(_a); else h.pos.lerp(_a, ease(30, dt));
-        h.dir.set(0, -1, 0); h.palm.set(-Math.cos(yaw), 0, Math.sin(yaw)); h.w = this.carryW; h.grip = 1; h.shape = 'hook';
-      } else { h.w = 0; h.grip = 0; }
+    // a hand with nothing left to do goes back to his side
+    if (idle && !sling) for (const s of ['L', 'R']) { const q = this.pose.hands[s]; if (s === 'R' || this.carryW <= 0.01) q.w = Math.max(0, q.w - dt * 4); }
+    if (sling) this.slingHand(human, sling);
+    else if (idle && this.carryW > 0.01) {
+      palmAt(human, 1, _a);
+      const yaw = human.group.rotation.y, side = 0.075 + 0.05 * bag.group.visible;
+      _a.x += Math.cos(yaw) * side; _a.z -= Math.sin(yaw) * side; _a.y += 0.01;
+      if (h.w < 0.01) h.pos.copy(_a); else h.pos.lerp(_a, ease(30, dt));
+      h.dir.set(0, -1, 0); h.palm.set(-Math.cos(yaw), 0, Math.sin(yaw)); h.w = this.carryW; h.grip = 1; h.shape = 'hook';
     }
+    this.limit(dt);
     this.pose.rest = this.gen ? clamp((this.pose.drop - 0.08) / 0.16) : 0;
     // (what he has on him bends him a little, and pulls him over from the arm that has a bag in it)
     const heist = this.bank.heist, free = !this.gen && this.wheel.k < 0.05 && !this.G.combat.aiming;
@@ -119,9 +133,9 @@ export class Acts {
     if (this.lean > 0.01) {
       const bend = this.pose.bend, side = this.pose.side;
       this.pose.bend += this.lean * 0.065; this.pose.side -= this.carryW * 0.02 * heist.fill;
-      applyPose(human, this.pose);
+      applyPose(human, this.pose, dt);
       this.pose.bend = bend; this.pose.side = side;
-    } else applyPose(human, this.pose);
+    } else applyPose(human, this.pose, dt);
     // ---- the fingers
     this.time += dt;
     for (const [s, seed] of [['L', 1], ['R', 2]]) { const q = this.pose.hands[s], f = fingerPose(this.fingers[s], q.shape, q.grip, dt, this.time, seed); f.w = clamp(q.w * 1.4); }
@@ -138,7 +152,46 @@ export class Acts {
     }
   }
 
+  /** The left hand takes the bag up past his shoulder on its way to his back, or fetches it from there. */
+  slingHand(human, bag) {
+    const h = this.pose.hands.L, p = this.G.player, e = bag.blend, toBack = bag.state === 'back';
+    const chest = human.list[B.Chest]; chest.updateWorldMatrix(true, false);
+    const shoulder = chest.localToWorld(new THREE.Vector3(0.32, 0.12, 0.12));
+    const l = this.left(new THREE.Vector3()), down = new THREE.Vector3(p.x + l.x * 0.31, this.floor() + 0.83, p.z + l.z * 0.31);
+    if (h.w < 0.02) palmAt(human, 1, h.pos);
+    if (toBack) h.pos.lerpVectors(down, shoulder, smooth(e / 0.5));
+    else h.pos.lerpVectors(shoulder, down, smooth((e - 0.45) / 0.55));
+    h.dir.set(0, -1, 0); h.palm.copy(l).negate(); h.grip = 1; h.shape = 'hook';
+    h.w = toBack ? 1 - smooth((e - 0.65) / 0.35) : Math.max(h.w, smooth(e / 0.3));
+    if (!toBack) this.carryW = h.w;
+  }
+
+  /** No hand jumps: from where it was a frame ago it goes only so far, over and above the body that carries it. */
+  limit(dt) {
+    const at = this.G.player.mesh.position;
+    for (const s of ['L', 'R']) {
+      const q = this.pose.hands[s], was = this.was[s];
+      if (was.on) q.w = clamp(q.w, was.w - 3.2 * dt, was.w + 3.2 * dt);   // (nor is an arm thrown from where it hangs to where it is wanted)
+      else q.w = Math.min(q.w, 3.2 * dt);
+      if (was.on && was.w > 0.02 && q.w > 0.02) {
+        const carried = _a.copy(at).sub(was.base), d = _b.copy(q.pos).sub(was.pos).sub(carried), most = HAND_SPEED * dt, n = d.length();
+        if (n > most) q.pos.copy(was.pos).add(carried).addScaledVector(d, most / n);
+      }
+      was.pos.copy(q.pos); was.base.copy(at); was.w = q.w; was.on = q.w > 0.001;
+    }
+  }
+
   // ---------------------------------------------------------------- the pieces the sequences are made of
+  /** His body has gone from (x, z, heading) to where it is: the hands' places go with it, and empty ones are let fall. */
+  carryHands(x, z, heading) {
+    const p = this.G.player, a = turn(heading, p.heading), c = Math.cos(a), s = Math.sin(a);
+    for (const k of ['L', 'R']) {
+      const q = this.pose.hands[k]; if (q.w <= 0) continue;
+      const dx = q.pos.x - x, dz = q.pos.z - z;
+      q.pos.x = p.x + dx * c + dz * s; q.pos.z = p.z + dz * c - dx * s;
+      if (!this.held[k]) q.w = Math.max(0, q.w - this.dt / 0.3);
+    }
+  }
   *wait(t) { while (t > 0) { t -= this.dt; yield; } }
 
   /**
@@ -182,21 +235,31 @@ export class Acts {
   /** Walks him to (x, z) in the world and turns him to `heading`. Stepping back (less than 0.6 m behind him) he keeps facing as he is. */
   *walk(x, z, heading, speed = 1.35) {
     const p = this.G.player;
-    let stuck = 0;
+    let stuck = 0, best = Infinity, since = 0;
     for (;;) {
       const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-      if (d < 0.02 || this.wantOut || (stuck += this.dt) > 4) break;
+      if (d < best - 0.008) { best = d; since = 0; }
+      if (d < 0.02 || this.wantOut || (stuck += this.dt) > 4 || (since += this.dt) > 0.3) break;   // (as near as the furniture lets him)
+      const x0 = p.x, z0 = p.z, h0 = p.heading;
       const dir = Math.atan2(dx, dz), backwards = d < 0.6 && Math.cos(dir - p.heading) < -0.2;
       const face = backwards || d < 0.3 ? heading : dir;
-      p.heading += clamp(turn(p.heading, face) * ease(10, this.dt), -7 * this.dt, 7 * this.dt);
-      this.speed += (Math.min(speed, Math.max(0.3, d * 3.2)) - this.speed) * ease(9, this.dt);
+      p.heading += clamp(turn(p.heading, face) * ease(10, this.dt), -4.8 * this.dt, 4.8 * this.dt);
+      this.speed += (Math.min(speed, Math.max(0.2, d * 2.6)) - this.speed) * ease(9, this.dt);
       const s = Math.min(d, this.speed * this.dt);
       p.x += (dx / d) * s; p.z += (dz / d) * s; p.speed = this.speed; p.moveSign = Math.cos(dir - p.heading) < -0.3 ? -1 : 1;
+      this.carryHands(x0, z0, h0);
       yield;
     }
     this.speed = 0; p.moveSign = 1;
     let t = 0;
-    while (Math.abs(turn(p.heading, heading)) > 0.02 && !this.wantOut && (t += this.dt) < 1.5) { p.heading += clamp(turn(p.heading, heading) * ease(9, this.dt), -4.5 * this.dt, 4.5 * this.dt); yield; }
+    while (Math.abs(turn(p.heading, heading)) > 0.02 && !this.wantOut && (t += this.dt) < 1.5) {
+      const h0 = p.heading;
+      p.heading += clamp(turn(p.heading, heading) * ease(9, this.dt), -4.5 * this.dt, 4.5 * this.dt);
+      p.speed = Math.abs(turn(p.heading, heading)) > 0.25 ? 0.5 : 0;   // (he steps round, not swivels)
+      this.carryHands(p.x, p.z, h0);
+      yield;
+    }
+    p.speed = 0;
   }
 
   // ---- places
@@ -225,42 +288,54 @@ export class Acts {
     };
   }
   /** Stands up straight, both hands back to the walk. */
-  *rise(dur = 0.55) { yield* this.move(dur, { drop: 0, back: 0, bend: 0, twist: 0, side: 0, lookW: 0, L: { w: 0, grip: 0 }, R: { w: 0, grip: 0 } }); }
+  *rise(dur = 0.45) { yield* this.move(dur, { drop: 0, back: 0, bend: 0, twist: 0, side: 0, lookW: 0, L: { w: 0, grip: 0 }, R: { w: 0, grip: 0 } }); }
 
   // ---------------------------------------------------------------- the bag
-  /** Sets the bag he carries down on the floor at `spot` (world), its length along `yaw`. */
-  *setBag(spot) {
-    const bag = this.bank.bag; if (bag.state !== 'hand' && bag.state !== 'back') return;
-    const floor = this.floor();
-    if (bag.state === 'back') { bag.turnTo('hand'); this.bank.sounds.play('cloth', bag.group.position); yield* this.wait(0.42); }
-    const low = new THREE.Vector3(spot.x, floor + bag.drop - 0.035, spot.z), lower = new THREE.Vector3(spot.x, floor + bag.mesh.height() + 0.05, spot.z);
-    const body = this.bodyFor(lower), hand = { at: () => low, dir: () => DOWN, palm: () => this.left().negate(), grip: 1, shape: 'hook' };
-    yield* this.move(rnd(0.5, 0.6), { ...body, look: () => lower, L: hand });
-    this.bank.sounds.play('bag_down', spot, { gain: 0.6 + 0.6 * this.bank.heist.fill, rate: 1.08 - 0.22 * this.bank.heist.fill });
-    yield* this.move(0.2, { L: { ...hand, at: () => lower } });
-    // let go: it stays where it is, and its handles fall
-    bag.place(bag.group.position.x, floor, bag.group.position.z, bag.yaw); bag.lift = 1;
-    this.bank.changed();
-    yield* this.move(0.18, { L: { at: () => _a.copy(lower).addScaledVector(UP, 0.08), grip: 0 } });
-    yield* this.move(0.22, { L: { w: 0, grip: 0 } });   // (the hand comes away: it has nothing to do)
+  /** The folded bag out from behind him: the left hand round to the small of his back, and it comes away with it. */
+  *draw() {
+    const bag = this.bank.bag, p = this.G.player;
+    const behind = () => { const f = this.forward(_a), l = this.left(_b); return new THREE.Vector3(p.x + l.x * 0.22 - f.x * 0.17, this.floor() + 0.98, p.z + l.z * 0.22 - f.z * 0.17); };
+    const hand = { at: behind, dir: () => DOWN, palm: () => this.forward(), grip: 0, shape: 'hook' };
+    yield* this.move(0.34, { drop: 0, back: 0, bend: 0.08, twist: 0.28, L: hand, R: { w: 0 } });
+    yield* this.move(0.08, { L: { ...hand, grip: 1 } });
+    bag.draw(); this.bank.sounds.play('cloth', behind()); this.bank.changed();
   }
 
-  /** Takes hold of the bag (he must be beside it) and lifts it. */
-  *takeBag() {
+  /** Sets his bag down on the floor at `spot` (world), drawing it out first if it is still folded away. */
+  *setBag(spot) {
+    const bag = this.bank.bag;
+    if (bag.state === 'floor') return;
+    if (bag.state === 'stowed') yield* this.draw();
+    if (bag.state === 'back') { bag.turnTo('hand'); this.bank.sounds.play('cloth', bag.group.position); }
+    while (bag.from) yield;
+    const floor = this.floor(), h = bag.mesh.height();
+    const low = new THREE.Vector3(spot.x, floor + h + BAG.STRAP - 0.035, spot.z), lower = new THREE.Vector3(spot.x, floor + h + 0.05, spot.z);
+    const body = this.bodyFor(lower), hand = { at: () => low, dir: () => DOWN, palm: () => this.left().negate(), grip: 1, shape: 'hook' };
+    yield* this.move(rnd(0.4, 0.44), { ...body, look: () => lower, L: hand, R: { w: 0 } });
+    this.bank.sounds.play('bag_down', spot, { gain: 0.6 + 0.6 * this.bank.heist.fill, rate: 1.08 - 0.22 * this.bank.heist.fill });
+    yield* this.move(0.12, { L: { ...hand, at: () => lower } });
+    // let go: it stays where it is, and its handles fall
+    bag.place(bag.group.position.x, floor, bag.group.position.z, bag.yaw); bag.lift = 1; bag.unfold = 1;
+    this.bank.changed();
+    yield* this.move(0.1, { L: { at: () => _a.copy(lower).addScaledVector(UP, 0.08), grip: 0 } });
+  }
+
+  /** Takes hold of the bag (he must be beside it) and lifts it. `open`: as it is, without zipping it. */
+  *takeBag(open = false) {
     const bag = this.bank.bag; if (bag.state !== 'floor') return;
     const grip = bag.gripPoint(new THREE.Vector3()), floor = this.floor();
-    if (bag.zip > 0.02) yield* this.zip(0);
+    if (!open && bag.zip > 0.02) yield* this.zip(0);
     const hand = { at: () => grip, dir: () => DOWN, palm: () => this.left().negate(), grip: 0.1, shape: 'hook' };
-    yield* this.move(rnd(0.5, 0.62), { ...this.bodyFor(grip), look: () => grip, L: { ...hand, arc: 0.05 } });
-    yield* this.move(0.14, { L: { ...hand, grip: 1 } });
+    yield* this.move(rnd(0.42, 0.48), { ...this.bodyFor(grip), look: () => grip, L: { ...hand, arc: 0.05 }, R: { w: 0 } });
+    yield* this.move(0.12, { L: { ...hand, grip: 1 } });
     bag.state = 'hand'; bag.was = null; bag.lift = 0.3;
     this.bank.sounds.play('bag_lift', grip, { rate: 1.08 - 0.2 * this.bank.heist.fill });
     this.bank.changed();
     // up with it: the heavier, the slower, and the more he leans against it
     const heavy = this.bank.heist.fill, up = new THREE.Vector3(), p = this.G.player;
     const hang = () => { const l = this.left(_a); return up.set(p.x + l.x * 0.31, floor + 0.83 - heavy * 0.03, p.z + l.z * 0.31); };
-    yield* this.move(0.55 + heavy * 0.35, { drop: 0, back: 0, bend: heavy * 0.1, twist: 0, side: -heavy * 0.035, lookW: 0, L: { at: hang, dir: () => DOWN, grip: 1, arc: -0.03 } });
-    yield* this.move(0.2, { bend: 0, side: 0 });
+    yield* this.move(0.45 + heavy * 0.3, { drop: 0, back: 0, bend: heavy * 0.1, twist: 0, side: -heavy * 0.035, lookW: 0, L: { at: hang, dir: () => DOWN, grip: 1, arc: -0.03 } });
+    yield* this.move(0.14, { bend: 0, side: 0 });
   }
 
   /** Beside the bag (it on his left, a little ahead), from wherever he is. */
@@ -278,9 +353,9 @@ export class Acts {
     const bag = this.bank.bag; if (Math.abs(bag.zip - to) < 0.02) return;
     const from = bag.zip, at = new THREE.Vector3();
     const tab = () => bag.zipPoint(bag.zip, at);
-    yield* this.move(0.36, { ...this.bodyFor(bag.zipPoint(from, at)), look: tab, L: { w: 0, grip: 0 }, R: this.down(tab, -1, 1) });
+    yield* this.move(0.28, { ...this.bodyFor(bag.zipPoint(from, at)), look: tab, L: { w: 0, grip: 0 }, R: this.down(tab, -1, 1) });
     this.bank.sounds.play('zip', tab(), { rate: to > from ? 1 : 0.92 });
-    yield* this.move(0.46, { R: this.down(tab, -1, 1), each: (e) => { bag.zip = from + (to - from) * e; } });
+    yield* this.move(0.26, { R: this.down(tab, -1, 1), each: (e) => { bag.zip = from + (to - from) * e; } });
     bag.zip = to;
   }
 
@@ -294,9 +369,9 @@ export class Acts {
     const hand = pulling
       ? { at: bar, dir: () => new THREE.Vector3().copy(out).multiplyScalar(-0.85).addScaledVector(DOWN, 0.25).normalize(), palm: () => new THREE.Vector3(0, -1, 0).addScaledVector(out, -0.2), grip: 1, shape: 'hook' }
       : { at: () => bar().addScaledVector(out, 0.03), dir: () => new THREE.Vector3().copy(out).multiplyScalar(-0.45).addScaledVector(UP, 0.9).normalize(), palm: () => new THREE.Vector3().copy(out).negate(), grip: 1, shape: 'flat' };
-    yield* this.move(rnd(0.46, 0.56), { ...this.bodyFor(bar()), look: bar, R: { ...hand, grip: 0, arc: 0.04 } });
+    yield* this.move(rnd(0.34, 0.4), { ...this.bodyFor(bar()), look: bar, R: { ...hand, grip: 0, arc: 0.04 } });
     if (pulling) { yield* this.move(0.13, { R: hand }); sounds.play('handle', bar()); }
-    yield* this.wait(rnd(0.05, 0.14));
+    yield* this.wait(rnd(0.02, 0.06));
     const [x0, z0] = [p.x, p.z], [x1, z1] = stand(to), loop = sounds.loop(wood ? 'slide_wood' : 'slide', bar());
     this.bank.loops.push(loop);
     let last = from;
@@ -323,122 +398,134 @@ export class Acts {
     // (the shock of the end goes up his arm)
     const jolt = this.pose.bend;
     yield* this.move(0.08, { bend: jolt + (pulling ? -0.03 : 0.045) });
-    yield* this.move(0.16, { bend: jolt, R: { grip: 0 } });
+    yield* this.move(0.14, { bend: jolt, R: { grip: 0 } });
+    yield* this.move(0.16, { R: { w: 0 } });   // (and the hand comes away: it does not stay reaching for where the bar was)
   }
 
   // ---------------------------------------------------------------- taking the money
-  /** `l`: the thing at hand { kind: 'sack' | 'stack' | 'box', i, stand: [x, y], face: [dx, dy] }. The whole of it: there, bag down and open, bundle by bundle, shut and up. */
+  /** `l`: the thing at hand { kind: 'sack' | 'stack' | 'box', i, stand: [x, y], face: [dx, dy] }. There, bag out and open, both hands at
+   *  once until it is empty, on to the next of its kind with the bag still open, and at the end zipped and up. */
   *collect(l) {
     const bank = this.bank, heist = bank.heist, p = this.G.player;
-    const [X, Z] = bank.W(...l.stand), heading = bank.heading(...l.face);
-    const f = this.dirOf(...l.face), lf = new THREE.Vector3(f.z, 0, -f.x);
-    // ---- which bag: the one in his hand if it has room, else the other, on his back or lying near
-    const has = (b) => b.state === 'hand' || b.state === 'back';
-    const near = (b) => b.state === 'floor' && Math.hypot(b.group.position.x - X, b.group.position.z - Z) < 2.6;
-    const room = () => [heist.active, ...bank.bags.keys()].find((i) => heist.fits(l.kind, i) && (has(bank.bags[i]) || near(bank.bags[i])));
-    const first = room(); if (first === undefined) return;
+    const has = (b) => b.state === 'hand' || b.state === 'back' || b.state === 'stowed';
+    const place = (q) => {
+      const [X, Z] = bank.W(...q.stand), f = this.dirOf(...q.face), lf = new THREE.Vector3(f.z, 0, -f.x);
+      const ahead = { sack: 0.2, stack: 0.02, box: 0.12 }[q.kind];   // (the bag to his left, and clear of the furniture before him)
+      return { X, Z, heading: bank.heading(...q.face), spot: new THREE.Vector3(X + lf.x * 0.42 + f.x * ahead, 0, Z + lf.z * 0.42 + f.z * ahead) };
+    };
+    // ---- which bag: the one in his hand if it has room, else the other, on him or lying near
+    const near = (b, to) => b.state === 'floor' && Math.hypot(b.group.position.x - to.X, b.group.position.z - to.Z) < 2.6;
+    const room = (q) => { const to = place(q); return [heist.active, ...bank.bags.keys()].find((i) => heist.fits(q.kind, i) && (has(bank.bags[i]) || near(bank.bags[i], to))); };
+    const first = room(l); if (first === undefined) return;
     yield* this.swapTo(first);
-    let bag = bank.bag;
-    // ---- there, and the bag down beside him (if it is not there already)
-    const spot = new THREE.Vector3(X + lf.x * 0.44 + f.x * 0.08, 0, Z + lf.z * 0.44 + f.z * 0.08);
-    if (bag.state === 'floor' && Math.hypot(bag.group.position.x - spot.x, bag.group.position.z - spot.z) > 0.22) yield* this.pickUp();
-    yield* this.walk(X, Z, heading);
+    let bag = bank.bag, to = place(l);
+    if (bag.state === 'floor' && Math.hypot(bag.group.position.x - to.spot.x, bag.group.position.z - to.spot.z) > 0.22) yield* this.pickUp();
+    yield* this.walk(to.X, to.Z, to.heading, 2);
     if (this.wantOut) return yield* this.rise(0.3);
-    yield* this.setBag(spot);
+    yield* this.setBag(to.spot);
     if (this.wantOut) return yield* this.rise(0.35);
     yield* this.zip(1);
-    if (this.wantOut) return yield* this.rise(0.35);
-    const drawer = l.kind === 'box' ? bank.props.drawers[l.i] : null, sack = l.kind === 'sack' ? bank.props.sacks[l.i] : null;
-    const heap = drawer ? drawer.heap : sack ? sack.heap : bank.props.stacks[l.i];
-    const standAt = (out) => bank.W(l.stand[0] - out * 0.2, l.stand[1]);
-    // ---- the thing opened
-    if (drawer && drawer.out < 0.99) yield* this.slide(drawer, 1, standAt);
-    if (sack && sack.open < 0.99) yield* this.untie(sack, l.i);
-    // ---- bundle by bundle, two hands at a time
-    let round = 0;
     for (;;) {
-      while (!this.wantOut && heist.wad(l.kind, l.i)) {
-        for (const s of round % 4 === 3 ? ['R', 'L'] : ['L', 'R']) {
-          if (this.wantOut || !heist.wad(l.kind, l.i) || this.held[s]) continue;
-          yield* this.pick(s, heap, l);
-        }
-        yield* this.put();
-        round++;
-        if (round % 3 === 0 && !this.wantOut) yield* this.move(rnd(0.25, 0.45), { bend: this.pose.bend * 0.75, look: () => this.dirOf(...l.face, _b).multiplyScalar(0.7).add(_a.set(p.x, this.floor() + 0.8, p.z)), L: { w: 0 }, R: { w: 0 } });   // (a breath, a look at what is left)
+      if (this.wantOut) break;
+      this.pose.hipsMax = l.kind === 'stack' ? 0.08 : 0.3;   // (at the table his legs stay out from under it)
+      const drawer = l.kind === 'box' ? bank.props.drawers[l.i] : null, sack = l.kind === 'sack' ? bank.props.sacks[l.i] : null;
+      const heap = drawer ? drawer.heap : sack ? sack.heap : bank.props.stacks[l.i];
+      const stand = l.stand, standAt = (out) => bank.W(stand[0] - out * 0.2, stand[1]);
+      if (drawer && drawer.out < 0.99) yield* this.slide(drawer, 1, standAt);
+      if (sack && sack.open < 0.99) yield* this.untie(sack, l.i);
+      while (!this.wantOut && heist.wad(l.kind, l.i)) { yield* this.pick(heap, l); yield* this.put(); }
+      if (this.wantOut) break;
+      if (heist.has(l.kind, l.i)) {   // this bag is full and there is more: shut it, sling it, and out with the other
+        const next = bank.bags.findIndex((b, i) => i !== heist.active && heist.fits(l.kind, i) && has(b));
+        if (next < 0) break;
+        this.G.hud.toast('THAT ONE IS FULL', '', false, true);
+        yield* this.zip(0);
+        yield* this.takeBag();
+        yield* this.swapTo(next);
+        bag = bank.bag;
+        yield* this.setBag(to.spot);
+        yield* this.zip(1);
+        continue;
       }
-      // this bag is full and there is more: shut it, sling it, and set the other down in its place
-      if (this.wantOut || !heist.has(l.kind, l.i)) break;
-      const next = bank.bags.findIndex((b, i) => i !== heist.active && heist.fits(l.kind, i) && has(b));
-      if (next < 0) break;
-      this.G.hud.toast('THAT ONE IS FULL', '', false, true);
-      yield* this.zip(0);
-      yield* this.takeBag();
-      yield* this.swapTo(next);
-      bag = bank.bag;
-      yield* this.setBag(spot);
-      yield* this.zip(1);
-      if (this.wantOut) return yield* this.rise(0.35);
+      // emptied: on to the next of its kind that is close by, the open bag in his hand
+      const far = (q) => Math.hypot(q.stand[0] - l.stand[0], q.stand[1] - l.stand[1]);
+      const nextOne = bank.loot.filter((q) => q.kind === l.kind && heist.has(q.kind, q.i) && far(q) < 3).sort((a, b) => far(a) - far(b))[0];
+      if (!nextOne || !heist.fits(nextOne.kind)) break;
+      yield* this.takeBag(true);
+      l = nextOne; to = place(l);
+      yield* this.walk(to.X, to.Z, to.heading, 2);
+      if (this.wantOut) break;
+      yield* this.setBag(to.spot);
+      if (bag.zip < 0.98) yield* this.zip(1);
     }
     if (this.wantOut) { yield* this.put(); return yield* this.rise(0.35); }
-    // ---- shut, zipped, and up
-    if (drawer) yield* this.slide(drawer, 0, standAt);
-    bag.zipPoint(bag.zip, _a);
+    // ---- zipped and up
     yield* this.zip(0);
     yield* this.takeBag();
-    if (heist.has(l.kind, l.i)) this.G.hud.toast(bank.bags.every(has) ? 'BOTH BAGS ARE FULL' : 'THE BAG IS FULL', '', false, true);
+    if (heist.has(l.kind, l.i)) this.G.hud.toast('BOTH BAGS ARE FULL', '', false, true);
   }
 
-  /** One bundle out of the heap into hand `s`. */
-  *pick(s, heap, l) {
-    const bank = this.bank, heist = bank.heist, side = s === 'L' ? 1 : -1;
-    const i = heap.count - 1; if (i < 0) return;
-    const at = new THREE.Vector3(), yaw = heap.world(i, at), over = at.clone().addScaledVector(UP, 0.024 + rnd(-0.004, 0.004));
-    over.x += rnd(-0.01, 0.01); over.z += rnd(-0.01, 0.01);
-    yield* this.move(rnd(0.4, 0.55), { ...this.bodyFor(over), look: () => at, [s]: { ...this.down(() => over, side, 0.1, 'bundle'), arc: 0.08 } });
-    yield* this.move(0.14, { [s]: { grip: 1 } });
-    const n = heist.wad(l.kind, l.i);
-    if (!heist.take(l.kind, l.i)) return;
-    const mesh = bundleMesh(RULES.UNIT[l.kind]);
-    for (let k = 1; k < n; k++) { const under = bundleMesh(RULES.UNIT[l.kind]); under.position.set(rnd(-0.008, 0.008), -k * NOTE.H, rnd(-0.008, 0.008)); under.rotation.y = rnd(-0.08, 0.08); mesh.add(under); }
-    mesh.position.copy(at); mesh.quaternion.setFromAxisAngle(UP, yaw); this.G.scene.add(mesh);
-    this.held[s] = { mesh, k: 0, from: at.clone(), q: mesh.quaternion.clone() };
+  /** A handful in each hand, both at once, out of the heap. */
+  *pick(heap, l) {
+    const bank = this.bank, heist = bank.heist, p = this.G.player;
+    const tops = [];
+    for (let i = heap.count - 1; i >= 0 && tops.length < 2; i -= RULES.WAD) { const at = new THREE.Vector3(); tops.push({ at, yaw: heap.world(i, at) }); }
+    if (!tops.length) return;
+    // the left hand has the one to the left: the arms do not cross
+    const lf = this.left(new THREE.Vector3()), leftness = (t) => (t.at.x - p.x) * lf.x + (t.at.z - p.z) * lf.z;
+    tops.sort((a, b) => leftness(b) - leftness(a));
+    const hands = tops.length === 2 ? [['L', 1, tops[0]], ['R', -1, tops[1]]] : [leftness(tops[0]) > 0 ? ['L', 1, tops[0]] : ['R', -1, tops[0]]];
+    if (hands.length === 2 && tops[0].at.distanceTo(tops[1].at) < 0.11) tops[0].at.addScaledVector(lf, 0.05), tops[1].at.addScaledVector(lf, -0.05);   // (side by side, not one inside the other)
+    const mid = tops.reduce((v, t) => v.add(t.at), new THREE.Vector3()).divideScalar(tops.length);
+    const reach = {};
+    let d = 0;
+    for (const [s, side, t] of hands) {
+      t.over = t.at.clone().addScaledVector(UP, 0.024);
+      reach[s] = { ...this.down(() => t.over, side, 0.1, 'bundle'), arc: 0.08 };
+      d = Math.max(d, palmAt(p.human, side, _a).distanceTo(t.over));
+    }
+    yield* this.move(reachTime(d), { ...this.bodyFor(mid), look: () => mid, ...(hands.length === 1 ? { [hands[0][0] === 'L' ? 'R' : 'L']: { w: 0 } } : null), ...reach });
+    yield* this.move(0.07, Object.fromEntries(hands.map(([s]) => [s, { grip: 1 }])));
+    let got = 0;
+    for (const [s, , t] of hands) {
+      const n = heist.wad(l.kind, l.i);
+      if (!n || !heist.take(l.kind, l.i)) continue;
+      const mesh = bundleMesh(RULES.UNIT[l.kind]);
+      for (let k = 1; k < n; k++) { const under = bundleMesh(RULES.UNIT[l.kind]); under.position.set(rnd(-0.008, 0.008), -k * NOTE.H, rnd(-0.008, 0.008)); under.rotation.y = rnd(-0.08, 0.08); mesh.add(under); }
+      mesh.position.copy(t.at); mesh.quaternion.setFromAxisAngle(UP, t.yaw); this.G.scene.add(mesh);
+      this.held[s] = { mesh, k: 0, from: t.at.clone(), q: mesh.quaternion.clone() };
+      got++;
+    }
+    if (!got) return;
     bank.syncMoney();
-    bank.sounds.play(l.kind === 'sack' ? 'sack' : 'bundle_pick', at, l.kind === 'sack' ? { gain: 0.6 } : {});
-    if (l.kind === 'sack') bank.sounds.play('bundle_pick', at);
-    // up clear of the rest, and in to him while the other hand goes out: nothing is held at the end of a straight arm
-    const p = this.G.player, f = this.forward(new THREE.Vector3()), lf = this.left(new THREE.Vector3());
-    const lift = over.clone().addScaledVector(UP, 0.09).addScaledVector(f, -0.06);
-    yield* this.move(rnd(0.16, 0.22), { [s]: { at: () => lift, grip: 1 } });
-    const near = new THREE.Vector3(p.x + f.x * 0.27 + lf.x * side * 0.2, this.floor() + 1.02, p.z + f.z * 0.27 + lf.z * side * 0.2);
-    yield* this.move(rnd(0.22, 0.3), { bend: this.pose.bend * 0.55, drop: this.pose.drop * 0.6, [s]: { at: () => near, dir: () => f, palm: () => DOWN, grip: 1 } });
+    bank.sounds.play(l.kind === 'sack' ? 'sack' : 'bundle_pick', mid, l.kind === 'sack' ? { gain: 0.6 } : {});
+    if (l.kind === 'sack') bank.sounds.play('bundle_pick', mid);
+    // up clear of the rest
+    const f = this.forward(new THREE.Vector3());
+    const up = Object.fromEntries(hands.map(([s, , t]) => { const to = t.over.clone().addScaledVector(UP, 0.11).addScaledVector(f, -0.08); return [s, { at: () => to, grip: 1 }]; }));
+    yield* this.move(0.14, up);
   }
 
-  /** What is in his hands into the bag, one after the other. */
+  /** What is in his hands into the bag, together. */
   *put() {
     const bank = this.bank, bag = bank.bag, p = this.G.player;
-    const first = ['L', 'R'].filter((s) => this.held[s]);
-    if (!first.length) return;
-    const thumb = Math.random() < 0.2 && this.held.R;   // (now and then he thumbs through one: is it what it says?)
-    if (thumb) {
-      const chest = () => { const f = this.forward(_a), l = this.left(_b); return new THREE.Vector3(p.x + f.x * 0.34 - l.x * 0.05, this.floor() + 1.02, p.z + f.z * 0.34 - l.z * 0.05); };
-      yield* this.move(0.4, { drop: 0.05, bend: 0.14, back: 0.03, twist: 0.1, look: chest, R: { at: chest, dir: () => this.left().multiplyScalar(0.8).addScaledVector(UP, 0.2), palm: () => new THREE.Vector3(0, 1, 0), grip: 1, shape: 'bundle' } });
-      bank.sounds.play('riffle', chest());
-      yield* this.wait(0.55);
+    const full = ['L', 'R'].filter((s) => this.held[s]);
+    if (!full.length) return;
+    const mouth = bag.mouth(new THREE.Vector3()), over = mouth.clone().addScaledVector(UP, 0.14), l = this.left(new THREE.Vector3());
+    const to = { ...this.bodyFor(over), look: () => mouth };
+    let d = 0;
+    for (const s of full) {
+      const side = s === 'L' ? 1 : -1, target = over.clone().addScaledVector(l, side * 0.075);
+      to[s] = { ...this.down(() => target, side, 1, 'bundle'), arc: 0.07 };
+      d = Math.max(d, palmAt(p.human, side, _a).distanceTo(target));
     }
-    const mouth = bag.mouth(new THREE.Vector3()), over = mouth.clone().addScaledVector(UP, 0.15);
-    const body = this.bodyFor(over);
-    for (const [n, s] of first.entries()) {
-      const side = s === 'L' ? 1 : -1, l = this.left(new THREE.Vector3()), target = over.clone().addScaledVector(l, side * 0.05);
-      const to = { ...body, look: () => mouth, [s]: { ...this.down(() => target, side, 1, 'bundle'), arc: 0.09 } };
-      const other = first[n + 1];
-      if (other) { const wait = over.clone().addScaledVector(l, -side * 0.14).addScaledVector(UP, 0.16); to[other] = { at: () => wait, grip: 1 }; }
-      yield* this.move(n ? rnd(0.24, 0.32) : rnd(0.45, 0.6), to);
+    yield* this.move(reachTime(d), to);
+    for (const s of full) {
       const held = this.held[s];
       this.held[s] = null;
       this.falling.push({ mesh: held.mesh, from: held.mesh.position.clone(), i: bag.count + this.falling.length * RULES.WAD, t: 0, time: 0.17 });
-      yield* this.move(0.12, { [s]: { grip: 0.1 } });
     }
-    yield* this.wait(0.08);
+    yield* this.move(0.07, Object.fromEntries(full.map((s) => [s, { grip: 0.1 }])));
   }
 
   /** Unties a payroll sack and rolls its neck open: both hands. */
@@ -448,16 +535,14 @@ export class Acts {
       const at = new THREE.Vector3();
       return { at: () => { const a = Math.atan2(p.x - neck.x, p.z - neck.z) + side * 0.9; sack.rim(a, at); at.y += lift; return at; }, dir: () => new THREE.Vector3(neck.x - at.x, -0.25, neck.z - at.z).normalize(), palm: () => new THREE.Vector3(0, -1, 0), grip: 0.6, shape: 'wrap' };
     };
-    yield* this.move(0.55, { ...this.bodyFor(neck), look: () => neck, L: hand(1, 0.03), R: hand(-1, 0.03) });
+    yield* this.move(0.32, { ...this.bodyFor(neck), look: () => neck, L: hand(1, 0.03), R: hand(-1, 0.03) });
     bank.sounds.play('twine', neck);
-    for (let k = 0; k < 2; k++) {   // (two tugs at the knot)
-      const t = neck.clone().addScaledVector(this.left(_a), -0.09).addScaledVector(UP, 0.07);
-      yield* this.move(0.2, { R: { at: () => t, grip: 1, shape: 'pinch' } });
-      yield* this.move(0.2, { R: hand(-1, 0.02) });
-    }
+    const t = neck.clone().addScaledVector(this.left(_a), -0.09).addScaledVector(UP, 0.07);   // (a tug at the knot)
+    yield* this.move(0.13, { R: { at: () => t, grip: 1, shape: 'pinch' } });
+    yield* this.move(0.12, { R: hand(-1, 0.02) });
     bank.sounds.play('sack', neck);
     const n = bank.heist.left('sack', i);
-    yield* this.move(0.6, { L: hand(1), R: hand(-1), each: (e) => sack.shape(n, e) });
+    yield* this.move(0.3, { L: hand(1), R: hand(-1), each: (e) => sack.shape(n, e) });
     sack.shape(n, 1); bank.changed();
   }
 
@@ -498,15 +583,17 @@ export class Acts {
     yield* this.rise(0.45);
   }
 
-  /** Makes bag `i` the one in his hand (or the one he is about to take up): the one that was goes on his back. */
+  /** Makes bag `i` the one in his hand (or the one he is about to take up or draw out): the one that was goes on his back. */
   *swapTo(i) {
     const bank = this.bank, heist = bank.heist; if (i === heist.active) return;
     const old = bank.bag, next = bank.bags[i];
     heist.active = i;
-    let moved = false;
-    if (old.state === 'hand') { old.turnTo('back', 1); bank.sounds.play('cloth', old.group.position); moved = true; }
-    if (next.state === 'back') { next.turnTo('hand'); bank.sounds.play('cloth', next.group.position, { delay: 0.12 }); moved = true; }
-    if (moved) yield* this.move(0.45, { twist: 0, bend: 0.08 });
+    if (old.state === 'hand') {
+      old.turnTo('back', bank.bags.some((b) => b !== old && b.state === 'back') ? -1 : 1); bank.sounds.play('cloth', old.group.position);
+      yield* this.move(0.2, { drop: 0, back: 0, twist: 0, bend: 0.08 });
+      while (old.from) yield;
+    }
+    if (next.state === 'back') { next.turnTo('hand'); bank.sounds.play('cloth', next.group.position); while (next.from) yield; }
   }
   *pickUp(i = this.bank.heist.active) {
     yield* this.swapTo(i);
@@ -548,7 +635,8 @@ export class Acts {
    *  half way round he lets go, and it carries on by itself. */
   *haulDoor() {
     const bank = this.bank, sounds = bank.sounds, p = this.G.player, L = this.leaf(), bar = BANK.DOOR_W + 0.04 - 0.13;
-    const spot = () => L.local(1.98, 0, 0.6);   // (beside the bar's end, clear of the counter behind him)
+    const spot = () => L.local(2.04, 0, 0.74);   // (beyond the door's end, so it goes past him, not through him; clear of the counter behind)
+    while (bank.bags.some((b) => b.from)) yield;
     const s = spot();
     yield* this.walk(s.x, s.z, L.facing(), 1.2);
     const grip = (y) => ({ at: () => L.local(bar, y, 0.415), dir: () => L.along().negate(), palm: () => L.normal().negate(), grip: 1, shape: 'wrap' });
@@ -558,8 +646,8 @@ export class Acts {
     // the strain: it does not want to come
     yield* this.move(0.85, { bend: 0.06, drop: 0.16, back: 0.14, each: (e) => { bank.setSwing((0.035 * e * e) / SWUNG); this.keepHands(hands); this.follow(spot(), L.facing()); } });
     let a = bank.swing * SWUNG, w = 0.1;
-    while (a < 0.8 && !this.wantOut) {
-      w += (0.62 - w) * ease(1.5, this.dt); a += w * this.dt;
+    while (a < 0.6 && !this.wantOut) {   // (further round, and the counter would be at his back)
+      w += (0.46 - w) * ease(1.5, this.dt); a += w * this.dt;   // (no faster than a man can walk backwards with it)
       bank.setSwing(a / SWUNG); bank.groan(w);
       this.follow(spot(), L.facing());
       this.keepHands(hands); this.pose.look.copy(handle());
@@ -567,7 +655,7 @@ export class Acts {
       yield;
     }
     // a last heave, and let go: its weight does the rest
-    bank.hauling = false; bank.coast = w + 0.12; p.speed = 0; p.moveSign = 1;
+    bank.hauling = false; bank.coast = w + 0.3; p.speed = 0; p.moveSign = 1;
     yield* this.move(0.3, { bend: 0.04, drop: 0.02, back: 0, twist: 0.1, L: { w: 0, grip: 0 }, R: { w: 0, grip: 0 } });
     const [x, z] = bank.W(BANK.HINGE[0] + 2.65, BANK.HINGE[1] - 1.45);
     this.wantOut = false;
@@ -580,9 +668,11 @@ export class Acts {
   *closeVault() {
     const bank = this.bank, sounds = bank.sounds, p = this.G.player, L = this.leaf(), edge = BANK.DOOR_W + 0.04;
     // (the counter leaves no room beyond the door's end: he takes it by the edge from the vault's side of it)
-    const beside = () => L.local(1.64, 0, -0.55), toEnd = (at) => { const e = L.local(edge, 0, 0); return Math.atan2(e.x - at.x, e.z - at.z); };
+    // (square to the door's inner face, at its end: he walks straight back with it, and his feet stay out of it)
+    const beside = () => L.local(1.66, 0, -0.68), square = () => L.facing() + Math.PI;
+    while (bank.bags.some((b) => b.from)) yield;
     const s = beside();
-    yield* this.walk(s.x, s.z, toEnd(s));
+    yield* this.walk(s.x, s.z, square());
     if (this.wantOut) return;
     const end = (y) => ({ at: () => L.local(edge + 0.015, y, -0.07), dir: () => L.normal(), palm: () => L.along().negate(), grip: 1, shape: 'hook' });
     const pull = { L: end(1.3), R: end(1.02) }, look = () => L.local(edge, 1.2, 0);
@@ -592,15 +682,14 @@ export class Acts {
     while (a > 0.6) {
       w += (0.6 - w) * ease(1.6, this.dt); a = Math.max(0.6, a - w * this.dt);
       bank.setSwing(a / SWUNG); bank.groan(w);
-      const at = beside();
-      this.follow(at, toEnd(at));
+      this.follow(beside(), square());
       this.keepHands(pull); this.pose.look.copy(look()); this.pose.back += (0.1 - this.pose.back) * ease(3, this.dt);
       yield;
     }
     bank.stopGroan(); p.speed = 0; p.moveSign = 1;
     // round the end of it to its face
     yield* this.move(0.3, { bend: 0.04, drop: 0, back: 0, L: { w: 0, grip: 0 }, R: { w: 0, grip: 0 } });
-    const front = () => L.local(1.45, 0, 0.82);
+    const front = () => L.local(1.45, 0, 0.92);
     for (const [x, y] of [[2.15, -1.18], [1.65, -1.68]]) { const [X, Z] = bank.W(BANK.HINGE[0] + x, BANK.HINGE[1] + y); yield* this.walk(X, Z, L.facing(), 1.3); }
     yield* this.walk(front().x, front().z, L.facing(), 1.2);
     const hand = (x) => ({ at: () => L.local(x, 1.18, 0.27), dir: () => new THREE.Vector3(0, 1, 0).addScaledVector(L.normal(), -0.15).normalize(), palm: () => L.normal().negate(), grip: 1, shape: 'flat' });
@@ -671,18 +760,25 @@ export class Acts {
     const W = this.wheel, bank = this.bank, p = this.G.player, door = bank.door;
     if (!held && bank.boltsDrawn > 0 && !bank.heist.open && !this.gen) bank.setBolts(Math.max(0, bank.boltsDrawn - dt * 3));   // (let go of, the bolts drop back)
     this.dialing = null;
-    if (!held && W.k <= 0) return;
-    W.k = clamp(W.k + (held ? dt / 0.4 : -dt / 0.3));
+    if (!held && W.k <= 0) { if (this.stepping) { this.stepping = 0; p.busy = false; p.placed = false; p.speed = 0; } return; }
     if (!door) return;
     const L = this.leaf(), local = L.local, dialing = u < DIALLED;
+    // first he walks up to it, and if a bag is in his hand it goes on his back
     if (held) {
-      const s = dialing ? local(BANK.DIAL[0] - 0.15, 0, 0.8) : local(BANK.HUB[0], 0, 0.86);
-      const h = bank.heading(0, 1), k = ease(dialing ? 7 : 6, dt);
-      const d = Math.hypot(s.x - p.x, s.z - p.z), px = p.x, pz = p.z;
-      p.x += (s.x - p.x) * k; p.z += (s.z - p.z) * k; p.heading += turn(p.heading, h) * k; p.vx = p.vz = 0;
-      p.speed = d > 0.06 ? Math.min(1.4, Math.hypot(p.x - px, p.z - pz) / Math.max(1e-3, dt)) : 0; p.busy = true; p.placed = true;
-      p.sync();
-      if (dialing) this.dialStep(W, L, u, d);
+      const s = dialing ? local(BANK.DIAL[0] - 0.15, 0, 0.8) : local(BANK.HUB[0], 0, 0.86), h = bank.heading(0, 1);
+      const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz), far = W.k <= 0 && (d > 0.04 || Math.abs(turn(p.heading, h)) > 0.1);
+      const step = Math.min(d, Math.min(1.3, Math.max(0.3, d * 4)) * dt);
+      if (d > 1e-4) { p.x += (dx / d) * step; p.z += (dz / d) * step; }
+      const face = far && d > 0.5 ? Math.atan2(dx, dz) : h;
+      p.heading += clamp(turn(p.heading, face) * ease(10, dt), -4.8 * dt, 4.8 * dt); p.vx = p.vz = 0;
+      p.speed = d > 0.04 ? step / Math.max(1e-3, dt) : far ? 0.5 : 0; p.moveSign = dx * Math.sin(p.heading) + dz * Math.cos(p.heading) < -0.3 * d ? -1 : 1;
+      p.busy = true; p.placed = true; p.sync();
+      this.stepping += dt;
+      if (W.k <= 0 && this.stepping < 3 && (far || bank.bags.some((b) => b.state === 'hand' || b.from))) return;
+    }
+    W.k = clamp(W.k + (held ? dt / 0.4 : -dt / 0.3));
+    if (held) {
+      if (dialing) this.dialStep(W, L, u, 0);
       else if (W.k > 0.85 && u >= DIALLED + ACROSS) {
         const v = 2.4 * (0.75 + 0.25 * Math.sin(W.t * 4.7));
         W.spin += v * dt; bank.setWheel(bank.wheelAngle - v * dt); W.t += dt;
@@ -694,7 +790,7 @@ export class Acts {
       }
       if (u < DIALLED + ACROSS) W.thrown = false;
     } else if (W.loop) { W.loop.stop(); W.loop = null; }
-    if (W.k <= 0) { this.pose = newPose(); p.busy = false; p.placed = false; return; }
+    if (W.k <= 0) { this.pose = newPose(); this.stepping = 0; p.busy = false; p.placed = false; p.speed = 0; return; }
     if (dialing) return;
     const P = this.pose, e = jerk(W.k);
     // hand over hand: each holds the rim and draws it round, then lets go and reaches back for the next hold

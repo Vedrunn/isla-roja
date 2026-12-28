@@ -188,7 +188,7 @@ export class Bank {
     const at = (kind, i, p, reach, stand, face) => ({ kind, i, at: p, reach, stand, face });
     this.loot = [
       ...BANK.SACKS.map(([x, y], i) => at('sack', i, [x, y], 1.35, [x, y - 0.56], [0, 1])),
-      ...BANK.STACKS.map(([, y], i) => at('stack', i, [8.55, y], 1.3, [9.09, y - 0.1], [-1, 0])),
+      ...BANK.STACKS.map(([, y], i) => at('stack', i, [8.55, y], 1.3, [9.15, y - 0.1], [-1, 0])),
       ...BANK.BOXES.map(([, y], i) => at('box', i, [front, y], 1.25, [13.56, y - 0.12], [1, 0])),
     ];
     this.furnish();
@@ -206,19 +206,16 @@ export class Bank {
     const places = d?.places || [d?.at];
     this.bags.forEach((bag, i) => {
       const at = places[i], good = Array.isArray(at) && at.length === 4 && at.every(Number.isFinite);
-      if (h.bags[i].held) { bag.state = i === h.active ? 'hand' : 'back'; bag.side = 1; }
+      // a bag with nothing in it is folded away on him, not to be seen
+      if (!h.bags[i].bag) bag.stow();
+      else if (h.bags[i].held) { bag.state = i === h.active ? 'hand' : 'back'; bag.side = 1; }
       else if (good) bag.place(...at);
-      else this.alleyBag(i);
-      bag.zip = 0; bag.shown = undefined;
+      else bag.stow();
+      bag.zip = 0; bag.shown = undefined; bag.unfold = 1;
     });
   }
   /** The bag he is at (heist.js `active`: the one in his hand). */
   get bag() { return this.bags?.[this.heist.active]; }
-  /** An empty bag against the wall in the alley: a friend's doing. */
-  alleyBag(i) {
-    const [X, Z] = this.W(BANK.ALLEY_BAG[0], BANK.ALLEY_BAG[1] + i * 0.78);
-    this.bags[i].place(X, this.top, Z, this.heading(0, 1) - Math.PI / 2);
-  }
   /** The notes to be seen are the notes that are there. */
   syncMoney() {
     const P = this.props, h = this.heist; if (!P) return;
@@ -234,7 +231,7 @@ export class Bank {
     const d = this.heist.save();
     d.places = this.bags.map((b, i) => {
       d.bags[i].held = carried(b);
-      return carried(b) || b.state === 'gone' ? null : [b.at.x, b.floorAt, b.at.z, b.yaw];
+      return carried(b) || b.state === 'stowed' ? null : [b.at.x, b.floorAt, b.at.z, b.yaw];
     });
     this.saved = this.G.save.heist = d;
     this.ctx.writeSave();
@@ -254,6 +251,7 @@ export class Bank {
     this.acts.apply(human, dt);
     this.bags.forEach((b, i) => {
       if (b.state === 'hand') b.inHand(dt, human, this.acts.floor());
+      b.crowded = this.bags.some((o) => o !== b && o.state === 'back');
       b.update(dt, this.heist.bags[i].count, human, this.heist.bags[i].bag / RULES.LIMIT);
     });
   }
@@ -305,7 +303,7 @@ export class Bank {
     const had = this.bags.map(carried);
     had.forEach((on, i) => (this.heist.bags[i].held = on));
     const v = this.heist.lose();
-    had.forEach((on, i) => on && this.alleyBag(i));
+    had.forEach((on, i) => on && this.bags[i].stow());
     if (v) this.recovered = v;   // (said once he is up again: the result screen covers anything said now)
     this.syncMoney(); this.changed(); this.keep();
   }
@@ -357,8 +355,8 @@ export class Bank {
 
   /** Is bag `i` where he can fill it: on him, or lying beside him (of his frame's px, py)? */
   bagAtHand(i, px, py) {
-    const b = this.bags?.[i]; if (!b || b.state === 'gone') return false;
-    if (b.state !== 'floor') return true;
+    const b = this.bags?.[i]; if (!b) return false;
+    if (b.state !== 'floor') return true;   // (on him, folded away or not)
     const [x, y] = this.B(b.group.position.x, b.group.position.z);
     return Math.hypot(px - x, py - y) < 2.4;
   }
@@ -394,8 +392,8 @@ export class Bank {
     const shut = open && { key: 'shut' + open.i, label: 'SHUT THE DRAWER', tap: () => acts.run('shut', acts.shutDrawer(open)) };
     if (!best) return shut;
     const have = h.bags.map((_, i) => i).filter((i) => this.bagAtHand(i, px, py));
-    if (!have.length) return shut || { label: 'YOU NEED THE BAG · IT WAITS IN THE ALLEY' };
-    if (!have.some((i) => h.fits(best.kind, i))) return shut || { label: have.length < RULES.BAGS ? 'THE BAG IS FULL · THERE IS ANOTHER IN THE ALLEY' : 'BOTH BAGS ARE FULL' };
+    if (!have.length) return shut || { label: 'YOUR BAGS LIE WHERE YOU LEFT THEM' };
+    if (!have.some((i) => h.fits(best.kind, i))) return shut || { label: have.length < RULES.BAGS ? 'THE BAG IS FULL · THE OTHER LIES WHERE YOU LEFT IT' : 'BOTH BAGS ARE FULL' };
     const label = { sack: 'TAKE THE PAYROLL', stack: 'TAKE THE NOTES', box: 'EMPTY THE DRAWER' }[best.kind];
     return { key: best.kind + best.i, label, view: true, face: best.face, tap: () => acts.run('collect', acts.collect(best)) };
   }
@@ -476,7 +474,7 @@ export class Bank {
       if (can && !prompted && (near >= 0 || (home && h.total))) G.hud.prompt(this.ctx.kn('bag'), near >= 0 ? (mine ? 'TAKE THE OTHER BAG TOO' : 'PICK UP THE BAG') : G.wanted.level ? 'SET THE BAG DOWN · THE MONEY STAYS IN IT WHILE THEY ARE AFTER YOU' : 'SET THE BAG DOWN · THE MONEY GOES TO YOUR ACCOUNT');
       if (can && input.hit('bag')) acts.run(near >= 0 ? 'pickUp' : 'putDown', near >= 0 ? acts.pickUp(near) : acts.putDown());
     }
-    const alive = !G.dying && G.combat.health > 0, [AX, AZ] = this.W(...BANK.ALLEY_BAG);
+    const alive = !G.dying && G.combat.health > 0;
     this.bags.forEach((bag, i) => {
       if (bag.state === 'floor') {
         const held = h.bags[i];
@@ -490,10 +488,12 @@ export class Bank {
             G.save.cash = (G.save.cash || 0) + got;
             this.sounds.play('banked', bag.group.position);
             G.hud.toast('A SALVO', `${money(got)} is in your account`, false, true);
-            bag.state = 'gone'; bag.group.visible = false; bag.lie = 0; this.changed(); this.keep();
+            bag.stow(); bag.lie = 0; this.changed(); this.keep();
           }
         }
-      } else if (bag.state === 'gone' && dist(P.x, P.z, AX, AZ) > 60) { this.alleyBag(i); this.changed(); }
+        // an empty one left behind is folded and gone with him again
+        if (bag.state === 'floor' && !held.bag && !held.count && !acts.gen && dist(P.x, P.z, bag.group.position.x, bag.group.position.z) > 30) { bag.stow(); this.changed(); }
+      }
       if (p.inCar && carried(bag)) bag.group.visible = false;
     });
   }

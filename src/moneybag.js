@@ -1,5 +1,6 @@
-// The money bag as a thing in the world: it lies where it was put, hangs from his left hand and swings as he walks, goes onto his back
-// when he needs both hands, and shows what heist.js says is in it. bankacts.js moves his hand; the bag follows the hand.
+// The money bag as a thing in the world. He has it on him, folded away and not to be seen, until he starts taking money: then he draws it
+// out. After that it lies where it was put, hangs from his left hand and swings as he walks, goes onto his back when he needs both hands,
+// and shows what heist.js says is in it. bankacts.js moves his hand; the bag follows the hand, to his back and off it too.
 import * as THREE from 'three';
 import { BagMesh, BAG } from './bagmesh.js';
 import { bundles } from './bankprops.js';
@@ -10,6 +11,10 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _g = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
+const _b = new THREE.Vector3(), _h = new THREE.Vector3(), _r = new THREE.Quaternion();
+const smooth = (u) => { const v = clamp(u, 0, 1); return v * v * (3 - 2 * v); };
+/** How long the bag takes between his hand and his back (s). */
+export const SLING_TIME = 0.8;
 /** Where the shoulder strap lies on him, in his chest's frame (x to his left, z forward). */
 const SLING = [[0.15, 0.07, -0.13], [0.115, 0.175, -0.03], [0.11, 0.165, 0.12], [0.02, 0.02, 0.19], [-0.12, -0.15, 0.175], [-0.205, -0.22, 0.04]];
 
@@ -19,18 +24,24 @@ export class MoneyBag {
     this.mesh = new BagMesh((n) => bundles(n, 100));
     this.group = this.mesh.group; scene.add(this.group);
     this.at = new THREE.Vector3(); this.yaw = 0;                      // where it lies, or lay last
-    this.state = 'floor';                                             // 'floor' | 'hand' | 'back' | 'gone'
+    this.state = 'stowed';                                            // 'stowed' (folded away on him) | 'floor' | 'hand' | 'back'
+    this.unfold = 1;
     this.zip = 0; this.lift = 0; this.hang = 0; this.count = 0;
     this.swing = new THREE.Vector2(); this.swingV = new THREE.Vector2(); this.was = null; this.vel = new THREE.Vector3();
     this.floorAt = 0; this.from = null; this.blend = 1;
+    this.apart = 0; this.crowded = false;
     this.side = 1;   // on his back: 1 its strap over the left shoulder, -1 over the right (the second bag, when both are there)
   }
 
   /** From his hand to his back or the other way: it goes over in a moment, not all at once. */
-  turnTo(state, side = 1) { this.from = { p: this.group.position.clone(), q: this.group.quaternion.clone() }; this.blend = 0; this.state = state; this.side = side; this.was = null; }
+  turnTo(state, side = 1) { this.from = { q: this.group.quaternion.clone(), state: this.state }; this.blend = 0; this.state = state; this.side = side; this.was = null; }
+  /** Folded away on him: not there to be seen. */
+  stow() { this.state = 'stowed'; this.from = null; this.group.visible = false; this.shown = undefined; this.zip = 0; this.unfold = 1; }
+  /** Out of hiding, in his hand, still folded: it opens out as he brings it round. */
+  draw() { this.state = 'hand'; this.unfold = 0; this.zip = 0; this.shown = 0; this.was = null; this.from = null; }
 
   /** How far below the grip its bottom hangs (m). */
-  get drop() { return this.mesh.height() + BAG.STRAP; }
+  get drop() { return (this.mesh.height() + BAG.STRAP) * this.group.scale.y; }
   /** Lay it down at (x, y, z), its length along `yaw`. */
   place(x, y, z, yaw) {
     this.from = null; this.at.set(x, y, z); this.yaw = yaw; this.state = 'floor'; this.floorAt = y;
@@ -82,10 +93,13 @@ export class MoneyBag {
   onBack(human) {
     const chest = human.list[B.Chest];
     chest.updateWorldMatrix(true, false); chest.getWorldQuaternion(_p);
-    const s = this.side, low = s < 0 ? 0.17 : 0;   // (the second lies lower and further out, across the first)
-    this.group.position.set(0.03 * s, -0.22 - this.mesh.height() / 2 - low, -0.24 - low * 0.45).applyMatrix4(chest.matrixWorld);
+    // two on his back: the second lies along the outside of the first and lower, not through it
+    const s = this.side;
+    this.apart += ((s < 0 && this.crowded ? 1 : 0) - this.apart) * 0.15;
+    const a = this.apart, tilt = s + (1 - s) * a;
+    this.group.position.set(0.03 * tilt, -0.22 - this.mesh.height() / 2 - 0.22 * a, -0.24 - 0.21 * a).applyMatrix4(chest.matrixWorld);
     // (its length across his back, tipped down to the right, its bottom against him)
-    this.group.quaternion.copy(_p).multiply(_q.setFromEuler(_e.set(0.12, 0, 0.42 * s)));
+    this.group.quaternion.copy(_p).multiply(_q.setFromEuler(_e.set(0.12, 0, 0.42 * tilt)));
     this.group.updateMatrixWorld(true);
     this.hang += (0.55 - this.hang) * 0.2; this.lift = 1;
   }
@@ -102,19 +116,27 @@ export class MoneyBag {
 
   /** A frame: `count` bundles in it, `fill` how much of what it takes (0..1), `human` who has it (if anyone). */
   update(dt, count, human, fill = Math.min(1, count / 60)) {
-    this.group.visible = this.state !== 'gone';
-    if (this.state === 'gone') return;
+    this.group.visible = this.state !== 'stowed';
+    if (this.state === 'stowed') return;
     this.count = count;
+    this.unfold = Math.min(1, this.unfold + dt / 0.55);
+    { const u = this.unfold * this.unfold * (3 - 2 * this.unfold); this.group.scale.set(0.34 + 0.66 * u, 0.4 + 0.6 * u, 0.5 + 0.5 * u); }
     let grip = null;
     if (this.state === 'back' && human) this.onBack(human);
-    if (this.from && this.state !== 'floor') {
-      this.blend = Math.min(1, this.blend + dt / 0.4);
-      const e = this.blend * this.blend * (3 - 2 * this.blend), g = this.group;
-      g.position.lerpVectors(this.from.p, _v.copy(g.position), e); g.position.y += 0.22 * Math.sin(Math.PI * e);
-      g.quaternion.slerpQuaternions(this.from.q, _q.copy(g.quaternion), e);
+    // between his hand and his back it goes by his hand (bankacts.js takes it up to the shoulder): it hangs from it, and settles onto him
+    if (this.from && human && (this.state === 'back' || this.state === 'hand')) {
+      this.blend = Math.min(1, this.blend + dt / SLING_TIME);
+      const toBack = this.state === 'back', g = this.group;
+      if (!toBack) this.onBack(human);
+      const backP = _b.copy(g.position), backQ = _r.copy(g.quaternion);
+      palmAt(human, 1, _h); _h.y -= this.drop;
+      const hangQ = _p.setFromAxisAngle(Y, human.group.rotation.y - Math.PI / 2);
+      const k = toBack ? smooth((this.blend - 0.45) / 0.45) : smooth((this.blend - 0.2) / 0.45);
+      const a = toBack ? k : 1 - k;   // (how much of it is on his back)
+      g.position.lerpVectors(_h, backP, a); g.quaternion.slerpQuaternions(hangQ, backQ, a);
       g.updateMatrixWorld(true);
-      if (this.blend >= 1) this.from = null;
-    }
+      if (this.blend >= 1) { this.from = null; this.was = null; }
+    } else if (this.from) this.from = null;
     if (this.state === 'floor') {
       this.lift += (0 - this.lift) * ease(9, dt); this.hang += (0 - this.hang) * ease(10, dt);
       this.group.position.copy(this.at); this.group.quaternion.setFromAxisAngle(Y, this.yaw); this.was = null;
@@ -136,6 +158,7 @@ export class MoneyBag {
 
   /** In his left hand (the pose has been set): it hangs from the palm. */
   inHand(dt, human, floor) {
+    if (this.from) return;   // (on its way off his back: update() has it)
     palmAt(human, 1, _a);
     this.hangFrom(dt, _a, floor, human.group.rotation.y - Math.PI / 2);
   }

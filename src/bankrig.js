@@ -41,13 +41,14 @@ export function palmAt(human, side, out) {
 }
 
 /** Lay `p` over what the clips have posed this frame. */
-export function applyPose(human, p) {
+export function applyPose(human, p, dt = 1 / 30) {
   const list = human.list, hips = list[B.Hips];
   human.group.updateMatrixWorld(true);
   human.group.getWorldQuaternion(_g);
   const body = Math.abs(p.drop) > 1e-4 || Math.abs(p.back) > 1e-4 || Math.abs(p.side) > 1e-4 || Math.abs(p.bend) > 1e-4 || Math.abs(p.twist) > 1e-4;
+  const handed = p.hands.L.w > 0.02 || p.hands.R.w > 0.02;
+  if (body || handed) for (const [i, [, e]] of FEET.entries()) { feet[i].at.setFromMatrixPosition(list[e].matrixWorld); list[e].getWorldQuaternion(feet[i].q); }
   if (body) {
-    for (const [i, [, e]] of FEET.entries()) { feet[i].at.setFromMatrixPosition(list[e].matrixWorld); list[e].getWorldQuaternion(feet[i].q); }
     // the hips: down and back, in his own frame
     _v.set(p.side, -p.drop, -p.back).applyQuaternion(_g);
     hips.parent.getWorldQuaternion(_p).invert(); hips.parent.getWorldScale(_w);
@@ -56,13 +57,9 @@ export function applyPose(human, p) {
     list[B.Spine].quaternion.multiply(_q.setFromAxisAngle(X, p.bend * 0.38)).multiply(_q.setFromAxisAngle(Y, p.twist * 0.45));
     list[B.Chest].quaternion.multiply(_q.setFromAxisAngle(X, p.bend * 0.26)).multiply(_q.setFromAxisAngle(Y, p.twist * 0.55));
     hips.updateMatrixWorld(true);
-    // the feet stay where they were, the knees give
-    for (const [i, [side, e]] of FEET.entries()) {
-      const foot = list[e];
-      legTo(list, side, feet[i].at);
-      foot.parent.getWorldQuaternion(_p); foot.quaternion.copy(_p.invert().multiply(feet[i].q)); foot.updateMatrixWorld(true);
-    }
+    plant(list);
   }
+  if (handed || p.more > 0.002 || p.shift?.lengthSq() > 1e-5) stretch(human, p, dt);
   // ---- the head on the thing
   if (p.lookW > 0.001) {
     const neck = list[B.Neck], head = list[B.Head];
@@ -79,24 +76,141 @@ export function applyPose(human, p) {
     const w = p.rest * (1 - p.hands[key].w); if (w < 0.01) continue;
     const knee = list[side > 0 ? B.LeftShin : B.RightShin]; knee.updateWorldMatrix(true, false);
     _f.set(0, 0, 1).applyQuaternion(_g);
-    wrist.setFromMatrixPosition(knee.matrixWorld).addScaledVector(Y, 0.1).addScaledVector(_f, -0.05);
-    lay(human, side, wrist, _d.copy(_f).addScaledVector(Y, -0.55), _e.set(0, -1, 0), w);
+    wrist.setFromMatrixPosition(knee.matrixWorld).addScaledVector(Y, 0.15).addScaledVector(_f, -0.03);
+    lay(human, side, wrist, _d.copy(_f).addScaledVector(Y, -0.55), _e.set(0, -1, 0), w, [1.6, 0.25, -0.4]);   // (the elbow out, over the thigh and not through it)
   }
   // ---- the hands
   for (const [key, side] of [['L', 1], ['R', -1]]) {
     const h = p.hands[key];
     if (h.w < 0.001) continue;
-    wrist.copy(h.pos).addScaledVector(_v.copy(h.dir).normalize(), -PALM);
-    _v.copy(h.palm).normalize(); wrist.addScaledVector(_v, -0.018);
+    wristOf(h, wrist);
+    clear(human, side, wrist);
     lay(human, side, wrist, h.dir, h.palm, h.w);
   }
 }
 
+/** How far (m) the forearm is into a thigh or his trunk. */
+const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _e3 = new THREE.Vector3(), _e4 = new THREE.Vector3(), _e5 = new THREE.Vector3();
+function buried(list, side) {
+  at(list, side > 0 ? B.LeftForearm : B.RightForearm, _e1); at(list, side > 0 ? B.LeftHand : B.RightHand, _e2);
+  let deep = 0;
+  for (const [a, b, r] of [[B.Hips, B.Chest, 0.15], [B.LeftThigh, B.LeftShin, 0.1], [B.RightThigh, B.RightShin, 0.1]]) {
+    at(list, a, _e3); at(list, b, _e4).sub(_e3);
+    for (const t of [0.15, 0.4, 0.65, 0.9]) {
+      _e5.lerpVectors(_e1, _e2, t).sub(_e3);
+      const u = clamp(_e5.dot(_e4) / (_e4.lengthSq() || 1), 0, 1);
+      deep = Math.max(deep, r - _e5.addScaledVector(_e4, -u).length());
+    }
+  }
+  return deep;
+}
+
+/** The feet stay where they were, the knees give. */
+function plant(list) {
+  for (const [i, [side, e]] of FEET.entries()) {
+    const foot = list[e];
+    legTo(list, side, feet[i].at);
+    foot.parent.getWorldQuaternion(_p); foot.quaternion.copy(_p.invert().multiply(feet[i].q)); foot.updateMatrixWorld(true);
+  }
+}
+const wristOf = (h, out) => out.copy(h.pos).addScaledVector(_v.copy(h.dir).normalize(), -PALM).addScaledVector(_c.copy(h.palm).normalize(), -0.018);
+const at = (list, i, out) => out.setFromMatrixPosition(list[i].matrixWorld);
+
+/** How far (world) a shoulder is short of what its hand is to be on. */
+const _from = new THREE.Vector3();
+const _s = new THREE.Vector3(), _t = new THREE.Vector3(), _need = new THREE.Vector3(), _u = new THREE.Vector3(), _l = new THREE.Vector3();
+function shortfall(human, p, out) {
+  const list = human.list;
+  out.set(0, 0, 0);
+  for (const [key, side] of [['L', 1], ['R', -1]]) {
+    const h = p.hands[key]; if (h.w < 0.02) continue;
+    const [U, F, E] = side > 0 ? [B.LeftUpperArm, B.LeftForearm, B.LeftHand] : [B.RightUpperArm, B.RightForearm, B.RightHand];
+    at(list, U, _s); at(list, F, _t); const upper = _s.distanceTo(_t); at(list, E, _u); const arm = (upper + _t.distanceTo(_u)) * 0.975;   // (never quite locked straight)
+    wristOf(h, _t).sub(_s);
+    const d = _t.length(); if (d <= arm) continue;
+    _t.multiplyScalar(((d - arm) / d) * Math.min(1, h.w));
+    for (const a of ['x', 'y', 'z']) if (Math.abs(_t[a]) > Math.abs(out[a])) out[a] = _t[a];
+  }
+  return out;
+}
+
+/** An arm is only so long: what is further off he bends over to, and then takes his hips down and across to, his feet where they are. A
+ *  body is heavy: it goes there, and comes back, no quicker than it could. */
+function stretch(human, p, dt) {
+  const list = human.list, hips = list[B.Hips];
+  human.group.updateMatrixWorld(true);
+  human.group.getWorldQuaternion(_g);
+  _l.set(0, 0, 1).applyQuaternion(_g);
+  shortfall(human, p, _need);
+  const want = clamp((Math.max(0, _need.dot(_l)) + Math.max(0, -_need.y) * 0.8) * 2.6, 0, Math.max(0, 1.35 - p.bend)), k = 1 - Math.exp(-11 * dt);
+  p.more = (p.more || 0) + clamp((want - (p.more || 0)) * k, -2.4 * dt, 2.4 * dt);
+  list[B.Spine].quaternion.multiply(_q.setFromAxisAngle(X, p.more * 0.45));
+  list[B.Chest].quaternion.multiply(_q.setFromAxisAngle(X, p.more * 0.35));
+  hips.quaternion.multiply(_q.setFromAxisAngle(X, p.more * 0.2));
+  hips.updateMatrixWorld(true);
+  shortfall(human, p, _need);   // (what bending does not make up, the hips do; when nothing is short they come back)
+  p.shift ||= new THREE.Vector3();
+  const flat = Math.hypot(_need.x, _need.z), most = p.hipsMax ?? 0.3;
+  if (flat > most) { _need.x *= most / flat; _need.z *= most / flat; }
+  _need.y = clamp(_need.y, Math.min(0, p.drop - 0.54), 0.02);   // (he does not sit down on his heels for it)
+  _need.sub(p.shift).multiplyScalar(k);
+  const step = _need.length(), fastest = 0.9 * dt;
+  if (step > fastest) _need.multiplyScalar(fastest / step);
+  p.shift.add(_need);
+  hips.parent.getWorldQuaternion(_p).invert(); hips.parent.getWorldScale(_w);
+  hips.position.add(_v.copy(p.shift).applyQuaternion(_p).divide(_w));
+  hips.updateMatrixWorld(true);
+  plant(list);
+}
+
+/** A wrist does not go into his own chest or thigh: it is held off them. (A hand on something low comes to it over his knee.) */
+function clear(human, side, w) {
+  const list = human.list;
+  human.group.getWorldQuaternion(_g);
+  // (off his trunk it goes out to its own side and to the front; off a thigh, up and over it: always the same way, so never a jump)
+  for (const [a, b, r, ox, oy, oz] of [[B.Hips, B.Chest, 0.185, 0.55, 0, 0.85], [B.Chest, B.Neck, 0.175, 0.55, 0, 0.85], [B.LeftThigh, B.LeftShin, 0.13, 0, 1, 0.15], [B.RightThigh, B.RightShin, 0.13, 0, 1, 0.15]]) {
+    at(list, a, _s); at(list, b, _t).sub(_s);
+    const u = clamp(_u.copy(w).sub(_s).dot(_t) / (_t.lengthSq() || 1), 0, 1);
+    _u.copy(w).sub(_s.addScaledVector(_t, u));
+    if (oy) {   // a thigh: right up to lie over it (from well below it he reaches under, and is left to)
+      const q = Math.hypot(_u.x, _u.z), h = _u.y; if (q >= r) continue;
+      const top = Math.sqrt(r * r - q * q); if (h >= top) continue;
+      w.y += (top - h) * clamp((h + 0.12) / 0.07, 0, 1);
+      continue;
+    }
+    const d = _u.length(); if (d >= r) continue;
+    _u.set(side * ox, oy, oz).applyQuaternion(_g);
+    w.addScaledVector(_u, (r - d) * 0.95);
+  }
+}
+
 /** A wrist at `at` (world), the fingers along `dir`, the palm towards `palm`, by `w`. */
-function lay(human, side, at, dir, palm, w) {
-  // the elbow: down, out and a little back; further out as the hand comes across him or up
-  pole.set(side * 0.75, -1, -0.45);
-  reachHand(human, side, at, pole, w);
+function lay(human, side, at, dir, palm, w, elbow) {
+  // the elbow: down, out and a little back; further out as the hand comes in close to him or across, clear of his ribs
+  human.group.updateMatrixWorld(true);
+  _s.copy(at); human.group.worldToLocal(_s);
+  const across = clamp((0.3 - _s.x * side) / 0.35, 0, 1);
+  if (elbow) pole.set(side * elbow[0], elbow[1], elbow[2]);
+  else {
+    // down on his haunches his thighs are where an elbow would hang: it goes out past them
+    const low = clamp((0.8 - (_t.setFromMatrixPosition(human.list[B.Hips].matrixWorld).y - human.group.getWorldPosition(_u).y)) / 0.25, 0, 1);
+    pole.set(side * (0.8 + 1.1 * across + 1.2 * low), -1 + 0.45 * across + 0.75 * low, -0.45);
+  }
+  if (w < 0.999) {
+    _from.setFromMatrixPosition(human.list[side > 0 ? B.LeftHand : B.RightHand].matrixWorld).lerp(at, w);
+    reachHand(human, side, _from, pole, Math.min(1, w * 3));
+  } else {
+    // where the forearm would go through a knee or his side, the elbow swings out and up past it (as far as it takes, no further)
+    const list = human.list, U = side > 0 ? B.LeftUpperArm : B.RightUpperArm, F = side > 0 ? B.LeftForearm : B.RightForearm;
+    const q0 = list[U].quaternion.clone(), q1 = list[F].quaternion.clone();
+    reachHand(human, side, at, pole, 1);
+    const deep = buried(list, side);
+    if (deep > 0) {
+      list[U].quaternion.copy(q0); list[F].quaternion.copy(q1);
+      pole.lerp(_u.set(side * 1.7, 0.6, -0.3), clamp(deep / 0.06, 0, 1));
+      reachHand(human, side, at, pole, 1);
+    }
+  }
   const bone = human.list[side > 0 ? B.LeftHand : B.RightHand];
   bone.parent.updateWorldMatrix(true, false);
   handTurn(side, dir, palm, _q);   // (from his rest frame to the world)
