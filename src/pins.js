@@ -33,7 +33,7 @@ export class Pins {
     const c = G.city, s = c.sites || {};
     const cap = c.buildings.find((b) => b.name === 'EL CAPITOLIO');
     const at = {
-      hospital: s.hospital && { x: s.hospital.cx, z: s.hospital.cz, top: 36 },
+      hospital: s.hospital && { x: s.hospital.cx, z: s.hospital.cz, top: 20 },
       gunshop: s.shop && { x: s.shop.cx, z: s.shop.cz, top: 16 },
       police: s.station && { x: s.station.cx, z: s.station.cz, top: 24 },
       capitolio: cap && { x: (cap.x0 + cap.x1) / 2, z: (cap.z0 + cap.z1) / 2, top: Math.max(0, (cap.h || 94) - ground.y((cap.x0 + cap.x1) / 2, (cap.z0 + cap.z1) / 2)) + 14 },

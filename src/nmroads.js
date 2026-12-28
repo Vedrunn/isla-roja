@@ -170,7 +170,7 @@ const PAVE_G = 2.0, PAVE_TILE = 20, CHUNK = 24, KERB_STONE = 0.9, SKIRT = 0.3;
  * The look of the setts by quarter (stones are those of sidewalks.js's palette: 1 grey granite, 2 reddish, 3 sandy, 4 dark basalt), laid square to the
  * kerb. One look to a quarter and not to a street: a look of each street's own showed as a hard seam, a lighter or darker patch, where two streets meet.
  */
-const PAVINGS = {
+export const PAVINGS = {
   centro: { a: 0, tile: 1, seed: 0.37, stone: 2, contrast: 0.85, wear: 0.12, kerb: '#d8d4cc', radius: 2 },        // the old town and the centre: red granite
   vedado: { a: 0, tile: 1.3, seed: 0.61, stone: 1, contrast: 0.7, wear: 0.08, kerb: '#e0d6c4', radius: 2 },       // Vedado: pale grey slabs, bigger and cleaner
   town: { a: 0, tile: 1.1, seed: 0.83, stone: 3, contrast: 0.8, wear: 0.16, kerb: '#cfc7bb', radius: 2 },         // the rest of the city: sandy setts
