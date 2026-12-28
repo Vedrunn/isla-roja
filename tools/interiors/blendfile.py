@@ -125,5 +125,7 @@ def save(model, cab, lods, folder):
     path = os.path.join(folder, model + '_interior.blend')
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True, relative_remap=True)
+    for ob in list(ref.objects):                                 # (the export is the cabin alone)
+        bpy.data.objects.remove(ob, do_unlink=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(folder, 'export', model + '_interior.glb'), export_format='GLB', use_visible=False, export_image_format='WEBP', export_attributes=False, export_vertex_color='ACTIVE') if os.path.isdir(os.path.join(folder, 'export')) else None
     print('%s: %s, %d KB' % (model, os.path.basename(path), os.path.getsize(path) // 1024))

@@ -1094,6 +1094,7 @@ function updatePlay(dt) {
   // first person: from Calvin's eyes, or the driver's head; not through the rifle scope, not leaning out of a car to shoot, not while he falls, nor in the silent kill (his eyes would be in the other man's back)
   const first = G.rig.first && !G.dying && !G.combat.takedown.on && !G.aircraft.pilot && !G.combat.scopeFov && !(car && G.combat.driveBy);
   if (car) car.fpv = first; else if (G.playerCar) G.playerCar.fpv = false;
+  { const cut = first && car && !car.spec.bike ? 0.1 : 0.25; if (camera.near !== cut) { camera.near = cut; camera.updateProjectionMatrix(); } }   // (at the wheel the pillar, the visor and the edge of the roof are closer to his eyes than 25 cm)
   p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {
     fp: first, eye: first && car ? carEye(car) : null,

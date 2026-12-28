@@ -25,5 +25,16 @@ export async function boot() {
     for (const m of models) { const c = Q.car(m, o); Q.take(views[0], 90); if (o.each) await o.each(c); for (const v of views) { Q.take(v, 30); x.drawImage(r.domElement, (i % cols) * w, Math.floor(i / cols) * h, w, h); i++; } said.push(`${m} level ${c.interior?.level}`); await new Promise((f) => setTimeout(f)); }
     const b = await new Promise((f) => cv.toBlob(f, 'image/jpeg', 0.9)); await fetch(`/__save/${name}.jpg`, { method: 'POST', body: b }); return said.join(', ') + (T.errors.length ? ` ERRORS ${[...new Set(T.errors)].join(' ; ')}` : '');
   };
+  /** Calvin gets into each car and out of it again, by the F key: pictures at `ins` and `outs` seconds after the key, a row for each car; what became of him is returned. */
+  Q.board = async (name, models, ins = [0.35, 0.7, 1.05, 1.6], outs = [0.35, 0.8], w = 420, from = [2.7, 1.75, 1.5]) => {
+    Q.hour(11); const cols = ins.length + outs.length, h = Math.round(w * r.domElement.height / r.domElement.width), cv = document.createElement('canvas'), x = cv.getContext('2d'), said = []; cv.width = w * cols; cv.height = h * models.length; first(false);
+    const key = (d) => dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: 'KeyF', key: 'f', bubbles: true })), step = (n) => { for (let i = 0; i < n; i++) { G.advance(1); } };
+    for (const [row, m] of models.entries()) {
+      const c = Q.car(m, { sit: false }), M = c.group.matrixWorld, put = new THREE.Vector3((c.spec.wid || 1.9) / 2 + 0.75, 0, 0.1); step(5); c.group.updateMatrixWorld(true); put.applyMatrix4(M); T.put(put.x, put.z); G.player.heading = c.heading + Math.PI; step(10); let col = 0;
+      const film = (ts) => { key(1); step(2); key(0); let t = 2 / 60; for (const q of ts) { const n = Math.max(1, Math.round((q - t) * 60)); step(n); t += n / 60; c.group.updateMatrixWorld(true); for (let k = 0; k < 2; k++) { cam.position.set(...from).applyMatrix4(M); cam.fov = 40; cam.updateProjectionMatrix(); cam.lookAt(new THREE.Vector3(0.4, 1.0, 0.1).applyMatrix4(M)); real(1 / 60); } x.drawImage(r.domElement, col++ * w, row * h, w, h); } };
+      film(ins); step(90); const inside = G.player.inCar === c; film(outs); step(150); said.push(`${m}: in ${inside}, out ${!G.player.inCar}, hp ${Math.round(G.combat.health)}`); await new Promise((f) => setTimeout(f, 0));
+    }
+    const b = await new Promise((f) => cv.toBlob(f, 'image/jpeg', 0.9)); await fetch(`/__save/${name}.jpg`, { method: 'POST', body: b }); return said.join('; ') + (T.errors.length ? ` ERRORS ${[...new Set(T.errors)].join(' ; ')}` : '');
+  };
   return (window.Q = Q);
 }

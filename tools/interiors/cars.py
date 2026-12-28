@@ -333,9 +333,9 @@ def fifty7(C, taxi=False):
                 H.spoke(q + d, 0.040, H.R - 0.004, 0.000, -0.002, 0.0062, 0.0058, 0.8, CH, n=6)
         H.ring(0.118, 0.012, a0=196, a1=344, tube=0.004); H.spoke(228, 0.044, 0.118, 0.010, 0.012, 0.004, 0.0035, 0.8, CH, n=4); H.spoke(312, 0.044, 0.118, 0.010, 0.012, 0.004, 0.0035, 0.8, CH, n=4)
     H.column(0.44, mat=('paint', 'dash')); H.stalk(1, 0.078, 0.130, 0.014, 0.010, kr=0.009, kl=0.030); H.stalk(-1, 0.108, 0.165, 0.058, 0.014, kr=0.014, kl=0.030, knob=IV if not taxi else ('plastic', 'accent'))
-    pad_pedal(C, V(0.42, 0.632, 0.862), 0.095 if not taxi else 0.075, 0.058, arm_top=V(0.42, 0.83, 0.93))
+    pad_pedal(C, V(0.42, 0.628, 0.908), 0.095 if not taxi else 0.075, 0.058, tilt=0.75, arm_top=V(0.42, 0.83, 0.955))
     if taxi:
-        pad_pedal(C, V(0.555, 0.632, 0.862), 0.062, 0.062, arm_top=V(0.55, 0.83, 0.93))
+        pad_pedal(C, V(0.555, 0.628, 0.908), 0.062, 0.062, tilt=0.75, arm_top=V(0.55, 0.83, 0.955))
     gas_pedal(C, V(0.278, 0.482, 0.795), V(0.272, 0.60, 0.925))
     # ---- seats
     if taxi:
@@ -860,7 +860,7 @@ def m715(C):
         C.card(s, lambda y: 0.30, lambda y: 0.78, lambda y, z: 0.975, [0.90, 1.08], [dict(mat=('canvas', 'seat'), puff=0.010)], nz=4)                                                # the map pocket
     # ---- overhead: frames in paint, the canvas on its bows
     glasshouse(C, 1.545, None, mat=OD, liner=OD, z=(-0.5, 1.05), xmax=1.06, skip=lambda q: q[:, 1] > 2.14)
-    R = lambda x, z: (C.shell.roof(x, z, 1.75) or 2.02)
+    R = lambda x, z: max(C.shell.roof(x, min(z, 0.76), 1.75) or 2.02, 1.99)   # (ahead of that the rays meet the frame of the windscreen)
     xs, zs = np.linspace(-0.97, 0.97, C.seg(16, 6) + 1), np.linspace(-0.405, 0.905, C.seg(16, 6) + 1)
     C.grid(np.array([[V(x, min(R(x, z) - 0.010, 2.080) - 0.004 * math.sin(z * 9) * math.cos(x * 5), z) for z in zs] for x in xs]), ('canvas', 'liner'), toward=V(0, 1, 0.2))
     for z in (-0.24, 0.33):

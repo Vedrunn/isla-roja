@@ -15,16 +15,19 @@ export const peg = (car, s, out) => { const f = car.seat.userData.feet[s], p = P
 const SOLE = 0.085, HIPS = 0.96, UNDER = 0.1, SINK = 0.035;   // ankle over the ground; the hips in the seated pose, how far his seat is under them, and how far he sinks into a cushion (m)
 const BACK = 0.19;                                            // his shoulder blades, behind the middle of his seat (m)
 const LEG = 0.845, TOE = 0.2, SPREAD = [0.13, -0.15];         // the most a leg stretches; from the ankle to the tip of the shoe; where the left and the right foot stand
-/** What seatFit finds in the cars there are. Looking takes half a second, too long in the middle of a game: after a change to a car's seat, floor, door or roof, delete its line, let seatFit(car) look, and write down here what it returns. */
+/** What seatFit finds in the cars there are. Looking takes half a second, too long in the middle of a game: after a change to a car's seat, floor, door or roof, delete its line, let seatFit(car) look, and write down here what it returns. (In the taxi and the convertible his feet are further up the toe board than it says, on the pedals: flat on the floor his thighs were in the wheel.) */
 const KNOWN = {
-  taxi: { up: 0.063, fwd: 0, slide: 0.12, feet: [[0.13, 0.771, 0.815], [-0.15, 0.771, 0.815]], top: 0.958, roof: Infinity, win: { sill: 1.31, x: 0.46, z: 0.24, top: 3, screen: 0.917 }, tip: 0.3 },
-  sedan: { up: 0.106, fwd: 0, slide: 0.12, feet: [[0.13, 0.907, 0.83], [-0.15, 0.907, 0.83]], top: 1.063, roof: 1.936, win: { sill: 1.49, x: 0.46, z: 0.42, top: 1.85, screen: 0.986 }, tip: 0.3 },
-  coupe: { up: 0.031, fwd: 0, slide: 0.12, feet: [[0.13, 0.907, 0.841], [-0.15, 0.907, 0.841]], top: 1.063, roof: 1.861, win: { sill: 1.43, x: 0.46, z: 0.24, top: 1.79, screen: 0.979 }, tip: 0.3 },
-  cabrio: { up: 0.063, fwd: 0, slide: 0.12, feet: [[0.13, 0.771, 0.815], [-0.15, 0.771, 0.815]], top: 0.958, roof: Infinity, win: { sill: 1.31, x: 0.46, z: 0.24, top: 3, screen: 0.916 }, tip: 0.3 },
-  muscle: { up: 0.029, fwd: 0.013, slide: 0.074, feet: [[0.13, 1.022, 0.716], [-0.15, 1.022, 0.716]], top: 1.16, roof: 1.859, win: { sill: 1.43, x: 0.46, z: 0.265, top: 1.81, screen: 0.939 }, tip: 0.3 },
-  volga: { up: 0.016, fwd: 0, slide: 0.12, feet: [[0.13, 0.674, 0.495], [-0.15, 0.674, 0.547]], top: 0.911, roof: 1.937, win: { sill: 1.34, x: 0.46, z: 0.2, top: 1.76, screen: 0.655 }, tip: 0.5 },
-  chevy: { up: 0, fwd: 0, slide: 0.12, feet: [[0.13, 0.812, 0.516], [-0.15, 0.812, 0.516]], top: 0.86, roof: 1.898, win: { sill: 1.43, x: 0.46, z: 0.2, top: 1.77, screen: 0.689 }, tip: 0.5 },
-  police: { up: 0.106, fwd: 0, slide: 0.12, feet: [[0.13, 0.907, 0.83], [-0.15, 0.907, 0.83]], top: 1.063, roof: 1.936, win: { sill: 1.49, x: 0.46, z: 0.42, top: 1.85, screen: 0.986 }, tip: 0.3 },
+  taxi: { up: 0.075, fwd: 0, slide: 0.12, feet: [[0.13, 0.841, 0.817], [-0.15, 0.846, 0.822]], top: 0.97, roof: Infinity, win: { sill: 1.31, x: 0.46, z: 0.24, top: 3, screen: 0.917 }, tip: 0.75 },
+  sedan: { up: 0.099, fwd: 0, slide: 0.12, feet: [[0.13, 0.916, 0.738], [-0.15, 0.929, 0.712]], top: 1.076, roof: 1.929, win: { sill: 1.49, x: 0.46, z: 0.42, top: 1.85, screen: 0.986 }, tip: 0.3 },
+  coupe: { up: 0.024, fwd: 0.001, slide: 0.12, feet: [[0.13, 0.916, 0.738], [-0.15, 0.922, 0.705]], top: 1.062, roof: 1.854, win: { sill: 1.43, x: 0.46, z: 0.24, top: 1.79, screen: 0.979 }, tip: 0.3 },
+  cabrio: { up: 0.077, fwd: 0, slide: 0.12, feet: [[0.13, 0.841, 0.816], [-0.15, 0.849, 0.822]], top: 0.972, roof: Infinity, win: { sill: 1.31, x: 0.46, z: 0.24, top: 3, screen: 0.916 }, tip: 0.75 },
+  muscle: { up: 0.023, fwd: 0.048, slide: 0, feet: [[0.13, 1.05, 0.6], [-0.15, 1.057, 0.601]], top: 1.162, roof: 1.853, win: { sill: 1.43, x: 0.46, z: 0.215, top: 1.81, screen: 0.939 }, tip: 0.5 },
+  volga: { up: 0.022, fwd: 0, slide: 0.12, feet: [[0.13, 0.714, 0.491], [-0.15, 0.724, 0.47]], top: 0.917, roof: 1.931, win: { sill: 1.34, x: 0.46, z: 0.2, top: 1.76, screen: 0.655 }, tip: 0.5 },
+  chevy: { up: 0, fwd: 0, slide: 0.12, feet: [[0.13, 0.847, 0.486], [-0.15, 0.849, 0.425]], top: 0.867, roof: 1.92, win: { sill: 1.43, x: 0.46, z: 0.2, top: 1.77, screen: 0.712 }, tip: 0.5 },
+  police: { up: 0.099, fwd: 0, slide: 0.12, feet: [[0.13, 0.91, 0.732], [-0.15, 0.912, 0.694]], top: 1.073, roof: 1.929, win: { sill: 1.49, x: 0.46, z: 0.42, top: 1.85, screen: 0.986 }, tip: 0.3 },
+  jeep: { up: 0.09, fwd: 0.067, slide: 0.014, feet: [[0.13, 0.769, 0.649], [-0.15, 0.769, 0.611]], top: 1.081, roof: 1.92, win: { sill: 1.46, x: 0.609, z: 0.2, top: 1.94, screen: 1.178 }, tip: 0.3 },
+  truck: { up: 0.09, fwd: 0.067, slide: 0.014, feet: [[0.13, 0.769, 0.649], [-0.15, 0.769, 0.611]], top: 1.081, roof: 1.92, win: { sill: 1.46, x: 0.609, z: 0.2, top: 1.94, screen: 1.178 }, tip: 0.3 },
+  armytruck: { up: 0.09, fwd: 0.067, slide: 0.014, feet: [[0.13, 0.769, 0.649], [-0.15, 0.769, 0.611]], top: 1.081, roof: 1.92, win: { sill: 1.46, x: 0.609, z: 0.2, top: 1.94, screen: 1.178 }, tip: 0.3 },
 };
 const fits = new Map(Object.entries(KNOWN)), rc = new THREE.Raycaster(), _o = new THREE.Vector3(), _d = new THREE.Vector3();
 
@@ -38,7 +41,7 @@ export function seatFit(car) {
   const wheel = car.helm?.pivot, inWheel = (o) => { for (; o; o = o.parent) if (o === wheel) return true; return false; }, solid = meshes.filter((o) => !inWheel(o));
   // (a car's sides are single sheets seen from one side only: both sides count here)
   const sides = new Map(); for (const o of solid) for (const m of [].concat(o.material)) if (!sides.has(m)) { sides.set(m, m.side); m.side = THREE.DoubleSide; }
-  const ray = (x, y, z, dx, dy, dz, far) => { _o.set(x, y, z).applyMatrix4(M); _d.set(dx, dy, dz).transformDirection(M); rc.set(_o, _d); rc.near = 0; rc.far = far * k; const h = rc.intersectObjects(solid, false)[0]; return h ? h.distance / k : null; };
+  const ray = (x, y, z, dx, dy, dz, far, among = solid) => { _o.set(x, y, z).applyMatrix4(M); _d.set(dx, dy, dz).transformDirection(M); rc.set(_o, _d); rc.near = 0; rc.far = far * k; const h = rc.intersectObjects(among, false)[0]; return h ? h.distance / k : null; };
   let top = 0; for (const x of [0.1, -0.1]) for (const z of [0, 0.1, 0.2]) { const d = ray(x, 1.36, z, 0, -1, 0, 0.6); if (d !== null) top = Math.max(top, 1.36 - d); }
   let roof = Infinity; for (const z of [-0.12, 0, 0.1]) { const d = ray(0, 1.55, z, 0, 1, 0, 0.9); if (d !== null) roof = Math.min(roof, 1.55 + d); }
   let up = top ? THREE.MathUtils.clamp(top + UNDER - SINK - HIPS, 0, 0.24) : 0; const room = roof - 0.03 - HEAD; up = Math.max(0, Math.min(up, room));
@@ -52,7 +55,7 @@ export function seatFit(car) {
     const y0 = Math.max(1, top - 0.04), hip = HIPS - 0.03 + up; let floor = null;
     for (const z of [0.5, 0.42, 0.6]) { const d = ray(x, y0, z, 0, -1, 0, 0.45); if (d !== null) { floor = y0 - d; break; } }
     if (floor === null) floor = Math.max(0.6, (top || 0.95) - 0.27);                      // (a car whose floor was never made: about where it would be)
-    let wall = 1.4; for (const h of [0.06, 0.14, 0.22]) { const d = ray(x, floor + h, 0.36, 0, 0, 1, 1.1); if (d !== null) wall = Math.min(wall, 0.36 + d); }
+    let wall = 1.4; for (const h of [0.06, 0.14, 0.22]) { const d = ray(x, floor + h, 0.58, 0, 0, 1, 0.9); if (d !== null) wall = Math.min(wall, 0.58 + d); }   // (from in front of the cushion)
     const y = floor + SOLE, far = Math.sqrt(Math.max(0.05, LEG * LEG - (hip - y) ** 2)), z = THREE.MathUtils.clamp(Math.min(far, wall - TOE), 0.36, 0.86);
     return [x, y + (wall - z < TOE + 0.03 ? 0.03 : 0), z];
   });
@@ -67,7 +70,8 @@ export function seatFit(car) {
     if (open.length) win.z = THREE.MathUtils.clamp((open[0] + open[open.length - 1]) / 2 + 0.04, 0.2, 0.42);
   }
   win.top = 3; for (let y = win.sill + 0.1; y < 2.2; y += 0.02) { let n = 0; for (const z of [0, 0.12, 0.25, 0.38]) if (side(y, z) !== null) n++; if (n > 1) { win.top = y; break; } }   // (the edge of the roof over the door)
-  const ahead = ray(-0.1, 1.55, 0.2, 0, 0, 1, 1.5); win.screen = ahead === null ? 1.1 : 0.2 + ahead;
+  const ahead = ray(-0.1, 1.55, 0.2, 0, 0, 1, 1.5, solid.filter((o) => !o.userData.cabin));   // (not the sun visor)
+  win.screen = ahead === null ? 1.1 : 0.2 + ahead;
   for (const [m, s] of sides) m.side = s;
   const fit = { up, fwd, slide, feet, top, roof, win, tip: feet[0][2] < 0.6 ? 0.5 : 0.3 }; fits.set(key, fit); return fit;
 }
