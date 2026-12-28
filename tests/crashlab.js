@@ -11,6 +11,7 @@ import * as stages from '/src/physics/stages.js';
 import { Bodies, world } from '/src/physics/bodies.js';
 import { Damage } from '/src/cardamage.js';
 import { sunMaps } from '/src/shadows.js';
+import { flushAll } from '/src/physics/marks.js';
 
 export async function boot() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; sunMaps(renderer);
@@ -29,7 +30,7 @@ export async function boot() {
   L.wall = (x, z, hx, hz, a = 0, o = {}) => { const b = L.grid.add({ cx: x, cz: z, hx, hz, a, h: 3, ...o }); const m = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, o.h ?? 1.6, hz * 2), new THREE.MeshStandardMaterial({ color: '#b8a58c' })); m.position.set(x, (o.h ?? 1.6) / 2, z); m.rotation.y = a; m.castShadow = true; scene.add(m); (L.blocks ||= []).push(m); return b; };
   /** Pictures side by side: views = [{ at: [x,y,z], from: [dx,dy,dz], fov }], w × h each, `cols` across. The canvas shows them. */
   L.shot = (views, w = 400, h = 300, cols = 3) => {
-    const rows = Math.ceil(views.length / cols); renderer.setPixelRatio(1); renderer.setSize(w * cols, h * rows); renderer.setScissorTest(true);
+    flushAll(); const rows = Math.ceil(views.length / cols); renderer.setPixelRatio(1); renderer.setSize(w * cols, h * rows); renderer.setScissorTest(true);
     views.forEach((v, i) => { const X = (i % cols) * w, Y = (rows - 1 - Math.floor(i / cols)) * h; renderer.setViewport(X, Y, w, h); renderer.setScissor(X, Y, w, h); const c = L.camera, [x, y, z] = v.at; c.aspect = w / h; c.fov = v.fov || 32; c.updateProjectionMatrix(); c.position.set(x + v.from[0], y + v.from[1], z + v.from[2]); c.lookAt(x, y, z); sun.position.set(x + 9, 14, z + 8); sun.target.position.set(x, 0, z); renderer.render(scene, c); });
     renderer.setScissorTest(false); return `${w * cols}x${h * rows}`;
   };

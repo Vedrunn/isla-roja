@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVERIES } from './livery.js';
 import { RIM } from './wheelgrip.js';
 import { scarred } from './physics/deform.js';
+import { starred } from './physics/marks.js';
 import { Cabin, hasCabin, cabinProbe } from './interiors.js';
 import { Fusion, finish, fuse, fuseWhole, kitted, setGlow, tagged } from './carfuse.js';
 
@@ -36,6 +37,7 @@ function shared() {
     std({ vertexColors: true, roughness: 0.15, metalness: 0.2, emissive: '#fff0b0', emissiveIntensity: 0.45 }),
     std({ vertexColors: true, roughness: 0.2, metalness: 0.2, emissive: '#ff2020', emissiveIntensity: 0.35 }),
   ];
+  for (const i of [0, 1]) scarred(common[i]); starred(common[2]);   // (what bullets and blows leave on them: physics/marks.js)
   setGlow(common[3], common[4]);
   return common;
 }
@@ -97,7 +99,7 @@ export function vintage(hex, k = 1) { // k < 1 mutes further (walls, roofs)
 const WARM_GREY = new THREE.Color('#8b8070');
 
 function texture(t) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; }
-const picture = (url) => cache(pictures, url, () => std({ map: texture(new THREE.TextureLoader().load(url)), roughness: 0.5 }));
+const picture = (url) => cache(pictures, url, () => scarred(std({ map: texture(new THREE.TextureLoader().load(url)), roughness: 0.5 })));
 
 /** A made-up private plate, drawn once per number and reused. */
 const plate = (n) => cache(plates, n, () => {
@@ -107,7 +109,7 @@ const plate = (n) => cache(plates, n, () => {
   g.strokeStyle = '#1e1e1e'; g.lineWidth = 6; g.strokeRect(5, 5, 246, 86);
   g.fillStyle = '#141414'; g.font = 'bold 52px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(`P ${100 + ((n * 137) % 899)} ${100 + ((n * 311) % 899)}`, 128, 52, 220);
-  return std({ map: texture(new THREE.CanvasTexture(c)), roughness: 0.5 });
+  return scarred(std({ map: texture(new THREE.CanvasTexture(c)), roughness: 0.5 }));
 });
 
 /** A downloaded model (imported1970.js) keeps its author's texture, on draw groups 16 and up: one sheet per group, with a ready-recoloured copy of it per paint. */

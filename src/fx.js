@@ -312,11 +312,12 @@ export class Fx {
     f.k += (k - f.k) * Math.min(1, dt * 14);
     const dx = c.vx, dz = c.vz, dn = Math.hypot(dx, dz), hx = dn > 1 ? dx / dn : sin, hz = dn > 1 ? dz / dn : cos; // marks follow where the tyre travels, not where the car points
     f.wheels.forEach((w, i) => {
-      const [x, z] = at(w[0], w[1]), fl = c.flat ? c.flat[i] : 0;
+      const [x, z] = at(w[0], w[1]), fl = c.flat ? c.flat[i] : 0, rag = c.lost?.[i] ? 1 : c.rag ? c.rag[i] : 0;
       let kw = w[1] < 0 ? f.k : f.k * 0.55; // the rear tyres do most of the sliding
       if (fl > 0.35 && sp > 1.5) { // a flat tyre: the rim digs a dark track into the road, throws sparks and shreds of rubber
         kw = Math.max(kw, clamp(sp / 5, 0, 1) * fl * 0.85);
-        const sa = ((f.spark ??= [])[i] = (f.spark[i] || 0) + (6 + sp * 2.4) * fl * clamp((sp - 1.5) / 6, 0, 1) * dt);
+        const sa = ((f.spark ??= [])[i] = (f.spark[i] || 0) + (6 + sp * 2.4) * fl * (0.12 + 0.88 * rag) * clamp((sp - 1.5) / 6, 0, 1) * dt);   // (rubber does not spark: the more of it is gone, the more steel is on the road)
+        if (rag > 0.02 && rag < 0.97 && Math.random() < dt * Math.min(9, sp * 0.8)) this.drops.emit({ x, y: 0.14, z, vx: c.vx * 0.55 - hx * rnd(0, 3) + rnd(-1.2, 1.2), vy: rnd(1, 3.4), vz: c.vz * 0.55 - hz * rnd(0, 3) + rnd(-1.2, 1.2), life: rnd(0.5, 1.1), s0: rnd(0.04, 0.1), s1: 0.04, a: 1, r: 0.05, g: 0.05, b: 0.05, grav: 9.8, drag: 0.35, kind: 2, spin: rnd(-9, 9) });   // a rag of it
         for (let n = Math.floor(sa); n > 0; n--) {
           f.spark[i] -= 1;
           this.drops.emit({ x: x + rnd(-0.1, 0.1), y: 0.07 + rnd(0, 0.08), z: z + rnd(-0.1, 0.1), vx: c.vx * 0.35 - hx * rnd(1, 4) + rnd(-1.6, 1.6), vy: rnd(0.8, 2.8), vz: c.vz * 0.35 - hz * rnd(1, 4) + rnd(-1.6, 1.6), life: rnd(0.18, 0.5), s0: 0.04, s1: 0.012, a: 1, r: 1, g: rnd(0.55, 0.85), b: 0.25, grav: 9.8, drag: 0.3, kind: 2, spin: 0 });

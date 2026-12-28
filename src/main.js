@@ -62,7 +62,7 @@ import { ScreenFx } from './screenfx.js';
 import { Wanted } from './wanted.js';
 import { Response } from './response.js';
 import { burnOut } from './wreck.js';
-import { loadCrash, updateDamage, onGlass, damageStats } from './cardamage.js';
+import { loadCrash, primeAhead, updateDamage, onGlass, damageStats } from './cardamage.js';
 import { Aircraft } from './aircraft.js';
 import { Pins } from './pins.js';
 import { Places, START_CASH } from './places.js';
@@ -1008,7 +1008,7 @@ function updatePlay(dt) {
   stepVehicles(awake, ASLEEP, dt, grid);   // (physics/vehicles.js)
   for (const c of G.cars) if (c.impact > 3) G.aiw.emit('crash', c.x, c.z, c, Math.min(1.5, c.impact / 9));   // (whoever is near hears it, and looks: ai/world.js)
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
-  updateDamage(dt, car, G.cars);                              // (dents going in, glass falling: cardamage.js)
+  updateDamage(dt, car, G.cars, G.player);                              // (dents going in, glass falling: cardamage.js)
   G.occupants.update(dt);
   around.cars = G.cars; G.crashfx.update(dt); G.bodies.update(dt, G.cars, P0); G.props.update(dt);   // (sparks and dust where they met; what has come off them: physics/)
   for (const c of G.cars) if (c.landed) { landed(c, c.landed); c.landed = 0; }
@@ -1286,7 +1286,7 @@ await progress(0.97, 'The sun goes down over Havana');
 installUiStyle(); // the windows in the menu's language (uistyles.js): last, when every piece of the interface is on the page
 G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 onGlass((level, x, z) => { const P = G.playerPos(), k = Math.max(0, 1 - Math.hypot(x - P.x, z - P.z) / 70); G.sound.glassBreak?.(level * k * k); });
-G.damageStats = damageStats; loadCrash();   // (0.9 MB, while the menu is up)
+G.damageStats = damageStats; loadCrash(); primeAhead(() => G.cars, () => G.state !== 'play');   // (0.9 MB, while the menu is up)
 ready((o) => G.gfx.ahead(o)); fetchEngines(); readyCabins();   // (what is under the bonnets: in the graphics card before anybody crashes)
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)

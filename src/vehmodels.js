@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { scarred } from './physics/deform.js';
+import { starred } from './physics/marks.js';
 import { prepare } from './physics/engines.js';
 import { driverFigure } from './carkit.js';
 import { Cabin, hasCabin } from './interiors.js';
@@ -75,7 +76,7 @@ export function loadVehicleModels() {
     }
     for (const m of mats.values()) {
       if (m.name === 'lamp') LAMPS.head.push(m); else if (m.name === 'tail') LAMPS.tail.push(m); else if (m.name === 'amber') LAMPS.amber.push(m);
-      if (m.transparent) m.depthWrite = false; else if (m.name === 'paint' || m.metalness < 0.3) scarred(m);   // (now: done at the first crash its shader would have to be built again then)
+      if (m.transparent) { m.depthWrite = false; starred(m); } else if (!/^(lamp|tail|amber)$/.test(m.name)) scarred(m);   // (now: done at the first crash its shader would have to be built again then)
     }
     MODELS[name] = gltf.scene; INFO[name] = info;
     if (name === 'cheyenne') MODELS.cheyenne_police = await variant(name, info, { paint: '#ecebe3', belly: '#2a5aa8' }, /^(army|flash|flash_arrow|roundel|missile|missile_nose|pod|pod_nose|pylon|chin_gun|chin_gun_collar|chin_turret)\d*$/);
