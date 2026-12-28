@@ -235,5 +235,10 @@ export const LOOKS = {
     skin: '#dcae88', hair: '#2a1c12', beard: 'stubble', shirt: '#8e9298', pants: '#1f1f24', sleeves: 'long', hat: { type: 'cap', color: '#1f2c4a', band: '#141c30' }, build: { chest: 1.03, muscle: 0.55 }, face: { jaw: 1.06 },
     top: { type: 'shirt', color: '#8e9298', sleeves: 'long', neck: 'open', tucked: true }, bottom: { color: '#1f1f24', flare: 0.015 }, shoes: '#17110c',
   },
+  // the gunsmith of the Armería El Cazador (armeria.js), grey and moustached, his shirt sleeves rolled up
+  gunsmith: {
+    skin: '#c08a62', hair: '#77736c', gray: 0.1, moustache: true, shirt: '#d8d0b8', pants: '#4a4238', build: { belly: 0.45, chest: 1.04, muscle: 0.4 }, face: { nose: 1.08, jaw: 1.04, ears: 1.05 },
+    top: { type: 'shirt', color: '#d8d0b8', sleeves: 'short', neck: 'open', tucked: true }, bottom: { color: '#4a4238', flare: 0.01 }, shoes: '#2a1c14',
+  },
 };
 export const CIVILIANS = Object.keys(LOOKS).filter((k) => k.startsWith('civ'));

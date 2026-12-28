@@ -4,9 +4,10 @@
 import * as THREE from 'three';
 import { ground } from '../ground.js';
 import { surface } from '../fx.js';
+import { pushOut, UNDER } from './hull.js';
 
 const G = 9.81, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const A = new THREE.Vector3(), B = new THREE.Vector3(), R = new THREE.Vector3(), N = new THREE.Vector3(), V = new THREE.Vector3(), T = new THREE.Vector3(), Q = new THREE.Quaternion(), near = [];
+const A = new THREE.Vector3(), B = new THREE.Vector3(), R = new THREE.Vector3(), N = new THREE.Vector3(), V = new THREE.Vector3(), T = new THREE.Vector3(), Q = new THREE.Quaternion(), F = new THREE.Vector3(), HIT = {}, near = [];
 
 export class Body {
   /** `o`: { mesh, x, y, z, q, vx, vy, vz, wx, wy, wz, mass, hx, hy, hz (half its size, about its middle), wheel (its radius; hx is then half its width, the axle along x), bounce, grip, life, hard } */
@@ -91,12 +92,15 @@ export class Bodies {
   half(b) { const [hx, hy, hz] = b.h; A.set(1, 0, 0).applyQuaternion(b.q); if (b.wheel) return Math.abs(A.y) * hx + Math.sqrt(Math.max(0, 1 - A.y * A.y)) * b.wheel; B.set(0, 1, 0).applyQuaternion(b.q); T.set(0, 0, 1).applyQuaternion(b.q); return Math.abs(A.y) * hx + Math.abs(B.y) * hy + Math.abs(T.y) * hz; }
   /** A car runs into it, or it falls on a car. */
   car(b, c, h, g) {
-    if (b.from === c && b.age < 0.35) return; const s = Math.sin(c.heading), q = Math.cos(c.heading), dx = b.p.x - c.x, dz = b.p.z - c.z, lx = dx * q - dz * s, lz = dx * s + dz * q, y = b.p.y - g, pad = Math.min(b.r, 0.25), hx = c.spec.wid / 2 + pad, hz = c.spec.len / 2 + pad;
-    const ex = hx - Math.abs(lx), ez = hz - Math.abs(lz); if (ex <= 0 || ez <= 0) return; const top = Math.abs(lz) > c.spec.len * 0.22 ? 0.95 : 1.45, tall = this.half(b); if (y - pad > top || (b.r < 0.8 && y + tall < 0.24)) return;   // (above it; or lying flat under it: it is driven over)
-    const cvx = c.vx + c.yaw * dz, cvz = c.vz - c.yaw * dx;
-    if (y > top - 0.25 && ex > 0.3 && ez > 0.3) { N.set(0, 1, 0); R.set(0, -pad, 0); this.contact(b, R, N, 0.1, 0.5, cvx, cvz, h); b.p.y += Math.max(0, top - (y - pad)) * 0.3; return; }
-    const sx = Math.sign(lx) || 1, sz = Math.sign(lz) || 1; if (ex < ez) N.set(sx * q, 0, -sx * s); else N.set(sz * s, 0.12, sz * q).normalize(); R.copy(N).multiplyScalar(-pad); R.y -= pad * 0.3;
-    const j = this.contact(b, R, N, 0.25, 0.4, cvx, cvz, h); b.p.addScaledVector(N, Math.min(Math.min(ex, ez), 0.12)); if (j > 0) { c.vx -= (N.x * j) / c.spec.mass; c.vz -= (N.z * j) / c.spec.mass; } if (cvx * cvx + cvz * cvz > 0.1) b.wake();   // (what leans on a parked car may go to sleep there)
+    if (b.from === c && b.age < 0.35) return; const flat = this.half(b) * 2 < UNDER; let deep = 0, at = null;   // (the spot of it that is deepest in the car's metal is what the car meets; what lies low enough is driven over)
+    const try_ = (r, i) => { if (pushOut(c, 0, b.p.x + r.x, b.p.y + r.y, b.p.z + r.z, 0.02, flat, HIT) && HIT.deep > deep) { deep = HIT.deep; at = i; F.copy(r); N.set(HIT.nx, HIT.ny, HIT.nz); vx = HIT.vx; vz = HIT.vz; } }; let vx = 0, vz = 0;
+    this.spots(b).forEach(try_); if (at === null) return; const j = this.contact(b, F, N, 0.2, 0.4, vx, vz, h); b.p.addScaledVector(N, Math.min(deep, 0.25)); if (N.y < 0) b.p.y = Math.max(b.p.y, g + this.half(b));
+    if (j > 0) { c.vx -= (N.x * j) / c.spec.mass; c.vz -= (N.z * j) / c.spec.mass; } if (c.speed > 0.3) b.wake();   // (what leans on a parked car may go to sleep there)
+  }
+  /** The spots of it a car can meet: its corners, its middle, and the middles of its six sides. */
+  spots(b) {
+    const out = (b.all ??= Array.from({ length: 15 }, () => new THREE.Vector3())), [hx, a, c] = b.h, hy = b.wheel ? b.wheel * 0.72 : a, hz = b.wheel ? b.wheel * 0.72 : c; for (let i = 0; i < 8; i++) out[i].set(i & 1 ? hx : -hx, i & 2 ? hy : -hy, i & 4 ? hz : -hz).applyQuaternion(b.q);
+    out[8].set(0, 0, 0); const y = b.wheel || a, z = b.wheel || c; out[9].set(hx, 0, 0); out[10].set(-hx, 0, 0); out[11].set(0, y, 0); out[12].set(0, -y, 0); out[13].set(0, 0, z); out[14].set(0, 0, -z); for (let i = 9; i < 15; i++) out[i].applyQuaternion(b.q); return out;
   }
   stats() { return { bodies: this.list.length, awake: this.list.filter((b) => !b.asleep).length }; }
 }

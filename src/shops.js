@@ -62,6 +62,16 @@ const upSteps = (f, x, z) => Math.max(0, Math.min(1, ((x - f.ox) * f.bx + (z - f
 export function shopLift(x, z) {
   const f = floors.pointIn(x, z); return f?.run ? f.lift * (1 - upSteps(f, x, z)) : 0;
 }
+/** A room of a building that stands on its own lot (the gun shop: armeria.js), under a roof as the shops are. site: its corner and the way its front (u) and its depth (b) run; at the height y. */
+export function addRoom({ corner, u, b }, [x0, x1, y0, y1], y) {
+  const x = (x0 + x1) / 2, d = (y0 + y1) / 2, cx = corner[0] + u[0] * x + b[0] * d, cz = corner[1] + u[1] * x + b[1] * d;
+  floors.add({ cx, cz, hx: (x1 - x0) / 2, hz: (y1 - y0) / 2, a: -Math.atan2(u[1], u[0]), h: 0, y, room: true });
+  markSquares(cx, cz, Math.hypot(x1 - x0, y1 - y0) / 2);
+}
+/** Marks the squares of the flat table that a floor within `r` of (x, z) can lie in. */
+function markSquares(x, z, r) {
+  for (let i = Math.floor((x - r) / 16) + 128; i <= Math.floor((x + r) / 16) + 128; i++) for (let j = Math.floor((z - r) / 16) + 128; j <= Math.floor((z + r) / 16) + 128; j++) if (i >= 0 && i < 256 && j >= 0 && j < 256) shopSquare[j * 256 + i] = 1;
+}
 /** Is (x, z) under a shop's roof? */
 export function inShop(x, z) { return !!floors.pointIn(x, z)?.room; }
 /** The people walking by along the wall swing out round a door's steps and back in again: writes where one at (x, z) goes instead into `out`, or returns false. */
@@ -108,8 +118,7 @@ export function openShops(id, { at, y, k, kz, b, hAt, walk, built }) {
     const sill = SILL / kz, run = (reach - sill) * kz, pad = (x0, x1, y0, y1, more) => {
       const [px, pz] = at((x0 + x1) / 2, (y0 + y1) / 2);
       floors.add({ cx: px, cz: pz, hx: ((x1 - x0) / 2) * k, hz: ((y1 - y0) / 2) * kz, a: -Math.atan2(u[1], u[0]), h: 0, y: top, ...more });
-      const R0 = Math.hypot(((x1 - x0) / 2) * k, ((y1 - y0) / 2) * kz);
-      for (let i = Math.floor((px - R0) / 16); i <= Math.floor((px + R0) / 16); i++) for (let j = Math.floor((pz - R0) / 16); j <= Math.floor((pz + R0) / 16); j++) { const a = i + 128, b = j + 128; if (a >= 0 && a < 256 && b >= 0 && b < 256) shopSquare[b * 256 + a] = 1; }
+      markSquares(px, pz, Math.hypot(((x1 - x0) / 2) * k, ((y1 - y0) / 2) * kz));
     };
     pad(fx0, fx1, fy0, fy1, { room: true });
     pad(cx - w / 2, cx + w / 2, 0, fy0 + 0.02, { room: true });

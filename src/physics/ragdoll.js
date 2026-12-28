@@ -5,11 +5,13 @@
 //   poses    the skeleton is laid through the points (each bone along its limb, the elbows and knees giving the turn), blended in from the pose he was in when he was hit
 //   rising   once he lies still and has got his breath, deaths.js takes over from the pose he lies in, with the getting up it has for everybody, and the two are blended
 // It has the face of a Death (deaths.js), so whoever owns the body does not care which of the two it is.
+import { topOf, beltOf, wideOf } from './carshapes.js';
+import { depths, settle } from './skin.js';
 import * as THREE from 'three';
 import { surface } from '../fx.js';
 import { ground } from '../ground.js';
 import { circleContacts } from '../world.js';
-import { Joints, poses, axes, JOINT, N, HIPS, CHEST, NECK, HEAD, SL, EL, HL, SR, ER, HR, TL, KL, AL, OL, TR, KR, AR, OR } from './joints.js';
+import { Joints, swing, hinges, poses, axes, JOINT, N, HIPS, CHEST, NECK, HEAD, SL, EL, HL, SR, ER, HR, TL, KL, AL, OL, TR, KR, AR, OR } from './joints.js';
 import { newFrame } from '../clips.js';
 
 const V3 = THREE.Vector3, Qt = THREE.Quaternion, G = 9.81, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), rnd = (a, b) => a + Math.random() * (b - a);
@@ -21,20 +23,12 @@ const ROD = [[HIPS, TL], [HIPS, TR], [TL, TR], [HIPS, CHEST], [CHEST, NECK], [CH
 const APART = [[KL, KR, 0.12], [AL, AR, 0.09], [EL, HIPS, 0.2], [ER, HIPS, 0.2], [EL, CHEST, 0.2], [ER, CHEST, 0.2], [HL, CHEST, 0.17], [HR, CHEST, 0.17], [HL, HEAD, 0.14], [HR, HEAD, 0.14], [HL, HIPS, 0.16], [HR, HIPS, 0.16], [HL, HR, 0.08]];
 
 const a = new V3(), b = new V3(), c = new V3(), d = new V3(), e = new V3(), M = new THREE.Matrix4(), Q = new Qt(), Q2 = new Qt(), I4 = new THREE.Matrix4(), hitsAt = [];
-/** The shape of a car a body can be thrown against (m, the car's frame): how high it is at `z`, and where its metal ends. */
-const SHAPE = { muscle: { hood: 0.9, tail: 0.92, H: 1.3, z0: -1.5, z1: 0.35, w1: 1.0 }, volga: { hood: 1.12, tail: 1.05, H: 1.6, z0: -1.3, z1: 0.5, w1: 0.95 }, chevy: { hood: 1.12, tail: 1.05, H: 1.6, z0: -1.4, z1: 0.4, w1: 0.9 }, jeep: { hood: 1.32, tail: 1.3, H: 2.1, z0: -0.6, z1: 0.7, w1: 1.0 }, bus: { hood: 3, tail: 3, H: 3, z0: -9, z1: 9, w1: 9 }, cabrio: { hood: 1.02, tail: 1, H: 1.05, z0: -1.4, z1: 0.5, w1: 0.98 } };
-SHAPE.truck = SHAPE.armytruck = SHAPE.jeep; const PLAIN = { hood: 1.02, tail: 1.0, H: 1.48, z0: -1.35, z1: 0.45, w1: 1.0 };
-export function topOf(car, z) {
-  const S = SHAPE[car.model] || PLAIN, n = car.spec.len / 2; if (z > S.w1) return S.hood - 0.13 * Math.max(0, (z - S.w1) / Math.max(0.3, n - S.w1)) ** 2; if (z > S.z1) return S.H + ((S.hood - S.H) * (z - S.z1)) / (S.w1 - S.z1);
-  if (z > S.z0) return S.H; if (z > S.z0 - 0.5) return S.H + ((S.tail - S.H) * (S.z0 - z)) / 0.5; return S.tail;
-}
-
 export class Ragdoll {
   /** `make(o)`: a Death that carries on from here (the getting up). o as Death's; o.v: the speed he had himself; o.kick(i, p): an extra speed for each point (a blast, a blow). */
   constructor(deaths, human, o, make) {
     const info = o.info || {}, power = info.power ?? 0.6; Object.assign(this, { g: deaths.g, human, group: human.group, lethal: !!o.lethal, make, t: 0, tc: 0, calm: 0, gone: false, landed: false, phys: true, heading: o.heading, power, lie: o.lie === undefined || o.lie > 30 ? rnd(2, 4) : o.lie, name: 'ragdoll', solid: true, plan: null, rise: null, asleep: false, bleedT: 0, slid: 0, hurt: 0, size: human.group.scale.y || 1 });
     this.left = o.from || null; human.shade?.hide(); const { list, group, bones } = human; group.updateMatrixWorld(true); this.look = o.look; this.car = null;
-    this.p = new Float32Array(N * 3); this.q = new Float32Array(N * 3); this.x0 = null; const P = this.p; for (let i = 0; i < N; i++) { if (i === HEAD) { bones.Head.getWorldPosition(a); a.add(b.set(0, 0.1 * this.size, 0.015).applyQuaternion(bones.Head.getWorldQuaternion(Q))); } else bones[JOINT[i]].getWorldPosition(a); P[i * 3] = a.x; P[i * 3 + 1] = a.y; P[i * 3 + 2] = a.z; }
+    this.p = new Float64Array(N * 3); this.q = new Float64Array(N * 3); this.owe = 0; this.x0 = null; const P = this.p; for (let i = 0; i < N; i++) { if (i === HEAD) { bones.Head.getWorldPosition(a); a.add(b.set(0, 0.1 * this.size, 0.015).applyQuaternion(bones.Head.getWorldQuaternion(Q))); } else bones[JOINT[i]].getWorldPosition(a); P[i * 3] = a.x; P[i * 3 + 1] = a.y; P[i * 3 + 2] = a.z; }
     // the lengths of this body, standing straight (its own bones: everybody's are a little different)
     const at = (n) => { a.set(0, 0, 0); for (let k = n; k && k !== group; k = k.parent) a.add(k.position); return a.clone().multiplyScalar(this.size); }, W = JOINT.map((n, i) => (n ? at(bones[n]) : at(bones.Head).add(b.set(0, 0.1, 0.015).multiplyScalar(this.size)))), L = (i, j) => W[i].distanceTo(W[j]);
     this.rod = ROD.map(([i, j]) => [i, j, L(i, j)]); this.joints = new Joints(this.p, this.q); this.apart = APART.map(([i, j, l]) => [i, j, l * this.size]); this.bind(W);
@@ -69,7 +63,7 @@ export class Ragdoll {
     this.keep(B);
     // the ground, and what is on it
     for (let i = 0; i < N; i++) {
-      const o = i * 3, r = R[i], y = (this.floor[i] || 0) + r, pen = y - P[o + 1]; if (pen > 0) { const vy = P[o + 1] - O[o + 1]; if (vy < -1.6 * h * 1) this.knock(i, -vy / h); P[o + 1] = y; O[o + 1] = y - Math.max(0, -vy) * 0.12; this.rub(o, 0, 0, i === HEAD || i < 3 ? 0.62 : 0.75, Math.max(Math.min(pen, 5 * g), -vy)); this.touch = this.t; }
+      const o = i * 3, y = (this.floor[i] || 0) + this.skin[i], pen = y - P[o + 1]; if (pen > 0) { const vy = P[o + 1] - O[o + 1]; if (vy < -1.6 * h * 1) this.knock(i, -vy / h); P[o + 1] = y; O[o + 1] = y - Math.max(0, -vy) * 0.12; this.rub(o, 0, 0, i === HEAD || i < 3 ? 0.62 : 0.75, Math.max(Math.min(pen, 5 * g), -vy)); this.touch = this.t; }
     }
     if (this.push) this.push[2] = 0; for (const k of cars) this.against(k, h); if (this.push?.[2] > 0) for (let o = 0; o < N * 3; o += 3) { P[o] += this.push[0]; P[o + 2] += this.push[1]; O[o] += this.push[0]; O[o + 2] += this.push[1]; }   // (under a car that stands or creeps: he is clear of it before he does anything else)
     if (this.touch === this.t) for (let k = 0; k < 14; k++) { this.joints.hold(); let off = 0; for (const [i, j, l] of this.rod) { off = Math.max(off, Math.abs(this.gap(i, j) / l - 1)); this.tie(i, j, l, l, 1); } for (let n = 0; n < 2; n++) for (const [i, j, l] of this.rod) this.tie(i, j, l, l, 1); if (k > 1 && off < 0.03) break; }   // (what struck one part of him pulls the rest along)
@@ -106,8 +100,8 @@ export class Ragdoll {
   against(k, h) {
     const P = this.p, O = this.q, { car, s, c: cs, y0, hw, hl } = k, w = car.yaw;
     for (let i = 0; i < N; i++) {
-      const o = i * 3, dx = P[o] - car.x, dz = P[o + 2] - car.z, z = dx * s + dz * cs, x = dx * cs - dz * s, r = R[i]; if (z > hl + r || z < -hl - r || x > hw + r || x < -hw - r) continue; const y = P[o + 1] - y0, slow = car.speed < 2.5; if (y < 0.24 - r && !slow) continue; if (slow && y < 0.3 && this.t > 0.5) { const side = hw + r - Math.abs(x), end = hl + r - Math.abs(z), q = Math.min(0.004, Math.min(side, end)), nx = side < end ? Math.sign(x) || 1 : 0, nz = side < end ? 0 : Math.sign(z) || 1; this.push ??= [0, 0]; const b = side < end * 1.0 ? side : end; if (b > (this.push[2] || 0)) { this.push[0] = (nx * cs + nz * s) * q; this.push[1] = (-nx * s + nz * cs) * q; this.push[2] = b; } continue; } const T = k.low ? Math.min(topOf(car, z), topOf(car, hl)) : topOf(car, z), top = T + r - y; if (top <= 0) continue;
-      const side = hw + r - Math.abs(x), end = hl + r - Math.abs(z), ux = (car.vx + w * dz) * h, uz = (car.vz - w * dx) * h, was = O[o + 1] - y0; let nx = 0, nz = 0, ny = 0, pen;   // (how far it has moved under him)
+      const o = i * 3, dx = P[o] - car.x, dz = P[o + 2] - car.z, z = dx * s + dz * cs, x = dx * cs - dz * s, r = Math.max(R[i], Math.min(0.2, this.skin[i])); if (z > hl + r || z < -hl - r || x > hw + r || x < -hw - r) continue; const y = P[o + 1] - y0, slow = car.speed < 2.5; if (y < 0.24 - r && !slow) continue; if (slow && y < 0.3 && this.t > 0.5) { const side = hw + r - Math.abs(x), end = hl + r - Math.abs(z), q = Math.min(0.004, Math.min(side, end)), nx = side < end ? Math.sign(x) || 1 : 0, nz = side < end ? 0 : Math.sign(z) || 1; this.push ??= [0, 0]; const b = side < end * 1.0 ? side : end; if (b > (this.push[2] || 0)) { this.push[0] = (nx * cs + nz * s) * q; this.push[1] = (-nx * s + nz * cs) * q; this.push[2] = b; } continue; } const T = k.low ? Math.min(topOf(car, z), beltOf(car)) : topOf(car, z), top = T + r - y; if (top <= 0) continue;
+      const side = Math.min(hw, wideOf(car, y)) + r - Math.abs(x), end = hl + r - Math.abs(z); if (side <= 0) continue; const ux = (car.vx + w * dz) * h, uz = (car.vz - w * dx) * h, was = O[o + 1] - y0; let nx = 0, nz = 0, ny = 0, pen;   // (how far it has moved under him)
       if (top < side && top < end * 1.4 || was > T + r - 0.05 || k.low) { pen = top; ny = 1; } else if (end < side) { pen = end; nz = Math.sign(z) || 1; } else { pen = side; nx = Math.sign(x) || 1; }
       this.touch = this.t; this.car = car; this.met = true; (this.onto ??= {}).k = k; this.onto.t = this.t;
       if (ny) { const vy = P[o + 1] - O[o + 1]; if (vy < -1.6 * h) this.knock(i, -vy / h, car); pen = Math.min(pen, 0.05); P[o + 1] += pen; O[o + 1] = P[o + 1] - Math.max(0, vy) - Math.max(0, -vy) * 0.1; this.rub(o, ux, uz, 0.3, Math.max(Math.min(pen, 4 * G * h * h), -vy)); continue; }
@@ -129,11 +123,14 @@ export class Ragdoll {
   side() { axes(this.p, true); const P = this.p, x = [P[12] - P[21], P[14] - P[23]], y = [P[6] - P[3], P[8] - P[5]], l = Math.hypot(P[12] - P[21], P[13] - P[22], P[14] - P[23]) * Math.hypot(P[6] - P[3], P[7] - P[4], P[8] - P[5]) || 1; return (x[1] * y[0] - x[0] * y[1]) / l; }
 
   step(dt) {
+    dt += this.owe; if (dt < 0.002) { this.owe = dt; return; } this.owe = 0;   // (a frame that lasted no time at all, as there are after a hitch: it is made up for in the next)
     const g = this.g, P = this.p, O = this.q; this.t += dt; this.hard = 0; this.tone = this.lethal ? 0.12 : clamp(1.4 - this.power * 0.5, 0.3, 1); this.mind();
     // the floor under each point, and the cars that could touch him
+    this.skin ??= Float32Array.from(R); if (this.under) for (let i = 0; i < N; i++) { const to = clamp(this.under[i], R[i] * 0.7, 0.3); this.skin[i] += (to - this.skin[i]) * (to > this.skin[i] ? 0.5 : 0.25); }   // (as thick as he is on the side he is lying on)
     this.floor ??= new Float32Array(N); for (let i = 0; i < N; i++) this.floor[i] = surface.y(P[i * 3], P[i * 3 + 2]);
     const near = this.nearCars; near.length = 0; for (const car of g.cars || []) { if (car.gone || car.spec.bike || (this.left?.car === car && this.left.way !== 'front' && this.t < 0.4)) continue; const far = car.spec.len / 2 + 1.5 + car.speed * dt; if (Math.abs(car.x - P[0]) > far || Math.abs(car.z - P[2]) > far) continue; near.push({ car, s: Math.sin(car.heading), c: Math.cos(car.heading), y0: car.group?.position.y ?? ground.y(car.x, car.z), hw: car.spec.wid / 2 - 0.02, hl: car.spec.len / 2 - 0.05, low: this.left?.car === car && this.t < 0.7 }); }   // (low: he is on his way out of it through the windscreen: over the scuttle and the bonnet, there is no roof in front of him)
-    const n = Math.max(1, Math.round(dt / this.h)), h = dt / n; if (Math.abs(h - this.h) > 1e-6) { const k = h / this.h; for (let i = 0; i < N * 3; i++) O[i] = P[i] - (P[i] - O[i]) * k; this.h = h; } let v = 0; for (let k = 0; k < n; k++) v = this.solve(h, near);
+    const n = Math.min(12, Math.max(1, Math.ceil(dt * 240 - 0.3))), h = dt / n;   // (never by the step before: one very short frame would leave him with a thousand steps in every frame after it)
+     if (Math.abs(h - this.h) > 1e-6) { const k = h / this.h; for (let i = 0; i < N * 3; i++) O[i] = P[i] - (P[i] - O[i]) * k; this.h = h; } let v = 0; for (let k = 0; k < n; k++) v = this.solve(h, near);
     // the walls (once a frame: the head, the trunk, hands and feet)
     if (g.grid) for (const i of [HIPS, CHEST, HEAD, HL, HR, KL, KR, AL, AR]) { const o = i * 3; for (const q of circleContacts(g.grid, P[o], P[o + 2], R[i], hitsAt)) { const y = P[o + 1] - this.floor[i]; if (q.box.h !== undefined && y > q.box.h + 0.05) continue; const vn = ((P[o] - O[o]) * q.nx + (P[o + 2] - O[o + 2]) * q.nz) / h; P[o] += q.nx * q.pen; P[o + 2] += q.nz * q.pen; O[o] += q.nx * q.pen; O[o + 2] += q.nz * q.pen; if (vn < 0) { this.knock(i, -vn); O[o] += q.nx * vn * h * 1.15; O[o + 2] += q.nz * vn * h * 1.15; this.touch = this.t; } } }
     if (this.hard > 1.8) this.thump(this.hardAt, this.hard, this.hardCar);
@@ -143,7 +140,7 @@ export class Ragdoll {
     if (this.shuffle > 0 && this.off && !this.lethal) { this.shuffle -= dt; const q = 11 * dt * h; for (let o = 0; o < N * 3; o += 3) { O[o] -= this.off[0] * q; O[o + 2] -= this.off[1] * q; } }
     this.calm = (v < (this.t > 2 ? 0.5 : 0.32) || (go < 0.12 && low && this.t > 1.5)) && !onCar ? this.calm + dt : 0; if (this.calm > 0.45) this.asleep = true;
     if (!this.lethal && this.t > 6 && v < 1.2 && !this.asleep) { if (!(this.shuffle > 0) && !this.free()) this.shuffle = 0.3; if (this.t > 8.5) { this.asleep = true; this.lie = Math.min(this.lie, 0.1); } }   // (hung up on a bumper, he works himself loose)
-    if (!Number.isFinite(P[0] + P[1] + P[2])) { this.asleep = true; for (let i = 0; i < N; i++) { P[i * 3] = O[i * 3] = this.W[i].x; P[i * 3 + 1] = O[i * 3 + 1] = this.W[i].y; P[i * 3 + 2] = O[i * 3 + 2] = this.W[i].z; } }
+    let sum = 0; for (let i = 0; i < N * 3; i++) sum += P[i] + O[i]; if (!Number.isFinite(sum)) { this.asleep = true; for (let i = 0; i < N; i++) { P[i * 3] = O[i * 3] = this.W[i].x; P[i * 3 + 1] = O[i * 3 + 1] = this.W[i].y; P[i * 3 + 2] = O[i * 3 + 2] = this.W[i].z; } }
   }
   /** The sound and the dust of it, where it happens. */
   thump(i, v, car) {
@@ -153,8 +150,8 @@ export class Ragdoll {
   }
 
   update(dt) {
-    if (this.gone) return; if (dt <= 0) return; this.tc += dt;
-    if (this.rise) return this.rising(dt);
+    if (this.gone) return; if (dt <= 0) return; this.tc += dt; this.dt = dt;
+    if (this.rise) { this.rising(dt); if (!this.gone && !this.rise.gone) settle(this.human, dt, (this.lifted ??= {})); return; }
     if (this.asleep) { // it lies there until something drives into it
       let woken = false; for (const car of this.g.cars || []) if (car.speed > 1.2 && Math.abs(car.x - this.px) < car.spec.len / 2 + 1.2 && Math.abs(car.z - this.pz) < car.spec.len / 2 + 1.2) { woken = true; break; } if (woken) { this.asleep = false; this.calm = 0; this.t = Math.max(this.t, 1.2); }
       else { this.landed = true; if (!this.lethal && (this.lie -= dt) <= 0) { const tries = (this.tries = (this.tries || 0) + 1); if (this.free(tries > 14 ? -9 : Math.max(-0.2, 0.16 - 0.06 * tries))) this.getUp(); else { this.asleep = false; this.calm = 0; this.lie = 0.1; this.shuffle = 0.3; } } if (this.lethal && this.g.fx && !this.pooled) this.bleed(); return; }
@@ -168,7 +165,7 @@ export class Ragdoll {
   pose(k) {
     this.mark(); const { list, group, bones } = this.human, W = this.W, F = this.rest, w = this.wq ??= Object.fromEntries(['pelvis', 'spine', 'chest', 'head', ...LIMBS.map((l) => l[0])].map((n) => [n, new Qt()]));
     const turn = (n, now) => w[n].copy(now).multiply(Q2.copy(F[n]).invert()); turn('pelvis', this.frame(Q, W, HIPS)); turn('chest', this.frame(Q, W, CHEST)); turn('head', this.frame(Q, W, HEAD)); w.spine.copy(w.pelvis).slerp(w.chest, 0.5);
-    for (const [n, i, j, m, s, base] of LIMBS) { d.copy(X1).applyQuaternion(w[base]); turn(n, limb(Q, W[i], W[j], axis(e, W[i], W[j], W[m], d, s), s)); }
+    for (const [n, i, j, m, s, base] of LIMBS) { d.copy(X1).applyQuaternion(w[base]); if (n === 'ul' || n === 'ur') swing(d, Y1.set(0, 1, 0).applyQuaternion(w[base]), e.copy(W[j]).sub(W[i]).normalize()); turn(n, limb(Q, W[i], W[j], axis(e, W[i], W[j], W[m], d, s), s)); }
     // the figure's own place: upright, its hips where the hips are
     const hips = list[0]; group.quaternion.identity(); group.scale.setScalar(this.size); hips.position.y = hips.position.y || 0.96; group.position.copy(W[HIPS]).sub(a.copy(hips.position).multiplyScalar(this.size)); this.px = W[0].x; this.pz = W[0].z; this.bx = this.px; this.bz = this.pz;
     const set = (n, q, up) => { const bone = bones[n]; if (!bone) return; Q.copy(up).invert().multiply(q); if (k < 1) { const i = list.indexOf(bone); Q2.copy(i === 0 ? this.from.hq : this.q0[i]); Q2.slerp(Q, k); bone.quaternion.copy(Q2); } else bone.quaternion.copy(Q); }, id = (n) => bones[n] && (k < 1 ? bones[n].quaternion.slerpQuaternions(this.q0[list.indexOf(bones[n])], ID, k) : bones[n].quaternion.identity());
@@ -176,10 +173,11 @@ export class Ragdoll {
     set('LeftUpperArm', w.ul, w.chest); set('LeftForearm', w.fl, w.ul); id('LeftHand'); set('RightUpperArm', w.ur, w.chest); set('RightForearm', w.fr, w.ur); id('RightHand');
     set('LeftThigh', w.tl, w.pelvis); set('LeftShin', w.sl, w.tl); set('LeftFoot', w.ol, w.sl); id('LeftToeBase'); set('RightThigh', w.tr, w.pelvis); set('RightShin', w.sr, w.tr); set('RightFoot', w.or, w.sr); id('RightToeBase');
     // in the frame of a hard blow a joint can be past its end before the rest of him has followed: that is not shown, he is eased there from the picture before
-    const bad = this.t < 0.02 ? 0 : Math.max(0, ...Object.values(this.joints.strain())), was = (this.was ??= list.slice(0, 21).map((b) => b.quaternion.clone())); for (let i = 0; i < 21; i++) { if (bad > 10) list[i].quaternion.slerpQuaternions(was[i], Q.copy(list[i].quaternion), 0.3); was[i].copy(list[i].quaternion); }
+    const bad = this.t < 0.02 ? 0 : Math.max(0, ...Object.values(this.joints.strain())), was = (this.was ??= list.slice(0, 21).map((b) => b.quaternion.clone())); for (let i = 0; i < 21; i++) { if (bad > 10) list[i].quaternion.slerpQuaternions(was[i], Q.copy(list[i].quaternion), 0.3); was[i].copy(list[i].quaternion); } hinges(bones);
     // hands, fingers, wrists and ankles as they are in the pose he has settled into
     this.rested = clamp((this.rested || 0) + (this.settling && this.want && this.joints.off(this.want, this.size) < 0.1 ? 0.03 : -0.05), 0, 1); if (this.rested > 0) { const s = this.rested, q = this.want.q; for (const n of ['Neck', 'LeftShoulder', 'RightShoulder', 'LeftHand', 'RightHand', 'LeftToeBase', 'RightToeBase']) { const i = list.findIndex((b) => b.name === n); if (i >= 0) bones[n].quaternion.slerp(q[i], s * 0.9); } }
     const fr = (this.fr ??= newFrame()); fr.f.fill(0.35); if (this.rested > 0 && this.want.f) for (let i = 0; i < fr.f.length; i++) fr.f[i] += (this.want.f[i] - 0.35) * this.rested; this.human.frame = fr;
+    group.updateMatrixWorld(true); this.under = depths(this.human, this.p, this.under ?? new Float32Array(N)); if (this.floor && this.touch !== undefined) settle(this.human, this.dt || 0.016, (this.lifted ??= {}));
   }
   /** Is he on his back? And which way does he lie: the heading of a man who would lie down like that. */
   lies() { const W = this.W; const f = b.set(0, 0, 1).applyQuaternion(this.wq.chest).y, back = f > 0; a.copy(W[CHEST]).sub(W[HIPS]); return { back, heading: Math.atan2(a.x, a.z) + (back ? Math.PI : 0) }; }
@@ -210,10 +208,10 @@ export class Ragdoll {
     if (this.gone) return; this.gone = true; if (this.rise) return this.rise.release(); const { list, group } = this.human; list.slice(0, 21).forEach((k) => k.quaternion.identity()); list[0].position.set(0, 0.96, 0); group.quaternion.identity(); group.rotation.set(0, this.heading, 0); group.position.set(this.px, surface.y(this.px, this.pz), this.pz); this.human.motion?.reset?.();
   }
 }
-const X1 = new V3(1, 0, 0), ID = new Qt();
+const Y1 = new V3(), X1 = new V3(1, 0, 0), ID = new Qt();
 // limb, from, to, the joint after it, which way it bends (+1: like a knee), what its turn is measured from
 const LIMBS = [['ul', SL, EL, HL, -1, 'chest'], ['fl', EL, HL, SL, -1, 'ul'], ['ur', SR, ER, HR, -1, 'chest'], ['fr', ER, HR, SR, -1, 'ur'], ['tl', TL, KL, AL, 1, 'pelvis'], ['sl', KL, AL, TL, 1, 'tl'], ['tr', TR, KR, AR, 1, 'pelvis'], ['sr', KR, AR, TR, 1, 'tr'], ['ol', AL, OL, null, 0, 'sl'], ['or', AR, OR, null, 0, 'sr']];
 /** The axis a limb's joint turns about: of the bend itself if there is one, otherwise the one the part above gives. */
-function axis(out, p, q, r, base, way) { out.copy(base); if (!way || !r) return out; const u = a.copy(q).sub(p).normalize(), v = b.copy(r).sub(q).normalize(); c.crossVectors(u, v); const l = c.length(); if (l < 0.12) return out; c.multiplyScalar(1 / l); if (c.dot(base) < 0) c.negate(); return out.lerp(c, clamp((l - 0.12) * 3, 0, 1) * 0.85).normalize(); }
+function axis(out, p, q, r, base, way) { out.copy(base); if (!way || !r) return out; const u = a.copy(q).sub(p).normalize(), v = b.copy(r).sub(q).normalize(); c.crossVectors(u, v); const l = c.length(); if (l < 0.12) return out; c.multiplyScalar(way / l); return out.lerp(c, clamp((l - 0.12) * 3, 0, 1) * 0.85).normalize(); }
 /** A turn whose y runs from p to q and whose x is as near as can be to `x`. */
 function limb(out, p, q, x) { b.copy(q).sub(p).normalize(); a.copy(x).addScaledVector(b, -x.dot(b)); if (a.lengthSq() < 1e-4) a.set(b.y, -b.x, 0.01).addScaledVector(b, -(b.y * b.y - b.x * b.x) * 0); a.normalize(); a.addScaledVector(b, -a.dot(b)).normalize(); c.crossVectors(a, b); return out.setFromRotationMatrix(M.makeBasis(a, b, c)); }

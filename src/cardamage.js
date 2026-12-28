@@ -8,7 +8,7 @@
 //   - lamps on a side that has been stove in are dark.
 // assets/cars/crash.bin.gz (0.9 MB) is fetched after the game has started; until it is there cars crash without marks.
 import * as THREE from 'three';
-import { engineBay, fetchEngine } from './physics/engines.js';
+import { engineBay, fetchEngine, prepare } from './physics/engines.js';
 import { surface } from './fx.js';
 import { FRONT, REAR, LEFT, RIGHT, Structure } from './physics/structure.js';
 import { GRID, synthetic, compose, bender, folds, stiff, push, bendInto, movedAt, scarred } from './physics/deform.js';
@@ -391,7 +391,8 @@ const primed = new Set(); let priming = null;
 function prime(car) {
   if (primed.has(car.model) || priming || car.damage || car.wreck || car.spec.bike || car.spec.tank || !DATA) return; primed.add(car.model); const data = DATA.cars[ALIAS[car.model] || car.model] || synthetic(car.spec, TOPS[car.model] || 1.75);
   const d = Object.create(Damage.prototype), todo = []; Object.assign(d, { car, data, defs: PARTS[car.model] || {}, pieces: [], windows: data.windows }); d.piece = (...a) => { todo.push(a); return { mesh: a[0] }; }; d.gather(); delete d.piece; if (d.defs.hood || d.defs.trunk?.box) bay(car.model, d.defs, car.spec); fetchEngine(car.model);
-  const idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 60)), next = () => { const t0 = performance.now(); while (todo.length && performance.now() - t0 < 6) d.piece(...todo.pop()); if (todo.length && !car.damage && car.group.parent) idle(next); else priming = null; }; priming = true; idle(next);
+  const ready = (p) => { const m = p?.mesh?.material; if (m?.isMaterial && !m.transparent && m.side === THREE.FrontSide) prepare(p.mesh.geometry, twoSided(m)); };   // (a panel that has come off shows its back)
+  const idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 60)), next = () => { const t0 = performance.now(); while (todo.length && performance.now() - t0 < 6) ready(d.piece(...todo.pop())); if (todo.length && !car.damage && car.group.parent) idle(next); else priming = null; }; priming = true; idle(next);
 }
 
 /** Once a frame: what has been crushed is looked at, at most one car is bent (the player's first; two if there is time), loose panels swing, and the shards fall. */

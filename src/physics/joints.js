@@ -19,6 +19,13 @@ export function axes(P, chest) {
   const [l, r, lo, up] = chest ? [SL, SR, CHEST, NECK] : [TL, TR, HIPS, CHEST]; X.set(P[l * 3] - P[r * 3], P[l * 3 + 1] - P[r * 3 + 1], P[l * 3 + 2] - P[r * 3 + 2]); if (X.lengthSq() < 1e-6) return false; X.normalize();
   Y.set(P[up * 3] - P[lo * 3], P[up * 3 + 1] - P[lo * 3 + 1], P[up * 3 + 2] - P[lo * 3 + 2]); Y.addScaledVector(X, -Y.dot(X)); if (Y.lengthSq() < 1e-6) return false; Y.normalize(); Z.crossVectors(X, Y); return true;
 }
+/** The axis an elbow turns about: his left (`x`, changed) carried along as the arm swings from hanging down to pointing at `t`. (Straight across the body it is still an axis, which `x` alone is not.) */
+export function swing(x, y, t) { const k = x.dot(t) / Math.max(0.12, 1 - t.dot(y)); x.addScaledVector(t, -k).addScaledVector(y, k); return x.addScaledVector(t, -x.dot(t)).normalize(); }
+/** The drawn elbows and knees: whatever was mixed or eased to get there, none is ever seen bent the wrong way (2 degrees is straight). */
+export function hinges(bones) {
+  for (const [n, s] of HINGE) { const q = bones[n]?.quaternion; if (!q) continue; t.set(0, 1, 0).applyQuaternion(q); if (Math.atan2(t.z * s, t.y) >= 0.035) continue; const l = Math.hypot(t.y, t.z), back = t.y < 0 && t.z * s > -0.5 * l ? 2.4 : 0.035; d.set(t.x, l * Math.cos(back), l * Math.sin(back) * s); q.premultiply(Qa.setFromUnitVectors(t, d)); }
+}
+const HINGE = [['LeftShin', 1], ['RightShin', 1], ['LeftForearm', -1], ['RightForearm', -1]];
 const get = (out, P, i, j) => out.set(P[j * 3] - P[i * 3], P[j * 3 + 1] - P[i * 3 + 1], P[j * 3 + 2] - P[i * 3 + 2]);
 
 export class Joints {
@@ -39,7 +46,7 @@ export class Joints {
   }
   /** A hinge: i-j the part above, j-k the part below, which folds back (`way` -1: a knee) or forward (1: an elbow). `roll`: how far the part above can turn about itself (its sine). */
   bend(i, j, k, more, way, R, roll) {
-    get(t, this.P, i, j).normalize(); h.copy(X).addScaledVector(t, -X.dot(t)); const w = h.length(); if (w < 0.3) return; h.multiplyScalar(1 / w); f.crossVectors(t, h).multiplyScalar(way); get(d, this.P, j, k).normalize();
+    get(t, this.P, i, j).normalize(); if (way > 0) swing(h.copy(X), Y, t); else { h.copy(X).addScaledVector(t, -X.dot(t)); const w = h.length(); if (w < 0.3) return; h.multiplyScalar(1 / w); } f.crossVectors(t, h).multiplyScalar(way); get(d, this.P, j, k).normalize();
     const c = d.dot(t), u = d.dot(f), s = d.dot(h); let a = Math.atan2(Math.hypot(Math.max(u, 0), 0) || u, c); if (a < -Math.PI / 2) a = Math.PI; const a2 = clamp(a, R[0] * D, R[1] * D), most = 0.06 + roll * Math.sin(a2), s2 = clamp(s, -most, most); if (a2 === a && s2 === s) return;
     const q = Math.sqrt(Math.max(0.01, 1 - s2 * s2)); v.set(0, 0, 0).addScaledVector(t, Math.cos(a2) * q).addScaledVector(f, Math.sin(a2) * q).addScaledVector(h, s2); this.aim(j, k, more, v.normalize());
   }
@@ -63,7 +70,7 @@ export class Joints {
   /** How far outside a person's range any joint is now (degrees): for the tests. */
   strain() {
     const P = this.P, out = {}, say = (n, a) => { if (a > (out[n] || 0)) out[n] = a; }, over = (a, [lo, hi]) => Math.max(0, lo - a, a - hi); if (!this.frames()) return { lost: 180 }; Qa.copy(this.qp).invert().multiply(this.qc); E.setFromQuaternion(Qa, 'YXZ'); say('spine', Math.max(over(E.x / D, RANGE.spine.bend), Math.abs(E.y / D) - RANGE.spine.turn, Math.abs(E.z / D) - RANGE.spine.side));
-    const ball = (n, i, j, s, R) => { get(d, P, i, j).normalize(); say(n, over(Math.asin(clamp(d.dot(X) * s, -1, 1)) / D, R.out)); const y = -d.dot(Y), z = d.dot(Z); if (Math.hypot(y, z) > 0.4) say(n, Math.min(over(Math.atan2(z, y) / D, R.fwd), over(Math.atan2(z, y) / D + 360, R.fwd))); }, bend = (n, i, j, k, w, R) => { get(t, P, i, j).normalize(); h.copy(X).addScaledVector(t, -X.dot(t)); const l = h.length(); if (l < 0.4) return; h.multiplyScalar(1 / l); f.crossVectors(t, h).multiplyScalar(w); get(d, P, j, k).normalize(); say(n, over(Math.atan2(d.dot(f), d.dot(t)) / D, R)); };
+    const ball = (n, i, j, s, R) => { get(d, P, i, j).normalize(); say(n, over(Math.asin(clamp(d.dot(X) * s, -1, 1)) / D, R.out)); const y = -d.dot(Y), z = d.dot(Z); if (Math.hypot(y, z) > 0.4) say(n, Math.min(over(Math.atan2(z, y) / D, R.fwd), over(Math.atan2(z, y) / D + 360, R.fwd))); }, bend = (n, i, j, k, w, R) => { get(t, P, i, j).normalize(); if (w > 0) swing(h.copy(X), Y, t); else { h.copy(X).addScaledVector(t, -X.dot(t)); const l = h.length(); if (l < 0.4) return; h.multiplyScalar(1 / l); } f.crossVectors(t, h).multiplyScalar(w); get(d, P, j, k).normalize(); say(n, over(Math.atan2(d.dot(f), d.dot(t)) / D, R)); };
     axes(P, false); ball('hip', TL, KL, 1, RANGE.hip); ball('hip', TR, KR, -1, RANGE.hip); bend('knee', TL, KL, AL, -1, RANGE.knee); bend('knee', TR, KR, AR, -1, RANGE.knee); axes(P, true); ball('shoulder', SL, EL, 1, RANGE.shoulder); ball('shoulder', SR, ER, -1, RANGE.shoulder); bend('elbow', SL, EL, HL, 1, RANGE.elbow); bend('elbow', SR, ER, HR, 1, RANGE.elbow); return out;
   }
   /** The muscles: every point towards its place in `pose`, `k` of the way, by at most `most` m; the rib cage's from the pelvis, the arms' and the head's from the rib cage. `quiet`: without giving it speed. */

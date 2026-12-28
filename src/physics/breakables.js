@@ -10,6 +10,7 @@ import { ground } from '../ground.js';
 import { surface } from '../fx.js';
 import { circleContacts } from '../world.js';
 import { lampLit } from '../lampfield.js';
+import { Water } from './water.js';
 
 /** down: the speed (m/s) from which it gives way to a car. E: what that costs (J). kick: how fast somebody has to run into it to upset it. kg: of the whole. half: its box. round: [radius, half height] of what rolls. */
 export const KINDS = {
@@ -24,7 +25,7 @@ const SEEN = 95, CAP = 40, AWAY = 170, rnd = (a, b) => a + Math.random() * (b - 
 const noise = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 export class Breakables {
-  constructor(g, scene) { this.g = g; this.scene = scene; this.list = []; this.cells = new Map(); this.kinds = null; this.t = 0; this.scanT = 0; this.jets = []; this.count = { broken: 0 }; PROP_HITS.hit = (p, ...a) => this.hit(p, ...a); }
+  constructor(g, scene) { this.g = g; this.scene = scene; this.list = []; this.cells = new Map(); this.kinds = null; this.t = 0; this.scanT = 0; this.water = new Water(g, scene); this.count = { broken: 0 }; PROP_HITS.hit = (p, ...a) => this.hit(p, ...a); }
   /** They stand along the kerbs, beside the lamps: the strip of the pavement where nobody walks. */
   plant(lamps) {
     lamps.forEach((b, i) => {
@@ -48,7 +49,7 @@ export class Breakables {
       const pieces = list.map((p) => { const g = p.geo; g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()), s = g.boundingBox.getSize(new THREE.Vector3()), round = K.round?.[p.name]; g.translate(-c.x, -c.y, -c.z); if (round) g.rotateZ(-Math.PI / 2); vol += s.x * s.y * s.z; return { name: p.name, geo: g, at: c, half: [s.x / 2, s.y / 2, s.z / 2], v: s.x * s.y * s.z, round }; });
       for (const p of pieces) p.kg = Math.max(0.35, (K.kg * p.v) / vol); kinds[kind] = { mesh, pieces }; if (K.stays) { const b = pieces.find((p) => p.name === K.stays), m = new THREE.InstancedMesh(b.geo, mat, CAP); m.count = 0; m.receiveShadow = true; m.frustumCulled = false; m.name = 'street furniture'; this.scene.add(m); kinds[kind].stump = m; kinds[kind].foot = b; }
     }
-    this.kinds = kinds; this.scanT = 0;
+    (async () => { while (!this.g.gfx) await new Promise((r) => setTimeout(r, 100)); this.g.gfx.ahead(new THREE.Mesh(kinds.crate.pieces[0].geo, mat)); })(); this.kinds = kinds; this.scanT = 0;   // (a piece by itself is another program than the forty that stand there)
   }
 
   /** Struck: (dx, dz) the way it is thrown, at `v` m/s. `soft`: by a man. True if it gave way. */
@@ -62,7 +63,7 @@ export class Breakables {
       const y = p.y + K.h * 0.5; if (K.sound === 'wood') { g.crashfx.chips(p.x, y, p.z, 14, dx * v * 0.4, dz * v * 0.4, [0.42, 0.3, 0.17], 1.3); g.crashfx.dust(p.x, y, p.z, 4, dx * v * 0.2, dz * v * 0.2, [0.5, 0.42, 0.32], 0.6, 0.16); } else if (v > 4) g.crashfx.sparks(p.x, y, p.z, 5, dx * v * 0.4, 0.8, dz * v * 0.4, 1.6);
       g.crashfx.play(v > 7 ? 'Crash_2_Bump' : 'Crash_1_Tap', p.x, p.z, Math.min(0.55, 0.12 + v * 0.03) * (soft ? 0.6 : 1), K.sound === 'wood' ? { lp: 1900, rate: rnd(0.8, 0.95) } : { lp: 6000, rate: rnd(1.15, 1.35) }, 0.06);
     }
-    if (p.kind === 'hydrant') this.jets.push({ p, t: 0, n: 0 }); if (!soft && !p.up) for (const q of this.near(p.x, p.z)) if (!q.gone && q.up > 0 && Math.hypot(q.x - p.x, q.z - p.z) < 0.6) this.hit(q, dx, dz, v * 0.6);   // (what stood on it comes down as well)
+    if (p.kind === 'hydrant') this.water.start(p.x, p.y, p.z); if (!soft && !p.up) for (const q of this.near(p.x, p.z)) if (!q.gone && q.up > 0 && Math.hypot(q.x - p.x, q.z - p.z) < 0.6) this.hit(q, dx, dz, v * 0.6);   // (what stood on it comes down as well)
     return true;
   }
   near(x, z, out = []) { out.length = 0; const a = Math.floor(x / 60), b = Math.floor(z / 60); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = this.cells.get((a + i) * 65536 + b + j); if (c) for (const p of c) out.push(p); } return out; }
@@ -71,14 +72,7 @@ export class Breakables {
 
   update(dt) {
     this.t += dt; const P = this.g.playerPos(); if ((this.scanT -= dt) <= 0 && this.kinds) { this.scanT = 0.4; this.scan(P); }
-    for (let i = this.jets.length - 1; i >= 0; i--) { const j = this.jets[i]; j.t += dt; if (j.t > 32 || !j.p.gone) { this.jets.splice(i, 1); continue; } if (Math.hypot(j.p.x - P.x, j.p.z - P.z) < 80) this.water(j, dt); }
-  }
-  /** The water of a broken hydrant: a column that breaks up and falls round about, and its mist. */
-  water(j, dt) {
-    const f = this.g.fx, k = Math.min(1, (32 - j.t) / 6) * Math.min(1, j.t * 4), { x, y, z } = j.p, up = Math.sqrt(k);
-    for (j.n += dt * 85 * k; j.n > 1; j.n--) f.smoke.emit({ x: x + rnd(-0.04, 0.04), y: y + 0.1 + rnd(0, 0.12), z: z + rnd(-0.04, 0.04), vx: rnd(-0.42, 0.42), vy: rnd(6.9, 8.3) * up, vz: rnd(-0.42, 0.42), life: rnd(1.25, 1.6), s0: 0.3, s1: rnd(0.9, 1.4), a: 0.85, r: 0.86, g: 0.91, b: 0.95, grav: 9.8, drag: 0.12 });   // the column itself
-    for (j.d = (j.d || 0) + dt * 150 * k; j.d > 1; j.d--) f.drops.emit({ x: x + rnd(-0.08, 0.08), y: y + 0.1, z: z + rnd(-0.08, 0.08), vx: rnd(-1.1, 1.1), vy: rnd(5.6, 8.8) * up, vz: rnd(-1.1, 1.1), life: rnd(1.1, 1.7), s0: rnd(0.05, 0.1), s1: 0.05, a: 0.85, r: 0.78, g: 0.86, b: 0.92, grav: 9.8, drag: 0.12, kind: 2 });
-    for (j.m = (j.m || 0) + dt * 16 * k; j.m > 1; j.m--) { const a = rnd(0, 6.283), r = rnd(0.3, 1.5); f.smoke.emit({ x: x + Math.cos(a) * r, y: y + 0.1, z: z + Math.sin(a) * r, vx: Math.cos(a) * 0.7, vy: rnd(0.3, 1), vz: Math.sin(a) * 0.7, life: rnd(0.5, 1), s0: 0.2, s1: rnd(0.7, 1.2), a: 0.34, r: 0.84, g: 0.89, b: 0.93, drag: 1.6 }); }   // where it comes down
+    this.water.update(dt);
   }
   /** Which of them are drawn: the nearest, forty of a kind at most. And what was broken stands again when nobody is about. */
   scan(P) {
@@ -89,7 +83,7 @@ export class Breakables {
     const H = this.kinds.hydrant; if (H?.stump) { const c = H.foot.at; H.stump.count = Math.min(CAP, stumps.length); for (let i = 0; i < H.stump.count; i++) { const p = stumps[i]; H.stump.setMatrixAt(i, M.compose(V.set(p.x, p.y + c.y, p.z), Q.setFromAxisAngle(UP, p.ry), S.setScalar(1))); } H.stump.instanceMatrix.needsUpdate = true; H.stump.visible = H.stump.count > 0; }
   }
   /** Everything stands again (a new game, a test). */
-  mend() { for (const p of this.list) if (p.gone) { p.gone = false; delete p.box.felled; p.box.h = p.y + KINDS[p.kind].h; } this.jets.length = 0; this.scanT = 0; }
+  mend() { for (const p of this.list) if (p.gone) { p.gone = false; delete p.box.felled; p.box.h = p.y + KINDS[p.kind].h; } this.water.clear(); this.scanT = 0; }
 }
 function merge(list) {
   const names = ['position', 'normal', 'uv'], out = new THREE.BufferGeometry(); let nv = 0, ni = 0; for (const g of list) { nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; } const index = new Uint32Array(ni); let v = 0, i = 0;

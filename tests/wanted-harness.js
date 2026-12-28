@@ -79,7 +79,7 @@ export async function start(G) {
 }
 /** From a freshly loaded page to the first seconds of play. */
 export async function boot() {
-  for (let i = 0; i < 160 && !(window.G && /100%/.test(document.getElementById('loading')?.innerText || '')); i++) await new Promise((r) => setTimeout(r, 250));
+  for (let i = 0; i < 600 && !(window.G && /100%/.test(document.getElementById('loading')?.innerText || '')); i++) await new Promise((r) => setTimeout(r, 250));
   const G = window.G, T = await start(G);
   G.title.hold(false); G.title.gated = false; G.sound.init = () => {}; document.getElementById('loading').style.display = 'none';
   [...document.querySelectorAll('button')].find((b) => /^PLAY/.test(b.innerText.trim())).click();

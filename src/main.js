@@ -21,8 +21,10 @@ import { loadGunAssets } from './gunmodels.js';
 import { ground } from './ground.js';
 import { Car, randomModel, MODELS } from './car.js';
 import { stepVehicles } from './physics/vehicles.js';
+import { ready, fetchEngines } from './physics/engines.js';
 import { Occupants } from './physics/occupants.js';
 import { Bodies, world as loose } from './physics/bodies.js';
+import { around } from './physics/poles.js';
 import { Breakables } from './physics/breakables.js';
 import { CrashFx } from './physics/crashfx.js';
 import { AIDriver, Pedestrians } from './ai.js';
@@ -31,6 +33,7 @@ import { Signals } from './ai/signals.js';
 import { AIDebug } from './ai/debug.js';
 import { Police } from './police.js';
 import { stationGuards } from './station.js';
+import { gunsmith } from './armeria.js';
 import { WantedHud } from './wantedhud.js';
 import { TRAFFIC } from './wantedconfig.js';
 import { Player, carPush } from './player.js';
@@ -145,7 +148,7 @@ G.combat = new Combat(G, camera);
 G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
 surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
-G.bodies = loose.bodies = new Bodies(scene, 70); G.bodies.grid = grid;   // loose things: panels and wheels off cars, broken street furniture (physics/bodies.js)
+G.bodies = loose.bodies = new Bodies(scene, 70); G.bodies.grid = around.grid = grid;   // loose things: panels and wheels off cars, broken street furniture (physics/bodies.js)
 G.crashfx = new CrashFx(G);     // sparks, dust, steam and clatter where things meet (physics/crashfx.js)
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
@@ -314,11 +317,19 @@ G.giveTank = () => {
 G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
   G.tank?.clear();
-  clearArea(x, z);
+  clearArea(x, z); G.player.human.reset(); G.player.vx = G.player.vz = G.player.vy = G.player.y = G.player.crouch = 0; G.player.air = false;
   G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
   const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.mend(); c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
+/** The player and the camera are where they can be drawn. A number gone bad in either (a division by nothing somewhere) would stay in them for good: a white screen, a man who is not there. They start afresh from the last good place. */
+const good = { x: 0, z: 0, h: 0 };
+function sane(p) {
+  const h = p.human, cam = G.gfx.camera, m = h.group.position, c = p.inCar; let s = p.x + p.z + p.heading + p.speed + (p.y || 0) + m.x + m.y + m.z + cam.position.x + cam.position.y + cam.position.z + cam.quaternion.w + cam.fov + G.rig.yaw + G.rig.pitch + h.w.move + h.motion.lift + (c ? c.x + c.z + c.heading + c.vx + c.vz + c.yaw : 0);
+  for (let i = 0; i < 21; i++) { const q = h.list[i].quaternion; s += q.x + q.w; } if (Number.isFinite(s)) { good.x = c ? c.x : p.x; good.z = c ? c.z : p.z; good.h = c ? c.heading : p.heading; return; }
+  G.mends = (G.mends || 0) + 1; console.warn('a number has gone bad: he starts afresh where he was', p.x, p.z, m, cam.position); if (c) c.place(good.x, good.z, good.h); const dead = !!G.dying && !G.dying.thrown;
+  if (!dead) endDying(); p.x = good.x; p.z = good.z; p.heading = good.h; p.y = p.vx = p.vy = p.vz = p.speed = 0; h.reset(); if (!Number.isFinite(G.rig.yaw + G.rig.pitch)) G.rig.yaw = G.rig.pitch = 0; cam.position.set(good.x, ground.y(good.x, good.z) + 3, good.z - 4); cam.quaternion.identity(); p.sync(); G.rig.snap({ heading: good.h, inCar: !!c });
+}
 function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.police.reset(); G.ejected.clear(); G.riders.clear(); G.bodies.clear(); G.props.mend(); G.occupants.reset(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
 // ---------------------------------------------------------------- screens
@@ -921,6 +932,7 @@ let recycleT = 0;
 function updatePlay(dt) {
   const p = G.player; let heli = G.aircraft.pilot; let I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
   if (Input.hit('pause')) return setState('pause');
+  dt = Math.max(dt, 0.001);   // (never nothing: speeds are worked out per second)
   if (G.dying) { G.dying.t += dt; if (!G.dying.thrown && store.get('deathSlow')) dt *= 0.45; } // the last seconds go by in slow motion
   dt *= G.combat.controls(dt, I); // the weapon wheel slows time
   if (G.combat.takedown.on) I = IDLE;   // (the silent kill: only the view is still his)
@@ -972,7 +984,7 @@ function updatePlay(dt) {
   for (const c of G.cars) c.syncMesh(dt, !c.offView); // (out of view: only what the game reads, see cullCars)
   updateDamage(dt, car, G.cars);                              // (dents going in, glass falling: cardamage.js)
   G.occupants.update(dt);
-  G.crashfx.update(dt); G.bodies.update(dt, G.cars, P0); G.props.update(dt);   // (sparks and dust where they met; what has come off them: physics/)
+  around.cars = G.cars; G.crashfx.update(dt); G.bodies.update(dt, G.cars, P0); G.props.update(dt);   // (sparks and dust where they met; what has come off them: physics/)
   for (const c of G.cars) if (c.landed) { landed(c, c.landed); c.landed = 0; }
   if (!car && !G.dying && !heli) p.update(dt, I, grid, G.cars, G.rig);
   else if (!car && G.dying?.death) { p.x = G.dying.death.px; p.z = G.dying.death.pz; } // the camera follows a body that slides on
@@ -987,6 +999,7 @@ function updatePlay(dt) {
   G.cheats.update();   // (God Mode keeps health and ammunition full)
   G.combat.update(dt, P);
   stationGuards(G, P, dt);
+  gunsmith(G, P, dt);
   G.tank.update(dt, I);
   G.ejected.update(dt, P);
   G.doors.update(dt);
@@ -1062,6 +1075,7 @@ function updatePlay(dt) {
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);
   p.human.mesh.material.userData.first.value = first && car && camera.position.distanceToSquared(_eye) < 0.09 ? 1 : 0;   // (once the camera has come to his eyes: peopleshader.js)
+  sane(p);
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
@@ -1152,6 +1166,7 @@ function frame(now) {
     if (owed < step - 0.5) return;
     owed = Math.min(owed - step, step);
   } else { last = now; owed = 0; }
+  if (now - lastRun < 1.5) return;          // (two frames at once, after a hitch: no time has gone by, and what is worked out per second would be divided by nothing)
   if (now - lastRun > 250) Input.dropLook(); // the game stood still (a hitch, a hidden tab): the mouse moves made meanwhile are not a turn of the camera
   const dt = Math.min(0.05, (now - lastRun) / 1000); lastRun = now;
   const t0 = performance.now();
@@ -1242,6 +1257,7 @@ await progress(0.97, 'The sun goes down over Havana');
 G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 onGlass((level, x, z) => { const P = G.playerPos(), k = Math.max(0, 1 - Math.hypot(x - P.x, z - P.z) / 70); G.sound.glassBreak?.(level * k * k); });
 G.damageStats = damageStats; loadCrash();   // (0.9 MB, while the menu is up)
+ready((o) => G.gfx.ahead(o)); fetchEngines();   // (what is under the bonnets: in the graphics card before anybody crashes)
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)
 setState('title');
