@@ -6,6 +6,7 @@
 // lands there. Moving, shooting or aiming breaks off; dying, being arrested or getting into a car drops it at once.
 import * as THREE from 'three';
 import { newPose, applyPose, palmAt } from './bankrig.js';
+import { fingerPose, newFingers } from './handshapes.js';
 import { bundleMesh, NOTE } from './bankprops.js';
 import { B } from './rig.js';
 import { BANK } from './bankmodels.js';
@@ -37,6 +38,7 @@ export class Acts {
     this.falling = [];                  // bundles let go, on their way down into the bag
     this.wheel = { k: 0, t: 0, spin: 0, beat: 0, loop: null }; this.dialing = null;
     this.carryW = 0; this.lean = 0;
+    this.fingers = { L: newFingers(), R: newFingers() }; this.time = 0;
   }
 
   get G() { return this.bank.G; }
@@ -56,7 +58,7 @@ export class Acts {
     for (const f of this.falling) this.G.scene.remove(f.mesh);
     this.falling = [];
     this.wheel.k = 0; this.wheel.loop?.stop(); this.wheel.loop = null; this.dialing = null;
-    this.bank.hauling = false;
+    this.bank.hauling = false; this.fingers.L.w = this.fingers.R.w = 0;
     if (this.bank.heist.open && this.bank.door && this.bank.swing < 1) this.bank.opening = true;   // (let go of half way, the door goes on by itself)
     for (const l of this.bank.loops || []) l.stop();
     this.bank.loops = []; this.bank.hinges = null;
@@ -107,9 +109,10 @@ export class Acts {
         const yaw = human.group.rotation.y, side = 0.075 + 0.05 * bag.group.visible;
         _a.x += Math.cos(yaw) * side; _a.z -= Math.sin(yaw) * side; _a.y += 0.01;
         if (h.w < 0.01) h.pos.copy(_a); else h.pos.lerp(_a, ease(30, dt));
-        h.dir.set(0, -1, 0); h.palm.set(-Math.cos(yaw), 0, Math.sin(yaw)); h.w = this.carryW; h.grip = 1;
+        h.dir.set(0, -1, 0); h.palm.set(-Math.cos(yaw), 0, Math.sin(yaw)); h.w = this.carryW; h.grip = 1; h.shape = 'hook';
       } else { h.w = 0; h.grip = 0; }
     }
+    this.pose.rest = this.gen ? clamp((this.pose.drop - 0.08) / 0.16) : 0;
     // (what he has on him bends him a little, and pulls him over from the arm that has a bag in it)
     const heist = this.bank.heist, free = !this.gen && this.wheel.k < 0.05 && !this.G.combat.aiming;
     this.lean += ((free ? heist.weight : 0) - this.lean) * ease(4, dt);
@@ -120,8 +123,9 @@ export class Acts {
       this.pose.bend = bend; this.pose.side = side;
     } else applyPose(human, this.pose);
     // ---- the fingers
-    const g = human.grips || (human.grips = { L: [0, 0, 0, 0], R: [0, 0, 0, 0] });
-    for (const s of ['L', 'R']) { const q = this.pose.hands[s]; g[s][0] = 0; g[s][3] = q.w > 0.3 ? q.grip : 0; g[s][1] = q.w > 0.3 ? q.fist : 0; }
+    this.time += dt;
+    for (const [s, seed] of [['L', 1], ['R', 2]]) { const q = this.pose.hands[s], f = fingerPose(this.fingers[s], q.shape, q.grip, dt, this.time, seed); f.w = clamp(q.w * 1.4); }
+    human.fingers = this.fingers;
     // ---- what is in them
     for (const [s, side, i] of [['L', 1, 0], ['R', -1, 1]]) {
       const held = this.held[s]; if (!held) continue;
@@ -148,6 +152,7 @@ export class Acts {
     for (const [s, side] of [['L', 1], ['R', -1]]) {
       const t = to[s]; if (!t) continue;
       const h = P.hands[s];
+      if (t.shape) h.shape = t.shape;
       if (h.w < 0.02) {   // (from where the hand is, as it is turned)
         palmAt(human, side, h.pos);
         const bone = human.list[side > 0 ? B.LeftHand : B.RightHand];
@@ -212,9 +217,9 @@ export class Acts {
     };
   }
   /** A hand reaching to `at()` from above, fingers pointing on from him and down. */
-  down(at, side, grip = 0.3) {
+  down(at, side, grip = 0.3, shape = 'pinch') {
     return {
-      at, grip,
+      at, grip, shape,
       dir: () => { const t = at(), p = this.G.player; return new THREE.Vector3(t.x - p.x, 0, t.z - p.z).normalize().multiplyScalar(0.75).addScaledVector(DOWN, 0.65).normalize(); },
       palm: () => new THREE.Vector3(0, -1, 0),
     };
@@ -229,7 +234,7 @@ export class Acts {
     const floor = this.floor();
     if (bag.state === 'back') { bag.turnTo('hand'); this.bank.sounds.play('cloth', bag.group.position); yield* this.wait(0.42); }
     const low = new THREE.Vector3(spot.x, floor + bag.drop - 0.035, spot.z), lower = new THREE.Vector3(spot.x, floor + bag.mesh.height() + 0.05, spot.z);
-    const body = this.bodyFor(lower), hand = { at: () => low, dir: () => DOWN, palm: () => this.left().negate(), grip: 1 };
+    const body = this.bodyFor(lower), hand = { at: () => low, dir: () => DOWN, palm: () => this.left().negate(), grip: 1, shape: 'hook' };
     yield* this.move(rnd(0.5, 0.6), { ...body, look: () => lower, L: hand });
     this.bank.sounds.play('bag_down', spot, { gain: 0.6 + 0.6 * this.bank.heist.fill, rate: 1.08 - 0.22 * this.bank.heist.fill });
     yield* this.move(0.2, { L: { ...hand, at: () => lower } });
@@ -237,6 +242,7 @@ export class Acts {
     bag.place(bag.group.position.x, floor, bag.group.position.z, bag.yaw); bag.lift = 1;
     this.bank.changed();
     yield* this.move(0.18, { L: { at: () => _a.copy(lower).addScaledVector(UP, 0.08), grip: 0 } });
+    yield* this.move(0.22, { L: { w: 0, grip: 0 } });   // (the hand comes away: it has nothing to do)
   }
 
   /** Takes hold of the bag (he must be beside it) and lifts it. */
@@ -244,7 +250,7 @@ export class Acts {
     const bag = this.bank.bag; if (bag.state !== 'floor') return;
     const grip = bag.gripPoint(new THREE.Vector3()), floor = this.floor();
     if (bag.zip > 0.02) yield* this.zip(0);
-    const hand = { at: () => grip, dir: () => DOWN, palm: () => this.left().negate(), grip: 0.2 };
+    const hand = { at: () => grip, dir: () => DOWN, palm: () => this.left().negate(), grip: 0.1, shape: 'hook' };
     yield* this.move(rnd(0.5, 0.62), { ...this.bodyFor(grip), look: () => grip, L: { ...hand, arc: 0.05 } });
     yield* this.move(0.14, { L: { ...hand, grip: 1 } });
     bag.state = 'hand'; bag.was = null; bag.lift = 0.3;
@@ -272,9 +278,9 @@ export class Acts {
     const bag = this.bank.bag; if (Math.abs(bag.zip - to) < 0.02) return;
     const from = bag.zip, at = new THREE.Vector3();
     const tab = () => bag.zipPoint(bag.zip, at);
-    yield* this.move(0.36, { ...this.bodyFor(bag.zipPoint(from, at)), look: tab, R: this.down(tab, -1, 0.75) });
+    yield* this.move(0.36, { ...this.bodyFor(bag.zipPoint(from, at)), look: tab, L: { w: 0, grip: 0 }, R: this.down(tab, -1, 1) });
     this.bank.sounds.play('zip', tab(), { rate: to > from ? 1 : 0.92 });
-    yield* this.move(0.46, { R: this.down(tab, -1, 0.75), each: (e) => { bag.zip = from + (to - from) * e; } });
+    yield* this.move(0.46, { R: this.down(tab, -1, 1), each: (e) => { bag.zip = from + (to - from) * e; } });
     bag.zip = to;
   }
 
@@ -286,8 +292,8 @@ export class Acts {
     const out = new THREE.Vector3().copy(drawer.axis).applyQuaternion(this.bank.props.root.quaternion);   // (the way it comes, in the world)
     const pulling = to > from;
     const hand = pulling
-      ? { at: bar, dir: () => new THREE.Vector3().copy(out).multiplyScalar(-0.85).addScaledVector(DOWN, 0.25).normalize(), palm: () => new THREE.Vector3(0, -1, 0).addScaledVector(out, -0.2), grip: 0.45 }
-      : { at: () => bar().addScaledVector(out, 0.03), dir: () => new THREE.Vector3().copy(out).multiplyScalar(-0.45).addScaledVector(UP, 0.9).normalize(), palm: () => new THREE.Vector3().copy(out).negate(), grip: 0 };
+      ? { at: bar, dir: () => new THREE.Vector3().copy(out).multiplyScalar(-0.85).addScaledVector(DOWN, 0.25).normalize(), palm: () => new THREE.Vector3(0, -1, 0).addScaledVector(out, -0.2), grip: 1, shape: 'hook' }
+      : { at: () => bar().addScaledVector(out, 0.03), dir: () => new THREE.Vector3().copy(out).multiplyScalar(-0.45).addScaledVector(UP, 0.9).normalize(), palm: () => new THREE.Vector3().copy(out).negate(), grip: 1, shape: 'flat' };
     yield* this.move(rnd(0.46, 0.56), { ...this.bodyFor(bar()), look: bar, R: { ...hand, grip: 0, arc: 0.04 } });
     if (pulling) { yield* this.move(0.13, { R: hand }); sounds.play('handle', bar()); }
     yield* this.wait(rnd(0.05, 0.14));
@@ -388,8 +394,8 @@ export class Acts {
     const i = heap.count - 1; if (i < 0) return;
     const at = new THREE.Vector3(), yaw = heap.world(i, at), over = at.clone().addScaledVector(UP, 0.024 + rnd(-0.004, 0.004));
     over.x += rnd(-0.01, 0.01); over.z += rnd(-0.01, 0.01);
-    yield* this.move(rnd(0.4, 0.55), { ...this.bodyFor(over), look: () => at, [s]: { ...this.down(() => over, side, 0.15), arc: 0.08 } });
-    yield* this.move(0.1, { [s]: { grip: 0.62 } });
+    yield* this.move(rnd(0.4, 0.55), { ...this.bodyFor(over), look: () => at, [s]: { ...this.down(() => over, side, 0.1, 'bundle'), arc: 0.08 } });
+    yield* this.move(0.14, { [s]: { grip: 1 } });
     const n = heist.wad(l.kind, l.i);
     if (!heist.take(l.kind, l.i)) return;
     const mesh = bundleMesh(RULES.UNIT[l.kind]);
@@ -402,9 +408,9 @@ export class Acts {
     // up clear of the rest, and in to him while the other hand goes out: nothing is held at the end of a straight arm
     const p = this.G.player, f = this.forward(new THREE.Vector3()), lf = this.left(new THREE.Vector3());
     const lift = over.clone().addScaledVector(UP, 0.09).addScaledVector(f, -0.06);
-    yield* this.move(rnd(0.16, 0.22), { [s]: { at: () => lift, grip: 0.62 } });
+    yield* this.move(rnd(0.16, 0.22), { [s]: { at: () => lift, grip: 1 } });
     const near = new THREE.Vector3(p.x + f.x * 0.27 + lf.x * side * 0.2, this.floor() + 1.02, p.z + f.z * 0.27 + lf.z * side * 0.2);
-    yield* this.move(rnd(0.22, 0.3), { bend: this.pose.bend * 0.55, drop: this.pose.drop * 0.6, [s]: { at: () => near, dir: () => f, palm: () => DOWN, grip: 0.62 } });
+    yield* this.move(rnd(0.22, 0.3), { bend: this.pose.bend * 0.55, drop: this.pose.drop * 0.6, [s]: { at: () => near, dir: () => f, palm: () => DOWN, grip: 1 } });
   }
 
   /** What is in his hands into the bag, one after the other. */
@@ -415,7 +421,7 @@ export class Acts {
     const thumb = Math.random() < 0.2 && this.held.R;   // (now and then he thumbs through one: is it what it says?)
     if (thumb) {
       const chest = () => { const f = this.forward(_a), l = this.left(_b); return new THREE.Vector3(p.x + f.x * 0.34 - l.x * 0.05, this.floor() + 1.02, p.z + f.z * 0.34 - l.z * 0.05); };
-      yield* this.move(0.4, { drop: 0.05, bend: 0.14, back: 0.03, twist: 0.1, look: chest, R: { at: chest, dir: () => this.left().multiplyScalar(0.8).addScaledVector(UP, 0.2), palm: () => new THREE.Vector3(0, 1, 0), grip: 0.6 } });
+      yield* this.move(0.4, { drop: 0.05, bend: 0.14, back: 0.03, twist: 0.1, look: chest, R: { at: chest, dir: () => this.left().multiplyScalar(0.8).addScaledVector(UP, 0.2), palm: () => new THREE.Vector3(0, 1, 0), grip: 1, shape: 'bundle' } });
       bank.sounds.play('riffle', chest());
       yield* this.wait(0.55);
     }
@@ -423,14 +429,14 @@ export class Acts {
     const body = this.bodyFor(over);
     for (const [n, s] of first.entries()) {
       const side = s === 'L' ? 1 : -1, l = this.left(new THREE.Vector3()), target = over.clone().addScaledVector(l, side * 0.05);
-      const to = { ...body, look: () => mouth, [s]: { ...this.down(() => target, side, 0.62), arc: 0.09 } };
+      const to = { ...body, look: () => mouth, [s]: { ...this.down(() => target, side, 1, 'bundle'), arc: 0.09 } };
       const other = first[n + 1];
-      if (other) { const wait = over.clone().addScaledVector(l, -side * 0.14).addScaledVector(UP, 0.16); to[other] = { at: () => wait, grip: 0.62 }; }
+      if (other) { const wait = over.clone().addScaledVector(l, -side * 0.14).addScaledVector(UP, 0.16); to[other] = { at: () => wait, grip: 1 }; }
       yield* this.move(n ? rnd(0.24, 0.32) : rnd(0.45, 0.6), to);
       const held = this.held[s];
       this.held[s] = null;
       this.falling.push({ mesh: held.mesh, from: held.mesh.position.clone(), i: bag.count + this.falling.length * RULES.WAD, t: 0, time: 0.17 });
-      yield* this.move(0.1, { [s]: { grip: 0.05 } });
+      yield* this.move(0.12, { [s]: { grip: 0.1 } });
     }
     yield* this.wait(0.08);
   }
@@ -440,13 +446,13 @@ export class Acts {
     const bank = this.bank, neck = sack.neck(new THREE.Vector3()), p = this.G.player;
     const hand = (side, lift = 0) => {
       const at = new THREE.Vector3();
-      return { at: () => { const a = Math.atan2(p.x - neck.x, p.z - neck.z) + side * 0.9; sack.rim(a, at); at.y += lift; return at; }, dir: () => new THREE.Vector3(neck.x - at.x, -0.25, neck.z - at.z).normalize(), palm: () => new THREE.Vector3(0, -1, 0), grip: 0.5 };
+      return { at: () => { const a = Math.atan2(p.x - neck.x, p.z - neck.z) + side * 0.9; sack.rim(a, at); at.y += lift; return at; }, dir: () => new THREE.Vector3(neck.x - at.x, -0.25, neck.z - at.z).normalize(), palm: () => new THREE.Vector3(0, -1, 0), grip: 0.6, shape: 'wrap' };
     };
     yield* this.move(0.55, { ...this.bodyFor(neck), look: () => neck, L: hand(1, 0.03), R: hand(-1, 0.03) });
     bank.sounds.play('twine', neck);
     for (let k = 0; k < 2; k++) {   // (two tugs at the knot)
       const t = neck.clone().addScaledVector(this.left(_a), -0.09).addScaledVector(UP, 0.07);
-      yield* this.move(0.2, { R: { at: () => t, grip: 0.7 } });
+      yield* this.move(0.2, { R: { at: () => t, grip: 1, shape: 'pinch' } });
       yield* this.move(0.2, { R: hand(-1, 0.02) });
     }
     bank.sounds.play('sack', neck);
@@ -464,14 +470,14 @@ export class Acts {
     if (drawer.out < 0.99) yield* this.slide(drawer, 1, stand, true);
     const at = new THREE.Vector3();
     const paper = () => { drawer.paper.updateWorldMatrix(true, false); return at.setFromMatrixPosition(drawer.paper.matrixWorld); };
-    yield* this.move(0.5, { ...this.bodyFor(paper()), look: paper, L: this.down(paper, 1, 0.2) });
+    yield* this.move(0.5, { ...this.bodyFor(paper()), look: paper, L: this.down(paper, 1, 0.55) });
     yield* this.wait(0.15);
     bank.sounds.play('slip', at);
     const reading = () => { const f = this.forward(_a); return new THREE.Vector3(p.x + f.x * 0.33, this.floor() + 1.17, p.z + f.z * 0.33); };
     const slip = drawer.paper, home = { parent: slip.parent, p: slip.position.clone(), q: slip.quaternion.clone() };
     this.G.scene.attach(slip);
     const follow = () => { palmAt(p.human, 1, slip.position); slip.position.addScaledVector(UP, 0.02); slip.rotation.set(0.9, p.heading + Math.PI, 0, 'YXZ'); };
-    yield* this.move(0.6, { drop: 0.02, back: 0, bend: 0.1, twist: 0, look: reading, L: { at: reading, dir: () => this.left().negate().addScaledVector(UP, 0.3), palm: () => this.forward().negate().addScaledVector(UP, 0.8), grip: 0.5 }, each: follow });
+    yield* this.move(0.6, { drop: 0.02, back: 0, bend: 0.1, twist: 0, look: reading, L: { at: reading, dir: () => this.left().negate().addScaledVector(UP, 0.3), palm: () => this.forward().negate().addScaledVector(UP, 0.8), grip: 1, shape: 'pinch' }, each: follow });
     bank.learn('LA COMBINACIÓN · 4 · 18 · 61', 'Pencilled on a slip in the top drawer');
     for (let t = 0; t < 1.1 && !this.wantOut; t += this.dt) { follow(); yield; }
     yield* this.move(0.55, { ...this.bodyFor(home.parent.localToWorld(home.p.clone())), L: { at: () => home.parent.localToWorld(home.p.clone()), dir: () => DOWN.clone().addScaledVector(this.forward(), 1), palm: () => DOWN }, each: follow });
@@ -528,7 +534,7 @@ export class Acts {
   }
   /** Hands set where their points are now (they have hold of something that moves). */
   keepHands(hands) {
-    for (const k of Object.keys(hands)) { const h = this.pose.hands[k], t = hands[k]; h.pos.copy(t.at()); h.dir.copy(t.dir()); h.palm.copy(t.palm()); }
+    for (const k of Object.keys(hands)) { const h = this.pose.hands[k], t = hands[k]; h.grip = t.grip; h.shape = t.shape || h.shape; h.pos.copy(t.at()); h.dir.copy(t.dir()); h.palm.copy(t.palm()); }
   }
   /** His feet going with a door: to (x, z), facing `heading`, walking forwards or back as that takes him. */
   follow(at, heading) {
@@ -545,7 +551,7 @@ export class Acts {
     const spot = () => L.local(1.98, 0, 0.6);   // (beside the bar's end, clear of the counter behind him)
     const s = spot();
     yield* this.walk(s.x, s.z, L.facing(), 1.2);
-    const grip = (y) => ({ at: () => L.local(bar, y, 0.415), dir: () => L.along().negate(), palm: () => L.normal().negate(), grip: 1 });
+    const grip = (y) => ({ at: () => L.local(bar, y, 0.415), dir: () => L.along().negate(), palm: () => L.normal().negate(), grip: 1, shape: 'wrap' });
     const hands = { L: grip(1.34), R: grip(1.06) }, handle = () => L.local(bar, 1.2, 0.38);
     yield* this.move(0.55, { bend: 0.2, drop: 0.05, twist: 0.3, back: 0, look: handle, ...hands });
     sounds.play('seal', handle());
@@ -578,7 +584,7 @@ export class Acts {
     const s = beside();
     yield* this.walk(s.x, s.z, toEnd(s));
     if (this.wantOut) return;
-    const end = (y) => ({ at: () => L.local(edge + 0.015, y, -0.07), dir: () => L.normal(), palm: () => L.along().negate(), grip: 0.85 });
+    const end = (y) => ({ at: () => L.local(edge + 0.015, y, -0.07), dir: () => L.normal(), palm: () => L.along().negate(), grip: 1, shape: 'hook' });
     const pull = { L: end(1.3), R: end(1.02) }, look = () => L.local(edge, 1.2, 0);
     yield* this.move(0.55, { bend: 0.18, drop: 0.05, look, ...pull });
     bank.hauling = true; bank.opening = false;
@@ -597,7 +603,7 @@ export class Acts {
     const front = () => L.local(1.45, 0, 0.82);
     for (const [x, y] of [[2.15, -1.18], [1.65, -1.68]]) { const [X, Z] = bank.W(BANK.HINGE[0] + x, BANK.HINGE[1] + y); yield* this.walk(X, Z, L.facing(), 1.3); }
     yield* this.walk(front().x, front().z, L.facing(), 1.2);
-    const hand = (x) => ({ at: () => L.local(x, 1.18, 0.27), dir: () => new THREE.Vector3(0, 1, 0).addScaledVector(L.normal(), -0.15).normalize(), palm: () => L.normal().negate(), grip: 0 });
+    const hand = (x) => ({ at: () => L.local(x, 1.18, 0.27), dir: () => new THREE.Vector3(0, 1, 0).addScaledVector(L.normal(), -0.15).normalize(), palm: () => L.normal().negate(), grip: 1, shape: 'flat' });
     const hands = { L: hand(1.5), R: hand(1.12) };
     yield* this.move(0.5, { bend: 0.34, drop: 0.08, back: 0.1, look: () => L.local(1.35, 1.2, 0.3), ...hands });
     const from = bank.swing;
@@ -621,7 +627,7 @@ export class Acts {
     const hub = () => L.local(BANK.HUB[0], BANK.HUB[1], 0.4);
     const h0 = L.local(BANK.HUB[0], 0, 0.86);
     yield* this.walk(h0.x, h0.z, bank.heading(0, 1));
-    const hold = (a) => ({ at: () => rim(a), dir: () => hub().sub(rim(a)).normalize(), palm: () => L.normal().negate(), grip: 0.8 });
+    const hold = (a) => ({ at: () => rim(a), dir: () => hub().sub(rim(a)).normalize(), palm: () => L.normal().negate(), grip: 0.95, shape: 'wrap' });
     yield* this.move(0.45, { bend: 0.16, look: hub, L: hold(2.5), R: hold(0.4) });
     const w0 = bank.wheelAngle;
     sounds.play('gears', hub(), { gain: 0.8 });
@@ -651,9 +657,9 @@ export class Acts {
     const R = P.hands.R, Lh = P.hands.L;
     R.pos.copy(knob).addScaledVector(palm, -(turning ? 0.036 : 0.06)).addScaledVector(normal, 0.012).addScaledVector(L.along(), 0.012);
     R.dir.copy(normal).multiplyScalar(-0.75).addScaledVector(L.along(), -0.6).addScaledVector(UP, 0.22).normalize();   // (in line with the forearm that comes up to it)
-    R.palm.copy(palm); R.w = reach; R.grip = turning ? 0.62 : 0.2;
+    R.palm.copy(palm); R.w = reach; R.grip = turning ? 1 : 0.25; R.shape = 'knob';
     L.local(BANK.DIAL[0] - 0.2, 1.08, 0.262, Lh.pos);
-    Lh.dir.set(0, 1, 0); Lh.palm.copy(normal).negate(); Lh.w = reach; Lh.grip = 0;
+    Lh.dir.set(0, 1, 0); Lh.palm.copy(normal).negate(); Lh.w = reach; Lh.grip = 1; Lh.shape = 'flat';
     P.bend = 0.2 * reach + 0.015 * Math.sin(u * 2.2); P.drop = 0.06 * reach; P.back = 0.04 * reach; P.twist = -0.08 * reach; P.side = 0;
     P.look.copy(knob); P.lookW = reach;
   }
@@ -698,7 +704,7 @@ export class Acts {
       local(BANK.HUB[0] + Math.cos(a) * 0.4, BANK.HUB[1] + Math.sin(a) * 0.4, 0.42 + (holding ? 0 : Math.sin(Math.PI * q) * 0.09), h.pos);
       local(BANK.HUB[0], BANK.HUB[1], 0.4, _b); h.dir.copy(_b).sub(h.pos).normalize();
       h.palm.set(0, 0, -1).applyQuaternion(door.getWorldQuaternion(_q));
-      h.w = e; h.grip = holding ? 0.85 : 0.2;
+      h.w = e; h.grip = holding ? 1 : 0.15; h.shape = 'wrap';
     }
     const sway = Math.sin(W.t * 0.85 * Math.PI * 4);
     P.bend = e * (0.17 + 0.05 * sway); P.drop = e * (0.07 + 0.025 * sway); P.back = e * 0.06; P.twist = e * 0.13 * Math.sin(W.t * 0.85 * Math.PI * 2); P.side = e * 0.03 * Math.sin(W.t * 0.85 * Math.PI * 2);

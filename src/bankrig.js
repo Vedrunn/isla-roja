@@ -15,11 +15,12 @@ const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _g = new THREE.Quaternion(), _m = new THREE.Matrix4(), _n = new THREE.Matrix4();
 const feet = [{ at: new THREE.Vector3(), q: new THREE.Quaternion() }, { at: new THREE.Vector3(), q: new THREE.Quaternion() }];
 const wrist = new THREE.Vector3(), pole = new THREE.Vector3();
+const _d = new THREE.Vector3(), _e = new THREE.Vector3(), _f = new THREE.Vector3();
 
 /** A pose asked of him: all zero and no hands is the clip as it is. */
 export function newPose() {
-  const hand = () => ({ w: 0, pos: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), palm: new THREE.Vector3(), grip: 0, fist: 0 });
-  return { drop: 0, back: 0, side: 0, bend: 0, twist: 0, look: new THREE.Vector3(), lookW: 0, hands: { L: hand(), R: hand() } };
+  const hand = () => ({ w: 0, pos: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), palm: new THREE.Vector3(), grip: 0, shape: 'hook' });
+  return { drop: 0, back: 0, side: 0, bend: 0, twist: 0, rest: 0, look: new THREE.Vector3(), lookW: 0, hands: { L: hand(), R: hand() } };
 }
 
 /** The world turn that lays a hand's fingers along `dir` with the palm towards `palm`. `side` 1 left, -1 right. */
@@ -73,22 +74,35 @@ export function applyPose(human, p) {
     head.quaternion.slerp(_q.setFromAxisAngle(Y, yaw * 0.55).multiply(_p.setFromAxisAngle(X, pitch * 0.55)), w);
     neck.updateMatrixWorld(true);
   }
+  // ---- a hand with nothing to do, when he is down, lies on its knee (hanging, it would go through his thigh)
+  if (p.rest > 0.01) for (const [key, side] of [['L', 1], ['R', -1]]) {
+    const w = p.rest * (1 - p.hands[key].w); if (w < 0.01) continue;
+    const knee = list[side > 0 ? B.LeftShin : B.RightShin]; knee.updateWorldMatrix(true, false);
+    _f.set(0, 0, 1).applyQuaternion(_g);
+    wrist.setFromMatrixPosition(knee.matrixWorld).addScaledVector(Y, 0.1).addScaledVector(_f, -0.05);
+    lay(human, side, wrist, _d.copy(_f).addScaledVector(Y, -0.55), _e.set(0, -1, 0), w);
+  }
   // ---- the hands
   for (const [key, side] of [['L', 1], ['R', -1]]) {
     const h = p.hands[key];
     if (h.w < 0.001) continue;
     wrist.copy(h.pos).addScaledVector(_v.copy(h.dir).normalize(), -PALM);
     _v.copy(h.palm).normalize(); wrist.addScaledVector(_v, -0.018);
-    // the elbow: down, out and a little back; further out as the hand comes across him or up
-    pole.set(side * 0.75, -1, -0.45);
-    reachHand(human, side, wrist, pole, h.w);
-    const bone = list[side > 0 ? B.LeftHand : B.RightHand];
-    bone.parent.updateWorldMatrix(true, false);
-    handTurn(side, h.dir, h.palm, _q);   // (from his rest frame to the world)
-    bone.parent.getWorldQuaternion(_p).invert();
-    bone.quaternion.slerp(_p.multiply(_q), h.w);
-    bone.updateMatrixWorld(true);
+    lay(human, side, wrist, h.dir, h.palm, h.w);
   }
+}
+
+/** A wrist at `at` (world), the fingers along `dir`, the palm towards `palm`, by `w`. */
+function lay(human, side, at, dir, palm, w) {
+  // the elbow: down, out and a little back; further out as the hand comes across him or up
+  pole.set(side * 0.75, -1, -0.45);
+  reachHand(human, side, at, pole, w);
+  const bone = human.list[side > 0 ? B.LeftHand : B.RightHand];
+  bone.parent.updateWorldMatrix(true, false);
+  handTurn(side, dir, palm, _q);   // (from his rest frame to the world)
+  bone.parent.getWorldQuaternion(_p).invert();
+  bone.quaternion.slerp(_p.multiply(_q), w);
+  bone.updateMatrixWorld(true);
 }
 
 export { X, Y, Z };
