@@ -92,7 +92,7 @@ export class Motion {
     // Only for a figure standing in the world itself: one carried by another object (ejected.js: thrown out of a car, inside a group of
     // its own) has its position in that object's frame, and that module puts it on the ground
     this.own = !g.parent || g.parent.isScene === true;
-    const lift = this.own ? footing(x, z) - ground.y(x, z) : 0;
+    const lift = !this.own ? 0 : s.floor ? s.floor(x, z) - g.position.y : footing(x, z) - ground.y(x, z);      // (`s.floor`: he stands on a car, a crate, a wall: traverse.js says how high that is, not the lawn under it)
     this.lift += (lift - this.lift) * (fresh && !this.kept ? 1 : ease(14, dt)); this.kept = false;
     return this.lift + this.pelvis;
   }
@@ -103,15 +103,16 @@ export class Motion {
     // ---- feet. How far each foot's ground is above or below the body's own; the hips drop to the lower one, the higher foot is lifted
     const want = s.ik === false || dt <= 0 || !this.own ? 0 : (1 - w.air) * (1 - w.down);
     this.ikW += (want - this.ikW) * ease(10, dt);
-    if (h.moves && this.lock) this.lock.update(h, dt, this.ikW * (this.fresh ? 0 : 1), h.moves);   // (Calvin: a foot that is down stays where it is)
+    if (h.moves && this.lock && s.trav?.on) this.lock.reset();                       // (climbing: his feet are where traverse.js puts them)
+    else if (h.moves && this.lock) this.lock.update(h, dt, this.ikW * (this.fresh ? 0 : 1), h.moves);   // (Calvin: a foot that is down stays where it is)
     if (this.ikW > 0.01) {
       // (from the ground under the body, not the group's own height: the crowd and the officers are placed at y 0)
-      const base = ground.y(g.position.x, g.position.z) + this.lift, d = [0, 0];
+      const at = s.floor || footing, base = (s.floor ? g.position.y : ground.y(g.position.x, g.position.z)) + this.lift, d = [0, 0];
       for (let i = 0; i < 2; i++) {
         const foot = list[FEET[i][1]];
         foot.updateWorldMatrix(true, false);
         _v.setFromMatrixPosition(foot.matrixWorld);
-        d[i] = clamp(footing(_v.x, _v.z) - base, -0.4, 0.4);
+        d[i] = clamp(at(_v.x, _v.z) - base, -0.4, 0.4);
       }
       const low = Math.min(0, d[0], d[1]);
       this.pelvis += (low * this.ikW - this.pelvis) * ease(12, dt);
@@ -133,7 +134,7 @@ export class Motion {
       }
     } else this.pelvis += (0 - this.pelvis) * ease(12, dt);
 
-    if (h.moves && this.lock && !this.fresh && this.own && dt > 0 && s.ik !== false) this.lock.sole(list, dt, 1 - w.down, footing);   // (at once, also as he lands)
+    if (h.moves && this.lock && !this.fresh && this.own && dt > 0 && s.ik !== false) this.lock.sole(list, dt, 1 - w.down, s.floor || footing);   // (at once, also as he lands)
     h.shade?.update(this.own ? (1 - w.air * 0.5) * (1 - w.down) : 0);                              // (what each shoe darkens under it)
 
     // ---- sway: the free ends lag the body's acceleration (in his own frame), stream back with speed, and stir in the wind

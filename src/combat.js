@@ -638,7 +638,7 @@ export class Combat {
       const rig = this.g.rig, cp = Math.cos(rig.pitch), look = (this.lookAt ??= new THREE.Vector3());
       look.set(p.x + Math.sin(rig.yaw) * cp * 20, p.mesh.position.y + 1.6 - Math.sin(rig.pitch) * 20, p.z + Math.cos(rig.yaw) * cp * 20);
       p.human.update(dt, {
-        speed: p.speed * p.moveSign, crouch: p.crouch, air: !!p.air && (p.y > 0.05 || p.vy > 0), trav: p.traverse, hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
+        speed: p.speed * p.moveSign, crouch: p.crouch, air: !!p.air && (p.y > 0.05 || p.vy > 0), trav: p.traverse, floor: p.traverse?.under(p), hold, aim: p.aiming, pitch: this.g.rig.pitch, vy: p.vy,
         fight: fighting, blade, cur: m.id ? { id: m.id, u: Math.min(1, m.t / MOVES[m.id].len) } : null, from: m.from, mix: m.mix, block: m.block && !this.react, react: this.react,
         reload: this.reloadT > 0, recoil: this.recoil * 0.5, look, stock: hold === 'long' && !!this.rigs.rigs[w.id]?.model.userData.butt, twist: this.rigs.rigs[w.id]?.model.userData.twist ?? 1,
       });
