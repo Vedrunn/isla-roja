@@ -276,7 +276,7 @@ export const LAYOUTS = {
   wasd: { label: 'WASD (DEFAULT)', map: {} },
   esdf: { label: 'ESDF', map: { forward: ['KeyE', 'ArrowUp'], back: ['KeyD', 'ArrowDown'], left: ['KeyS', 'ArrowLeft'], right: ['KeyF', 'ArrowRight'],
     accelerate: ['KeyE', 'ArrowUp'], brake: ['KeyD', 'ArrowDown'], steerLeft: ['KeyS', 'ArrowLeft'], steerRight: ['KeyF', 'ArrowRight'],
-    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], map: ['KeyM'], radio: ['KeyB'] } },
+    interact: ['KeyG'], bag: ['KeyH'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], map: ['KeyM'], radio: ['KeyB'] } },
   arrows: { label: 'ARROWS + RIGHT HAND', map: { forward: ['ArrowUp', null], back: ['ArrowDown', null], left: ['ArrowLeft', null], right: ['ArrowRight', null],
     accelerate: ['ArrowUp', null], brake: ['ArrowDown', null], steerLeft: ['ArrowLeft', null], steerRight: ['ArrowRight', null],
     sprint: ['ShiftRight', null], jump: ['Numpad0', null], crouch: ['ControlRight', null], handbrake: ['Numpad0', null], wheelie: ['ControlRight', null],

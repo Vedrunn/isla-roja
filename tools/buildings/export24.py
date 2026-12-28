@@ -1,8 +1,8 @@
-# Export the Banco Nacional (building24.py) for Isla Roja: three detail levels as 'IRB1' binaries, the vault's door and the money as small
-# ones of their own, and src/bankmodels.js (its size, solids, lamps and the places of the heist, for herobuildings.js MODELS and bank.js).
+# Export the Banco Nacional (building24.py) for Isla Roja: three detail levels as 'IRB1' binaries, the vault's door and its wheel as small
+# ones of their own (the drawers, the money and the bag are made in the game, src/bankprops.js), and src/bankmodels.js (its size, solids, lamps and the places of the heist, for herobuildings.js MODELS and bank.js).
 # The bake is the police station's (export19.py): ambient occlusion, how much of the sky each point sees, the rooms' own lamps.
 # usage: blender -b --factory-startup --python-exit-code 1 --python export24.py -- [<out dir>]   (env LEVELS=0,1,2 for some of them,
-#        LEVELS=js for the plan alone, LEVELS=props for the door and the money alone)
+#        LEVELS=js for the plan alone, LEVELS=props for the door and the wheel alone)
 import bpy, sys, os, time, json, math
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -142,6 +142,7 @@ def write_js(solids):
            f'  DESK: {row(B.DESK)}, WHEEL: {row(B.WHEEL)}, HINGE: {row(B.HINGE)}, HUB: {row(B.HUB)}, DOOR_W: {B.DOOR_W:.2f},',
            f'  SACKS: {rows(B.SACKS)}, STACKS: {rows(B.STACKS)}, BOXES: {rows(B.BOXES)},',
            f'  RESTRICTED: {rows(B.RESTRICTED)}, INSIDE: {row(B.INSIDE)}, T: {B.T:g},',
+           f'  VAULT: [{B.VX0:g}, {B.VX1:g}], CAB_D: {B.CAB_D:g}, DRAWER: {{ W: {B.DRAWER_W:g}, H: {B.DRAWER_H:g}, Z: {B.DRAWER_Z:g} }}, DESK_DRAWER: {row(B.DESK_DRAWER)}, ALLEY_BAG: {row(B.ALLEY_BAG)},',
            f'  OPENINGS: {rows(B.OPENINGS)} }};']
     open(js, 'w', encoding='utf-8', newline='\n').write('\n'.join(out) + '\n')
     print('WROTE', js)
@@ -155,7 +156,7 @@ if __name__ == '__main__':
         write_js(B.build()[3]); sys.exit(0)
     for lvl in [v for v in want.split(',')]:
         if lvl == 'props':
-            prop('bank_door', B.door); prop('bank_wheel', B.wheel); prop('bank_sack', B.sack); prop('bank_cash', B.cash)
+            prop('bank_door', B.door); prop('bank_wheel', B.wheel)
             continue
         lvl = int(lvl)
         t = time.time()

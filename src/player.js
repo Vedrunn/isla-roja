@@ -109,7 +109,7 @@ export class Player {
       if (this.y > 0.3 && !car.spec.bike) { const s = Math.sin(car.heading), k = Math.cos(car.heading); if ((car.group?.position.y ?? 0) + (car.overturned ? 1.35 : topOf(car, (this.x - car.x) * s + (this.z - car.z) * k)) <= clears) continue; }   // (he is on it, or over it)
       pushOutOfCar(this, car, aw || this.air || this.y > 0.3 ? 0.35 : 0.42);      // (0.42: his arms swing out that far; on his way to the door he has to come closer)
     }
-    if (!aw && !this.air) for (let pass = 0; pass < 2; pass++) {                   // the same off a wall, where there is that much room (not off a kerb or a crate he steps on, nor off a can he runs into)
+    if (!aw && !this.air && !this.placed) for (let pass = 0; pass < 2; pass++) {                   // the same off a wall, where there is that much room (not off a kerb or a crate he steps on, nor off a can he runs into)
       const near = circleContacts(grid, this.x, this.z, 0.42, tmp); if (near.length !== 1 || near[0].box.sign !== undefined || near[0].box.prop || near[0].box.h <= clears) break;
       const c = near[0]; this.x += c.nx * Math.min(c.pen, dt * 1.5); this.z += c.nz * Math.min(c.pen, dt * 1.5);
     }

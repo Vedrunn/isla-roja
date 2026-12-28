@@ -59,7 +59,7 @@ export class ElbowRoom {
     }
     const down = DOWN[g.combat.react?.id]; if (down) this.fallen(p, dt, down);
     if (p.y < 0.25 && !p.walk) this.bodies(p, dt);
-    if (!p.walk && p.y < 0.3) { this.ahead(p, dt, front); this.limbs(p, dt); }
+    if (!p.walk && !p.placed && p.y < 0.3) { this.ahead(p, dt, front); this.limbs(p, dt); }   // (`placed`: his hands are meant to be at the thing: bankacts.js)
     if (p.x === was[0] && p.z === was[1]) return;
     for (const c of circleContacts(g.grid, p.x, p.z, 0.35, tc)) if (!(c.box.h <= p.mesh.position.y + 0.35)) { p.x += c.nx * c.pen; p.z += c.nz * c.pen; }
     if (!p.walk && p.y < 0.3) for (const car of g.cars) if (Math.abs(car.x - p.x) < car.spec.len && Math.abs(car.z - p.z) < car.spec.len) { const d = carPush(p.x, p.z, car, 0.35); if (d) { p.x += d[0]; p.z += d[1]; } }

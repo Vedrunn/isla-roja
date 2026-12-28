@@ -2,8 +2,8 @@
 # in October 1960: pale limestone, a portico of four giant Ionic columns under a pediment with the arms of the republic, tall barred
 # windows, rusticated wings, a balustrade, the flag, a red banner for the harvest of the ten million. One walks into the banking hall
 # (marble floor, teller counter with its brass grilles), and behind the counter: the manager's office, the vault behind its steel door,
-# the guards' room with a back door to the alley. The door of the vault and the money in it are models of their own (door(), sack(),
-# cash()): the game moves and takes them (src/bank.js).
+# the guards' room with a back door to the alley. The vault's door and its wheel are models of their own (door()): the game moves them.
+# What is taken out of the vault (sacks, bundles, drawers, the bag) is built in the game (src/bankprops.js, src/bagmesh.js).
 # Frame as building19.py: x along the front from its left end, the front of the lot on y = 0 facing -y, the lot back to y = LB, z up from
 # the floor. build() returns the mesh builders by material family, the length, the height for the weathering and the solids.
 import math, random
@@ -48,6 +48,10 @@ SACKS = [(9.0, 18.55), (10.2, 18.7), (12.3, 18.7), (13.6, 18.5)]     # the payro
 STACKS = [(8.4, 15.3), (8.4, 16.5), (8.4, 17.7)]                  # bundles of notes on the table along the left wall
 BOXES = [(13.95, 15.3), (13.95, 16.5), (13.95, 17.5)]                # the deposit boxes along the right wall: where one stands
 RESTRICTED = [(T, W - T, CY0, LB - T)]  # staff only
+# the moving furniture (the game's own, src/bankprops.js): the vault's cash drawers, the manager's top drawer
+CAB_D, DRAWER_W, DRAWER_H, DRAWER_Z = 0.46, 0.56, 0.2, 0.9   # the cabinet's depth; a drawer's width, height, middle
+DESK_DRAWER = (4.98, 17.45, 0.63, 0.5, 0.16)                  # its middle x, its face y, middle z, width, height; it slides towards +y
+ALLEY_BAG = (24.55, 9.6)                                      # where the money bag waits, left by a friend
 INSIDE = (0, W, PY, LB)
 # what is over the rooms [x0, x1, y0, y1, from, to]
 AIR = [(0, W, PY, LB, CEIL, ROOF + 0.6), (PX0, PX1, 0, PY, COLTOP, COLTOP + 1.4)]
@@ -595,8 +599,11 @@ def office(M, rnd, solids):
     x0, x1, y0, y1 = 3.1, 5.3, 16.8, 17.5
     solids.append((x0, x1, y0, y1, 0.82))
     bx(WD, x0, x1, y0, y1, 0.74, 0.8, 'door')
-    for a, b in ((x0 + 0.04, x0 + 0.6), (x1 - 0.6, x1 - 0.04)):
-        bx(WD, a, b, y0 + 0.05, y1 - 0.05, 0.05, 0.74, 'door')
+    bx(WD, x0 + 0.04, x0 + 0.6, y0 + 0.05, y1 - 0.05, 0.05, 0.74, 'door')
+    a, b, hole = x1 - 0.6, x1 - 0.04, DESK_DRAWER[2] - DESK_DRAWER[4] / 2 - 0.01      # open at the top: the drawer (bankprops.js)
+    bx(WD, a, b, y0 + 0.05, y1 - 0.05, 0.05, hole, 'door')
+    bx(WD, a, a + 0.025, y0 + 0.05, y1 - 0.02, hole, 0.74, 'door'); bx(WD, b - 0.025, b, y0 + 0.05, y1 - 0.02, hole, 0.74, 'door')
+    bx(WD, a + 0.025, b - 0.025, y0 + 0.05, y0 + 0.07, hole, 0.74, 'door')
     bx(WD, x0 + 0.6, x1 - 0.6, y0 + 0.06, y0 + 0.09, 0.2, 0.74, 'oak')
     if not LOD['far']:
         P.quad(I, FLAT.sub(0, 0.801, 0), 3.7, 4.7, 16.92, 17.42, 'leather')
@@ -606,6 +613,8 @@ def office(M, rnd, solids):
             obox(I, (4.15 + 0.03 * k, 17.05), 0.105, 0.148, 0.805 + 0.004 * k, 0.812 + 0.004 * k, 0.08 * k, 'paper')
         for a in (x0 + 0.32, x1 - 0.32):
             for z in (0.2, 0.42, 0.62):
+                if a > 4 and z > 0.5:
+                    continue                                  # (the top one on the right is the real drawer)
                 box(I, Frame((a, y1 - 0.05, z), (1, 0, 0), (0, 1, 0)), -0.08, 0.08, 0, 0.025, -0.012, 0.012, 'brass')
         chair(M, 4.2, 18.1, 0.0)
         chair(M, 3.4, 15.9, math.pi - 0.3); chair(M, 4.9, 15.9, math.pi + 0.25)
@@ -645,6 +654,35 @@ def money_pile(mb, x0, y0, z, nx, ny, nz, rnd, whole=False):
                 bx(mb, x + 0.06, x + 0.095, y - 0.001, y + 0.073, z + k * 0.033, z + k * 0.033 + 0.031, 'band')
 
 
+def cabinet_wall(M, solids):
+    """The strong cabinet on the vault's right wall: small locked doors above and below, and a band with three real openings."""
+    I = M['iron']
+    F = Frame((VX1, 0, 0), (0, -1, 0), (-1, 0, 0))            # u = -y along the wall, w = out of it
+    u0, u1, d = -18.0, -14.8, CAB_D
+    z0, z1 = DRAWER_Z - DRAWER_H / 2 - 0.02, DRAWER_Z + DRAWER_H / 2 + 0.02
+    box(I, F, u0, u1, 0, d, 0.1, z0, 'vault')                  # below the drawers
+    box(I, F, u0, u1, 0, d, z1, 2.3, 'vault')                  # above them
+    box(I, F, u0, u1, 0, 0.012, z0, z1, 'vault_d')             # the back of the band
+    u = u0
+    for y in sorted((b[1] for b in BOXES), reverse=True):      # the steel between the openings
+        box(I, F, u, -y - DRAWER_W / 2 - 0.012, 0, d, z0, z1, 'vault')
+        u = -y + DRAWER_W / 2 + 0.012
+        if not LOD['far']:                                     # a lip round each opening
+            a, b = -y - DRAWER_W / 2 - 0.03, -y + DRAWER_W / 2 + 0.03
+            box(I, F, a, b, d, d + 0.008, z1, z1 + 0.018, 'chrome'); box(I, F, a, b, d, d + 0.008, z0 - 0.018, z0, 'chrome')
+    box(I, F, u, u1, 0, d, z0, z1, 'vault')
+    solids.append((VX1 - d - 0.01, VX1, 14.8, 18.0, 2.3))
+    if not LOD['far']:
+        for i in range(10):
+            for z, h in ((0.14, 0.27), (0.43, 0.27), (z1 + 0.04, 0.245), (z1 + 0.31, 0.245), (z1 + 0.58, 0.245), (z1 + 0.85, 0.245)):
+                if z + h > 2.28:
+                    continue
+                a = u0 + 0.02 + i * 0.317
+                box(I, F, a, a + 0.29, d, d + 0.015, z, z + h - 0.02, 'brass_d')
+                box(I, F, a + 0.11, a + 0.18, d + 0.015, d + 0.025, z + h * 0.55, z + h * 0.71, 'enamel_w')
+                box(I, F, a + 0.13, a + 0.16, d + 0.015, d + 0.032, z + h * 0.2, z + h * 0.32, 'chrome')
+
+
 def vault(M, rnd, solids):
     ST, WD, I, IN, G = M['stone'], M['wood'], M['iron'], M['interior'], M['ground']
     y0, y1 = BK + 0.2, LB - T
@@ -664,17 +702,9 @@ def vault(M, rnd, solids):
         for x in (VX0 + 0.1, VX0 + 0.67):
             bx(I, x - 0.025, x + 0.025, y - 0.025, y + 0.025, 0, 0.8, 'vault')
     solids.append((VX0, VX0 + 0.74, 14.8, 18.2, 0.9))
-    # the deposit boxes along the right wall
-    F = Frame((VX1, 0, 0), (0, -1, 0), (-1, 0, 0))
-    box(I, F, -18.0, -14.8, 0, 0.32, 0.1, 2.3, 'vault')
-    solids.append((VX1 - 0.34, VX1, 14.8, 18.0, 2.3))
-    if not LOD['far']:
-        for i in range(10):
-            for j in range(8):
-                a, z = -18.0 + 0.02 + i * 0.317, 0.14 + j * 0.268
-                box(I, F, a, a + 0.29, 0.32, 0.335, z, z + 0.245, 'brass_d')
-                box(I, F, a + 0.11, a + 0.18, 0.335, 0.345, z + 0.14, z + 0.18, 'enamel_w')
-                box(I, F, a + 0.13, a + 0.16, 0.335, 0.352, z + 0.055, z + 0.085, 'chrome')
+    # the deposit boxes along the right wall: a steel cabinet, hollow where the three cash drawers run (the drawers
+    # themselves are the game's, src/bankprops.js: they slide out to the hall side)
+    cabinet_wall(M, solids)
     # money that stays: too much to carry, on the back shelves
     for z in (1.35, 1.9):
         bx(I, VX0 + 0.3, VX1 - 0.6, y1 - 0.4, y1 - 0.01, z, z + 0.03, 'vault')
@@ -805,25 +835,4 @@ def door(hid='bank_door'):
     cyl(I, (cx, h * 0.8), 0.05, -0.3, -0.27, 'vault_d', 12, axis='y')
     bx(I, cx - 0.26, cx + 0.26, -0.245, -0.235, h * 0.16, h * 0.16 + 0.16, 'brass')
     text(I, Frame((0, -0.245, 0), (1, 0, 0), (0, -1, 0)), cx, h * 0.16 + 0.045, 'B.N.C.', 0.09, 'sign_k', depth=0.006)
-    return M
-
-
-def sack(hid='bank_sack'):
-    """A canvas sack of the payroll, tied at its neck, standing on the origin."""
-    M = {k: MB(hid + '_' + k) for k in H.KEYS}
-    C = M['cloth']
-    F = Frame((0, 0, 0), (1, 0, 0), (0, 1, 0))
-    lathe(C, F, [(0.17, 0.0), (0.27, 0.07), (0.29, 0.2), (0.26, 0.34), (0.17, 0.47), (0.07, 0.54), (0.065, 0.57), (0.12, 0.65), (0.1, 0.66), (0.0, 0.62)], 14, 'sack', sx=1.0, sy=0.86)
-    lathe(C, F, [(0.073, 0.53), (0.08, 0.55), (0.073, 0.57)], 14, 'leather', sx=1.0, sy=0.86, cap=False)
-    text(C, Frame((0, -0.252, 0), (1, 0, 0), (0, -1, 0)), 0.0, 0.2, 'B.N.C.', 0.085, 'paint_k', depth=0.006)
-    text(C, Frame((0, -0.247, 0), (1, 0, 0), (0, -1, 0)), 0.0, 0.1, 'NÓMINA', 0.055, 'paint_k', depth=0.006)
-    return M
-
-
-def cash(hid='bank_cash'):
-    """A stack of bundles, centred on the origin, standing on it."""
-    M = {k: MB(hid + '_' + k) for k in H.KEYS}
-    rnd = random.Random(7)
-    money_pile(M['cloth'], -0.255, -0.18, 0.0, 3, 4, 3, rnd)
-    money_pile(M['cloth'], -0.17, -0.09, 0.099, 2, 2, 2, rnd)
     return M
