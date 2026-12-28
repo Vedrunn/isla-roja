@@ -1,5 +1,5 @@
 // What a bullet meets and what it does: heads, bodies, car windows and the drivers behind them.
-import { aimAt, shoot, shootTyre, wheelHit } from './carhits.js';
+import { ROUNDS, aimAt, shoot, shootTyre, wheelHit } from './carhits.js';
 import * as THREE from 'three';
 import { raycast } from './world.js';
 import { FAILS } from './missions.js';
@@ -219,7 +219,7 @@ export function apply(g, combat, hit, damage, gun = 'pistol') {
     t.health = Math.max(0, t.health - (damage * 0.03) / Math.sqrt(t.mass));
     shotUp(g, t);
   } else {
-    if (hit.on) shoot(g, hit.on, gun, damage, hit.t); else { g.crashfx?.spall(hit, { x: -hit.d.x, y: 0.2, z: -hit.d.z }, 'steel', null, 0.9); g.sound.impacts?.strike?.('metal', 'C96', hit, 0.8); }   // (a bike, a tank)
+    if (hit.on) shoot(g, hit.on, gun, damage, hit.t); else { g.crashfx?.spall(hit, { x: -hit.d.x, y: 0.2, z: -hit.d.z }, 'steel', null, 0.9); g.sound.impacts?.strike?.('metal', (ROUNDS[gun] || ROUNDS.pistol).snd, hit, 0.8); }   // (a bike, a tank)
     t.health = Math.max(0, t.health - (damage * 0.11) / Math.sqrt(t.mass));
     shotUp(g, t);
   }

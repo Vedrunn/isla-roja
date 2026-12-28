@@ -1,5 +1,6 @@
 // Synthesized sound: engine, tyre screech, crash, siren and the guns. No assets.
 // (People, road signs and street lamps being hit and falling have recorded-style sounds of their own, placed in the world: impactsound.js.)
+// (The weapons have sounds of their own too, weaponsound.js: what is made here of a gun or the machete is heard until its files are there. Explosions and tank shells are made here.)
 // (The cars have sounds of their own, carsound.js, doors and crashes too: the engine made here is the motorbikes' and the tank's alone.)
 //
 // A real gunshot is, in this order:
@@ -13,6 +14,7 @@
 // shot), the casing dropping and bouncing on the pavement, and for the shotgun and the sniper rifle the pump and the bolt.
 import { CarSounds } from './carsound.js';
 import { ImpactSounds } from './impactsound.js';
+import { WeaponSounds } from './weaponsound.js';
 const GUNS = {
   // crack: [highpass Hz, length s, level]   blast: [lowpass Hz at the start, at the end, length s, level]   thump: [Hz at the start, at the end, length s, level]
   // rumble: [lowpass Hz, length s, level]   drive: how hard the clipper is hit   len: sample length s   gain: loudness   echo: send to the room   pan: stereo-ish spread is not used
@@ -167,6 +169,7 @@ export class Sound {
     this.buildRoom(C);
     this.cars = new CarSounds(this);
     this.impacts = new ImpactSounds(this);
+    this.weapons = new WeaponSounds(this);
     setTimeout(() => this.warm(), 1500);
   }
 
@@ -290,9 +293,10 @@ export class Sound {
   /**
    * A gunshot. `kind` is a weapon id (or 'boom'); `volume` is 0..1 and already includes distance, so far-off shots are
    * quieter and duller. Every shot gets slightly different pitch and crack so a long burst does not sound like a loop.
+   * `own`: his own ({ w, left, reloads, late, car }: weaponsound.js fired); `at`: somebody else's, where he stands ({ x, y, z }).
    */
-  gunshot(kind = 'pistol', volume = 1) {
-    if (!this.ctx || volume <= 0.02) return;
+  gunshot(kind = 'pistol', volume = 1, { own, at } = {}) {
+    if (!this.ctx) return; if (own ? this.weapons?.fired(own.w, own) : at && this.weapons?.theirs(kind, at.x, at.y, at.z)) return; if (volume <= 0.02) return;
     const C = this.ctx, t = C.currentTime + 0.002, G = GUNS[kind] || GUNS.pistol;
     const takes = this.shotTakes(kind); // normally ready already (see warm)
     const near = Math.min(1, volume), far = 1 - near, v = near * GUN_VOLUME;
@@ -343,8 +347,8 @@ export class Sound {
    * Reloading, timed to the animation in weaponrig.js (every moment below is a fraction of the reload): the magazine release and the magazine landing,
    * the hand at the belt, the magazine seating, the slap, and the slide, bolt, charging handle or pump. `empty` says the gun was dry (the slide is racked).
    */
-  reload(kind = 'pistol', duration = 1.5, empty = true) {
-    if (!this.ctx) return;
+  reload(kind = 'pistol', duration = 1.5, empty = true, need = 10) {
+    if (!this.ctx || this.weapons?.reload(kind, duration, { empty, need })) return;
     const t = this.ctx.currentTime, d = Math.max(0.6, duration), r = Math.random;
     const click = (u, f = 1900, level = 0.11, len = 0.035) => this.burst(t + u * d, { type: 'bandpass', freq: f, level, length: len, q: 4, to: f * 0.7 });
     const clunk = (u, f = 260, level = 0.2) => this.tone(t + u * d, { type: 'triangle', from: f, to: f * 0.5, level, length: 0.07 });
@@ -377,6 +381,8 @@ export class Sound {
       clunk(0.84, 210, 0.22); click(0.85, 1100, 0.13, 0.07); click(0.92, 1600, 0.1, 0.04); clunk(0.93, 220, 0.2);
     }
   }
+  /** From the weapon `was` to the weapon `id` (null: his fists). */
+  swap(was, id) { if (!this.ctx || this.weapons?.swap(was, id) || !id) return; if (id === 'machete') this.unsheathe(); else this.draw(); }
   /** Swapping to another gun: a short handling rattle. */
   draw() {
     if (!this.ctx) return;
@@ -403,9 +409,9 @@ export class Sound {
     src.start(t, skip);
   }
   /** The machete through the air; `lead` is how long until the blow lands (s): the blade is fastest just before. */
-  swish(lead = 0.2, hard = false) { const k = hard ? 'swishHard' : 'swish'; this.blade(k, lead - 0.03 - BLADES[k].peak); }
+  swish(lead = 0.2, hard = false, id = 'slash', linked = false) { if (this.weapons?.swing(id, lead, linked)) return; const k = hard ? 'swishHard' : 'swish'; this.blade(k, lead - 0.03 - BLADES[k].peak); }
   /** The machete lands in somebody. */
-  slash(hard = false) { this.blade(hard ? 'slashHard' : 'slash'); }
+  slash(hard = false, add = 0) { if (!this.weapons?.cut(add)) this.blade(hard ? 'slashHard' : 'slash'); }
   /** The machete out of the belt: steel dragged over leather, and the blade rings as it comes free. */
   unsheathe() { this.blade('unsheathe'); }
 
@@ -444,8 +450,8 @@ export class Sound {
     o.connect(g).connect(this.dst); o.start(t); o.stop(t + 0.08);
   }
   /** The dry click of an empty gun. */
-  click() {
-    if (!this.ctx) return;
+  click(id) {
+    if (!this.ctx || this.weapons?.dry(id)) return;
     const t = this.ctx.currentTime; // a hammer falling on an empty chamber: a dry metal tick with a little body
     this.burst(t, { type: 'bandpass', freq: 2600, level: 0.13, length: 0.018, q: 3.5, to: 1700 });
     this.tone(t, { type: 'triangle', from: 380, to: 190, level: 0.07, length: 0.035 });
@@ -546,7 +552,7 @@ export class Sound {
 const BUSES = ['vehicle', 'weapon', 'ambient', 'ui', 'radio']; // ('radio': radio.js plays into it)
 const ROUTES = {
   vehicle: ['tyrePop', 'crash', 'door'],
-  weapon: ['gunshot', 'reload', 'draw', 'punch', 'swish', 'slash', 'unsheathe', 'click', 'thud'],
+  weapon: ['gunshot', 'reload', 'swap', 'draw', 'punch', 'swish', 'slash', 'unsheathe', 'click', 'thud'],
   ambient: ['lampHum', 'lampTick', 'lampCrash', 'signCrash'],
   ui: ['ding', 'tick', 'coin', 'heartbeat', 'wantedUp', 'wantedDown', 'wantedLost', 'wantedClear'],
 };

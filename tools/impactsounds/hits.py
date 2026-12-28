@@ -7,7 +7,8 @@ import sys, os, json, glob, aud, numpy as np
 SRC, GAME = sys.argv[sys.argv.index('--') + 1:][:2]
 OUT = os.path.join(GAME, 'assets', 'audio', 'hits'); os.makedirs(OUT, exist_ok=True)
 # the name in the game -> the code in the library
-TAKE = {'K98_Hit_Metal': 'K98-024', 'K98_Hit_Glass': 'K98-027', 'C96_Hit_Metal': 'C96-027', 'C96_Hit_Glass': 'C96-030', 'TOM_Hit_Metal': 'TOM-027', 'TOM_Hit_Glass': 'TOM-030', 'MCH_Hit_Metal': 'MCH-018', 'MCH_Hit_Sheet': 'MCH-019', 'MCH_Hit_Glass': 'MCH-025B'}
+TAKE = {'K98_Hit_Metal': 'K98-024', 'K98_Hit_Glass': 'K98-027', 'C96_Hit_Metal': 'C96-027', 'C96_Hit_Glass': 'C96-030', 'TOM_Hit_Metal': 'TOM-027', 'TOM_Hit_Glass': 'TOM-030', 'MCH_Hit_Metal': 'MCH-018', 'MCH_Hit_Sheet': 'MCH-019', 'MCH_Hit_Glass': 'MCH-025B',
+        'AK47_Hit_Metal': 'AK47-027', 'AK47_Hit_Glass': 'AK47-030', 'REM_Hit_Metal': 'REM-025', 'REM_Hit_Glass': 'REM-028', 'BER_Hit_Metal': 'BER-027', 'BER_Hit_Glass': 'BER-030'}
 MOST, LEN = 4, 1.1
 def loud(x, win=.2):  # ITU-R BS.1770, as in convert.py; one channel comes out of both speakers
     n = 1 << int(np.ceil(np.log2(len(x) + 48000))); z = np.exp(-2j * np.pi * np.arange(n // 2 + 1) / n); w = int(win * 48000)

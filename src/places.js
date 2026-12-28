@@ -214,7 +214,7 @@ export class Places {
     const [id, price, box, boxPrice] = STOCK[n], c = this.g.combat, idx = c.weaponIndex(id), w = c.weapons[idx];
     if (!c.has(idx)) {
       if (this.cash < price) return;
-      this.cash -= price; c.give(idx); this.g.sound.coin(); this.g.sound.draw();
+      this.cash -= price; c.give(idx); this.g.sound.coin(); this.g.sound.swap(null, c.weapons[idx].id);
     } else {
       const a = c.ammo[idx];
       if (this.cash < boxPrice || a.spare + a.clip >= w.spare * 2) return;

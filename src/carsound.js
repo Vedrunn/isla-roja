@@ -426,7 +426,7 @@ export class CarSounds {
     const M = P.human?.moves; if (!M?.down || P.walk || G.dying || G.aircraft?.pilot) { this.steps = [true, true]; return; }
     if ((this.scan -= dt) <= 0) { this.scan = 0.25; this.ground = this.surface(G, P.x, P.z); }
     for (let i = 0; i < 2; i++) {
-      if (M.gaited && M.down[i] && !this.steps[i] && !(P.y > 0.15)) { const g = clamp(0.3 + Math.abs(P.speed || 0) * 0.13, 0.3, 1) * (P.crouch > 0.5 ? 0.3 : 1); if (this.ground !== 'Off' && !G.bank?.step(g)) this.play(`Approach_Footstep_${this.ground === 'Gravel' ? 'Gravel' : 'Asphalt'}`, { gain: g * STEPS, rate: rnd(0.96, 1.04) }); }
+      if (M.gaited && M.down[i] && !this.steps[i] && !(P.y > 0.15)) { this.sound.weapons?.step(P); const g = clamp(0.3 + Math.abs(P.speed || 0) * 0.13, 0.3, 1) * (P.crouch > 0.5 ? 0.3 : 1); if (this.ground !== 'Off' && !G.bank?.step(g)) this.play(`Approach_Footstep_${this.ground === 'Gravel' ? 'Gravel' : 'Asphalt'}`, { gain: g * STEPS, rate: rnd(0.96, 1.04) }); }
       this.steps[i] = !M.gaited || M.down[i];
     }
   }

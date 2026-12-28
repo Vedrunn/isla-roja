@@ -195,7 +195,7 @@ export class Combat {
     });
     addEventListener('wheel', (e) => {
       if (this.g.state !== 'play' || !e.deltaY) return;
-      if (this.scopeFov) { this.scopeStep = clamp(this.scopeStep - Math.sign(e.deltaY), 0, SCOPE.length - 1); return; }
+      if (this.scopeFov) { const at = this.scopeStep; this.scopeStep = clamp(at - Math.sign(e.deltaY), 0, SCOPE.length - 1); if (this.scopeStep !== at) this.g.sound.weapons?.scope(); return; }
       let i = this.index;
       do i = (i + Math.sign(e.deltaY) + WEAPONS.length) % WEAPONS.length; while (i && !this.usable(i));
       this.select(i);
@@ -255,10 +255,10 @@ export class Combat {
 
   select(i, own = false) {
     if (i === this.index || !this.has(i) || (this.takedown.on && !own)) return;
-    this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
+    const was = this.index ? this.weapon.id : null; this.index = i; this.reloadT = 0; this.aimT = 0; this.cooldown = 0.2;
     if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; this.g.player.faceLock = 0; } // (a blow that is going stops)
     this.melee.combo = 0; this.melee.queue = false;
-    if (i) { if (this.blade) this.g.sound.unsheathe(); else this.g.sound.draw(); this.rigs.draw(WEAPONS[i].id); }
+    this.g.sound.swap(was, i ? WEAPONS[i].id : null); if (i) this.rigs.draw(WEAPONS[i].id);
     if (this.ammo[i].clip === 0) this.reload();
   }
 
@@ -266,7 +266,7 @@ export class Combat {
     const w = this.weapon, a = this.ammo[this.index];
     if (!w.clip || this.reloadT > 0 || a.clip >= w.clip || a.spare <= 0) return;
     this.reloadT = w.reload; this.reloadLen = w.reload; this.reloadEmpty = a.clip === 0;
-    this.g.sound.reload(w.id, w.reload, a.clip === 0);
+    this.g.sound.reload(w.id, w.reload, a.clip === 0, Math.min(w.clip - a.clip, a.spare));
   }
 
   // ---------------------------------------------------------------- weapon wheel
@@ -315,7 +315,7 @@ export class Combat {
     // from a vehicle he fires only once he has turned and leaned out aiming down the sights (driveby.js)
     if (!this.wheelOpen && !this.takedown.on && !this.takedown.eat && this.reloadT <= 0 && this.cooldown <= 0 && (!car || (this.armed && this.usable() && this.driveBy && db.ready))) {
       const f = car ? 'vehFire' : 'fire';
-      if (w.auto ? I.raw(f) : I.hit(f)) { if (w.clip) this.fire(); else this.swing(); }
+      if (w.auto ? I.raw(f) : I.hit(f)) { if (w.clip) this.fire(I.hit(f)); else this.swing(); }
       if (this.blade && !car && I.hit('aim')) this.swing('heavy');   // (the aim button: the machete's strong cut)
     }
     this.hintT = Math.max(0, (this.hintT || 0) - dt);
@@ -328,9 +328,10 @@ export class Combat {
     this.drawHUD(dt);
   }
 
-  fire() {
+  fire(pulled = true) {
     const w = this.weapon, a = this.ammo[this.index], g = this.g, p = g.player, car = p.inCar;
-    if (a.clip <= 0) { this.g.sound.click(); return this.reload(); }
+    if (a.clip <= 0) { if (pulled) this.g.sound.click(w.id); return this.reload(); }   // (one click for each pull of the trigger, however long it is held)
+    const late = Math.min(this.frameDt || 0, Math.max(0, -this.cooldown)); let met = null;   // (how long ago in this frame the round was due; where it, or the first of the pellets that did, met something that is no car and nobody)
     // the jolt in his arms (a blow to a spring: it rises over a few hundredths of a second, then dies away)
     this.recoilV += w.recoil.body * BODY_W * Math.E * (car ? 0.6 : 1);
     a.clip--; this.cooldown = w.rate + Math.max(this.cooldown, -(this.frameDt || 0)); // (what the last frame overran is carried over, so an automatic fires at its own rate at any frame rate)
@@ -352,6 +353,7 @@ export class Combat {
       const hit = trace(g, this.officers, start, d, w.range);
       const end = start.clone().addScaledVector(d, hit.t);
       const open = raycast(g.grid, from.x, chestY, from.z, end.x, end.y, end.z);
+      if (open < 0.97 || (!hit.kind && !hit.on && hit.t < w.range * 0.999)) met ??= end;
       if (open < 0.97) { end.set(from.x + (end.x - from.x) * open, chestY + (end.y - chestY) * open, from.z + (end.z - from.z) * open); hit.kind = null; }
       this.shots.push({ end, est: muzzle, dir: d }); // (its trail is drawn once the gun has been posed for this frame: see trailShots)
       apply(g, this, hit, w.damage, w.id);
@@ -359,7 +361,7 @@ export class Combat {
     // the gun throws the aim (recoil.js; the camera takes it from the next frame on: this round went where the crosshair was)
     const steady = car ? 0.55 : (p.crouching ? 0.78 : 1) * (this.zoom ? 0.9 : 1) * (p.speed ? 1.12 : 1);
     this.aimKick.fire(w.recoil, w.rate, !!w.auto, steady);
-    this.g.sound.gunshot(w.id, 1); Input.rumble(0.15 + w.recoil.up * 2, 0.35, 70);
+    this.g.sound.gunshot(w.id, 1, { own: { w, left: a.clip, reloads: a.clip === 0 && a.spare > 0, late, car: !!car } }); if (met) this.g.sound.weapons?.struck(w.id, met, muzzle); Input.rumble(0.15 + w.recoil.up * 2, 0.35, 70);
     this.alarm();
     if (a.clip === 0) this.reload();
   }
@@ -416,7 +418,7 @@ export class Combat {
     if (t) p.heading = Math.atan2(t.x - p.x, t.z - p.z);   // he squares up to the man he is hitting
     else if (this.cars?.at) p.heading = this.cars.at.yaw;
     p.faceLock = (MOVES[id].len - m.t) * 0.85; p.sync();
-    if (MOVES[id].blade) this.g.sound.swish(MOVES[id].hit * MOVES[id].len - m.t, id === 'heavy');
+    if (MOVES[id].blade) this.g.sound.swish(MOVES[id].hit * MOVES[id].len - m.t, id === 'heavy', id, !!prev?.blade);
   }
   /** Advance the move that is going: the lunge, the moment the blow lands, the next move in the combo. */
   stepMelee(dt) {
@@ -611,9 +613,9 @@ export class Combat {
   }
 
   /** A shot somebody else fired (police, soldiers, helicopters, tank shells, explosions). `volume` already includes the distance. */
-  bang(tone, volume, kind, x, z) {
+  bang(tone, volume, kind, x, z, y = null) {
     kind ||= tone < 400 ? 'boom' : tone >= 1650 ? 'rifle' : tone >= 1450 ? 'smg' : 'pistol';
-    this.g.sound.gunshot(kind, volume);
+    this.g.sound.gunshot(kind, volume, x !== undefined && kind !== 'boom' ? { at: { x, y: y ?? ground.y(x, z) + 1.4, z } } : undefined);
     if (x !== undefined) this.g.aiw.emit(kind === 'boom' ? 'explosion' : 'gunfire', x, z);   // (the people and the drivers hear it too)
     if (x !== undefined) this.g.cues?.add(x, z, kind === 'boom' ? 'boom' : 'gun'); // the visual sound cues (accessibility)
     if (kind === 'boom' && volume > 0.3) Input.rumble(volume, volume * 0.5, 400);

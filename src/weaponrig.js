@@ -91,14 +91,14 @@ function keyed(keys, u, out) {
 // ------------------------------------------------------------------------------------------------------------- things that fall
 /** Spent cases, dropped magazines and shells: thrown, tumbling, bouncing and then lying on the ground until they are cleared. */
 class Props {
-  constructor(scene) { this.scene = scene; this.list = []; }
+  constructor(scene) { this.scene = scene; this.list = []; this.onLand = null; }   // (onLand(what, at): a thing with a sound of its own, `snd`, comes down for the first time)
   /** A thing comes to rest on its broad side, whatever its shape: its box (turned straight) gives the thin way through it, the long way and its middle. */
-  add(obj, v, w, { life = 6, bounce = 0.32 } = {}) {
+  add(obj, v, w, { life = 6, bounce = 0.32, snd = null } = {}) {
     const p = obj.position.clone(), q = obj.quaternion.clone(); obj.position.set(0, 0, 0); obj.quaternion.identity();
     _box.setFromObject(obj, true); obj.position.copy(p); obj.quaternion.copy(q);
     const size = _box.getSize(V()).toArray(), thin = size.indexOf(Math.min(...size)); let long = (thin + 1) % 3; if (size[(thin + 2) % 3] > size[long]) long = (thin + 2) % 3;
     this.scene.add(obj);
-    this.list.push({ obj, v, w, life, bounce, half: size[thin] / 2, mid: _box.getCenter(V()), thin: V().setComponent(thin, 1), long: V().setComponent(long, 1), rest: false });
+    this.list.push({ obj, v, w, life, bounce, snd, half: size[thin] / 2, mid: _box.getCenter(V()), thin: V().setComponent(thin, 1), long: V().setComponent(long, 1), rest: false });
     if (this.list.length > 48) this.remove(this.list[0]);
   }
   remove(p) { this.scene.remove(p.obj); this.list.splice(this.list.indexOf(p), 1); }
@@ -124,7 +124,7 @@ class Props {
       if (y < floor - 0.05) { at.x = x; at.z = z; p.v.x *= -0.3; p.v.z *= -0.3; floor = surface.y(x, z) + p.half; }   // (against the side of a kerb: back off it)
       o.rotateX(p.w.x * dt); o.rotateY(p.w.y * dt); o.rotateZ(p.w.z * dt);
       if (at.y < floor) {
-        at.y = floor;
+        at.y = floor; if (p.snd) { this.onLand?.(p.snd, at); p.snd = null; }
         if (Math.abs(p.v.y) < 0.9) { p.rest = true; this.lay(p, at); continue; }   // (it stops)
         p.v.y *= -p.bounce; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.6);
       }
@@ -902,6 +902,7 @@ export class WeaponRigs {
     fx.drop = (part, r) => this.drop(part, r);
     fx.dump = (r, n) => this.dump(r, n);
     fx.toss = (strip, at) => this.toss(strip, at);
+    fx.props.onLand = (snd, at) => this.g.sound?.weapons?.lands(snd, at.x, at.y, at.z);
     this.rigs = {};
     const hand = human.bones.RightHand;
     const closed = closedHands(human);
@@ -928,7 +929,7 @@ export class WeaponRigs {
       a.getWorldPosition(o.position); o.quaternion.copy(q);
       const right = V(0, 0, 1).applyQuaternion(q), up = V(0, 1, 0).applyQuaternion(q), fwd = V(1, 0, 0).applyQuaternion(q);
       const v = right.multiplyScalar(1.5 + Math.random() * 0.9).addScaledVector(up, 1.1 + Math.random() * 0.8).addScaledVector(fwd, -0.15 - Math.random() * 0.5);
-      this.fx.props.add(o, v, V((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 25 + Math.random() * 30), { life: 5, bounce: 0.35 });
+      this.fx.props.add(o, v, V((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 25 + Math.random() * 30), { life: 5, bounce: 0.35, snd: { what: 'case', id: r.id } });
     }
   }
   /** The revolver's cylinder is emptied: the cases fall out of the muzzle-up gun. */
@@ -944,20 +945,20 @@ export class WeaponRigs {
   toss(strip, at) {
     const o = strip.clone(true); at.updateWorldMatrix(true, true); strip.matrixWorld.decompose(o.position, o.quaternion, o.scale);
     const q = this.human.group.getWorldQuaternion(new THREE.Quaternion());
-    this.fx.props.add(o, V(0.9 + Math.random() * 0.5, 0.9, 0.3).applyQuaternion(q), V(4 + Math.random() * 6, (Math.random() - 0.5) * 6, 8 + Math.random() * 8), { life: 6, bounce: 0.35 });
+    this.fx.props.add(o, V(0.9 + Math.random() * 0.5, 0.9, 0.3).applyQuaternion(q), V(4 + Math.random() * 6, (Math.random() - 0.5) * 6, 8 + Math.random() * 8), { life: 6, bounce: 0.35, snd: { what: 'strip', id: 'revolver' } });
   }
   /** The old magazine (or drum) falls to the ground. */
   drop(part, r) {
     const o = part.clone(true); part.updateWorldMatrix(true, false);
     part.matrixWorld.decompose(o.position, o.quaternion, o.scale); o.visible = true;
-    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3 });
+    this.fx.props.add(o, V((Math.random() - 0.5) * 0.4, -0.3, (Math.random() - 0.5) * 0.4 - 0.2), V((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), { life: 6, bounce: 0.3, snd: { what: 'mag', id: r.id, empty: this.empty } });
   }
 
   /**
    * Once per frame, after the person has been posed. st: { index, id, clip, reloadU (0..1 while reloading, else -1), reloadEmpty }.
    */
   update(dt, st) {
-    this.setEnvironment();
+    this.setEnvironment(); this.empty = st.reloadEmpty;
     this.fx.props.update(dt);
     for (const id in this.rigs) if (id !== st.id || !st.show) this.rigs[id].palm.visible = false;
     if (!st.show || !this.rigs[st.id]) return;

@@ -800,7 +800,7 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
   }
   const all = Object.values(herds);
   return {
-    buildings, list, root, herds,
+    buildings, list, sites, root, herds,
     /** Each frame, once main.js has set the view (viewcull.js) for the camera: every copy in its level for it. */
     update(cam, far = 3000) {
       for (const herd of all) herd.update(cam.position, view, far);

@@ -211,7 +211,7 @@ export class Takedown {
   slash(bone, power) {
     const s = this.s, g = this.g;
     s.human.bones[bone].getWorldPosition(_n);
-    g.sound.slash(false); Input.rumble(0.35, 0.25, 120);
+    g.sound.slash(false, power < 0.6 ? -5 : -2); Input.rumble(0.35, 0.25, 120);
     g.fx?.hit(_n.x, _n.y + (bone === 'Neck' ? 0.05 : -0.1), _n.z, { x: Math.sin(s.h), y: 0.1, z: Math.cos(s.h) }, power, false);
   }
   /** The blade bites. From here on he is dead, whatever becomes of Calvin. */

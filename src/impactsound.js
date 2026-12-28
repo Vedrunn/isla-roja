@@ -146,7 +146,7 @@ export class ImpactSounds {
   }
 
   // ---------------------------------------------------------------- on cars (carhits.js)
-  /** A bullet or a blade meets `what` ('metal', 'sheet', 'glass') of a car at `at`: the sound of `from` ('K98', 'C96', 'TOM', 'MCH'), `k` 0..1 how hard. Pellets and bursts: no more than one every 45 ms. */
+  /** A bullet or a blade meets `what` ('metal', 'sheet', 'glass') of a car at `at`: the sound of `from` (carhits.js ROUNDS snd, 'MCH'), `k` 0..1 how hard. Pellets and bursts: no more than one every 45 ms. */
   strike(what, from, at, k = 1, dull = false) {
     const now = this.C.currentTime, key = what === 'glass' ? 'g' : 'm'; if (now - (this.struck?.[key] ?? -9) < 0.045) return; (this.struck ??= {})[key] = now;
     const name = `${from}_Hit_${what === 'glass' ? 'Glass' : what === 'sheet' ? 'Sheet' : 'Metal'}`, e = this.index?.[name]; if (!e) return;

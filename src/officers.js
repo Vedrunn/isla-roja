@@ -16,7 +16,7 @@ import { view } from './viewcull.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const HEAR = 95;       // officers on foot this near where you were last known join in (m)
-const tmp = [];
+const tmp = [], GUN_AT = new THREE.Vector3();
 
 // The army (looks.js: soldier0-2) wears olive drab and carries a rifle.
 
@@ -110,7 +110,7 @@ export class Officers {
     o.mesh.human.mesh.visible = true; o.mode = 'down'; o.downT = 20; this.g.places.drop(o.x, o.z, o.soldier ? 45 : 25);
     // the fall is played by deaths.js on his own skeleton, his gun still in his hand
     o.death = this.g.deaths?.start(o.mesh.human, { x: o.x, z: o.z, heading: o.heading, lethal: true, info: o.hitInfo });
-    o.mesh.gun.visible = true;
+    o.mesh.gun.visible = true; o.holds = !!o.soldier;   // (his rifle is heard hitting the ground: update)
   }
 
   update(dt, P) {
@@ -130,6 +130,7 @@ export class Officers {
     for (const o of this.list) {
       const dx = P.x - o.x, dz = P.z - o.z, d = Math.hypot(dx, dz);
       if (o.mode === 'down' && o.rises) { if (o.death && !o.death.done) continue; o.death?.release(); o.death = null; o.rises = false; o.mode = o.b ? 'patrol' : 'leave'; }   // (he tore himself loose: takedown.js)
+      if (o.holds && o.mode === 'down') { const q = o.mesh.gun.getWorldPosition(GUN_AT); if (q.y < surface.y(q.x, q.z) + 0.22) { o.holds = false; g.sound.weapons?.dropped(q.x, q.y, q.z); } }
       if (o.mode === 'down') { o.downT -= dt; if (o.downT <= 0) this.remove(o); else this.draw(o, 0); continue; }
       if (d > 170) { this.remove(o); continue; }
       if (o.held > 0) { o.held -= dt; this.draw(o, 0); continue; }   // (somebody is right behind him, and he has not noticed: takedown.js)
@@ -264,7 +265,7 @@ export class Officers {
     const to = new THREE.Vector3(P.x + (Math.random() - 0.5) * miss * 2, aimY + (Math.random() - 0.5) * miss, P.z + (Math.random() - 0.5) * miss * 2);
     this.combat.tracer(from, to, o.soldier ? 'rifle' : 'pistol');
     this.combat.bang(o.soldier ? 1700 : 1400, 0.7 * (1 - d / 70), o.soldier ? 'rifle' : 'pistol', o.x, o.z);
-    if (!hit) return;
+    if (!hit) { this.g.sound.weapons?.missed(o.soldier ? 'rifle' : 'pistol', from, to); return; }
     if (car) {
       strayRound(this.g, car, from.x, from.y, from.z, o.soldier ? 'rifle' : 'pistol', o.soldier ? 30 : 34);
       car.health = Math.max(0, car.health - (o.soldier ? 2.4 : 1.8) / Math.sqrt(car.mass)); this.combat.hurt(o.soldier ? 4.5 : 3.5, o);

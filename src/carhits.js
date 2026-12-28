@@ -14,10 +14,10 @@ import { KIND } from './physics/marks.js';
 import { clamp } from './util.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
-/** r: the hole it makes in sheet metal (m, a little larger than life, or nobody would see it from where the camera is), bite: how thick a metal it goes through, leak: the air a tyre loses by it, of the whole a second. */
+/** r: the hole it makes in sheet metal (m, a little larger than life, or nobody would see it from where the camera is), bite: how thick a metal it goes through, leak: the air a tyre loses by it, of the whole a second, snd: whose hits are heard (assets/audio/hits). */
 export const ROUNDS = {
-  pistol: { r: 0.0066, bite: 1, leak: 0.16, snd: 'C96' }, revolver: { r: 0.0064, bite: 1.2, leak: 0.2, snd: 'C96' }, smg: { r: 0.0078, bite: 0.9, leak: 0.17, snd: 'TOM' }, shotgun: { r: 0.0056, bite: 0.7, leak: 0.3, snd: 'TOM' },
-  rifle: { r: 0.007, bite: 1.9, leak: 0.42, snd: 'K98' }, sniper: { r: 0.0074, bite: 3, leak: 1.6, snd: 'K98' },
+  pistol: { r: 0.0066, bite: 1, leak: 0.16, snd: 'BER' }, revolver: { r: 0.0064, bite: 1.2, leak: 0.2, snd: 'C96' }, smg: { r: 0.0078, bite: 0.9, leak: 0.17, snd: 'TOM' }, shotgun: { r: 0.0056, bite: 0.7, leak: 0.3, snd: 'REM' },
+  rifle: { r: 0.007, bite: 1.9, leak: 0.42, snd: 'AK47' }, sniper: { r: 0.0074, bite: 3, leak: 1.6, snd: 'K98' },
 };
 const INV = new THREE.Matrix4(), O = new THREE.Vector3(), D = new THREE.Vector3(), P = new THREE.Vector3(), N = new THREE.Vector3(), W = new THREE.Vector3();
 

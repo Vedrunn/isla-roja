@@ -1107,7 +1107,7 @@ function updatePlay(dt) {
   G.combat.shoot(dt, I);
   G.screenfx.update(dt, G.combat.health, !!G.dying && !G.dying.thrown);
   G.sound.update(car, G.police.cops.reduce((m, c) => (c.car.siren ? Math.max(m, 1 - dist(c.car.x, c.car.z, P.x, P.z) / 120) : m), 0));
-  G.sound.cars?.update(dt, G, camera); G.sound.impacts?.update(dt, G, camera);
+  G.sound.cars?.update(dt, G, camera); G.sound.impacts?.update(dt, G, camera); G.sound.weapons?.update(dt, G);
   if (car && I.hit('radio')) G.sound.cars?.play('Radio_Knob', { view: 'Int', gain: G.sound.cars.fp > 0.5 ? 1 : 0.5 });
   G.radio.update(I.hit('radio'), I.hit('song'));
   G.hud.update(G, dt);
