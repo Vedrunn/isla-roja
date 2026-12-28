@@ -12,6 +12,7 @@ Nothing here is hand-modelled: change a script and run it again.
 | `building.py` | Building 01 "La Esquina": cream limestone corner building, chamfered corner, five floors and a crown |
 | `neighbours.py`, `render.py` | the preview renders (pastel neighbours, street, cameras) |
 | `export_game.py` | the game files: three detail levels with baked ambient occlusion, plus the stone textures |
+| `farbake.js` | the far end of the view: photographs the models the city is made of into `assets/buildings/far` (run it in the game's page, see its first lines, after one of them changes) |
 | `building02.py` | Building 02 "La Fila": three attached Centro Habana town houses (arched house, shop house, four floors over an arcade), crown and balustrade all round |
 | `materials02.py` | its render materials: procedural lime stucco (old paint, peeling, brick, dirt), per-house colours |
 | `export02.py`, `render02.py` | its game files (plus the generated stucco textures) and its preview renders |
