@@ -10,17 +10,18 @@ import { ground } from './ground.js';
 import { Sea } from './water.js';
 import { lawnMaterial, grassField } from './grass.js';
 import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
-import { shopFloor, shopLift } from './shops.js';
+import { shopFloor, shopLift, addRoom } from './shops.js';
 import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT, LAND_Y, roadNear } from './nmroads.js';
 import { WALK_Y } from './sidewalks.js';
 import { buildLandmarks } from './nmlandmarks.js';
 import { bayBridgeBulbs } from './baybridge.js';
-import { loadHeroBuildings, buildHeroes } from './herobuildings.js';
+import { loadHeroBuildings, buildHeroes, heroMaps } from './herobuildings.js';
 import { planStreetFronts } from './streetfronts.js';
 import { buildVilla, villaLot } from './villa.js';
 import { buildQuinta, quintaLot } from './quinta.js';
 import { planYard, buildYardGround, YARD } from './hangars.js';
 import { STATION, planStation } from './station.js';
+import { ARMERIA, planArmeria } from './armeria.js';
 import { loadProps, buildProps } from './props.js';
 import { buildBarrio } from './barrio.js';
 import { Streamer, loadRadius } from './streaming.js';
@@ -243,7 +244,7 @@ export function buildWorld(scene, grid, data) {
   { const s0 = bridge.s0 - 2, s1 = BR.L - bridge.s1 + 2, sm = (s0 + s1) / 2;
     addSite({ kind: 'bridge', cx: BR.A[0] + BR.ux * sm, cz: BR.A[1] + BR.uz * sm, hw: (s1 - s0) / 2, hd: 17.5, c: BR.ux, s: -BR.uz }); }
   const hospital = findSite('hospital', SITES.hospital, 25, 29, 5, 520);
-  const shop = findSite('gunshop', SITES.gunshop, 9, 8, 1.6);
+  const shop = findSite('gunshop', SITES.gunshop, ARMERIA.LA / 2, ARMERIA.LB / 2, 1.6), armeria = data.heroes && shop ? planArmeria(shop, hAt) : null;   // (armeria.js)
   const safe = findSite('safehouse', SITES.safe, 6, 5.5, 1.6);
   const parks = REFUGES.slice(1).map(([name, px, py]) => { const p = findSite('park', [px, py], 20, 16, 3.5); if (p) p.name = name; return p; }).filter(Boolean);
   for (const p of cap.parks) parks.push({ ...p, y: hAt(p.cx, p.cz) });   // the Parque Central, across the Prado from the Capitolio
@@ -334,6 +335,7 @@ export function buildWorld(scene, grid, data) {
   };
   const heroSites = fronts.sites, balcones = fronts.balcones.filter((b) => heroSites.includes(b));
   if (station) heroSites.push(station.site);
+  if (armeria) heroSites.push(armeria.site);
   if (yard) heroSites.push(...yard.sites);   // the hangars and their yard (hangars.js): hero buildings too, drawn the same way
   heroSites.push(...hotels.sites);
   console.info('nmworld: sites', sites.filter((s) => s.kind !== 'hero').map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
@@ -433,6 +435,7 @@ export function buildWorld(scene, grid, data) {
   for (const s of villas) { const v = buildVilla(scene, grid, s); if (v) decks.push(...v.decks); } // each on its terrace, which is ground to stand on
   for (const s of quintas) { const q = buildQuinta(scene, grid, s); if (q) decks.push(...q.decks); } // each on its levelled yard
   if (station) { buildYardGround(scene, station, 'station ground'); decks.push(...station.decks); }
+  if (armeria) { buildYardGround(scene, armeria, 'gun shop ground', heroMaps('nave').dressed && { ...heroMaps('nave').dressed, tile: 4 }); decks.push(...armeria.decks); addRoom(armeria.site, ARMERIA.ROOM, armeria.top); }
   if (yard) { buildYardGround(scene, yard); decks.push(...yard.decks); }   // the hangars' yard: its foundation, the ramp at its gate
   decks.push(...hotels.decks);   // the hotels' forecourts and pool terraces
   // the poor quarter's wooden poles and sagging cables along the streets of the Zona Industrial (barrio.js)
@@ -488,6 +491,7 @@ export function buildWorld(scene, grid, data) {
   const streetLamps = roads.lamps, nStreet = streetLamps.bulbs.length;
   if (spots.bridge) streetLamps.bulbs.push(...bayBridgeBulbs(spots.bridge));   // the bay bridge's globes light the deck like street lamps (no lamp model of the game's own)
   if (station) streetLamps.bulbs.push(...stationLot.bulbs);
+  if (armeria) streetLamps.bulbs.push(...shop.bulbs);
   if (yard) streetLamps.bulbs.push(...yard.s.bulbs);   // the hangars' and their yard's lamps (hangars.js): they light it after dark as the street lamps do
   let lampGlow = (v) => streetLamps.setNight(v);
   if (streetLamps.bulbs.length) {
@@ -535,7 +539,7 @@ export function buildWorld(scene, grid, data) {
     else if (o.name === 'villa terrace') streamer.add(o);
     else if (o.name === 'quinta') streamer.add(o, new THREE.Sphere(o.position.clone(), 60));
     else if (o.name === 'quinta ground' || o.name === 'quinta trees') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
-    else if (o.name === 'station ground') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
+    else if (o.name === 'station ground' || o.name === 'gun shop ground') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 30));
     else if (o.name === 'hangar yard ground') streamer.add(o, new THREE.Sphere(new THREE.Vector3(o.userData.at[0], 0, o.userData.at[1]), 90));
     else if (o.name === 'capitolio') streamer.add(o, new THREE.Sphere(new THREE.Vector3(cap.site.cx, 0, cap.site.cz), 280));
   }
