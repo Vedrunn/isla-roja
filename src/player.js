@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { circleContacts } from './world.js';
 import { SIGN_HITS } from './roadsigns.js';
 import { topAt, STEP } from './traverse.js';
-import { topOf } from './physics/ragdoll.js';
+import { topOf } from './physics/carshapes.js';
 import { PROP_HITS } from './physics/breakables.js';
 import { ground } from './ground.js';
 import { angleWrap, damp, clamp } from './util.js';

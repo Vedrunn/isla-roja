@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { ground } from './ground.js';
 import { circleContacts } from './world.js';
-import { topOf } from './physics/ragdoll.js';
+import { topOf } from './physics/carshapes.js';
 import { newFrame, copyFrame, mixFrame } from './clips.js';
 import { reachHand } from './humans.js';
 

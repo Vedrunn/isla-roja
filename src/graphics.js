@@ -318,9 +318,29 @@ export class Graphics {
             if (!this.drawnAll) { this.drawnAll = true; this.drawAll(); } // (once, under the loading screen)
           });
         } finally { r.setRenderTarget(prev); }
-        warmWrecks(r, scene, camera, this.shadows, this.usePost);
+        warmWrecks(r, scene, camera, this.shadows, this.usePost); if (!this.built) this.finishing(); this.built = true; this.buildExtras();
       } finally { warmingShaders(false); }
     } catch (e) { console.warn('shaders not built ahead', e); }
+  }
+
+  /** Something that is in no scene yet but may be at any moment (what is under a bonnet, the pieces of a crate): its textures go to the graphics card now, one at a time while nothing else is going on, and its
+   *  programs are built with the others, now and at every change of level. Left to the crash it is wanted in, the game would stand still for seconds. Resolves when it can be drawn. */
+  ahead(object) {
+    (this.extras ??= []).push(object); const maps = new Set(); object.traverse((o) => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (m[k]) maps.add(m[k]); });
+    const idle = globalThis.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(f, 60), list = [...maps];
+    return new Promise((done) => { const next = () => { const t = list.pop(); if (t) { this.r.initTexture(t); idle(next); } else (this.built ? this.buildExtras([object]) : Promise.resolve()).then(done); }; idle(next); });
+  }
+  /** A program that is built still has a last step, at its first use, that can take the driver half a second (what went wrong with it? where are its inputs?). Those that are ready are asked here, at most one a frame. */
+  finish() {
+    const L = this.r.info.programs, seen = (this.finished ??= new WeakSet()); if (L) for (const p of L) if (!seen.has(p) && p.isReady()) { seen.add(p); p.getUniforms(); return true; } return false;
+  }
+  /** Under the loading screen and the menus one after the other, in play one a frame (render()), but not in a crash or a fall. */
+  finishing() { const next = () => setTimeout(next, this.g.state !== 'play' && this.finish() ? 0 : 150); next(); }
+  /** The next seconds are a crash's: no change of resolution or level on account of its slow frames, and nothing else that can wait. */
+  hush(s = 3) { this.hushed = Math.max(this.hushed || 0, performance.now() + s * 1000); }
+  buildExtras(list = this.extras) {
+    if (!list?.length) return Promise.resolve(); const { r, scene, camera } = this, g = new THREE.Group(), prev = r.getRenderTarget(), home = list.map((o) => o.parent); for (const o of list) { this.shadows?.patchAll(o); g.add(o); }
+    let done = null; try { if (this.usePost) r.setRenderTarget(this.warmTarget ??= new THREE.WebGLRenderTarget(1, 1)); done = r.compileAsync(g, camera, scene).catch(() => {}); } finally { r.setRenderTarget(prev); for (const [i, o] of list.entries()) if (home[i]) home[i].add(o); else o.removeFromParent(); } return Promise.resolve(done);
   }
 
   /** One frame of everything there is, seen or not, into the warm-up's pixel. compileAsync builds only the picture's programs: the shadow
@@ -347,8 +367,9 @@ export class Graphics {
   /** Called once per frame, instead of renderer.render(). */
   render(dt) {
     const now = performance.now(), frame = now - this.last; this.last = now;
-    this.skip = this.hitches.skip(frame); // (one answer for all three below)
-    this.measure(frame);
+    if (this.g.dying || this.g.player?.inCar?.slid > 0) this.hush(); const hushed = now < (this.hushed || 0); this.skip = this.hitches.skip(frame) || hushed;   // (nor the seconds of a fall or a death: a change of level then would stop the game for as long as it takes to build every shader)
+    // (one answer for all three below)
+    if (!hushed) this.finish(); this.measure(frame);
     this.resolution(frame);
     this.pm.frame(frame); // the frame monitor, and the adaptive governor (perfmode.js)
     this.r.info.reset();

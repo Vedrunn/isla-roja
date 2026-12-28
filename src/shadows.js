@@ -305,7 +305,7 @@ export class Shadows {
     m.defines = m.defines || {};
     m.defines.USE_CSM = 1; m.defines.CSM_CASCADES = csm.cascades;
     if (csm.fade) m.defines.CSM_FADE = ''; else delete m.defines.CSM_FADE;
-    if (!this.patched.has(m)) {
+    if (!this.patched.has(m) && !m.onBeforeCompile.csm) {   // (csm: the copy of a material that has it already, a door seen from behind: done twice it would count as another program, and be built in the middle of a crash)
       const before = m.onBeforeCompile, beforeKey = m.customProgramCacheKey;
       // the default cache key is the hook's source text: keep the original hook's, or every patched material would look alike
       const base = beforeKey === DEFAULT_KEY ? before.toString() : null;
@@ -314,6 +314,7 @@ export class Shadows {
         if (shader.fragmentShader.includes('#define RE_Direct ')) shader.fragmentShader = '#define LIT_ROUND\n' + shader.fragmentShader; // (a light of its own: it may light what is turned from the sun)
         shader.uniforms.CSM_cascades = U.cascades; shader.uniforms.cameraNear = U.near; shader.uniforms.shadowFar = U.far;
       };
+      m.onBeforeCompile.csm = true;
       m.customProgramCacheKey = function () { return (base ?? beforeKey.call(this)) + '#csm'; };
     }
     this.patched.set(m, this.key);

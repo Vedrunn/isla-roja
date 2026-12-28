@@ -202,6 +202,8 @@ export function buildSigns(scene, list, collide) {
     let top = own.bottom + own.h + 0.1;
     if (s.top && nameAtlas.uv.get(s.top)) { const b = own.bottom + own.h + 0.03; plates.push({ w: NAME_PLATE.w, h: NAME_PLATE.h, uv: nameAtlas.uv.get(s.top), cy: b + NAME_PLATE.h / 2, mat: 'name', g: 'name', pole: 0 }); top = b + NAME_PLATE.h + 0.1; counts['name (on a pole)'] = (counts['name (on a pole)'] || 0) + 1; }
     plates[0].pole = top; S.top = top;
+    S.shape = Array.from({ length: Math.ceil(top / 0.2) + 1 }, (_, k, n = Math.ceil(top / 0.2)) => [0, (top * k) / n, 0, POLE_R + 0.005]);   // (where it can touch things: the pole, and the plates' edges)
+    for (const q of plates) for (const x of [-0.5, 0, 0.5]) for (const y of [-0.5, 0, 0.5]) if (x) S.shape.push([x * q.w, q.cy + y * q.h, PLATE_Z, 0.012]);
     for (const p of plates) { const key = `${Math.floor(s.x / TILE)},${Math.floor(s.z / TILE)}|${p.g}`; (tiles.get(key) || tiles.set(key, []).get(key)).push([S, p]); }
     S.box = collide(s.x - 0.09, s.z - 0.09, s.x + 0.09, s.z + 0.09, top, true); S.box.sign = i;
     signs.push(S);
@@ -218,7 +220,7 @@ export function buildSigns(scene, list, collide) {
     for (const [tk, items] of groups) {
       let sq = squares.get(tk);
       if (!sq) { const [tx, tz] = tk.split(',').map(Number); squares.set(tk, (sq = { x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE, items: [], seen: false, near: false })); }
-      runs.push({ sq, from: all.length, to: all.length + items.length, mode: 0 }); all.push(...items); sq.items.push(...items.map(([S]) => S));
+      runs.push({ sq, from: all.length, to: all.length + items.length, mode: 0 }); all.push(...items); sq.items.push(...items.map(([S]) => ((S.sq = sq), S)));
     }
     const n = all.length, sz = new Float32Array(n * 4), cell = new Float32Array(n * 4), colour = [];
     all.forEach(([S, p], k) => {
@@ -260,7 +262,7 @@ export function buildSigns(scene, list, collide) {
     }
   };
 
-  const active = new Set();   // signs moving (shuddering or falling)
+  const active = new Set(), fallen = [];   // signs moving (shuddering or falling); all that are down
   let pick = 0, down = 0;
   const camDist = (S) => (api.cam ? Math.hypot(S.x - api.cam.position.x, S.z - api.cam.position.z) : 1e9);
   const write = (S) => { postPose(S, M); for (const { pool, k } of S.parts) { pool.seen.setAt(k, M); pool.shade.setAt(k, M); } };   // (drawn at the next cull)
@@ -272,12 +274,12 @@ export function buildSigns(scene, list, collide) {
   const api = {
     signs, meshes, counts, sound: null, fx: null, cam: null,
     /** A knock on sign i, pushed towards (dx, dz) by a blow of `speed` m/s (a car, or `onFoot` a man): it springs back bent, or goes over and stays down. */
-    hit(i, dx, dz, speed, onFoot = false) {
+    hit(i, dx, dz, speed, onFoot = false, by = null) {
       const S = signs[i]; if (!S || S.fall || speed < 0.8) return;
       const now = performance.now(); if (now - (S.last || 0) < 180) return; S.last = now;   // (a man leaning on a post is one knock, not sixty)
       const l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, s = api.sound, near = s ? Math.max(0, 1 - camDist(S) / 60) : 0;
-      if (speed > (onFoot ? SIGN_DOWN_FOOT : SIGN_DOWN) || Math.hypot(S.bx + ux * 0.05, S.bz + uz * 0.05) > 0.34) { // knocked over: it pivots on its foot, crashes down and lies there
-        startFall(S, ux, uz, speed * 0.07 + 0.3); S.broken = true; S.box.cx = S.box.cz = 1e7;   // (nothing stands there any more)
+      if (speed > (onFoot ? SIGN_DOWN_FOOT : SIGN_DOWN) || Math.hypot(S.bx + ux * 0.05, S.bz + uz * 0.05) > 0.34) { // knocked over: it breaks off or is bent over at its foot, and crashes down (physics/poles.js)
+        startFall(S, ux, uz, speed * 0.07 + 0.3, { kg: 14, com: S.top * 0.56, len: S.top, points: S.shape, firm: speed > 9 ? 0 : 2.5 }, by); fallen.push(S); S.broken = true; S.box.cx = S.box.cz = 1e7;   // (nothing stands there any more)
         if (s && !s.impacts?.sign(S, speed, true, onFoot) && near > 0) s.signCrash?.(near, true);
         sparks(S, 5);
       } else { // bent: it rings, and leans a little further for good
@@ -294,10 +296,11 @@ export function buildSigns(scene, list, collide) {
         const R = loadRadius(), px = cam.position.x, pz = cam.position.z;
         for (const sq of squares.values()) { const d = Math.hypot(sq.x - px, sq.z - pz) - TILE * 0.75; sq.seen = !R || d < R + 35; sq.near = d < 90; }
       }
+      for (const S of fallen) if (!active.has(S) && S.fall.body.disturbed()) active.add(S);   // (one that lay there, and a car has run into it)
       for (const S of active) {
         let moved = false;
-        if (S.fall) { // a rod pivoting on its foot (postphysics.js): the pole is shorter than a lamp, so it comes down faster
-          const ev = fall(S, dt, 5);
+        if (S.fall) {
+          const ev = fall(S, dt), p = S.fall.body.p; for (const { pool, k } of S.parts) { const b = pool.seen.balls[k], t = S.sq.ball; b[0] = p.x; b[1] = p.y; b[2] = p.z; t[3] = Math.max(t[3], Math.hypot(p.x - t[0], p.y - t[1], p.z - t[2]) + b[3]); }
           if (ev === 'bounce') { const s = api.sound, near = Math.max(0, 1 - camDist(S) / 60); if (s && !s.impacts?.signLands(S, S.fall.hit) && near > 0) s.signCrash?.(near, true); sparks(S, 8); }
           moved = true;
           if (ev === 'rest') active.delete(S);

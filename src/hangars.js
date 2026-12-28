@@ -84,19 +84,20 @@ export function planYard(s, hAt) {
 }
 
 /** The foundation under the yard and the strip and ramp out to the pavement: old concrete, darker where it is damp near the ground. */
-export function buildYardGround(scene, plan, name = 'hangar yard ground') {
+export function buildYardGround(scene, plan, name = 'hangar yard ground', concrete = null) {   // (concrete: a map to lay on it, { diff, nor, mean, tile })
   const { s, boxes, foot } = plan, top = new THREE.Color('#77736b'), side = new THREE.Color('#6e6a62'), damp = side.clone().multiplyScalar(0.6), parts = [];
   for (const [x0, z0, x1, z1, y] of boxes) {
     const g = new THREE.BoxGeometry(x1 - x0, y - foot, z1 - z0).translate((x0 + x1) / 2, (y + foot) / 2, (z0 + z1) / 2);
-    const p = g.attributes.position, nr = g.attributes.normal, col = new Float32Array(p.count * 3), c = new THREE.Color();
+    const p = g.attributes.position, nr = g.attributes.normal, uv = g.attributes.uv, col = new Float32Array(p.count * 3), c = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
       if (nr.getY(i) > 0.5) c.copy(top); else c.copy(side).lerp(damp, THREE.MathUtils.clamp((y - p.getY(i)) / 1.2, 0, 1));
+      if (concrete) { const k = 1 / concrete.tile, up = nr.getY(i) > 0.5; uv.setXY(i, (Math.abs(nr.getX(i)) > 0.5 ? p.getZ(i) : p.getX(i)) * k, (up ? p.getZ(i) : p.getY(i)) * k); }
       col.set([c.r, c.g, c.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     parts.push(g.index ? g.toNonIndexed() : g);
   }
-  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, ...(concrete && { map: concrete.diff, normalMap: concrete.nor, color: new THREE.Color().setScalar(1.45 / concrete.mean) }) }));
   m.position.set(s.cx, 0, s.cz); m.rotation.y = s.a; m.receiveShadow = true; m.castShadow = false;
   m.name = name; m.userData.at = [s.cx, s.cz];
   scene.add(m);
