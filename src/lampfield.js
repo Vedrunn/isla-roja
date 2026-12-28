@@ -31,13 +31,9 @@ export function lampLit(m) {
     if (prev) prev.call(this, sh, r);
     sh.uniforms.uLampP = LAMPF.pos; sh.uniforms.uLampOn = LAMPF.on; sh.uniforms.uLampC = LAMPF.color; sh.uniforms.uCarP = LAMPF.carP; sh.uniforms.uCarD = LAMPF.carD; sh.uniforms.uCarC = LAMPF.carC;
     sh.uniforms.uLampCount = LAMPF.lampCount; sh.uniforms.uCarCount = LAMPF.carCount;
-    sh.vertexShader = 'varying vec3 vLampW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      #ifdef USE_INSTANCING
-        vLampW = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
-      #else
-        vLampW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
-      #endif`);
-    sh.fragmentShader = `uniform vec4 uLampP[ ${LAMP_N} ];\nuniform vec4 uCarP[ ${CAR_N} ];\nuniform vec4 uCarD[ ${CAR_N} ];\nuniform vec3 uCarC;\nuniform float uLampOn;\nuniform vec3 uLampC;\nuniform int uLampCount, uCarCount;\nvarying vec3 vLampW;\n` + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    sh.fragmentShader = `uniform vec4 uLampP[ ${LAMP_N} ];\nuniform vec4 uCarP[ ${CAR_N} ];\nuniform vec4 uCarD[ ${CAR_N} ];\nuniform vec3 uCarC;\nuniform float uLampOn;\nuniform vec3 uLampC;\nuniform int uLampCount, uCarCount;\nvec3 vLampW;\n` + sh.fragmentShader
+      // where the pixel is in the world, from where it is before the eye
+      .replace('void main() {', 'void main() {\n vLampW = - transpose( mat3( viewMatrix ) ) * ( vViewPosition + viewMatrix[ 3 ].xyz );').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       if ( uLampOn > 0.001 ) {
         vec3 lN = inverseTransformDirection( normal, viewMatrix ), lAcc = vec3( 0.0 );
         for ( int i = 0; i < ${LAMP_N}; i ++ ) {

@@ -8,14 +8,16 @@
 // slides on, bleeds into a pool and twitches. Every fall is jittered a little, so no two look the same.
 import { boardFit, mountFit } from './seatfit.js';
 import { LegRoom } from './legroom.js';
+import { settle } from './physics/skin.js';
+import { Ragdoll, LIMIT } from './physics/ragdoll.js';
 import * as THREE from 'three';
 import { angleWrap, clamp } from './util.js';
 import { circleContacts } from './world.js';
 import { surface } from './fx.js';
 import { ground } from './ground.js';
 import { carPush } from './player.js';
-import { newFrame, copyFrame, poseBones } from './clips.js';
-import { performs, perform, collapse, capture, standing, facing } from './calvinacts.js';
+import { clip, newFrame, copyFrame, poseBones } from './clips.js';
+import { performs, perform, collapse, capture, arise, standing, facing } from './calvinacts.js';
 
 const HIP = 0.96, TH = 0.16, PI = Math.PI, HP = PI / 2;
 const BONES = ['Spine', 'Chest', 'Head', 'LeftUpperArm', 'RightUpperArm', 'LeftForearm', 'RightForearm', 'LeftThigh', 'RightThigh', 'LeftShin', 'RightShin', 'LeftFoot', 'RightFoot'];
@@ -343,6 +345,9 @@ const FALLS = {
     K.at(1.85, { r: HP * s, y: TH, w: 0.5 * s }, { Hd: [0.2, 0.4 * s, 0.1], LU: [-0.4, 0, 0.6], RU: [-0.5, 0, -0.4] });
     c.res = { face: 'side', side: s, b: 0, end: 1.85 };
   },
+  /** Lying where physics has left him (physics/ragdoll.js): from here only the getting up. */
+  lieBack(c) { c.res = { face: 'back', b: 0, end: -0.3 }; },
+  lieFront(c) { c.res = { face: 'front', b: 0, end: -0.3 }; },
   /** Shot again (or kicked) while he was getting up or knocked down: whatever he was doing, he drops back and goes limp for good. */
   settle(c) {
     const { K } = c, cur = K.cur, p = cur[ROOT.p], b = Math.round(p / TAU) * TAU, pm = p - b, y = cur[ROOT.y], f = cur[ROOT.f];
@@ -701,10 +706,21 @@ class Death {
 export class Deaths {
   constructor(g) { this.g = g; this.list = []; }
   /** Begin a fall on `human` (see Death for the options). Returns the handle the owner keeps until `gone`. */
-  start(human, o) { const d = new Death(this, human, o); this.list.push(d); return d; }
+  start(human, o) { const d = this.physical(human, o) || new Death(this, human, o.fall === 'thrown' ? { ...o, fall: o.or || 'rideTumble' } : o); this.list.push(d); return d; }
+  /** He gets up from his hands and knees at (x, z), as from under something (out of a car that lies on its roof). Null without the clips. */
+  crawl(human, x, z, heading) { const c = clip('getup_front'), plan = c && arise(c.sample(0, newFrame())); if (!plan) return null; const d = new Death(this, human, { x, z, heading, lethal: false, size: 1, plan, info: { kind: 'melee', power: 0.2 } }); this.list.push(d); return d; }
+  /** Struck by a car, blown off his feet or thrown out of a wreck: a body with weight (physics/ragdoll.js), if he is near enough to be seen and there are not too many already. */
+  physical(human, o) {
+    const g = this.g, info = o.info || {}, kind = info.kind; if (g.noRagdolls || o.plan || o.instant || (o.fall && o.fall !== 'thrown') || !(kind === 'car' || kind === 'blast' || o.fall === 'thrown') || human.fused) return null;
+    const c = g.camera?.position, P = g.player; if (Math.hypot(o.x - (c?.x ?? P?.x ?? o.x), o.z - (c?.z ?? P?.z ?? o.z)) > LIMIT.far || this.list.filter((d) => d.phys && !d.asleep && !d.rise).length >= LIMIT.active) return null;
+    const dx = info.dx ?? 0, dz = info.dz ?? 0, p = info.power ?? 0.6; let kick = null;
+    if (kind === 'blast') { const v = (3 + p * 3.2) * rnd(0.8, 1.2), up = 2.2 + p * 2 * rnd(0.8, 1.2), low = surface.y(o.x, o.z), over = rnd(-1.6, 1.6); kick = (i, at) => { const k = 1 + (at.y - low - 0.9) * over * 0.4; return [dx * v * k + rnd(-0.6, 0.6), up, dz * v * k + rnd(-0.6, 0.6)]; }; }   // (it does not catch head and feet alike: he turns over)
+    const make = (r) => { const plan = r.keys ? null : arise(capture(human, r.x, surface.y(r.x, r.z), r.z, r.heading)); return new Death(this, human, plan ? { x: r.x, z: r.z, heading: r.heading, lethal: false, size: 1, plan, info: { kind: 'melee', power: 0.2 } } : { x: r.x, z: r.z, heading: r.heading, lethal: false, fall: r.back ? 'lieBack' : 'lieFront', hips: TH, lie: 0, k0: r.size, root: { p: r.back ? -HP : HP, y: TH }, info: { kind: 'step' } }); };
+    return new Ragdoll(this, human, { ...o, lie: o.lie > 30 ? undefined : Math.max(0.5, (o.lie ?? 5) - 3), kick, v: o.v || (o.fall === 'thrown' ? [o.vx || 0, o.vy || 0, o.vz || 0] : info.own || [0, 0, 0]) }, make);
+  }
   update(dt) {
     now.t += dt;
-    for (const d of this.list) d.update(dt);
+    const eye = this.g.playerPos?.(); for (const d of this.list) { d.update(dt); if (d instanceof Death && !d.gone && !d.plan?.calm && !(d.car && d.tc < d.exitT) && (!eye || Math.hypot(d.px - eye.x, d.pz - eye.z) < 50)) settle(d.human, dt, (d.lifted ??= {})); }   // (nobody lies in the road up to his ribs: physics/skin.js)
     this.list = this.list.filter((d) => !d.gone);
   }
   clear() { for (const d of this.list) d.release(); this.list = []; }

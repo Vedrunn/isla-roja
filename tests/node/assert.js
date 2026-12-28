@@ -1,0 +1,8 @@
+// The few of Node's assertions the tests use, for running them in the browser (tests/run.html).
+const same = (a, b) => { if (Object.is(a, b)) return true; if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false; if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false; const k = Object.keys(a), l = Object.keys(b); return k.length === l.length && (a instanceof Map || a instanceof Set ? same([...a], [...b]) : k.every((n) => Object.hasOwn(b, n) && same(a[n], b[n]))); };
+const show = (v) => { try { return JSON.stringify(v)?.slice(0, 160); } catch { return String(v); } }, bad = (m, d) => { throw m instanceof Error ? m : new Error(m || d); };
+const assert = (v, m) => { if (!v) bad(m, `${show(v)} is not truthy`); };
+assert.ok = assert; assert.fail = (m) => bad(m, 'failed'); assert.equal = assert.strictEqual = (a, b, m) => { if (!Object.is(a, b)) bad(m, `${show(a)} is not ${show(b)}`); }; assert.notEqual = assert.notStrictEqual = (a, b, m) => { if (Object.is(a, b)) bad(m, `both ${show(a)}`); };
+assert.deepEqual = assert.deepStrictEqual = (a, b, m) => { if (!same(a, b)) bad(m, `${show(a)} is not ${show(b)}`); }; assert.notDeepEqual = (a, b, m) => { if (same(a, b)) bad(m, `both ${show(a)}`); };
+assert.throws = (f, _, m) => { try { f(); } catch { return; } bad(m, 'did not throw'); }; assert.doesNotThrow = (f, m) => { try { f(); } catch (e) { bad(m, e.message); } }; assert.match = (s, r, m) => { if (!r.test(s)) bad(m, `${show(s)} does not match ${r}`); };
+export default assert; export const { ok, equal, strictEqual, deepEqual, deepStrictEqual, throws, match } = assert;

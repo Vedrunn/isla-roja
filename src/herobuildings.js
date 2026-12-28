@@ -18,6 +18,11 @@ import { occluders } from './occlusion.js';
 import { SHADOW, BIG, shadowReach, shadowRuns, cascadeOf, CASCADES } from './shadows.js';
 import { HANGAR_MODELS } from './hangarmodels.js';
 import { STATION_MODELS } from './stationmodels.js';
+import { HOTEL_MODELS } from './hotels.js';
+import { PLAYA_MODELS } from './playa.js';
+import { HOUSE_MODELS, houseSolids, casaMaterials } from './housemodels.js';
+import { HOSPITAL_MODELS } from './hospitalmodels.js';
+import { ARMERIA_MODELS } from './armeriamodels.js';
 import { openShops, buildShopfronts, updateShopfronts } from './shops.js';
 
 /** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
@@ -83,7 +88,7 @@ export const MODELS = {
 // through its roller doors to a furnished inside of its own: a motor garage, a sugar store, a rum bodega, a railway workshop, a boat
 // shed. Bare brick, concrete and timber (TEXTURES.nave), the light of the sky through the doors and skylights baked in. Never
 // repainted. Their boxes carry their own heights (the props inside: a crate stops a man, not the camera).
-Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS);
+Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS, ARMERIA_MODELS, HOSPITAL_MODELS, HOUSE_MODELS, HOTEL_MODELS, PLAYA_MODELS);
 /** The row models (streetfronts.js lines the streets with these). */
 export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
@@ -121,7 +126,30 @@ const TEXTURES = {
     paint: { diff: 'nave_paint_diff.jpg', nor: 'nave_paint_nor.jpg', mean: 0.2702 },
     metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
     cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 } },
+  // the gun shop (tools/buildings/textures20.py): turquoise paint peeling off the render (6 m), varnished boards (material 9), worn cement tiles
+  // (material 7); the signs, posters, photographs, cartons and pegboard on one sheet (material 12) and the guns' own scans on another (material
+  // 13), both with roughness and metalness (arm: green, blue) and their places on the sheet kept `fine` times as large in the mesh
+  armeria: { diff: 'armeria_wall_diff.jpg', nor: 'armeria_wall_nor.jpg', mean: 0.3732,
+    dressed: { diff: 'armeria_floor_diff.jpg', nor: 'armeria_floor_nor.jpg', mean: 0.2785 },
+    door: { diff: 'armeria_wood_diff.jpg', nor: 'armeria_wood_nor.jpg', mean: 0.2333 },
+    inner: { diff: 'stucco_diff.jpg', nor: 'stucco_nor.jpg', mean: 0.6436 },
+    paint: { diff: 'nave_paint_diff.jpg', nor: 'nave_paint_nor.jpg', mean: 0.2702 },
+    metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
+    cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 },
+    box: { diff: 'armeria_print_diff.jpg', nor: 'armeria_print_nor.jpg', arm: 'armeria_print_arm.jpg', mean: 0.3, fine: 16 },
+    arms: { diff: 'armeria_arms_diff.jpg', nor: 'armeria_arms_nor.jpg', arm: 'armeria_arms_arm.jpg', mean: 0.1, fine: 16 } },
 };
+
+// the houses' set (tools/houses/textures_houses.py): lime render, cement floor tiles, plank joinery, fired clay, old paint, rusty iron and
+// zinc (the hangars'), cloth and leaves (theirs too), coral limestone. (The floor's mean is its vertex colour: it keeps its own colours.)
+TEXTURES.casa = { diff: 'casa_stucco_diff.jpg', nor: 'casa_stucco_nor.jpg', mean: 0.613,
+  dressed: { diff: 'casa_floor_diff.jpg', nor: 'casa_floor_nor.jpg', mean: 0.62 },
+  door: { diff: 'door_diff.jpg', nor: 'door_nor.jpg', mean: 0.7292 },
+  inner: { diff: 'casa_tile_diff.jpg', nor: 'casa_tile_nor.jpg', mean: 0.5585 },
+  paint: { diff: 'casa_paint_diff.jpg', nor: 'casa_paint_nor.jpg', mean: 0.6028 },
+  metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
+  cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 },
+  box: { diff: 'casa_rock_diff.jpg', nor: 'casa_rock_nor.jpg', mean: 0.4898 } };
 
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
  *  and the shutters' paint. The rows keep their own paint (cream: the model's colours as made). */
@@ -141,7 +169,7 @@ export const LOOKS = {
   ceniza:  { wall: [0.8, 0.8, 0.79],   trim: [0.88, 0.88, 0.87], wood: [0.85, 0.85, 0.85], faded: true },
 };
 const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12',
-  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS)];
+  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS), ...Object.keys(ARMERIA_MODELS), ...Object.keys(HOSPITAL_MODELS), ...Object.keys(HOUSE_MODELS), ...Object.keys(HOTEL_MODELS), ...Object.keys(PLAYA_MODELS)];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -202,7 +230,7 @@ function hollow(g, [x0, x1, h]) {
 
 let assets = null;
 /** Loads every model's levels and the texture sets they use (once). */
-const SUBS = ['dressed', 'door', 'inner', 'paint', 'metal', 'cloth', 'box'];   // a set's extra maps (TEXTURES)
+const SUBS = ['dressed', 'door', 'inner', 'paint', 'metal', 'cloth', 'box', 'arms'];   // a set's extra maps (TEXTURES)
 export function loadHeroBuildings() {
   if (loadHeroBuildings.p) return loadHeroBuildings.p;
   const L = new THREE.TextureLoader();
@@ -213,7 +241,10 @@ export function loadHeroBuildings() {
   const ids = LOAD_IDS, sets = [...new Set(ids.map((id) => MODELS[id].tex))];
   const levels = ids.map((id) => Promise.all(['', '_far', '_box'].map((s) => fetchIRB(`${DIR}${id}${s}.irb`).then((g) => (MODELS[id].hollow ? hollow(g, MODELS[id].hollow) : g)))));
   // each set: its own map and the extra maps it has (SUBS), each { diff, nor, mean } or null
-  const pair = (t) => (t ? Promise.all([tex(t.diff, true), tex(t.nor, false)]).then(([diff, nor]) => ({ diff, nor, mean: t.mean })) : null);
+  const pair = (t) => (t ? Promise.all([tex(t.diff, true), tex(t.nor, false), t.arm ? tex(t.arm, false) : null]).then(([diff, nor, arm]) => {
+    if (t.fine) for (const m of [diff, nor, arm]) m?.repeat.set(1 / t.fine, 1 / t.fine);
+    return { diff, nor, arm, mean: t.mean };
+  }) : null);
   const texs = sets.map((k) => Promise.all([TEXTURES[k], ...SUBS.map((s) => TEXTURES[k][s])].map(pair)));
   return (loadHeroBuildings.p = Promise.all([Promise.all(texs), Promise.all(levels)]).then(([tx, lv]) => {
     assets = { tex: Object.fromEntries(sets.map((k, i) => [k, { ...tx[i][0], ...Object.fromEntries(SUBS.map((s, j) => [s, tx[i][j + 1]])) }])),
@@ -221,6 +252,9 @@ export function loadHeroBuildings() {
     return assets;
   }));
 }
+
+/** The maps of one texture set (TEXTURES), once loaded: for ground laid beside a building. */
+export const heroMaps = (set) => assets?.tex[set] || {};
 
 // after dark some rooms are lit (the exporter puts each room's brightness in the vertex alpha): a warm glow in the room and its
 // curtain, and the fanlight's coloured glass shining out
@@ -391,16 +425,16 @@ function materials(set = 'stone') {
   stone.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = NIGHT;
     sh.vertexShader = 'attribute vec3 iWall;\nattribute vec3 iTrim;\nattribute vec3 iWood;\nattribute vec4 iSide;\nattribute vec2 iDim;\n' +
-      'varying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHeroY = position.y; vHeroWall = iWall; vHeroTrim = iTrim; vHeroP = position; vHeroN = normal; vHeroWood = iWood; vHeroSide = iSide; vHeroDim = iDim;');
-    sh.fragmentShader = 'uniform float uNight;\nvarying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\nfloat heroWinLit;\n' +
+      'varying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHeroWall = iWall; vHeroTrim = iTrim; vHeroP = position; vHeroN = normal; vHeroWood = iWood; vHeroSide = iSide; vHeroDim = iDim;');
+    sh.fragmentShader = 'uniform float uNight;\nvarying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\nfloat heroWinLit;\n' +
       sh.fragmentShader.replace('#include <color_fragment>',
       `#include <color_fragment>
  float heroA = vColor.a, heroBand = step( 0.25, heroA ) * ( 1.0 - step( 0.75, heroA ) );
  diffuseColor.rgb *= mix( vHeroTrim, vHeroWall, max( step( 0.75, heroA ), heroBand ) );
  // a model without painted windows (side.y = 0) may carry a paling in side.w: its colours drained toward the wall paint (the Calle de Colores houses in the pale quarters)
  if ( vHeroSide.y <= 0.0 && vHeroSide.w > 0.0 ) { float lum = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( lum * 1.12 ) * mix( vec3( 1.0 ), vHeroWall, 0.8 ), vHeroSide.w ); }
- if ( heroBand > 0.5 ) { float f = fract( vHeroY / 0.46 ), d = min( f, 1.0 - f ) * 0.46; diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.008, 0.022, d ) ); }
+ if ( heroBand > 0.5 ) { float f = fract( vHeroP.y / 0.46 ), d = min( f, 1.0 - f ) * 0.46; diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.008, 0.022, d ) ); }
  // the bare walls (the ends of a row, a step between two houses, the back): windows in rows, set by the model (MODELS.side), no two
  // alike: closed louvred shutters, one leaf open on the dark room, or glass; a lintel, a sill and a lighter surround; a few lit at night
  heroWinLit = 0.0;
@@ -478,12 +512,16 @@ function materials(set = 'stone') {
   // 10, 1, 2, 11: the hangars' insides (sets with these maps): limewashed brick, painted steel, bare steel, cloth; the others never use
   // 10 or 11, and keep the plain shared joinery and iron
   const mapped = (t, opts) => (t ? new THREE.MeshStandardMaterial({ map: t.diff, normalMap: t.nor, normalScale: new THREE.Vector2(0.9, 0.9), vertexColors: true,
-    color: new THREE.Color(1 / t.mean, 1 / t.mean, 1 / t.mean), metalness: 0, ...opts }) : null);
+    color: new THREE.Color(1 / t.mean, 1 / t.mean, 1 / t.mean), metalness: 0, ...opts, ...(t.arm && { roughnessMap: t.arm, metalnessMap: t.arm, roughness: 1, metalness: 1 }) }) : null);
   const inner = mapped(T.inner, { roughness: 0.92 }) || stone, paint = mapped(T.paint, { roughness: 0.68 }) || shared.wood;
   const metal = mapped(T.metal, { roughness: 0.55, metalness: 0.4 }) || shared.iron, cloth = mapped(T.cloth, { roughness: 0.97 }) || shared.wood;
   // 12: the containers' painted corrugated steel (the yard of the hangars)
   const boxsteel = mapped(T.box, { roughness: 0.6, metalness: 0.25 }) || paint;
-  const M = [stone, paint, metal, shared.glass, shared.stained, shared.interior, shared.shopglass, dressed, shared.lit, doorwood, inner, cloth, boxsteel];
+  // 13: the guns of the gun shop, in their own scans; and its panes, whose vertex alpha (0.05) keeps them out of the shadow (glassDepth)
+  const arms = mapped(T.arms, {}) || metal;
+  let panes = shared.shopglass; if (set === 'armeria') { panes = panes.clone(); panes.opacity = 4; }
+  if (set === 'casa') casaMaterials({ stone, paint, clay: inner, rock: boxsteel, floor: dressed, metal }, NV_NOISE);
+  const M = [stone, paint, metal, shared.glass, shared.stained, shared.interior, panes, dressed, shared.lit, doorwood, inner, cloth, boxsteel, arms];
   // double-sided: the generated wall sheets are not all wound the same way (Blender renders both sides, so it never showed)
   for (const m of M) { m.name = 'hero building'; m.side = THREE.DoubleSide; }
   return (sets[set] = M);
@@ -592,19 +630,21 @@ class Herd {
    * still falls into it is drawn as its shadow-only box; one that neither it nor its shadow reaches, not at all.
    */
   update(P, view, far) {
-    const sizes = Object.values(this.attrs), reach = shadowReach();
+    const sizes = this.sizes ??= Object.values(this.attrs), reach = shadowReach();
     for (const H of this.hands) {
       if (!H) continue;
       for (const L of H.lv) { L.count = 0; if (L.own) for (const m of L.own) m.castShadow = !reach; }   // (no cascades: they cast into the one shadow map themselves)
       H.sh.count = 0;
       for (let i = 0; i < H.items.length; i++) {
-        const it = H.items[i], d = Math.hypot(it.c.x - P.x, it.c.y - P.y, it.c.z - P.z);
-        if (d - it.r > far) continue;
+        const it = H.items[i], dx = it.c.x - P.x, dy = it.c.y - P.y, dz = it.c.z - P.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d - it.r > (this.max ?? far) || d - it.r > far) continue;   // (small things are not drawn across the whole town: this.max)
         if (!view.sphere(it.c.x, it.c.y, it.c.z, it.r)) { // out of view: its shadow only, from the box, if it falls into the view
           if (d - it.r < reach && view.caster(it.c.x, it.c.y, it.c.z, it.r, it.top)) H.sh.list[H.sh.count++] = i;
           continue;
         }
-        const L = H.lv[d < this.dist[1] ? 0 : d < this.dist[2] ? 1 : 2];
+        // (the finer model comes in where it always did and stays 3 m longer: walking along the line between two levels swapped the house to and fro)
+        const was = it.lv ?? 2, lv = d < this.dist[1] + (was < 1 ? 3 : 0) ? 0 : d < this.dist[2] + (was < 2 ? 3 : 0) ? 1 : 2; it.lv = lv;
+        const L = H.lv[lv];
         L.list[L.count++] = i;
       }
       for (const L of H.all) {
@@ -641,7 +681,7 @@ class Herd {
 // What hides things behind it (occlusion.js): each building's solid blocks, drawn 0.3 m smaller than the walls and no taller than OCC_TOP of
 // the model's height (the lowest house of a row is far lower than its tallest, and the model's own height is the tallest's), standing from
 // the pavement up. Not the ruins (their floors and roofs are gone, they are seen through) and not the hangars (open to their insides).
-const OCC_INSET = 0.3, OCC_TOP = 0.55, OCC_SKIP = new Set(['ruina', 'nave', 'policia']);
+const OCC_INSET = 0.3, OCC_TOP = 0.55, OCC_SKIP = new Set(['ruina', 'nave', 'policia', 'armeria']);
 
 /**
  * Puts up every hero building of `sites` (streetfronts.js plans them: site.hero is the model with its look, flip and stretch k) and makes
@@ -686,9 +726,9 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
       uz * sx, 0, -bz * kz, o[1],
       0, 0, 0, 1);
     const [cx, cz] = W(L / 2, D / 2), look = (typeof h.look === 'object' ? h.look : LOOKS[h.look]) || LOOKS.cream;   // (reorganize.js hands a quarter's paint over as an object)
-    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2, [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB], h.H);
+    herd.add(T, new THREE.Vector3(cx, s.y + h.H / 2, cz), Math.hypot(L + D, h.H) / 2 + (h.yard || 0), [...look.wall, ...look.trim, ...look.wood, ...(h.side || [0, 0, 0, 0]), h.LA, h.LB], h.H);
     // solid: boxes square to u (a sheared frame's in slices across its depth, each where its slice's middle is)
-    const hide = !h.noMap && !OCC_SKIP.has(MODELS[h.id]?.tex), hideTop = s.y + Math.max(5, h.H * OCC_TOP);   // (occlusion.js)
+    const hide = !h.noMap && !h.porch && !OCC_SKIP.has(MODELS[h.id]?.tex), hideTop = s.y + Math.max(5, h.H * OCC_TOP);   // (occlusion.js)
     const a = Math.atan2(uz, ux), top = s.y + (h.Hsolid ?? h.H), ub = ux * bx + uz * bz, sin = Math.sqrt(Math.max(0, 1 - ub * ub));
     const box = (x0, x1, y0, y1, hh = null, more = null) => {   // (hh: a box of its own height, a prop inside; low ones are small)
       const n = Math.max(1, Math.ceil(((y1 - y0) * Math.abs(ub)) / 0.8));
@@ -718,6 +758,13 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
           if (hide && hh == null && xb - xa > 2 && (y1 - y0) * kz > 2) occluders.add([W(xa, y0 * kz), W(xb, y0 * kz), W(xb, y1 * kz), W(xa, y1 * kz)], s.y, hideTop, OCC_INSET);   // (not the piers: they are thin)
         }
       }
+      // the houses (housemodels.js): their garden walls, columns and railings, and what of them hides what is behind
+      if (h.porch) {
+        const span = (x0, x1) => (flip ? [L - x1 * k, L - x0 * k] : [x0 * k, x1 * k]);
+        for (const [x0, x1, y0, y1, hh] of houseSolids(h)) box(...span(x0, x1), y0 * kz, y1 * kz, hh);
+        const [ox0, ox1, oy0, oy1, oh] = h.occ, [xa, xb] = span(ox0, ox1);
+        occluders.add([W(xa, oy0 * kz), W(xb, oy0 * kz), W(xb, oy1 * kz), W(xa, oy1 * kz)], s.y, s.y + oh, 0);
+      }
       // what stands over the rooms one can walk into (the police station's upper floor)
       if (!shops) for (const [x0, x1, y0, y1, from, hh] of h.air || []) {
         const [xa, xb] = flip ? [L - x1 * k, L - x0 * k] : [x0 * k, x1 * k];
@@ -741,12 +788,12 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
     buildings.push({ poly, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), style: 'habana', h: top, hero: h.id });
     list.push([cx, cz, s.y, L, D * sin, h.H, a]);
   }
-  for (const herd of Object.values(herds)) herd.build(root);
+  for (const [id, herd] of Object.entries(herds)) { herd.max = MODELS[id]?.max; herd.build(root); }
   if (herds.building06) buildShopfronts(root, materials(MODELS.building06.tex)[7]);
   // the hangars: their glass (vertex alpha 0.05, export13.py) casts no shadow, so the sun falls through the windows and the skylights
-  // in bright patches on the floor inside
+  // in bright patches on the floor inside; the gun shop's too
   for (const [id, herd] of Object.entries(herds)) {
-    if (MODELS[id]?.tex !== 'nave') continue;
+    if (!['nave', 'armeria'].includes(MODELS[id]?.tex)) continue;
     for (const H of herd.hands) if (H) for (const L of H.lv) for (const m of L.meshes) m.customDepthMaterial = glassDepth();
   }
   const all = Object.values(herds);

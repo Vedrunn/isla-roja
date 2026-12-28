@@ -21,7 +21,7 @@ export class View {
     this.occ = null;     // the depth buffer of what is behind a wall (occlusion.js), or none: then only the frustum counts
     this.on = false;     // false: not set yet, or not a perspective camera; then everything counts as seen
     this.throwX = 0; this.throwZ = 0; this.shadows = false; // per metre of height, where a shadow falls (setLight)
-    this._pv = new THREE.Matrix4(); this._inv = new THREE.Matrix4(); this._s = new THREE.Sphere();
+    this._pv = new THREE.Matrix4(); this._inv = new THREE.Matrix4(); this._f = new Float64Array(24); // (the frustum's planes, flat: they are asked thousands of times a frame)
   }
   /** Takes the camera as it is now (its matrices are brought up to date); `far` (m) cuts it short, if given. */
   set(cam, far = 0) {
@@ -33,6 +33,7 @@ export class View {
     const v2 = Math.min(v + this.pad, 1.45), h2 = Math.min(h + this.pad, 1.45);
     const c = this.cam; c.fov = THREE.MathUtils.radToDeg(v2 * 2); c.aspect = Math.tan(h2) / Math.tan(v2); c.near = 0.05; c.far = far || cam.far; c.updateProjectionMatrix();
     this.frustum.setFromProjectionMatrix(this._pv.multiplyMatrices(c.projectionMatrix, this._inv.copy(cam.matrixWorld).invert()));
+    for (let i = 0; i < 6; i++) { const p = this.frustum.planes[i], F = this._f, o = i * 4; F[o] = p.normal.x; F[o + 1] = p.normal.y; F[o + 2] = p.normal.z; F[o + 3] = p.constant; }
     this.on = true; return this;
   }
   /** The direction the shadows are cast in (from the light towards the ground), or null: no shadows. */
@@ -44,13 +45,14 @@ export class View {
   /** Is a ball of radius r round (x, y, z) in the view? */
   sphere(x, y, z, r) {
     if (!this.on) return true;
-    this._s.center.set(x, y, z); this._s.radius = r;
-    return this.frustum.intersectsSphere(this._s) && !(this.occ && this.occ.hidden(x, y, z, r));
+    const F = this._f;
+    for (let o = 0; o < 24; o += 4) if (F[o] * x + F[o + 1] * y + F[o + 2] * z + F[o + 3] < -r) return false;
+    return !(this.occ && this.occ.hidden(x, y, z, r));
   }
   /** Is a ball wholly inside the view (then all of what is in it is seen)? */
   inside(x, y, z, r) {
     if (!this.on) return true;
-    if (this.occ?.active && Math.hypot(x - this.pos.x, z - this.pos.z) < 400 + r) return false; // (near enough to hide something behind a wall: each one is tested)
+    if (this.occ?.active && this.dist(x, z) < 400 + r) return false; // (near enough to hide something behind a wall: each one is tested)
     for (const p of this.frustum.planes) if (p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant < r) return false;
     return true;
   }
@@ -64,14 +66,22 @@ export class View {
     if (!this.on) return true;
     if (this.sphere(x, y, z, r)) return true;
     if (!this.shadows || h <= 0) return false;
-    let dx = this.throwX * h, dy = -h, dz = this.throwZ * h; const L = Math.hypot(dx, dz);
+    let dx = this.throwX * h, dy = -h, dz = this.throwZ * h; const L = Math.sqrt(dx * dx + dz * dz);
     if (L > MAX_THROW) { const k = MAX_THROW / L; dx *= k; dy *= k; dz *= k; }
-    const len = Math.hypot(dx, dy, dz), n = Math.min(8, Math.ceil(len / (2 * r))), R = r + len / (2 * n);
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz), n = Math.min(8, Math.ceil(len / (2 * r))), R = r + len / (2 * n);
     for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; if (this.sphere(x + dx * t, y + dy * t, z + dz * t, R)) return true; }
     return false;
   }
+  /** caster() and sphere() for the ball kept at B[o..o+4] (x, y, z, r, h). (Handing five numbers from call to call makes five objects of them, for every tree on the map, every frame.) */
+  casterAt(B, o) { return this.caster(B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 4]); }
+  sphereAt(B, o) {
+    if (!this.on) return true;
+    const F = this._f, x = B[o], y = B[o + 1], z = B[o + 2], r = -B[o + 3];
+    for (let p = 0; p < 24; p += 4) if (F[p] * x + F[p + 1] * y + F[p + 2] * z + F[p + 3] < r) return false;
+    return !(this.occ && this.occ.hidden(x, y, z, B[o + 3]));
+  }
   /** How far (x, z) is from the camera, on the ground plane. */
-  dist(x, z) { return Math.hypot(x - this.pos.x, z - this.pos.z); }
+  dist(x, z) { const dx = x - this.pos.x, dz = z - this.pos.z; return Math.sqrt(dx * dx + dz * dz); }
 }
 
 /** The view of the frame being drawn: main.js sets it (and the light) each frame once the camera is placed, before anything is culled. */
@@ -112,7 +122,7 @@ export function withParked(fn) {
  */
 export class Culled {
   constructor(meshes, balls, attrs = []) {
-    this.meshes = meshes; this.balls = balls; this.n = balls.length;
+    this.meshes = meshes; this.n = balls.length; this.flat = new Float64Array(this.n * 5); this.balls = balls.map((b, i) => { this.flat.set(b, i * 5); return this.flat.subarray(i * 5, i * 5 + 5); }); // (one after another in one array: balls[i] is a window onto it)
     this.full = meshes.map((m) => m.instanceMatrix.array.slice());
     this.colors = meshes.map((m) => (m.instanceColor ? m.instanceColor.array.slice() : null));
     this.extra = meshes.map((m) => attrs.map((name) => { const a = m.geometry.attributes[name]; return { a, full: a.array.slice() }; }));
@@ -128,20 +138,19 @@ export class Culled {
   cull(v = view, mode = -1) {
     let c = 0;
     if (mode === 1) for (let i = 0; i < this.n; i++) this.list[c++] = i;
-    else if (mode !== 0) for (let i = 0; i < this.n; i++) { const b = this.balls[i]; if (v.caster(b[0], b[1], b[2], b[3], b[4])) this.list[c++] = i; }
+    else if (mode !== 0) for (let i = 0; i < this.n; i++) { const B = this.flat, o = i * 5; if (v.caster(B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 4])) this.list[c++] = i; }
     this.pack(c);
   }
   /** `runs`: [{ from, to, mode }], the copies from..to-1 and what to do with them (mode as cull's). `within` (m): only those that near the
    *  camera, on the ground plane (the shadows' copies: the cascades reach no further). `shadows` false: only what is itself in view (copies
    *  whose shadows another set draws). */
   cullRuns(runs, v = view, within = Infinity, shadows = true) {
-    let c = 0;
-    if (within > 0) for (const { from, to, mode } of runs) {
-      if (mode === 0) continue;
-      for (let i = from; i < to; i++) {
-        const b = this.balls[i];
-        if (within < Infinity && v.dist(b[0], b[2]) - b[3] > within) continue;
-        if (mode === 1 || (shadows ? v.caster(b[0], b[1], b[2], b[3], b[4]) : v.sphere(b[0], b[1], b[2], b[3]))) this.list[c++] = i;
+    let c = 0; const B = this.flat, list = this.list, px = v.pos.x, pz = v.pos.z, far = within < Infinity;
+    if (within > 0) for (let q = 0; q < runs.length; q++) {
+      const { from, to, mode } = runs[q]; if (mode === 0) continue;
+      for (let i = from, o = from * 5; i < to; i++, o += 5) {
+        if (far) { const dx = B[o] - px, dz = B[o + 2] - pz, R = within + B[o + 3]; if (dx * dx + dz * dz > R * R) continue; }
+        if (mode === 1 || (shadows ? v.casterAt(B, o) : v.sphereAt(B, o))) list[c++] = i;
       }
     }
     this.pack(c);

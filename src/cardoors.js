@@ -13,7 +13,7 @@ export class Doors {
    * Returns false for cars without a door (bikes, the box-built models).
    */
   open(car, hold = 1) {
-    const d = car.door; if (!d) return false;
+    const d = car.door; if (!d) return false; if (d.off) return true;   // (torn off in a crash: nothing to open)
     if (d.target <= 0 && d.angle < 0.05) this.g.sound.door?.(true, 1, car);
     d.target = d.max; d.hold = hold; d.shut = false; d.held = false;
     this.active.add(car);

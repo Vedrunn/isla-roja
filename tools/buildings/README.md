@@ -239,6 +239,21 @@ for one, `SHOTS=front,door,inside,inside2,back` (or `yard,gate` for building18).
 In the game `hangars.js` puts the yard on a lot in the middle of the Zona Industrial (`SITES.hangars`), levelled above its highest
 ground on a concrete foundation, with a ramp from the pavement at the gateway; the rows of ruins then close up round it.
 
+## The Hospital Calixto García (hospitalbuilding)
+
+`hospitalbuilding.py` models the Hospital Universitario General Calixto García on a 62 × 66.5 m lot in Vedado: a terrace on a rusticated
+retaining wall over the street, the great stair, the ambulances' ramp, the entrance pavilion behind a six-column portico, two two-storey
+wings with arcades and galleries, a rear pavilion and the court between them. It is **not** a survey of the real hospital. It follows
+written descriptions (masonry pavilions under flat roofs, Capellanía limestone and stone-dust stucco, rough-cut stone columns); no
+photograph was to hand when it was modelled, and the monumental stair and columned entrance are from memory, unchecked.
+
+    blender -b --factory-startup --python-exit-code 1 --python export_hospitalbuilding.py          # or: python export_hospitalbuilding.py  (with the bpy module)
+    blender -b --factory-startup --python-exit-code 1 --python render_hospitalbuilding.py -- out/  # previews (Cycles; env SHOTS=, SCALE=, SAMPLES=)
+
+It writes `assets/buildings/hospitalbuilding{,_far,_box}.irb` and `src/hospitalmodels.js` (solids, lamps, lawns, planting). It draws with the
+police station's maps (`TEXTURES.policia`), so it adds no texture. `src/hospital.js` puts it on its lot, gives the stair, ramp and
+terrace their ground, and paves the strip between the wall and the street's pavement.
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;
@@ -266,3 +281,13 @@ where the town is built up, after El Balcón, the villas and the Capitolio have 
 Building 05 (La Celeste) takes every third street front of a Building 01 in place of La Fila (`ATTACHED`), butts on to a free end of rows of
 La Fila and El Malecón (`INLINE2`, after `INLINE`), and `EXTRA` puts most of its own copies round the centre of the map (`within`:
 Plaza Central and the Capitolio) before the others are drawn, plus a few more anywhere in town.
+
+## The hotels and the beach of Playa del Este
+
+`building21.py` makes three hotels (building21, 22 and 23) and `playa.py` the beach furniture (`playa_*`). Both use the shared materials
+and bake in the export scripts, and need no source files:
+
+    blender -b --factory-startup --python-exit-code 1 --python export21.py      # ONLY=building22 for one
+    blender -b --factory-startup --python-exit-code 1 --python playa.py
+
+The `bpy` module from pip runs them too (`python export21.py`).

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVERIES } from './livery.js';
 import { RIM } from './wheelgrip.js';
+import { scarred } from './physics/deform.js';
 import { Fusion, finish, fuse, fuseWhole, kitted, setGlow, tagged } from './carfuse.js';
 
 const FAR = 28; // metres from the camera where the simpler model takes over
@@ -63,7 +64,7 @@ const tired = (color) => { const s = Math.sin([...String(color)].reduce((a, ch) 
 const paint = (color) => cache(paints, color, () => {
   const old = tired(color);
   const m = new THREE.MeshPhysicalMaterial({ color, roughness: old ? 0.62 : 0.45, metalness: 0.05, clearcoat: old ? 0.35 : 1, clearcoatRoughness: old ? 0.35 : 0.06, envMap: env, envMapIntensity: 1 });
-  reflective.add(m); return m;
+  reflective.add(m); return scarred(m);
 });
 
 /** The one material of a car in these two paints: every finish of it but the glass and the pictures (carfuse.js). */
@@ -71,7 +72,7 @@ const kitPaints = new Map();
 const kitPaint = (c1, c2) => cache(kitPaints, `${c1}|${c2}`, () => {
   const [matte, chrome, , head, tail] = shared(), p1 = paint(c1), p2 = paint(c2);
   const m = kitted(new THREE.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, envMap: env, envMapIntensity: 1 }), [p1, p2, matte, chrome, null, head, tail].map((x) => x && finish(x)), [p1.color, p2.color]);
-  reflective.add(m); return m;
+  reflective.add(m); return scarred(m);
 });
 /** One mesh in each of the materials that only a car taken apart is drawn with (Fusion.split): wreck.js builds their programs ahead of time, or the first step into a car in first person would wait for them. */
 export function looseMeshes(geo) {
@@ -118,7 +119,7 @@ const skin = (data, n, k) => {
     const m = new THREE.MeshPhysicalMaterial({ map: load(url), roughnessMap: surface, metalnessMap: surface, roughness: surface ? 1 : sheet.roughness, metalness: surface ? 1 : sheet.metalness,
       clearcoat: sheet.coat, clearcoatRoughness: 0.1, envMap: env, envMapIntensity: 1 });
     if (sheet.normal) { m.normalMap = load(sheet.normal, true); m.normalScale.set(1, -1); }   // (the mesh has no tangents: turned as GLTFLoader turns it then)
-    m.userData.coat = true; reflective.add(m); return m;
+    m.userData.coat = true; reflective.add(m); return scarred(m);
   });
 };
 
@@ -345,14 +346,14 @@ const farKitMaterial = () => {
   if (!farKit) {
     const [, , , head, tail] = shared(), f = finish(farMaterial());
     farKit = kitted(new THREE.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, envMap: env, envMapIntensity: 1 }), [f, f, f, f, f, finish(head), finish(tail)], null);
-    reflective.add(farKit);
+    reflective.add(farKit); scarred(farKit);
   }
   return farKit;
 };
 const farMaterial = () => {
   if (!farMat) { // between the polished and the tired paints (see paint())
     farMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.08, clearcoat: 0.75, clearcoatRoughness: 0.14, envMap: env, envMapIntensity: 1 });
-    reflective.add(farMat);
+    reflective.add(farMat); scarred(farMat);
   }
   return farMat;
 };
@@ -409,7 +410,7 @@ export function makeCar(data, c1, c2, o = null) {
   let door = null;
   const lv = o?.livery ? LIVERIES[o.livery] : null;   // a paint scheme painted on the body (livery.js)
   const materialFor = (group, off) => {
-    if (group === 0) return lv ? cache(paints, `${o.livery}|${c1}|${off || 0}`, () => { const m = lv.paint(paint(c1), off); reflective.add(m); return m; }) : paint(c1);
+    if (group === 0) return lv ? cache(paints, `${o.livery}|${c1}|${off || 0}`, () => { const m = lv.paint(paint(c1), off); reflective.add(m); return scarred(m); }) : paint(c1);
     if (group === 1) return paint(c2);
     if (group === 10 && number) return number;
     if (group >= 16) return skin(data, group - 16, sheetPaint);

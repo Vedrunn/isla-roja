@@ -1,0 +1,6 @@
+<!DOCTYPE html><meta charset="utf-8"><title>bounce</title><script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+<script type="module">
+// How fast a car comes back off a wall, as a share of the speed it hit with, and how deep the nose went: window.CURVE(rebound)
+import { hitFixed, corners, clock, TUNE } from '/src/physics/contact.js'; import { MODELS } from '/src/car.js';
+window.CURVE = (rebound) => { TUNE.rebound = rebound; return ['sedan', 'volga', 'jeep', 'truck'].map((m) => `${m}: ` + [1, 2, 3.5, 5, 8, 12, 18, 25].map((v) => { clock.t += 9; const spec = MODELS[m], c = { model: m, spec, x: 0, z: 0, heading: 0, vx: 0, vz: v, yaw: 0, inertia: (spec.mass * (spec.len ** 2 + spec.wid ** 2)) / 18000, get speed() { return Math.hypot(this.vx, this.vz); } }, w = { cx: 0, cz: spec.len / 2 + 0.9, hx: 6, hz: 0.5, a: 0, c: 1, s: 0 }, h = 1 / 120; for (let t = 0; t < 0.7; t += h) { clock.t += h; c.z += c.vz * h; hitFixed(c, corners(c, w), w, h, {}); } return `${v}→${(-c.vz / v).toFixed(2)} (${(c.structure.faces[0].peak() * 100).toFixed(0)} cm)`; }).join('  ')).join('\n'); };
+</script>

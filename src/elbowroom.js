@@ -35,7 +35,7 @@ export class ElbowRoom {
     if (p.walk || p.busy || p.y > 0.3 || p.speed < 0.05) return;
     const cut = (nx, nz, gap, qx = 0, qz = 0) => { const into = -((p.vx - qx) * nx + (p.vz - qz) * nz), most = Math.max(0, gap) * SOFT; if (into > most) { p.vx += nx * (into - most); p.vz += nz * (into - most); } };
     const over = p.mesh.position.y + 0.35;      // (what is lower than this he steps on)
-    for (const c of circleContacts(grid, p.x, p.z, 0.36 + LOOK, tc)) if (c.box.sign === undefined && !(c.box.h <= over)) cut(c.nx, c.nz, LOOK - c.pen);
+    for (const c of circleContacts(grid, p.x, p.z, 0.36 + LOOK, tc)) if (c.box.sign === undefined && !c.box.prop && !(c.box.h <= over)) cut(c.nx, c.nz, LOOK - c.pen);
     for (const car of cars) {
       if (car.speed > 1 || Math.abs(car.x - p.x) > car.spec.len || Math.abs(car.z - p.z) > car.spec.len) continue;
       const d = carPush(p.x, p.z, car, CAR_ROOM + LOOK); if (d) { const l = Math.hypot(d[0], d[1]) || 1; cut(d[0] / l, d[1] / l, LOOK - l); }
@@ -45,7 +45,7 @@ export class ElbowRoom {
   }
   /** `front`: { reach (m from his middle), y (over the ground), r } of the blow that is going, or null. */
   settle(dt, front) {
-    const g = this.g, p = g.player; if (!dt || p.inCar || g.aircraft.pilot) return;
+    const g = this.g, p = g.player; if (!dt || p.inCar || g.aircraft.pilot || p.traverse?.on) return;      // (going over a wall his hands are on it: traverse.js)
     if (g.dying || g.combat.takedown.on) { // (busy at a car's door, or with a man: passers-by go round him)
       M.setFromMatrixPosition(p.human.bones.Hips.matrixWorld);
       for (const q of this.people()) { const dx = q.x - M.x, dz = q.z - M.z, d = Math.hypot(dx, dz); if (d >= PERSON || d < 0.01) continue; const s = Math.min(PERSON - d, 3 * dt) / d; if (!ground.blocked(q.x + dx * s, q.z + dz * s)) { q.x += dx * s; q.z += dz * s; } }
@@ -113,7 +113,7 @@ export class ElbowRoom {
     if (Math.abs(p.x - ox) + Math.abs(p.z - oz) < 0.5) for (const [b, r] of DOWN[g.combat.react?.id] ? LYING : LIMBS) {
       M.setFromMatrixPosition(B[b].matrixWorld); const dx = M.x - ox, dz = M.z - oz, x = p.x + dx * c + dz * s, z = p.z - dx * s + dz * c, y = M.y;
       if (Math.abs(dx) + Math.abs(dz) > 2.6) continue;
-      for (const q of circleContacts(g.grid, x, z, r, tc)) if (q.box.sign === undefined && y < q.box.h && y > (q.box.y0 || -1e9)) add(q.nx * q.pen, q.nz * q.pen);
+      for (const q of circleContacts(g.grid, x, z, r, tc)) if (q.box.sign === undefined && !q.box.prop && y < q.box.h && y > (q.box.y0 || -1e9)) add(q.nx * q.pen, q.nz * q.pen);
       for (const car of g.cars) {
         if (car.speed > 1 || Math.abs(car.x - p.x) > car.spec.len || Math.abs(car.z - p.z) > car.spec.len) continue;
         const cab = CAB[car.model], h = y - base; if (car.spec.bike ? h < 0.9 : h < HOOD || (cab && h < cab[3] && inCab(x, z, car, cab))) { const d = carPush(x, z, car, r - (car.spec.bike ? 0.12 : 0)); if (d) add(d[0], d[1]); }

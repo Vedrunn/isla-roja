@@ -216,7 +216,7 @@ export class Pedestrians {
       if (dd > this.R + 10) { this.respawn(p, px, pz, dd > this.R * 1.8 ? 8 : this.R * 0.52, this.R); if (!p.b) continue; }   // (those that wander out of range come back at its far side; after a jump across the island they fill in all round)
       if (p.down) {
         if (!p.told) { p.told = true; this.leaveKerb(p); p.crouch = 0; p.lead = null; w.emit(p.dead ? 'body' : 'assault', p.x, p.z, p); } p.vx = p.vz = 0;
-        if (p.held > 0) p.held -= dt; else if ((p.downT -= dt) <= 0) { if (p.dead) this.respawn(p, px, pz, this.R * 0.52, this.R); else { p.down = false; p.told = false; p.mode = 'walk'; p.src = { x: px, z: pz }; p.fleeT = 4; const n = this.net.near(p.x, p.z, 25); if (n) this.enter(p, n.way, n.s); } }
+        if (p.held > 0) p.held -= dt; else if ((p.downT -= dt) <= 0 && !(p.death && !p.death.gone && !p.dead && !p.death.done)) { if (p.dead) this.respawn(p, px, pz, this.R * 0.52, this.R); else { p.down = false; p.told = false; p.mode = 'walk'; p.src = { x: px, z: pz }; p.fleeT = p.hp < 45 ? 0 : 4; if (p.death && !p.death.gone) { p.x = p.death.px; p.z = p.death.pz; p.heading = p.death.yaw; } if (p.hp < 60) { p.speed *= 0.7; p.pause = 1 + Math.random() * 2.5; } const n = this.net.near(p.x, p.z, 25); if (n) this.enter(p, n.way, n.s); } }
         continue;
       }
       if (p.held > 0) { p.held -= dt; continue; }               // (somebody is right behind him: takedown.js)
@@ -225,8 +225,10 @@ export class Pedestrians {
         const reach = c.spec.len / 2 + 2; if (Math.abs(c.x - p.x) > reach || Math.abs(c.z - p.z) > reach) continue; const edge = c.distTo(p.x, p.z), sp = c.speed; if (edge > 0.4) continue;
         const fx = Math.sin(c.heading), fz = Math.cos(c.heading), along = Math.abs((p.x - c.x) * fx + (p.z - c.z) * fz), brush = sp < 6 && along < c.spec.len / 2 - 0.3 && Math.abs(c.vz * fx - c.vx * fz) < 1.5;   // (beside a car that pulls away slowly: it pushes past him, it does not run him over)
         if (edge < 0.35 && sp > 3 && !brush) {
-          p.down = true; p.dead = sp > 9; p.downT = p.dead ? 45 : 9; hits.push({ ped: p, car: c }); c.vx *= 0.95; c.vz *= 0.95;
-          p.hitInfo = { kind: 'car', power: Math.min(1.7, sp / 14), speed: sp, dx: c.vx / (sp || 1), dz: c.vz / (sp || 1), vx: c.vx, vz: c.vz, time: now.t };
+          const on = Math.max(0, c.vF * Math.sign((p.x - c.x) * fx + (p.z - c.z) * fz)), hard = along > c.spec.len / 2 - 0.5 ? sp : Math.hypot(sp - on * 0.6, 0);   // (square on, or brushed by its flank)
+          p.hp = (p.hp ?? 100) - Math.max(0, hard - 2) * (5 + Math.random() * 5); p.dead = p.hp <= 0 || Math.random() < 1 / (1 + Math.exp((14 - hard) / 1.7));   // (about how it is in life: few die at 30 km/h, half at 50 to 60)
+          p.down = true; p.downT = p.dead ? 45 : 3 + Math.min(8, hard * 0.45) + Math.random() * 3; hits.push({ ped: p, car: c }); const m = 75 / (c.spec.mass + 75); c.vx *= 1 - m; c.vz *= 1 - m;
+          p.hitInfo = { kind: 'car', power: Math.min(1.7, sp / 14), speed: sp, dx: c.vx / (sp || 1), dz: c.vz / (sp || 1), vx: c.vx, vz: c.vz, own: [p.vx || 0, 0, p.vz || 0], time: now.t };
           if (p.dead) this.fx?.hit(p.x, 0.9, p.z, { x: p.hitInfo.dx, y: 0.4, z: p.hitInfo.dz }, 1.1, false); // blood on the bonnet
           break;
         }

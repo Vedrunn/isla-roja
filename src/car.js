@@ -2,10 +2,14 @@
 import * as THREE from 'three';
 import { DRIVE } from './config.js';
 import { Gearbox, fit } from './gearbox.js';
-import { circleContacts } from './world.js';
+import { clock, structureOf, hitFixed, hitCars, touching, corners, fell } from './physics/contact.js';
+import { equivalent } from './physics/structure.js';
+import { tyres } from './physics/tyres.js';
+import { tip, shoved } from './physics/rollover.js';
 import { hitTree } from './foliage.js';
 import { LAMP_HITS, LAMP_DOWN } from './lamps.js';
 import { SIGN_HITS, SIGN_DOWN } from './roadsigns.js';
+import { PROP_HITS } from './physics/breakables.js';
 import { ground } from './ground.js';
 import { clamp, damp } from './util.js';
 import { seatDriver } from './humans.js';
@@ -237,7 +241,7 @@ function buildMesh(model, s, c1, c2) {
 }
 
 // ---------------------------------------------------------------- car
-const contacts = [];
+const near = [], OUT = {};
 export class Car {
   constructor(scene, { x = 0, z = 0, heading = 0, model = 'sedan', colors = null }) {
     const s = (this.spec = MODELS[model]);
@@ -260,6 +264,7 @@ export class Car {
     // Cars list their wheels front pair first (left, right) then the rear pair; a bike lists the rear wheel and then the front one.
     this.flat = this.wheels.map(() => 0); this.flatTo = this.wheels.map(() => 0); this.flatMax = 0; this.tyreK = { f: 0, r: 0, l: 0, rt: 0 }; this.tyreT = Math.random() * 6;
     this.tyreU = this.wheels.map(() => null);
+    this.bent = [0, 0, 0, 0]; this.lost = [false, false, false, false]; this.leak = 0; this.engineDead = false; this.rolling = null; this.overturned = false; this.tipW = 0; this.trip = 0; this.slid = 0;   // (each wheel: how far out of true, 0..1, and torn off; a burst radiator, 1; an engine that is scrap)
     this.susp = null; this.damage = null;   // (its springs, from the first time it moves: suspension.js; what crashes have done to it: cardamage.js)
     this.squash = this.wheels.map((w) => {
       const sq = new THREE.Group(); sq.position.copy(w.position); w.parent.add(sq); sq.add(w); w.position.set(0, 0, 0); sq.userData.y0 = sq.position.y; return sq;
@@ -279,6 +284,9 @@ export class Car {
     scene.add(this.group);
   }
   get len() { return this.spec.len; }
+  get reach() { const s = this.spec; return (s.diag ??= Math.hypot(s.len, s.wid) / 2 + 0.1); }
+  /** What its body is made of, and how far it is crushed (physics/structure.js). */
+  get frame() { return structureOf(this); }
   get vF() { return this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading); }
   get speed() { return Math.hypot(this.vx, this.vz); }
   /** A bullet through wheel `i`: the tyre goes flat (the squash, the handling and the sound follow). False if it already was, or the machine has no tyres to shoot. */
@@ -354,8 +362,9 @@ export class Car {
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
     const sgn = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
     const slow = (v, a) => v - sgn(v) * Math.min(Math.abs(v), a);
+    if (this.rolling) { if (this.health > 0) this.rpm = damp(this.rpm, this.overturned ? 0 : s.idle, 2, dt); this.slip = this.wheelspin = 0; this.rolling.step(dt, grid); return; }   // (going over, or lying on its side or its roof: physics/rollover.js)
     if (this.burned) { this.throttle = 0; this.brake = 1; this.handbrake = true; this.steer = 0; } // a burnt-out wreck: seized, on burst tyres, it goes nowhere
-    const alive = this.health > 0;
+    const alive = this.health > 0 && !this.engineDead;
     if (alive && this.auto) this.box.auto(vF, this.throttle, this.brake, ground.gx(this.x, this.z) * fx + ground.gz(this.x, this.z) * fz, this.noReverse, dt);
     else if (alive && this.driver === 'player') this.pedalShift();
     let thr = alive ? this.throttle : 0, brk = this.brake; const fly = !!this.susp && this.susp.air > 0.9;   // (off the ground: nothing to push, brake or steer against)
@@ -371,26 +380,32 @@ export class Car {
     }
 
     // engine & clutch
+    // how it drives and turns is the model below, for everybody. A car that is not being driven but thrown (nobody at the wheel; knocked sideways by a crash, until it has stopped sliding) is on its four tyres: physics/tyres.js
+    if (this.slid > 0 && (this.slid -= dt, this.spinT <= 0 && Math.abs(vR) < 1.5 && Math.abs(this.yaw) < 1.2)) this.slid = 0;
+    const four = !s.bike && !s.tracked && (!this.driver || this.slid > 0 || !!this.tipW); let pull = 0;
     this.wheelspin = 0;
     if (!alive) this.rpm = damp(this.rpm, 0, 5, dt);
     else {
       let gas = thr * (1 - 0.22 * (this.tyreK.f + this.tyreK.r)); // a flat tyre will not put the power down
       if (this.gear === -1 && vF < -7.5) gas = 0; // nobody reverses at 50 km/h: reverse tops out around 27 km/h
       let a = this.box.step(dt, vF, gas, torqueCurve, P.engineBrake);
-      if (Math.abs(a) > P.traction) { this.wheelspin = (Math.abs(a) - P.traction) / P.traction; a = sgn(a) * P.traction; }
-      vF += a * dt;
+      if (four) pull = a; else if (Math.abs(a) > P.traction) { this.wheelspin = (Math.abs(a) - P.traction) / P.traction; a = sgn(a) * P.traction; }
+      if (!four) vF += a * dt;
     }
     { // hills: uphill slows the car, downhill speeds it up, a side slope pulls it down the hill a little. (Before the brakes, so a held
       // brake can stop the car dead on a slope: after them, the pull would be added back every frame and a braked car would creep.)
       const sx = ground.gx(this.x, this.z), sz = ground.gz(this.x, this.z);
-      if (sx || sz) { vF -= 9.81 * (sx * fx + sz * fz) * dt; vR -= 9.81 * 0.4 * (sx * rx + sz * rz) * dt; }
+      if (sx || sz) { vF -= 9.81 * (sx * fx + sz * fz) * dt; vR -= 9.81 * (four ? 1 : 0.4) * (sx * rx + sz * rz) * dt; }
     }
+    if (four) { this.drive4(dt, vF, vR, pull, brk, fly, grid, fx, fz, rx, rz); return; }
     if (brk > 0) vF = slow(vF, s.brake * brk * dt);
     if (this.handbrake) {
       vF = slow(vF, P.handbrakeDecel * dt);
       // nearly stopped, the locked wheels hold the car where it is on any hill the road climbs (a hill start: hold Space, give it gas, let go)
       if (Math.abs(vF) < P.handbrakeHold) { vF = slow(vF, 30 * dt); vR = slow(vR, 12 * dt); }
     }
+    const gone = this.lost[0] + this.lost[1] + this.lost[2] + this.lost[3], bentF = this.bent[0] - this.bent[1], bentAll = this.bent[0] + this.bent[1] + this.bent[2] + this.bent[3];
+    if (gone || bentAll > 0.05) vF = slow(vF, (gone * 2.4 + bentAll * 0.7) * Math.min(1, Math.abs(vF) / 3) * dt);   // (a hub ploughing the road, a tyre rubbing on the wing)
     if (!this.driver) { vF = slow(vF, 8 * dt); this.steer = damp(this.steer, 0, 4, dt); this.steerV = 0; } // nobody holds the wheel: it swings back to centre, so an empty car rolls straight
     vF = slow(vF, (P.rolling + ((s.cda * 0.6) / s.mass) * vF * vF) * dt);
 
@@ -415,7 +430,7 @@ export class Car {
 
     const sp = Math.abs(vF), sf = Math.min(1, sp / P.steerSpeedRef);
     const lo = s.steerLow ?? P.maxSteerLow, hi = s.steerHigh ?? P.maxSteerHigh;
-    this.steerAngle = this.steer * (lo + (hi - lo) * sf) * this.steerMul * (1 - 0.3 * K.f); // a flat front tyre barely answers the wheel
+    this.steerAngle = this.steer * (lo + (hi - lo) * sf) * this.steerMul * (1 - 0.3 * K.f) * (1 - 0.35 * (this.lost[0] + this.lost[1])) + clamp(bentF * 0.09 + (this.lost[0] - this.lost[1]) * 0.05, -0.12, 0.12); // a flat front tyre barely answers the wheel, and a wheel knocked out of true pulls to its side
     let yawT = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
     if (s.tracked) yawT = this.steer * s.pivot * (1 - 0.45 * sf) * (vF < -0.5 ? -1 : 1);   // tracks: it turns about its middle, standing still or moving (the faster, the wider the turn)
     if (s.bike) { // a bike turns by leaning: full lock asks for ~40 degrees of lean at walking pace, less and less as it gets faster
@@ -433,7 +448,7 @@ export class Car {
     this.vx = fx * vF + rx * vR; this.vz = fz * vF + rz * vR;
     this.heading += this.yaw * dt;
     this.x += this.vx * dt; this.z += this.vz * dt;
-    this.collideStatic(grid);
+    this.collideStatic(grid, dt);
     if (ground.blocked(this.x, this.z)) { // the sea is a wall
       this.x -= this.vx * dt; this.z -= this.vz * dt;
       const v = Math.hypot(this.vx, this.vz); if (v > 3) this.hit(v * 0.5, 'wall', null);
@@ -441,46 +456,69 @@ export class Car {
     }
   }
 
-  collideStatic(grid) {
-    const s = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), e = DRIVE.restitution;
-    let worst = 0, soft = 0, wn = null, wo = 0, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
-    for (const off of s.offs) {
-      const ox = fx * off, oz = fz * off;
-      for (const c of circleContacts(grid, this.x + ox, this.z + oz, s.r, contacts, true)) {
-        this.x += c.nx * c.pen; this.z += c.nz * c.pen;
-        const pvx = this.vx + this.yaw * oz, pvz = this.vz - this.yaw * ox;
-        const vn = pvx * c.nx + pvz * c.nz;
-        if (vn >= 0) continue;
-        if (c.box.tree && -vn > treeV) { tree = c; treeV = -vn; }
-        if (c.box.lamp !== undefined && -vn > lampV) { lamp = c; lampV = -vn; }
-        if (c.box.lamp !== undefined && -vn > LAMP_DOWN) { this.vx *= 0.82; this.vz *= 0.82; if (-vn * 0.45 > worst) { worst = -vn * 0.45; wn = c; wo = off; } soft = worst; continue; } // it gives way: the car ploughs on, slowed
-        if (c.box.sign !== undefined && -vn > signV) { sign = c; signV = -vn; }
-        if (c.box.sign !== undefined && -vn > SIGN_DOWN) { this.vx *= 0.93; this.vz *= 0.93; if (-vn * 0.25 > worst) { worst = -vn * 0.25; wn = c; wo = off; } soft = worst; continue; } // a road sign goes over the same way, with less to stop the car
-        const pn = oz * c.nx - ox * c.nz;
-        const j = (-(1 + e) * vn) / (1 / this.mass + (pn * pn) / this.inertia);
-        this.vx += (j * c.nx) / this.mass; this.vz += (j * c.nz) / this.mass; this.yaw += (j * pn) / this.inertia;
-        const tx = -c.nz, tz = c.nx, vt = pvx * tx + pvz * tz; if (Math.abs(vt) > 1.5) this.rub = { v: Math.abs(vt), car: false };   // (its side drags along it: carsound.js)
-        this.vx -= vt * 0.15 * tx; this.vz -= vt * 0.15 * tz;
-        if (-vn > worst) { worst = -vn; wn = c; wo = off; }
+  /** A car on its four tyres (physics/tyres.js), and what might tip it (physics/rollover.js). */
+  drive4(dt, vF, vR, pull, brk, fly, grid, fx, fz, rx, rz) {
+    const s = this.spec, P = DRIVE; if (!this.driver) this.steer = damp(this.steer, 0, 4, dt);   // (nobody holds the wheel: it swings back to centre)
+    const sp = Math.abs(vF), sf = Math.min(1, sp / P.steerSpeedRef), lo = s.steerLow ?? P.maxSteerLow, hi = s.steerHigh ?? P.maxSteerHigh;
+    this.steerAngle = this.steer * (lo + (hi - lo) * sf) * this.steerMul * (1 - 0.35 * (this.lost[0] + this.lost[1]));
+    this.vx = fx * vF + rx * vR; this.vz = fz * vF + rz * vR; tyres(this, dt, pull, brk, fly); this.spinT -= dt;
+    if ((this.trip || this.tipW) && tip(this, dt)) return;
+    this.heading += this.yaw * dt; this.x += this.vx * dt; this.z += this.vz * dt; this.collideStatic(grid, dt);
+    if (ground.blocked(this.x, this.z)) { this.x -= this.vx * dt; this.z -= this.vz * dt; const v = this.speed; if (v > 3) this.hit(v * 0.5, 'wall', null); this.vx *= -0.25; this.vz *= -0.25; this.yaw *= 0.5; }   // the sea is a wall
+  }
+  /** Another car has shoved it (contact.js). */
+  pushed(nx, nz, dv, other) { shoved(this, nx, nz, dv, other); }
+
+  /**
+   * Against everything that stands still (physics/contact.js): the metal pushes back with what it takes to crush it. A fast car is taken back to where it was before this step and brought
+   * in again in steps of a few centimetres, so that the nose folds up as it goes and not all at once.
+   */
+  collideStatic(grid, dt) {
+    const s = this.spec, R = Math.hypot(s.len, s.wid) / 2 + 0.05; grid.query(this.x - R, this.z - R, this.x + R, this.z + R, near); if (!near.length) return;
+    let n = 0; for (const b of near) if (!(b.felled > clock.t) && touching(this, b)) near[n++] = b; near.length = n; if (!n) return;
+    const k = Math.min(16, Math.max(1, Math.ceil((this.speed * dt) / 0.012))), h = dt / k; let worst = 0, at = null, tree = null, treeV = 0, lamp = null, lampV = 0, sign = null, signV = 0;
+    if (k > 1) { this.x -= this.vx * dt; this.z -= this.vz * dt; this.heading -= this.yaw * dt; }
+    for (let i = 0; i < k; i++) {
+      if (k > 1) { this.x += this.vx * h; this.z += this.vz * h; this.heading += this.yaw * h; }
+      for (const b of near) {
+        if (b.felled > clock.t) continue;
+        const P = corners(this, b), v = Math.hypot(this.vx, this.vz), down = b.lamp !== undefined ? LAMP_DOWN : b.sign !== undefined ? SIGN_DOWN : b.prop ? PROP_HITS.down(b) : 0;
+        if (down && v > down && b.prop) { // street furniture (physics/breakables.js): it goes flying, and the car feels it as much as it was worth
+          const e = fell(this, P, b, PROP_HITS.cost(b), OUT); if (!e) continue; const l = Math.hypot(b.cx - this.x, b.cz - this.z) || 1, ux = this.vx / (v || 1) * 0.8 + ((b.cx - this.x) / l) * 0.3, uz = this.vz / (v || 1) * 0.8 + ((b.cz - this.z) / l) * 0.3, n = Math.hypot(ux, uz) || 1; b.felled = clock.t + 1.5; PROP_HITS.hit?.(b.prop, ux / n, uz / n, v * 1.05); const w = Math.min(v * 0.5, Math.sqrt((2 * e) / this.spec.mass) * 1.3); if (w > worst) { worst = w; at = { ...OUT, post: true }; } continue;
+        }
+        if (down && v > down) { // it gives way: the car ploughs on, slowed by what it takes to snap it, with a dent as wide as the post
+          const e = fell(this, P, b, b.lamp !== undefined ? 26e3 : 2200, OUT); if (!e) continue; b.felled = clock.t + 1.5;
+          if (b.lamp !== undefined) { lamp = b; lampV = v; } else { sign = b; signV = v; } if (v * (b.lamp !== undefined ? 0.45 : 0.25) > worst) { worst = v * (b.lamp !== undefined ? 0.45 : 0.25); at = { ...OUT, post: true }; } continue;
+        }
+        const c = hitFixed(this, P, b, h, OUT); if (!(c > 0)) continue;
+        if (b.tree && c > treeV) { tree = b; treeV = c; } if (b.lamp !== undefined && c > lampV) { lamp = b; lampV = c; } if (b.sign !== undefined && c > signV) { sign = b; signV = c; }
+        if (c > worst) { worst = c; at = { ...OUT, post: b.lamp !== undefined || b.sign !== undefined, tree: !!b.tree, wood: !!b.wood }; }
       }
     }
-    if (worst > 2) { this.struck = worst === soft || Math.max(lampV, signV) > worst * 0.9 ? 'post' : treeV > worst * 0.9 ? 'tree' : 'wall'; this.hit(worst, 'wall', null, wn.nx, wn.nz, wo); }   // (struck: for the sound of it)
-    if (tree) hitTree(tree.box.cx, tree.box.cz, -tree.nx, -tree.nz, treeV); // the tree swings away from the car and sheds leaves
-    if (lamp) LAMP_HITS.hit?.(lamp.box.lamp, -lamp.nx, -lamp.nz, lampV); // the lamp shudders, or goes down if it was hard (lamps.js)
-    if (sign) SIGN_HITS.hit?.(sign.box.sign, -sign.nx, -sign.nz, signV);  // the sign bends, or goes down if it was hard (roadsigns.js)
+    if (worst > 1) { this.struck = at.post ? 'post' : at.tree ? 'tree' : 'wall'; this.hit(worst, 'wall', null, at.nx, at.nz, at.off); this.impactAt = at; }   // (struck: for the sound of it)
+    const from = (b) => { const dx = b.cx - this.x, dz = b.cz - this.z, l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+    if (tree) hitTree(tree.cx, tree.cz, ...from(tree), treeV);                       // the tree swings away from the car and sheds leaves
+    if (lamp) LAMP_HITS.hit?.(lamp.lamp, ...from(lamp), lampV, this);                      // the lamp shudders, or goes down if it was hard (lamps.js)
+    if (sign) SIGN_HITS.hit?.(sign.sign, ...from(sign), signV, false, this);                      // the sign bends, or goes down if it was hard (roadsigns.js)
   }
 
-  /** A knock of `strength` m/s. (nx, nz): the way it pushes the car, if known; `off`: how far towards the nose it landed. */
+  /** Is this the traffic's own business: two of its drivers nudging each other at a junction? It happens all day, and must not wreck the town. */
+  nudges(o) { return !!o?.driver && !!this.driver && o.driver !== 'player' && this.driver !== 'player' && !this.police && !o.police; }
+  /** A knock of `strength` m/s, the speed the two came together at: told once for each crash, at its first touch. (nx, nz): the way it pushes the car, if known; `off`: how far towards the nose it landed. */
   hit(strength, kind, other, nx, nz, off = 0) {
-    if (strength > 4) this.spinT = 0.35;
-    const own = kind === 'car' && !!other?.driver && !!this.driver && other.driver !== 'player' && this.driver !== 'player' && !this.police && !other.police && strength < 11;   // two of the traffic's drivers nudging each other at a junction: it happens all day, and must not wreck the town
-    if (strength > (own ? 6 : 5)) this.health = Math.max(0, this.health - ((strength - (own ? 6 : 5)) * (own ? 1.2 : 2.4)) / Math.sqrt(this.mass));
-    if (nx !== undefined && strength > 2.5) {
+    if (strength > 4) { this.spinT = 0.35; this.slid = 2.5; }
+    if (nx === undefined && strength > 5) this.health = Math.max(0, this.health - ((strength - 5) * 2.4) / Math.sqrt(this.mass));      // (the sea wall: nothing to crush against)
+    else if (nx !== undefined && strength > 2.5 && !this.spec.bike) {
       const s = Math.sin(this.heading), c = Math.cos(this.heading), lx = nz * s - nx * c, lz = -nx * s - nz * c, v = Math.min(strength, 18);   // (towards what it hit, in the car's own frame)
-      const mark = own ? strength * 0.5 : strength; if (mark > 2.5) Damage.of(this)?.blow(mark, lx, lz, off, this.struck === 'post' || this.struck === 'tree');
-      if (!this.spec.bike) this.susp?.kick(v * 0.03, lz * v * 0.055, -lx * v * 0.06);                                                          // the body goes on when the wheels have stopped: down at that end, and back
+      this.susp?.kick(v * 0.03, lz * v * 0.055, -lx * v * 0.06);                                                          // the body goes on when the wheels have stopped: down at that end, and back
     }
     if (strength > this.impact) { this.impact = strength; this.impactKind = kind; this.impactWith = other; }
+  }
+  /** Its metal took dE joules on face `f` (physics/contact.js). What a crash costs the machine follows from all the energy of that crash, `memo`: as if it had run into a wall at the speed that has as much. */
+  crushed(dE, f, memo, key, lost) {
+    const v = equivalent(memo[key], this.spec.mass), k = f === 0 ? 1.15 : f === 1 ? 0.6 : 0.75, loss = Math.max(0, v - 4.5) * 2.4 * k; // (the engine sits in the nose: a blow in the boot does it less harm)
+    if (loss > memo[lost]) { this.health = Math.max(0, this.health - (loss - memo[lost])); memo[lost] = loss; }
+    Damage.of(this)?.crushing(f, dE);
   }
 
   /** Tyres going flat (or mended): each eases towards where it is going; sets flatMax (the sound) and tyreK (the grip reads it). */
@@ -501,7 +539,8 @@ export class Car {
    * there, stopped, in first gear.
    */
   place(x, z, heading) {
-    if (x !== undefined) Object.assign(this, { x, z, heading, vx: 0, vz: 0, yaw: 0, steer: 0, steerV: 0, steerAngle: 0, wheelspin: 0, slip: 0 }), this.box.reset();
+    if (this.rolling) { if (x === undefined) { this.rolling.pose(this.group); return; } this.rolling = null; this.overturned = false; }
+    if (x !== undefined) Object.assign(this, { tipW: 0, slid: 0, x, z, heading, vx: 0, vz: 0, yaw: 0, steer: 0, steerV: 0, steerAngle: 0, wheelspin: 0, slip: 0 }), this.box.reset();
     const sp = this.spec, fx = Math.sin(this.heading), fz = Math.cos(this.heading), L = sp.len * 0.4, Wd = sp.wid * 0.4;
     const gF = ground.y(this.x + fx * L, this.z + fz * L), gR = ground.y(this.x - fx * L, this.z - fz * L), gL = ground.y(this.x + fz * Wd, this.z - fx * Wd), gT = ground.y(this.x - fz * Wd, this.z + fx * Wd);
     this.group.position.set(this.x, (gF + gR + gL + gT) / 4, this.z);
@@ -515,7 +554,7 @@ export class Car {
     this.pitch = S.dp; this.roll = S.dr; if (S.landed) { this.landed = S.landed; S.landed = 0; }
   }
   /** Repaired: every dent out, every window in. */
-  mend() { this.damage?.mend(); this.health = 100; }
+  mend() { this.damage?.mend(); this.structure?.reset(); this.touching?.clear(); this.health = 100; }
   /**
    * Puts the model where the car is (on the ground, leaning, wheels turning, the driver in his seat...). `seen` false (main.js: out of the
    * camera's view, its shadow too): only what the game itself reads goes on (the tyres' grip, the wreck's clock, the seat's countdown), and
@@ -543,13 +582,14 @@ export class Car {
         else this.roll = damp(this.roll, upright ? -clamp(Math.atan((vF * this.yaw) / 9.81), -0.8, 0.8) : -0.15, upright ? 8 : 3, dt); // parked, it rests on its side stand
         this.pitch = damp(this.pitch, clamp(-aLong * 0.0075, -0.08, 0.11), 8, dt);                                                   // forks dive under braking, the tail squats when accelerating
       } else {
-        if (!sp.tracked && (this.susp || this.driver || this.speed > 0.05)) this.spring(dt, aLong, vF * this.yaw);
+        if (this.rolling) this.pitch = this.roll = 0;
+        else if (!sp.tracked && (this.susp || this.driver || this.speed > 0.05)) this.spring(dt, aLong, vF * this.yaw);
         else {
           this.roll = damp(this.roll, clamp(vF * this.yaw * (sp.rollK ?? 0.008), -(sp.rollMax ?? 0.08), sp.rollMax ?? 0.08), 7, dt);
           this.pitch = damp(this.pitch, clamp(-aLong * (sp.pitchK ?? 0.006), -0.06 - (sp.pitchK ?? 0) * 3, 0.06 + (sp.pitchK ?? 0) * 3), 7, dt);
         }
       }
-      this.spin += (vF * dt) / this.spec.wheelR;
+      this.spin += ((this.rolling ? (this.spinV = (this.spinV ?? vF) * Math.exp(-dt * 0.5)) : (this.spinV = undefined, vF)) * dt) / this.spec.wheelR;   // (off the ground its wheels run down slowly)
       if (sp.tracked) this.spinYaw = (this.spinYaw || 0) + (this.yaw * dt * sp.track) / sp.wheelR;   // (the outer track runs faster than the inner one)
     }
     // tyres going flat: the bottom of the tyre is pressed flat (shader), the hub lets down by the same amount, and that corner of the car settles
@@ -561,7 +601,8 @@ export class Car {
         if (u) { u.uTyreK.value = fl[i]; u.uTyreSpin.value = this.spin; }   // (the spin too: the flat spot stays under the wheel as it turns)
         this.squash[i].position.y = this.squash[i].userData.y0 - SINK * R * fl[i] + (this.susp && fl.length === 4 ? this.susp.wheel[i] : 0);
       }
-      sink.f = SINK * R * K.f; sink.r = SINK * R * K.r; sink.l = SINK * R * K.l; sink.rt = SINK * R * K.rt; sink.mean = (sink.f + sink.r) / 2;
+      const down = (a, b) => { const w = (i) => (this.lost[i] ? R - 0.13 : SINK * R * (fl[i] || 0)); return (w(a) + w(b)) / 2; };   // (a corner without its wheel is down on the hub)
+      if (fl.length === 4) { sink.f = down(0, 1); sink.r = down(2, 3); sink.l = down(0, 2); sink.rt = down(1, 3); } else { sink.f = SINK * R * K.f; sink.r = SINK * R * K.r; sink.l = sink.rt = 0; } sink.mean = (sink.f + sink.r) / 2;
     }
     let hop = 0;
     if (this.popV !== undefined && (this.popV !== 0 || this.popY > 0)) { // the blast of a burning wreck lifts it off its wheels, and it drops back, bouncing smaller
@@ -602,30 +643,16 @@ export class Car {
   remove(scene) { this.damage?.mend(); forget(this.group); scene.remove(this.group); this.wreck?.dispose(); this.wreck = null; }
 }
 
-/** Circle-vs-circle impulses between two cars. Returns impact strength. */
-export function collideCars(a, b) {
-  const reach = (a.spec.len + b.spec.len) / 2 + 1;
-  if (Math.abs(a.x - b.x) > reach || Math.abs(a.z - b.z) > reach) return 0;
-  const e = DRIVE.restitution, rr = a.spec.r + b.spec.r; let worst = 0, ax = 0, az = 0, ao = 0, bo = 0;
-  const afx = Math.sin(a.heading), afz = Math.cos(a.heading), bfx = Math.sin(b.heading), bfz = Math.cos(b.heading);
-  for (const oa of a.spec.offs) for (const ob of b.spec.offs) {
-    const rax = afx * oa, raz = afz * oa, rbx = bfx * ob, rbz = bfz * ob;
-    const dx = a.x + rax - (b.x + rbx), dz = a.z + raz - (b.z + rbz), d2 = dx * dx + dz * dz;
-    if (d2 >= rr * rr || d2 < 1e-6) continue;
-    const d = Math.sqrt(d2), nx = dx / d, nz = dz / d, pen = rr - d;
-    const ia = 1 / a.mass, ib = 1 / b.mass, wa = ia / (ia + ib);
-    a.x += nx * pen * wa; a.z += nz * pen * wa; b.x -= nx * pen * (1 - wa); b.z -= nz * pen * (1 - wa);
-    const vax = a.vx + a.yaw * raz, vaz = a.vz - a.yaw * rax, vbx = b.vx + b.yaw * rbz, vbz = b.vz - b.yaw * rbx;
-    const vn = (vax - vbx) * nx + (vaz - vbz) * nz;
-    if (vn >= 0) continue;
-    const pa = raz * nx - rax * nz, pb = rbz * nx - rbx * nz;
-    if (-vn > worst) { ax = nx; az = nz; ao = oa; bo = ob; }
-    const j = (-(1 + e) * vn) / (ia + ib + (pa * pa) / a.inertia + (pb * pb) / b.inertia);
-    { const vt = Math.abs((vbx - vax) * nz - (vbz - vaz) * nx); if (vt > 1.5) a.rub = b.rub = { v: vt, car: true }; }
-    a.vx += j * nx * ia; a.vz += j * nz * ia; a.yaw += (j * pa) / a.inertia;
-    b.vx -= j * nx * ib; b.vz -= j * nz * ib; b.yaw -= (j * pb) / b.inertia;
-    worst = Math.max(worst, -vn);
+/** Two cars over the step `dt` that has just been made (physics/contact.js). Returns the speed they met at, at the first touch of a crash, else 0. */
+export function collideCars(a, b, dt = 1 / 120) {
+  const dx = a.x - b.x, dz = a.z - b.z, reach = a.reach + b.reach; if (dx * dx + dz * dz > reach * reach) return 0;
+  if (!touching(a, b)) return 0;
+  const k = Math.min(16, Math.max(1, Math.ceil((Math.hypot(a.vx - b.vx, a.vz - b.vz) * dt) / 0.012))), h = dt / k, soft = a.nudges(b) && Math.hypot(a.vx - b.vx, a.vz - b.vz) < 11; let worst = 0, at = null;
+  if (k > 1) for (const c of [a, b]) { c.x -= c.vx * dt; c.z -= c.vz * dt; c.heading -= c.yaw * dt; }
+  for (let i = 0; i < k; i++) {
+    if (k > 1) for (const c of [a, b]) { c.x += c.vx * h; c.z += c.vz * h; c.heading += c.yaw * h; }
+    const v = hitCars(a, b, h, OUT, soft); if (v > worst) { worst = v; at = { ...OUT }; }
   }
-  if (worst > 2) { a.struck = b.struck = 'car'; a.hit(worst, 'car', b, ax, az, ao); b.hit(worst, 'car', a, -ax, -az, bo); }
+  if (worst > 1) { a.struck = b.struck = 'car'; a.hit(worst, 'car', b, at.nx, at.nz, at.offA); b.hit(worst, 'car', a, -at.nx, -at.nz, at.offB); a.impactAt = b.impactAt = at; }
   return worst;
 }

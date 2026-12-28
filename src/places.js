@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import { dist, clamp } from './util.js';
 import { toWorld } from './world.js';
 import { ground } from './ground.js';
-import { lawnMaterial } from './grass.js';
 import { gunIcon, statBars, GUN_CSS } from './gunicons.js';
 
 export const START_CASH = 600;
@@ -84,12 +83,6 @@ function signTexture(w, h, bg, fg, lines, size) {
     lines.forEach((t, i) => { g.font = `700 ${size[i]}px Oswald, Impact, sans-serif`; g.fillText(t, w / 2, (h * (i + 1)) / (lines.length + 1) + 2); });
   });
 }
-function crossTexture() {
-  return canvasTexture(128, 128, (g) => {
-    g.fillStyle = '#f4f1e8'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#c8102e';
-    g.fillRect(48, 16, 32, 96); g.fillRect(16, 48, 96, 32);
-  });
-}
 
 export class Places {
   constructor(g) {
@@ -159,47 +152,29 @@ export class Places {
     m.position.set(x, y, z); m.rotation.y = ry; this.root.add(m); return m;
   }
 
-  /** The hospital fills a whole Vedado block: a tall middle block with two wings, a porch facing the street and a red cross. */
+  /** The Calixto García stands there already (hospital.js): where wounds are treated, its name on the map, and where one wakes up. */
   buildHospital(b) {
-    this.begin(b);
-    const R = { x0: -b.hw + 2.6, z0: -b.hd + 2.6, x1: b.hw - 2.6, z1: b.hd - 2.6 }, cx = 0;
-    const white = '#e9e5d8';
-    this.wall(R.x0 + 2, R.z0 + 1, R.x1 - 2, R.z0 + 14, 0, 24, white);
-    this.wall(R.x0 + 2, R.z0 + 14, R.x0 + 12, R.z1 - 2, 0, 19, '#e2ded0');
-    this.wall(R.x1 - 12, R.z0 + 14, R.x1 - 2, R.z1 - 2, 0, 19, '#e2ded0');
-    // grass court and the porch
-    const gw = R.x1 - R.x0 - 26, gd = R.z1 - R.z0 - 29, gz = (R.z0 + 14 + R.z1 - 2) / 2;
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(gw, gd).rotateX(-Math.PI / 2), lawnMaterial()); // the lawn of the grass scan (grass.js)
-    grass.position.set(cx, 0.17, gz); grass.receiveShadow = true; this.root.add(grass);
-    { const [wx, wz] = this.world(cx, gz); this.g.city.grass?.addLawn({ cx: wx, cz: wz, hx: gw / 2, hz: gd / 2, a: this.F.a, y: (this.F.y || 0) + 0.17 }); } // and its blades
-    this.solid(cx - 4.2, R.z0 + 14, cx + 4.2, R.z0 + 19.5, 0, 4.2, M('#d8d3c4'));
-    for (const x of [cx - 3.6, cx + 3.6]) this.solid(x - 0.3, R.z0 + 19, x + 0.3, R.z0 + 19.6, 0, 4.2, M('#f2eee4'));
-    this.plane(7, 7, crossTexture(), cx, 15.5, R.z0 + 14.06);
-    this.plane(14, 3.4, signTexture(512, 128, '#f4f1e8', '#c8102e', ['HOSPITAL', 'CALIXTO GARCÍA'], [54, 26]), cx, 9, R.z0 + 14.06);
-    const roofSign = this.plane(16, 3, signTexture(512, 96, '#c8102e', '#f4f1e8', ['HOSPITAL'], [60]), cx, 26.6, R.z0 + 7.5);
-    const [lx, lz] = this.world(cx, (R.z0 + R.z1) / 2);
-    this.g.city.labels.push({ text: 'HOSPITAL', x: lx, z: lz, kind: 'poi' });
-    // an ambulance at the kerb
-    const [dx, dz] = this.world(cx, R.z0 + 23), [sx, sz] = this.world(cx, R.z0 + 24.2), [px, pz] = this.world(cx, R.z0 + 8);
+    const [dx, dz] = b.spot || [b.cx, b.cz];
+    this.g.city.labels.push({ text: 'HOSPITAL', x: b.cx, z: b.cz, kind: 'poi' });
     this.spots.push({ id: 'hospital', x: dx, z: dz, r: 3.4, ...this.marker(dx, dz, '#ff2d6f', 'HOSPITAL') });
-    this.g.city.pois = [...(this.g.city.pois || []), { x: px, z: pz, icon: 'cross' }];
-    return { x: sx, z: sz, heading: b.a };
+    this.g.city.pois = [...(this.g.city.pois || []), { x: b.cx, z: b.cz, icon: 'cross' }];
+    return b.wake || { x: dx, z: dz, heading: b.a };
   }
 
+  /** The gun shop stands with its doors open (armeria.js, a hero building): one buys inside, at the counter, where a ring on the floor marks the place. */
   buildShop(b) {
-    this.begin(b);
-    const R = { x0: -b.hw + 2.6, z0: -b.hd + 2.6, x1: b.hw - 2.6, z1: b.hd - 2.6 }, cx = 0;
-    this.wall(R.x0, R.z0, R.x1, R.z1 - 1.5, 0, 7.6, '#7a3b2a', '#1f2a2e', '#e8d9b8');
-    // awning over the door, a shop sign and crossed-rifle board
-    const awn = new THREE.Mesh(new THREE.BoxGeometry(R.x1 - R.x0 - 1, 0.2, 2.6), new THREE.MeshStandardMaterial({ map: canvasTexture(128, 32, (g) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#efe3c6' : '#c8102e'; g.fillRect(i * 16, 0, 16, 32); } }) }));
-    awn.position.set(cx, 3.3, R.z1 - 2.7); awn.rotation.x = 0.28; awn.castShadow = true; this.root.add(awn);
-    this.plane(9.4, 2.4, signTexture(512, 128, '#1c1a16', '#d9a441', ['ARMERÍA', 'EL CAZADOR · 1948'], [56, 24]), cx, 5.9, R.z1 - 1.46);
-    for (const x of [-3.4, 3.4]) this.solid(cx + x - 0.12, R.z1 - 1.9, cx + x + 0.12, R.z1 - 1.66, 0, 3.4, M('#2d2f2c')); // awning posts
-    const [lx, lz] = this.world(cx, (R.z0 + R.z1) / 2), [dx, dz] = this.world(cx, R.z1 + 0.2);
-    this.g.city.labels.push({ text: 'ARMERÍA', x: lx, z: lz, kind: 'poi' });
-    this.spots.push({ id: 'shop', x: dx, z: dz, r: 3.2, ...this.marker(dx, dz, '#ff8a00', 'ARMERÍA') });
-    this.g.city.pois = [...(this.g.city.pois || []), { x: lx, z: lz, icon: 'gun' }];
-    return { x: dx, z: dz };
+    const A = this.g.city.sites?.shop?.armeria, { x, z } = A?.buy || { x: b.cx, z: b.cz };
+    this.g.city.labels.push({ text: 'ARMERÍA', x: b.cx, z: b.cz, kind: 'poi' });
+    this.spots.push({ id: 'shop', x, z, r: 1.5, ...this.floorRing(x, z, '#ff8a00') });
+    this.g.city.pois = [...(this.g.city.pois || []), { x: b.cx, z: b.cz, icon: 'gun' }];
+    return { x, z };
+  }
+  /** A small ring lying on a room's floor (the marker's pillar of light would go through the ceiling). */
+  floorRing(x, z, color) {
+    const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, depthWrite: false }), edge = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.46, 40).rotateX(-Math.PI / 2), edge), disc = new THREE.Mesh(new THREE.CircleGeometry(0.4, 40).rotateX(-Math.PI / 2), glow), y = ground.y(x, z);
+    ring.position.set(x, y + 0.02, z); disc.position.set(x, y + 0.018, z); this.g.scene.add(ring, disc);
+    return { glow, ring };
   }
 
   // ---------------------------------------------------------------- the shop window
@@ -288,7 +263,7 @@ export class Places {
         g.hud.toast('TREATED', fee ? `$${fee}` : 'No charge');
       }
     } else {
-      g.hud.prompt('E', 'ENTER THE GUN SHOP');
+      g.hud.prompt('E', 'BUY AT THE COUNTER');
       if (g.input.pressed('KeyE')) this.open();
     }
   }

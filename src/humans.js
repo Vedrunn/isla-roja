@@ -334,6 +334,7 @@ export function createHuman(look = 'calvin', level = 1) {
   mesh.castShadow = true;
   mesh.boundingSphere = mesh.geometry.boundingSphere.clone();
   group.add(mesh);
+  const rest = list.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone() }));
   const w = blank(), pose = RIG.map(() => [0, 0, 0]);   // (the animation poses the 21; a hero's other bones follow them)
   const clipped = look === 'calvin', add = RIG.map(() => [0, 0, 0]);   // (Calvin moves by his Blender clips, calvinmove.js: the pose worked out here is only for his arms when he holds a gun)
   const human = {
@@ -345,6 +346,12 @@ export function createHuman(look = 'calvin', level = 1) {
     /** The clip pose he is in (clips.js), or null: his fingers and jaw follow it. */
     frame: null, moves: clipped ? new CalvinMove() : null,
     /** Switch to a coarser or finer model (the skeleton stays the same). */
+    reset() {   // everything he carries over from one frame to the next, as on the day he was made (a new start after a death; or a number in it has gone bad, which would stay for good)
+      for (const k in w) if (k !== 'twist') w[k] = 0; w.twist = 1; this.phase = 0; this.seated = false; this.frame = null;
+      Object.assign(this.motion, new Motion(), { lock: this.motion.lock }); this.motion.lock?.reset(); if (this.moves) this.moves = new CalvinMove();
+      list.forEach((b, i) => { b.position.copy(rest[i].p); b.quaternion.copy(rest[i].q); b.scale.set(1, 1, 1); }); mesh.position.set(0, 0, 0); mesh.quaternion.identity(); group.quaternion.identity(); if (!(group.scale.y > 0)) group.scale.setScalar(1);
+      const f = this.follow; if (f) { f.state = { L: [0, 0, 0, 0], R: [0, 0, 0, 0] }; f.f.fill(0); f.clipW = f.jaw = f.blink = 0; f.eye = [0, 0]; f.eyeTo = [0, 0]; }
+    },
     setLevel(n) { if (n !== this.level) { this.level = n; mesh.geometry = body(look, n); } },
     /**
      * s: { speed (m/s, negative walks backwards), crouch 0-1, air, hold: null|'pistol'|'long', aim, pitch, fight (guard up), cur / from / mix

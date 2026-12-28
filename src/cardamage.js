@@ -1,16 +1,21 @@
 // Cars that break. What a crash does to a car was worked out beforehand in Blender (tools/vehicles/crash): for each model, its body shell driven into a wall nose first and
 // tail first and struck in each flank by another car, and each of its windows broken into shards that fall over the car and onto the road by Blender's rigid body simulation. Here:
-//   - dents: a blow deepens the crash on the side it came from. The four crashes, as deep as each has got, are added into one field (how far every spot of the car has moved), and
-//     the car's own meshes are bent by it, once, when it is hit: copies of their positions and normals, for that car alone. Nothing is added to a frame, to the shaders or to the shadows.
+//   - dents: how deep each strip of the car is crushed is worked out as it crashes (physics/structure.js, contact.js); the simulated crashes give the crumpled shape that depth has (physics/deform.js),
+//     and the car's own meshes are bent by it, once per change: copies of their positions and normals, for that car alone. Nothing is added to a frame or to the shadows.
+//   - what is fixed to the crushed metal gives: lamps, bumpers, the bonnet, doors, wheels (physics/stages.js says when, physics/parts.js how they come away).
 //   - glass: a window's glass is taken out of the car's mesh and its shards, at the same spot, are played along the paths Blender gave them, 15 pictures a second, blended.
 //     Those that end up on the road keep the car's speed from the moment it broke and stay behind; the rest lie on the car. A windscreen is laminated: it crazes first.
 //   - lamps on a side that has been stove in are dark.
 // assets/cars/crash.bin.gz (0.9 MB) is fetched after the game has started; until it is there cars crash without marks.
 import * as THREE from 'three';
+import { engineBay, fetchEngine, prepare } from './physics/engines.js';
 import { surface } from './fx.js';
+import { FRONT, REAR, LEFT, RIGHT, Structure } from './physics/structure.js';
+import { GRID, synthetic, compose, bender, folds, stiff, push, bendInto, movedAt, scarred } from './physics/deform.js';
+import { RULES, partState, lampsOf, wheelsOf, stagesOf } from './physics/stages.js';
+import { PARTS, partition, lift, bay, Loose, throwWheel, twoSided } from './physics/parts.js';
 
-const NOSE = 0, TAIL = 1, LEFT = 2, RIGHT = 3;
-const ALIAS = { police: 'sedan', jeep: 'sedan', armytruck: 'sedan', truck: 'sedan' }, STRETCH = new Set(['jeep', 'armytruck', 'truck']);   // (the trucks are bent like the saloon, stretched to their size; their windows hold)
+const ALIAS = { police: 'sedan' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 let DATA = null, loading = null;
 
@@ -39,60 +44,6 @@ export function loadCrash() {
   }).catch((e) => { console.warn('crash data:', e); return null; }));
 }
 
-// ---------------------------------------------------------------- bending
-/** One field out of the four crashes, each `amt` deep (0..1). `focus`: how narrow the blow was (a post: 1) and where across that side. Into `out`, 3 numbers a point. */
-export function compose(car, grid, amt, focus, out) {
-  const [nx, ny, nz] = grid, N = nx * ny * nz; out.fill(0);
-  for (let z = 0; z < 4; z++) {
-    const a = amt[z]; if (a <= 0.001) continue;
-    const half = car.dents[z * 2], full = car.dents[z * 2 + 1], kh = (a < 0.5 ? a * 2 : 2 - a * 2) * half.scale, kf = (a < 0.5 ? 0 : a * 2 - 1) * full.scale, [narrow, u] = focus[z];
-    for (let k = 0, i = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let l = 0; l < nx; l++, i++) {
-      const across = z < 2 ? car.lo[0] + ((car.hi[0] - car.lo[0]) * l) / (nx - 1) : car.lo[2] + ((car.hi[2] - car.lo[2]) * k) / (nz - 1), d = (across - u) / (z < 2 ? 0.42 : 0.7);
-      const w = narrow ? 1 + narrow * (1.25 * Math.exp(-d * d) - 1) : 1;
-      for (let c = 0; c < 3; c++) out[i * 3 + c] += (half.q[c * N + i] * kh + full.q[c * N + i] * kf) * w;
-    }
-  }
-  return out;
-}
-const S = new Float64Array(3);
-/** How far the spot (x, y, z) has moved, into S. */
-function sample(B, x, y, z) {
-  const { F, grid: [nx, ny, nz], lo, k } = B;
-  let u = (x - lo[0]) * k[0], v = (y - lo[1]) * k[1], w = (z - lo[2]) * k[2];
-  u = u < 0 ? 0 : u > nx - 1.001 ? nx - 1.001 : u; v = v < 0 ? 0 : v > ny - 1.001 ? ny - 1.001 : v; w = w < 0 ? 0 : w > nz - 1.001 ? nz - 1.001 : w;
-  const i = u | 0, j = v | 0, l = w | 0; u -= i; v -= j; w -= l;
-  const a = (l * ny * nx + j * nx + i) * 3, dy = nx * 3, dz = ny * nx * 3;
-  for (let c = 0; c < 3; c++) {
-    const p = a + c, q = p + dz;
-    const f0 = F[p] + (F[p + 3] - F[p]) * u, f1 = F[p + dy] + (F[p + dy + 3] - F[p + dy]) * u, g0 = F[q] + (F[q + 3] - F[q]) * u, g1 = F[q + dy] + (F[q + dy + 3] - F[q + dy]) * u;
-    const f = f0 + (f1 - f0) * v; S[c] = f + (g0 + (g1 - g0) * v - f) * w;
-  }
-}
-/** Sheet metal does not bend smoothly: small sharp creases on top, deepest where it moved most. (All that lies at a spot creases the same way, or the lining would come through the paint.) */
-const tri = (t) => { t -= Math.floor(t); return t < 0.5 ? t * 4 - 1 : 3 - t * 4; };
-function moved(B, x, y, z) {
-  sample(B, x, y, z);
-  const m = Math.min(0.35, Math.abs(S[0]) + Math.abs(S[1]) + Math.abs(S[2]));
-  if (m > 0.01) { const c = m * 0.05 * (tri(x * 2.3 + y * 1.1 + z * 1.7) + tri(x * -1.9 + y * 2.9 + z * 2.6 + 0.3) + 0.6 * tri(x * 5.1 - y * 3.7 + z * 4.3)); S[0] += 0.6 * c; S[1] += 0.7 * c; S[2] += 0.4 * c; }
-}
-const E = 0.045;
-/** Bends the vertices P with normals N (both changed); `at` where the piece's own frame starts on the car. */
-export function bendInto(B, P0, N0, P, N, at) {
-  const n = P0.length / 3;
-  for (let i = 0, o = 0; i < n; i++, o += 3) {
-    const x = P0[o] + at[0], y = P0[o + 1] + at[1], z = P0[o + 2] + at[2], a = N0[o], b = N0[o + 1], c = N0[o + 2];
-    moved(B, x, y, z); const X = S[0], Y = S[1], Z = S[2];
-    if (Math.abs(X) + Math.abs(Y) + Math.abs(Z) < 0.002) { P[o] = P0[o]; P[o + 1] = P0[o + 1]; P[o + 2] = P0[o + 2]; N[o] = a; N[o + 1] = b; N[o + 2] = c; continue; }
-    P[o] = P0[o] + X; P[o + 1] = P0[o + 1] + Y; P[o + 2] = P0[o + 2] + Z;
-    // the normal turns with the metal round it (the cofactors of the movement's slope)
-    moved(B, x + E, y, z); const ax = 1 + (S[0] - X) / E, ay = (S[1] - Y) / E, az = (S[2] - Z) / E;
-    moved(B, x, y + E, z); const bx = (S[0] - X) / E, by = 1 + (S[1] - Y) / E, bz = (S[2] - Z) / E;
-    moved(B, x, y, z + E); const cx = (S[0] - X) / E, cy = (S[1] - Y) / E, cz = 1 + (S[2] - Z) / E;
-    let u = a * (by * cz - bz * cy) + b * (cy * az - cz * ay) + c * (ay * bz - az * by), v = a * (bz * cx - bx * cz) + b * (cz * ax - cx * az) + c * (az * bx - ax * bz), w = a * (bx * cy - by * cx) + b * (cx * ay - cy * ax) + c * (ax * by - ay * bx);
-    const det = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx), l = Math.hypot(u, v, w) * (det < 0 ? -1 : 1);
-    if (Math.abs(l) > 1e-6) { N[o] = u / l; N[o + 1] = v / l; N[o + 2] = w / l; } else { N[o] = a; N[o + 1] = b; N[o + 2] = c; }
-  }
-}
 const floats = (a) => { if (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute) return a.array; const o = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { o[i * 3] = a.getX(i); o[i * 3 + 1] = a.getY(i); o[i * 3 + 2] = a.getZ(i); } return o; };
 
 // ---------------------------------------------------------------- shards
@@ -159,12 +110,13 @@ class Shards {
 
 /** Gets the first crash ready while nothing else is going on, a car at a time: its shards cut, and the bending run once on made-up metal, so that the browser has compiled it. */
 function warm() {
-  const cars = Object.values(DATA.cars), idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 200)), n = 1500, F = new Float32Array(DATA.grid[0] * DATA.grid[1] * DATA.grid[2] * 3), P = new Float32Array(n * 3), N = new Float32Array(n * 3).fill(0.577);
+  const cars = Object.entries(DATA.cars), idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 200)), n = 1500, F = new Float32Array(GRID[0] * GRID[1] * GRID[2] * 3), P = new Float32Array(n * 3), N = new Float32Array(n * 3).fill(0.577);
   const next = () => {
-    const c = cars.pop(); if (!c) return;
+    const got = cars.pop(); if (!got) return; const c = got[1];
     for (const w of Object.values(c.windows)) for (const f of [true, false]) (w.cuts ??= {})[f] ??= cut(w, f);
     for (let i = 0; i < P.length; i++) P[i] = c.lo[i % 3] + Math.random() * (c.hi[i % 3] - c.lo[i % 3]);
-    compose(c, DATA.grid, [0.7, 0.7, 0.7, 0.7], [[0, 0], [0, 0], [0, 0], [0, 0]], F); bendInto({ F, grid: DATA.grid, lo: c.lo, k: DATA.grid.map((g, a) => (g - 1) / (c.hi[a] - c.lo[a])) }, P, N, new Float32Array(n * 3), new Float32Array(n * 3), [0, 0, 0]);
+    const S = new Structure({ len: 5.4, wid: 2, mass: 1600 }, 'sedan'); for (const f of S.faces) for (let i = 0; i < f.n; i++) f.crush(i, 0.3); S.crushRoof(1, 1, 0.1);
+    compose(c, c.lo, c.hi, S, F, { z0: -1, z1: 0.7, belt: 1, top: 1.5, hx: 0.75 }); bendInto(folds(bender(F, c.lo, c.hi), c.lo, c.hi, 7), P, N, new Float32Array(n * 3), new Float32Array(n * 3), [0, 0, 0], new Float32Array(n), new Uint8Array(n).fill(1), S);
     idle(next);
   };
   idle(next);
@@ -172,53 +124,118 @@ function warm() {
 
 // ---------------------------------------------------------------- one car's damage
 const WHO = new WeakMap();   // a piece of glass as it was made (shared by every car of the model) -> which window each of its triangles is in
-const falling = [], queue = new Set(), M = new THREE.Matrix4(), V = new THREE.Vector3();
-let bends = 0, glassAt = null;
+const STIFF = new WeakMap();   // (a mesh -> its hard parts: deform.js stiff())
+const falling = [], queue = new Set(), M = new THREE.Matrix4(), V = new THREE.Vector3(), PUSH = [0, 0, 0], BENT = [0, 0, 0, 0];
+let bends = 0, bendMs = 0, glassAt = null, tornAt = null;
 /** `fn(level, x, z)` is told when glass breaks (main.js: the sound). */
 export function onGlass(fn) { glassAt = fn; }
+/** `fn(what, car, x, y, z)`: a lamp broken, a panel sprung or torn off, a wheel gone, a radiator burst, in the world (physics/crashfx.js). */
+export function onTorn(fn) { tornAt = fn; }
+const PANES = { left: LEFT, right: RIGHT };
 
+/**
+ * What crashes have done to one car (the Vehicle Damage Manager). How deep the metal is crushed is the structure's business (car.frame, physics/structure.js), and it only ever goes deeper; here
+ * is what follows: the bent meshes (physics/deform.js), broken windows and lamps, panels loose or gone (physics/parts.js), wheels bent or torn off, a burst radiator, a dead engine.
+ */
 export class Damage {
-  /** The damage of `car`, or null where there is nothing to work it out from (bikes, the tank, the box-built cars, the file not here yet). */
+  /** The damage of `car`, or null where there is nothing to work it out from (bikes, the tank, the simulated crashes not here yet). */
   static of(car) {
-    if (car.damage) return car.damage;
-    const d = DATA?.cars[ALIAS[car.model] || car.model]; if (!d || car.spec.bike || car.spec.tank || (STRETCH.has(car.model) && car.wreck)) return null;
-    return (car.damage = new Damage(car, d));
+    if (car.damage) return car.damage; if (car.spec.bike || car.spec.tank || (car.wreck && !DATA?.cars[ALIAS[car.model] || car.model])) return null;
+    const d = DATA?.cars[ALIAS[car.model] || car.model]; if (!d && (!DATA || PARTS[car.model]?.hood)) return null;
+    return (car.damage = new Damage(car, d || synthetic(car.spec, TOPS[car.model] || 1.75)));
   }
   constructor(car, data) {
-    this.car = car; this.data = data; this.amt = [0, 0, 0, 0]; this.shown = [0, 0, 0, 0]; this.focus = [[0, 0], [0, 0], [0, 0], [0, 0]]; this.windows = STRETCH.has(car.model) ? {} : data.windows;
-    this.gone = new Map(); this.shots = {}; this.pieces = []; this.F = null; this.rev = 0;
+    this.car = car; this.data = data; this.windows = data.windows; this.defs = PARTS[car.model] || {}; this.state = {}; this.loose = new Map(); this.lamps = [false, false, false, false]; this.torn = [false, false, false, false]; this.leak = false;
+    this.gone = new Map(); this.shots = {}; this.pieces = []; this.F = null; this.rev = 0; this.at = -1; this.depth = 0; this.since = 0; this.luck = {}; for (const n of Object.keys(RULES)) this.luck[n] = 0.8 + Math.random() * 0.45; this.seed = 1 + Math.floor(Math.random() * 2e9); this.glassK = 0.85 + Math.random() * 0.4;
+    const s = car.spec, big = !data.windows.windscreen, top = Math.min(data.hi[1], TOPS[car.model] || 1.6); this.cabin = { z0: big ? -s.len * 0.3 : -1.05, z1: big ? s.len * 0.25 : 0.72, belt: big ? top * 0.6 : 1.0, top, hx: s.wid * 0.38 };
     if (car.fusion) car.fusion.onSplit = () => { this.gather(); this.bend(true); };
-    this.gather();
+    this.gather(); fetchEngine(car.model);
   }
   /** The meshes that bend, each with its shape as it was made and where it stands on the car. (The wheels, the steering wheel and the driver are left alone.) */
   gather() {
-    const car = this.car, lod = car.body.children.find((o) => o.isLOD), had = new Map(this.pieces.map((p) => [p.mesh, p])), out = [];
-    const walk = (o, m, far) => {
-      if (o === car.helm?.pivot || o === car.seat || o.isSprite || o.name === 'glass shards') return;
-      const own = o === car.door?.pivot ? m.clone().multiply(M.makeTranslation(o.position.x, o.position.y, o.position.z)) : (o.updateMatrix(), m.clone().multiply(o.matrix));   // (the door as if it were shut)
-      if (o.isMesh) { const q = had.get(o); out.push(q || { mesh: o, orig: o.geometry, far, m: own, glass: !Array.isArray(o.material) && o.material.transparent && o.material.opacity < 0.9 }); }
-      for (const c of o.children) walk(c, own, far);
+    const car = this.car, lod = car.body.children.find((o) => o.isLOD), had = new Map(this.pieces.map((p) => [p.mesh, p])), out = [], boxes = Object.fromEntries(Object.entries(this.defs).filter(([, d]) => d.box)), any = Object.keys(boxes).length > 0;
+    const skip = new Set([car.helm?.pivot, car.seat, ...car.squash]);
+    const walk = (o, m, far, door) => {
+      if (skip.has(o) || o.isSprite || o.name === 'glass shards' || o.name.startsWith('loose ') || o.isInstancedMesh) return;
+      const isDoor = o === car.door?.pivot, own = isDoor ? m.clone().multiply(M.makeTranslation(o.position.x, o.position.y, o.position.z)) : (o.updateMatrix(), m.clone().multiply(o.matrix));   // (the door as if it were shut)
+      if (o.isMesh) out.push(had.get(o) || this.piece(o, own, far, door || isDoor, any ? boxes : null));
+      for (const c of o.children) walk(c, own, far, door || isDoor);
     };
     const I = new THREE.Matrix4();
-    if (lod) { for (const c of lod.levels[0].object.children) walk(c, I, false); for (const c of lod.levels[1].object.children) walk(c, I, true); } else for (const c of car.body.children) walk(c, I, false);
+    if (lod) { for (const c of lod.levels[0].object.children) walk(c, I, false, false); for (const c of lod.levels[1].object.children) walk(c, I, true, false); } else for (const c of car.body.children) walk(c, I, false, false);
+    for (const c of car.body.children) if (!c.isLOD && lod) walk(c, I, false, false);          // (what is bolted on beside the body: a light bar, a push bar)
     for (const p of this.pieces) if (!out.some((q) => q.mesh === p.mesh)) out.push(p);   // (one taken off for now, carfuse.js split: it may come back)
     this.pieces = out;
   }
-  /** Struck: `v` how hard (m/s), coming from (lx, lz) in the car's frame (a unit vector towards what it hit), `off` how far towards the nose, `narrow` a post or a tree. */
-  blow(v, lx, lz, off, narrow = false) {
-    if (v < 2.5) return;
-    const a = clamp((v - 2) / 16, 0.03, 1), r = this.car.spec.r, L = this.car.spec.len, add = (z, k, u) => {
-      if (k < 0.03) return;
-      k = Math.min(1, k); const was = this.amt[z], f = this.focus[z]; this.amt[z] = Math.min(z === NOSE ? 0.8 : 1, was + k * (1 - 0.55 * was)); const part = k / (was + k); f[0] += ((narrow ? 1 : 0) - f[0]) * part; f[1] += (u - f[1]) * part; queue.add(this);
-    };
-    const f2 = lz * lz, s2 = lx * lx, along = off + lz * r, end = Math.abs(along) / (L / 2);
-    if (f2 > 0.2) add(lz > 0 ? NOSE : TAIL, a * f2, lx * r);
-    else add(along > 0 ? NOSE : TAIL, a * s2 * clamp((end - 0.5) * 1.3, 0, 0.5), lx * r);                       // (a blow on the wing takes the corner with it)
-    add(lx > 0 ? LEFT : RIGHT, a * s2 * (end > 0.6 ? 0.7 : 1.3), clamp(along, -L * 0.3, L * 0.3));
+  piece(o, own, far, door, boxes) {
+    const mat = Array.isArray(o.material) ? o.material[0] : o.material, p = { mesh: o, orig: o.geometry, src: o.geometry, far, m: own, door, glass: mat.transparent && mat.opacity < 0.9, tag: null }, e = own.elements; p.plain = Math.abs(e[0] - 1) + Math.abs(e[5] - 1) + Math.abs(e[10] - 1) < 1e-4;
+    for (const [name, d] of Object.entries(this.defs)) if (d.names?.test(o.name) && (!d.side || Math.sign(e[12] || o.geometry.attributes.position.getX(0)) === d.side)) p.tag = name;
+    if (!p.plain && !p.tag && !far && this.data.made && o.children.length === 0) { // built up of many small meshes, each in a frame of its own (the trucks, the simply built cars): laid out in the car's frame, in sheets small enough to fold
+      o.updateMatrix(); p.src = sheets(o.geometry, own); p.baked = new THREE.Matrix4().copy(own).multiply(M.copy(o.matrix).invert()).invert(); p.m = new THREE.Matrix4(); p.plain = true;
+    }
+    if (boxes && p.plain && !p.glass && !door && !p.baked) p.src = partition(o.geometry, far ? { ...boxes, ...this.wheelBoxes() } : boxes, own, mat, `${this.car.model}|${far}`);
+    p.full = p.src.index?.array || Uint32Array.from({ length: p.src.attributes.position.count }, (_, i) => i); p.part = p.src.userData.part || null; p.names = p.src.userData.names || null;
+    const kit = p.src.attributes.kit?.array, n = p.src.attributes.position.count, painted = mat.isMeshPhysicalMaterial || mat.name === 'paint' || (p.baked && mat.metalness < 0.3); if (!p.glass && painted) { p.paint = new Uint8Array(n).fill(1); if (kit) for (let i = 0; i < n; i++) p.paint[i] = far ? 1 : kit[i] < 2 ? 1 : 0; if (!mat.isMeshPhysicalMaterial) scarred(mat); }
+    return p;
+  }
+  /** Where the far model's wheels are: it is one mesh, and one of them may have to go. */
+  wheelBoxes() { const s = this.car.spec, o = {}; this.car.squash.forEach((q, i) => { const p = q.parent, x = p.position.x, z = p.position.z, r = s.wheelR + 0.03; o[`wheel${i}`] = { box: [Math.min(x - 0.2, x + 0.2), Math.max(x - 0.2, x + 0.2), -0.1, r * 1.75, z - r, z + r] }; }); return o; }
+  /** More of its metal has been crushed: looked at in updateDamage(). */
+  crushing() { this.since = 0; queue.add(this); }
+  /** The stage of each of its zones, 0..30 (physics/stages.js), and of the whole car. */
+  get stages() { return stagesOf(this.car.frame); }
+
+  // ---- what gives
+  /** Everything that the crush so far has broken. */
+  judge() {
+    const car = this.car, S = car.frame; if (this.judged === S.rev) return; this.judged = S.rev; const z = stagesOf(S), k = this.glassK;
+    for (const name of Object.keys(this.defs)) { const was = this.state[name] || 0; if (was === 2 || name === 'doorL') continue; const s = partState(S, name, this.luck[name] || 1); if (s > was) this.part(name, this.defs[name].hang || s === 2 ? s : 0); }
+    if (car.door && !car.door.off) { const s = partState(S, 'doorL', this.luck.doorL); if (s > (this.state.doorL || 0)) this.part('doorL', s); }
+    const L = lampsOf(S); for (let i = 0; i < 4; i++) if (L[i] && !this.lamps[i]) { this.lamps[i] = true; this.rev++; this.say('lamp', (i % 2 ? -1 : 1) * car.spec.wid * 0.36, 0.75, (i < 2 ? 1 : -1) * (car.spec.len / 2 - 0.1)); }
+    wheelsOf(S, car.spec, BENT); for (let i = 0; i < 4; i++) { const b = BENT[i]; if (b > car.bent[i]) car.bent[i] = Math.min(1, b); if (b > 0.62 && !this.torn[i] && car.flatTo[i] < 1 && car.puncture(i)) this.say('tyre', (i % 2 ? -1 : 1) * 0.9, 0.3, (i < 2 ? 1 : -1) * car.spec.wheelbase / 2); if (b > 1.02 * k) this.wheel(i); }
     // the glass: the windscreen crazes, and goes if it was hard; the others go at once or not at all
-    if (f2 > 0.4 && lz > 0) { if (v > 12.5) this.shatter('windscreen'); else if (v > 7) this.craze('windscreen'); if (v > 17) { this.side('left', 0.6); this.side('right', 0.6); } }
-    if (f2 > 0.4 && lz < 0 && v > 8) this.shatter('rear');
-    if (s2 > 0.4 && v > 5.5) { this.side(lx > 0 ? 'left' : 'right', 1); if (v > 13) this.craze('windscreen'); }
+    const roof = Math.max(...S.roof); if (z.front > 10 * k || roof > 0.05 || Math.max(z.left, z.right) > 14 * k) this.craze('windscreen'); if (z.front > 17 * k || roof > 0.16) this.shatter('windscreen');
+    if (S.faces[REAR].peak(-0.7, 0.7) > 0.13 * k || z.rear > 16 * k || roof > 0.14) this.shatter('rear');
+    for (const n of Object.keys(this.windows)) { const f = PANES[n.replace(/\d/, '')]; if (f === undefined || this.gone.get(n) === 'gone') continue; const w = this.windows[n], at = (w.zc ??= mid(w)); if (S.faces[f].peak(at - 0.45, at + 0.45) > 0.04 * k || Math.max(z.front, z.rear) > (18 + at) * k || roof > 0.1 * k) this.shatter(n); }
+    if (!this.leak && (S.faces[FRONT].peak(-0.45, 0.45) > 0.075 * k)) { this.leak = true; car.leak = 1; this.say('radiator', 0, 0.6, car.spec.len / 2 - 0.4); }
+    if (z.front >= 26 && !car.engineDead) { car.engineDead = true; this.say('engine', 0, 0.8, car.spec.len / 2 - 0.9); }
+  }
+  say(what, x, y, z) { if (!tornAt) return; const c = this.car, s = Math.sin(c.heading), k = Math.cos(c.heading), wx = c.x + x * k + z * s, wz = c.z - x * s + z * k; tornAt(what, c, wx, surface.car(wx, wz) + y, wz); }
+  /** Panel `name` comes loose (1) or away (2). */
+  part(name, state) {
+    if (!state || (this.state[name] || 0) >= state) return; const was = this.state[name] || 0, car = this.car; this.state[name] = state; if (this.at !== car.frame.rev || this.left) this.bend(true);   // (what flies off has the shape the blow gave it)
+    const def = name === 'doorL' ? { kg: 30, hang: null } : this.defs[name];
+    if (name === 'doorL' && state === 1) { car.door.sprung = true; this.say('sprung', car.spec.wid / 2, 0.8, 0.2); return; }
+    if (!this.loose.has(name)) {
+      const meshes = [], box = new THREE.Box3(), mid = def.box ? [0, 1, 2].map((a) => { const lo = def.box[a * 2], hi = def.box[a * 2 + 1]; return (lo + hi) / 2; }) : [0, 0, 0];
+      if (!def.box) { for (const p of this.pieces) if (name === 'doorL' ? p.door && !p.far : p.tag === name) { p.src.computeBoundingBox(); box.union(p.src.boundingBox.clone().applyMatrix4(p.m)); } if (!box.isEmpty()) box.getCenter(V).toArray(mid); }
+      for (const p of this.pieces) {
+        if (p.far || p.glass || !p.mesh.parent) continue; const id = name === 'doorL' ? (p.door ? 0 : -1) : p.tag === name ? 0 : p.names ? p.names.indexOf(name) : -1; if (id < 0 || (id === 0 && !p.tag && name !== 'doorL')) continue;
+        let g; if (p.tag) { g = p.orig.clone().applyMatrix4(p.m); g.translate(-mid[0], -mid[1], -mid[2]); if (id === 0) p.mesh.visible = false; } else g = lift(p.bent || p.src, p.full, id ? p.part : null, id, p.m, mid);
+        if (g) { const m = new THREE.Mesh(g, name === 'doorL' ? p.mesh.material : twoSided(p.mesh.material)); m.castShadow = true; meshes.push({ mesh: m, p }); }
+      }
+      if (!meshes.length) return; const l = new Loose(car, name, def, meshes, mid); this.near().add(l.pivot); this.loose.set(name, l); if (name === 'doorL') { car.door.off = true; car.door.pivot.visible = false; }
+      if (name === 'hood' || name === 'trunk') this.inside(); this.rev++; this.indices();
+    }
+    const l = this.loose.get(name), at = l.mid; if (name.startsWith('door')) this.side(name === 'doorL' ? 'left' : 'right', 1);
+    if (state === 1) { this.say('sprung', ...at); l.swing(0.001, 0, 0, 0); if (name === 'hood' || name === 'trunk') l.w = Math.sign(def.hang.to) * (1.5 + Math.random() * 3); }
+    else { // off it goes, the way the blow threw it: back out of the dent, and up a little
+      const f = at[2] > 1.4 ? 2 : at[2] < -1.4 ? -2 : 0, sd = Math.abs(at[0]) > 0.6 ? Math.sign(at[0]) : 0, v = Math.min(4, 1 + car.speed * 0.12); PUSH[0] = sd * v + (Math.random() - 0.5) * 1.5; PUSH[1] = name === 'hood' ? 3 + Math.random() * 2 : 0.8 + Math.random() * 1.4; PUSH[2] = Math.sign(f) * v * 0.6; this.say('torn', ...at); if (car.offView) { l.off = true; l.free(); } else l.leave(PUSH); this.loose.delete(name);
+    }
+    void was;
+  }
+  /** The engine and the boot, for when their lids are open or gone. */
+  inside() {
+    if (!this.engine && (this.state.hood || 0) > 0) { // the engine the car had (engines.js); until it has arrived, the plain one
+      const e = engineBay(this.car.model); this.waits = e === null; if (e) { this.engine = e; this.car.wreck?.char?.(e); this.near().add(e); if (this.bay && this.bayWith) { const b = this.bay; b.removeFromParent(); this.pieces = this.pieces.filter((p) => p.mesh !== b); this.bay = null; } }
+    }
+    if (this.bay) return; this.bayWith = !this.engine && !!this.defs.hood; const defs = this.engine || !(this.state.hood > 0) ? { ...this.defs, hood: undefined } : this.defs; if (!defs.hood && !defs.trunk?.box) return; if (!defs.hood && !(this.state.trunk > 0)) return;
+    const body = this.pieces.find((p) => !p.far && p.src.attributes.kit && p.mesh.parent && !p.door) || this.pieces.find((p) => !p.far && p.src.attributes.kit), g = bay(this.car.model, defs, this.car.spec); if (!g || !body) return;
+    const m = new THREE.Mesh(g, body.mesh.material); m.castShadow = false; m.receiveShadow = true; this.bay = m; this.near().add(m); this.pieces.push({ mesh: m, orig: g, src: g, full: Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i), part: null, names: null, far: false, m: new THREE.Matrix4(), plain: true, paint: null, bay: true });
+  }
+  /** Wheel `i` is torn off. */
+  wheel(i, push = null) {
+    const car = this.car; if (this.torn[i] || car.squash.length !== 4) return; this.torn[i] = true; car.lost[i] = true; car.flatTo[i] = 1; car.flat[i] = 1; const side = i % 2 ? -1 : 1; if (!car.offView) throwWheel(car, i, push || [side * (1.5 + Math.random() * 2), 1 + Math.random() * 1.5, 0]); car.squash[i].visible = false; this.rev++; this.say('wheel', side * 0.9, 0.35, (i < 2 ? 1 : -1) * car.spec.wheelbase / 2);
   }
   /** Shot at from (x, z), wherever the bullet went: now and then a window on that side goes. */
   fired(x, z) {
@@ -240,13 +257,13 @@ export class Damage {
   }
   craze(name) {
     const w = this.windows[name]; if (!w || this.gone.has(name) || this.car.wreck) return;
-    const s = new Shards(w, null); s.pose(0, 1, 1.1); this.gone.set(name, 'crazed'); (this.crazed ??= {})[name] = s; this.near().add(s.mesh); queue.add(this); this.tell(0.45);
+    const s = new Shards(w, null); s.pose(0, 1, 1.1); this.gone.set(name, 'crazed'); (this.crazed ??= {})[name] = s; this.near().add(s.mesh); this.crazeAt = -1; queue.add(this); this.rev++; this.tell(0.45);
   }
   near() { return this.car.body.children.find((o) => o.isLOD)?.levels[0].object || this.car.body; }
   shatter(name) {
     const w = this.windows[name], car = this.car; if (!w || this.gone.get(name) === 'gone') return;
     this.crazed?.[name]?.free(); if (this.crazed) delete this.crazed[name];
-    this.gone.set(name, 'gone'); if (car.group.parent && !car.offView) {
+    this.gone.set(name, 'gone'); this.rev++; if (car.group.parent && !car.offView) {
       const road = new Shards(w, true), stay = new Shards(w, false); this.near().add(stay.mesh);
       car.group.updateMatrixWorld(true); road.mesh.matrixAutoUpdate = false; road.mesh.matrix.copy(car.group.matrixWorld); road.mesh.matrixWorldNeedsUpdate = true; car.group.parent.add(road.mesh);
       falling.push({ road, stay, car, t: 0, vx: car.vx * 0.9, vz: car.vz * 0.9, y: surface.car(car.x, car.z), x: car.x, z: car.z }); while (falling.length > MOST) drop(falling.shift());
@@ -255,57 +272,66 @@ export class Damage {
   }
   shatterAll() { for (const n of Object.keys(this.windows)) this.shatter(n); }
   tell(level) { glassAt?.(level, this.car.x, this.car.z, this.car); }
-  /** Puts the damage on the meshes. `now`: at once, all of it that shows already (a window gone, a piece swapped); else a step deeper, for a blow that takes a few frames to go in. */
-  bend(now = false) {
-    let more = false; const { data, shown } = this;
-    if (!now) for (let z = 0; z < 4; z++) {
-      const d = this.amt[z] - shown[z]; if (d === 0) continue;
-      if (d > 0.4) { shown[z] += d * 0.55; more = true; } else shown[z] = this.amt[z];
-      this.rev = (this.rev || 0) + 1;
-    }
-    const any = shown.some((a) => a > 0.001), grid = DATA.grid;
-    if (any && this.at !== this.rev) {
-      this.at = this.rev; this.F ??= new Float32Array(grid[0] * grid[1] * grid[2] * 3); compose(data, grid, shown, this.focus, this.F); const s = this.car.spec, big = STRETCH.has(this.car.model);
-      const lo = big ? [-s.wid / 2, 0.15, -s.len / 2] : data.lo, hi = big ? [s.wid / 2, 2, s.len / 2] : data.hi; this.B = { F: this.F, grid, lo, k: grid.map((n, a) => (n - 1) / (hi[a] - lo[a])) };
-    }
-    const lamps = [shown[NOSE] > 0.28, shown[TAIL] > 0.28], H = this.car.halo;
-    for (const p of this.pieces) if (!p.far || !more) this.put(p, any, lamps);
-    this.axles(shown[NOSE] * 0.24, shown[TAIL] * 0.14);
-    if (H?.length === 4) for (let i = 0; i < 4; i++) if (lamps[i & 1]) H[i].scale.setScalar(0);                  // (head, tail, head, tail: no glow from a smashed lamp)
-    bends++; return more;
+
+  // ---- what it looks like
+  /** Does it look much different from how it is drawn? (3 cm more crushed, or something broken; or nothing has happened for a moment and it is still not quite right.) */
+  behind(dt) { this.since += dt; const S = this.car.frame; if (this.at === S.rev && this.drawn === this.rev) return false; let d = S.roof.reduce((a, b) => a + b, 0); for (const f of S.faces) for (let i = 0; i < f.n; i++) d += f.C[i] * (f.id < 2 ? 1 : 1.6); if (Math.abs(d - this.depth) > 0.05 || this.drawn !== this.rev || this.since > 0.12) { this.depth = d; return true; } return false; }
+  /** Puts the damage on the meshes: 6 ms of it a frame at the most, and on from there the next (a truck is two hundred pieces). `force`: all of it now. */
+  bend(force = false) {
+    const S = this.car.frame, t0 = performance.now();
+    if (this.at !== S.rev) { this.at = S.rev; this.F ??= new Float32Array(GRID[0] * GRID[1] * GRID[2] * 3); const { data } = this; this.any = compose(data, data.lo, data.hi, S, this.F, this.cabin); const cuts = this.B?.cuts; this.B = bender(this.F, data.lo, data.hi); this.B.cuts = cuts; folds(this.B, data.lo, data.hi, this.seed); this.rev++; }
+    const n = this.pieces.length; if (this.putRev !== this.rev) { this.putRev = this.rev; this.left = n; }
+    while (this.left > 0) { this.cur = ((this.cur ?? -1) + 1) % n; this.left--; this.put(this.pieces[this.cur]); if (!force && performance.now() - t0 > 6) break; }
+    for (const l of this.loose.values()) this.follow(l); this.axles(); this.glow(); this.crazeOn();
+    if (!this.left) this.drawn = this.rev; bends++; bendMs = performance.now() - t0;
   }
-  /** A hard blow on the nose or the tail pushes that axle in with it. */
-  axles(front, rear) { const q = this.car.squash; if (q?.length === 4) for (let i = 0; i < 4; i++) q[i].position.z = (q[i].userData.z0 ??= q[i].position.z) + (i < 2 ? -front : rear); }
-  put(p, any, lamps) {
-    const g0 = p.orig, broken = p.glass && this.gone.size > 0; if (!any && !broken) return;
-    let g = p.bent;
+  /** No glow from a smashed lamp. */
+  glow() { const H = this.car.halo; if (H?.length === 4) for (let i = 0; i < 4; i++) if (this.lamps[(i & 1 ? 2 : 0) + (i < 2 ? 1 : 0)]) H[i].scale.setScalar(0); }   // (halos: right head, right tail, left head, left tail)
+  /** A crazed windscreen is dragged along by the frame it sits in. */
+  crazeOn() { const c = this.crazed; if (!c || !this.any) return; for (const [n, s] of Object.entries(c)) { const w = this.windows[n]; const [x, y, z] = movedAt(this.B, 0, 1.2, w.zc ??= mid(w)); s.mesh.position.set(x, y, z); } }
+  /** The wheels go where the metal round them has pushed them: back, in, and out of true. */
+  axles() {
+    const q = this.car.squash, bent = this.car.bent; if (q?.length !== 4) return; const F = this.car.frame.faces, w = this.car.spec.wid * 0.38, zf = this.car.spec.wheelbase / 2;
+    for (let i = 0; i < 4; i++) { const s = i % 2 ? -1 : 1, front = i < 2, end = front ? F[FRONT] : F[REAR], back = Math.min(0.09, Math.max(0, end.at(s * w) - 0.2) * 0.5), inn = Math.min(0.05, Math.max(0, F[s > 0 ? LEFT : RIGHT].at(front ? zf : -zf) - 0.08) * 0.5), u = q[i].userData; q[i].position.z = (u.z0 ??= q[i].position.z) + (front ? -back : back); q[i].position.x = (u.x0 ??= q[i].position.x) - s * inn; q[i].rotation.set(0, s * bent[i] * (front ? 0.2 : 0.09) * (i % 3 ? -1 : 1), s * bent[i] * 0.14); }
+  }
+  put(p) {
+    const g0 = p.src, any = this.any; let g = p.bent; if (p.tag && this.state[p.tag]) { p.mesh.visible = false; return; }
     if (!g) {
+      if (!any && !this.gone.size && !Object.keys(this.state).length) return;
       g = p.bent = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(g0.attributes)) g.setAttribute(n, a); g.setIndex(g0.index); for (const q of g0.groups) g.addGroup(q.start, q.count, q.materialIndex);
-      g.boundingSphere = (g0.boundingSphere || (g0.computeBoundingSphere(), g0.boundingSphere)).clone(); g.boundingSphere.radius += 0.4; p.mesh.geometry = g;
+      g.boundingSphere = (g0.boundingSphere || (g0.computeBoundingSphere(), g0.boundingSphere)).clone(); g.boundingSphere.radius += 0.5; p.mesh.geometry = g; if (p.baked) { p.mesh.matrixAutoUpdate = false; p.mesh.matrix.copy(p.baked); p.mesh.matrixWorldNeedsUpdate = true; }
     }
-    if (any && p.rev !== this.rev) {
-      p.rev = this.rev; const e = p.m.elements, plain = Math.abs(e[0] - 1) + Math.abs(e[5] - 1) + Math.abs(e[10] - 1) < 1e-4;
-      if (plain) {
+    if (any && p.at !== this.at) {
+      p.at = this.at; const e = p.m.elements;
+      if (p.plain) {
         const P0 = (p.P0 ??= floats(g0.attributes.position)), N0 = (p.N0 ??= floats(g0.attributes.normal));
-        if (!p.P) { p.P = new THREE.BufferAttribute(new Float32Array(P0.length), 3); p.N = new THREE.BufferAttribute(new Float32Array(N0.length), 3); g.setAttribute('position', p.P); g.setAttribute('normal', p.N); }
-        bendInto(this.B, P0, N0, p.P.array, p.N.array, [e[12], e[13], e[14]]); this.line(p, P0, p.P.array); p.P.needsUpdate = p.N.needsUpdate = true;
-      } else { sample(this.B, e[12], e[13], e[14]); p.home ??= p.mesh.position.clone(); if (p.mesh.parent) p.mesh.position.copy(p.home).add(V.set(S[0], S[1], S[2])); }   // (a badge or a sign goes with the metal it is fixed to)
-      const kit = g0.attributes.kit;
-      if (kit && (lamps[0] || lamps[1])) {
-        const K = p.K ??= new THREE.BufferAttribute(new Float32Array(kit.array), 1), C = p.C ??= new THREE.BufferAttribute(new Float32Array(g0.attributes.color.array), 3), z0 = p.m.elements[14];
-        for (let i = 0; i < K.count; i++) if ((kit.array[i] === 5 && lamps[0]) || (kit.array[i] === 6 && lamps[1] && g0.attributes.position.getZ(i) + z0 < 0)) { K.array[i] = 2; C.setXYZ(i, 0.035, 0.035, 0.04); }
-        g.setAttribute('kit', K); g.setAttribute('color', C); K.needsUpdate = C.needsUpdate = true;
-      }
+        if (!p.P) { p.P = new THREE.BufferAttribute(new Float32Array(P0.length), 3); p.N = new THREE.BufferAttribute(new Float32Array(N0.length), 3); g.setAttribute('position', p.P); g.setAttribute('normal', p.N); if (p.paint) { p.S = new THREE.BufferAttribute(new Float32Array(P0.length / 3), 1); g.setAttribute('scar', p.S); } }
+        const kit0 = g0.attributes.kit, at = [e[12], e[13], e[14]]; if (kit0 && !p.far && !p.bay && !p.stiff) p.stiff = STIFF.get(g0) || (STIFF.set(g0, stiff(P0, kit0.array, p.full, at)), STIFF.get(g0));
+        bendInto(this.B, P0, N0, p.P.array, p.N.array, at, p.S?.array || null, p.paint, this.car.frame, p.stiff?.rigid || null, p.stiff ? push(this.B, p.stiff.parts) : null, kit0 ? 0.8 : 0.42 /* (no telling the paint from the chrome: sparing with it) */); this.line(p, P0, p.P.array); p.P.needsUpdate = p.N.needsUpdate = true; if (p.S) p.S.needsUpdate = true;
+      } else { const o = movedAt(this.B, e[12], e[13], e[14]); p.home ??= p.mesh.position.clone(); if (p.mesh.parent) p.mesh.position.copy(p.home).add(V.set(...o)); }   // (a badge or a sign goes with the metal it is fixed to)
     }
-    if (broken) {
-      const I = g0.index.array, keep = [], e = p.m.elements, A = p.P0 ??= floats(g0.attributes.position), who = (p.who ??= WHO.get(g0) || (WHO.set(g0, this.whose(I, A, e)), WHO.get(g0)));
-      for (let i = 0; i < who.length; i++) if (!who[i] || !this.gone.has(who[i])) keep.push(I[i * 3], I[i * 3 + 1], I[i * 3 + 2]);
-      if (p.left !== keep.length) { p.left = keep.length; g.setIndex(new THREE.BufferAttribute(new I.constructor(keep), 1)); p.mesh.visible = keep.length > 0 && !this.car.wreck; }
+    const kit = g0.attributes.kit, L = this.lamps, lit = L[0] | (L[1] << 1) | (L[2] << 2) | (L[3] << 3);
+    if (kit && lit && p.lit !== lit) {
+      p.lit = lit; const K = p.K ??= new THREE.BufferAttribute(new Float32Array(kit.array), 1), C = p.C ??= new THREE.BufferAttribute(new Float32Array(g0.attributes.color.array), 3), P = g0.attributes.position;
+      for (let i = 0; i < K.count; i++) { const k = kit.array[i], r = P.getX(i) < 0 ? 1 : 0; if ((k === 5 && L[r]) || (k === 6 && L[2 + r] && P.getZ(i) + p.m.elements[14] < 0)) { K.array[i] = 2; C.setXYZ(i, 0.035, 0.035, 0.04); } }
+      g.setAttribute('kit', K); g.setAttribute('color', C); K.needsUpdate = C.needsUpdate = true;
     }
+    this.sift(p);
   }
+  /** Leaves out of a mesh what is no longer part of it: broken windows, panels that are loose or gone, the far model's lost wheels. */
+  sift(p) {
+    const broken = p.glass && this.gone.size > 0, away = p.names && (Object.keys(this.state).length || this.torn.some(Boolean)); if (!p.bent || (!broken && !away)) return;
+    const key = `${this.gone.size}|${broken ? [...this.gone.keys()] : ''}|${away ? Object.entries(this.state).filter((s) => s[1]).map((s) => s[0]) : ''}|${away && p.far ? this.torn : ''}`; if (p.sifted === key) return; p.sifted = key;
+    const I = p.full, keep = [], who = broken ? (p.who ??= WHO.get(p.orig) || (WHO.set(p.orig, this.whose(I, p.P0 ??= floats(p.src.attributes.position), p.m.elements)), WHO.get(p.orig))) : null, out = away ? p.names.map((n) => (n && ((this.state[n] || 0) > 0 && (n !== 'doorL') || (n.startsWith('wheel') && this.torn[+n[5]]))) ? 1 : 0) : null;
+    for (let i = 0, t = 0; i < I.length; i += 3, t++) if (!(who && who[t] && this.gone.has(who[t])) && !(out && p.part && out[p.part[t]])) keep.push(I[i], I[i + 1], I[i + 2]);
+    p.bent.setIndex(new THREE.BufferAttribute(new I.constructor(keep), 1)); if (p.glass) p.mesh.visible = keep.length > 0 && !this.car.wreck;
+  }
+  indices() { for (const p of this.pieces) { if (!p.bent && (p.names || p.glass)) this.put(p); else this.sift(p); } }
+  /** A panel that hangs on the car is bent on with it. */
+  follow(l) { for (const { mesh, p } of l.meshes) { const from = mesh.geometry.userData.from, P = p.P; if (!from || !P || l.at === this.at) continue; const A = mesh.geometry.attributes, e = p.m.elements, m = l.mid; for (let i = 0; i < from.length; i++) { const v = from[i]; A.position.setXYZ(i, P.getX(v) + e[12] - m[0], P.getY(v) + e[13] - m[1], P.getZ(v) + e[14] - m[2]); A.normal.setXYZ(i, p.N.getX(v), p.N.getY(v), p.N.getZ(v)); if (A.scar && p.S) A.scar.setX(i, p.S.getX(v)); } A.position.needsUpdate = A.normal.needsUpdate = true; if (A.scar) A.scar.needsUpdate = true; } l.at = this.at; }
   /** The black lining behind the skin is made of far bigger triangles, which cannot follow its folds and would show through them: where the metal has moved, it is drawn in from it. */
   line(p, P0, P) {
-    const kit = p.orig.attributes.kit?.array, m = p.mesh.material; if (p.far || (!kit && !(m.vertexColors && m.metalness < 0.5 && !m.transparent))) return;
+    const kit = p.src.attributes.kit?.array, m = p.mesh.material; if (p.far || p.bay || (!kit && !(m.vertexColors && m.metalness < 0.5 && !m.transparent))) return;
     const e = p.m.elements;
     for (let i = 0, o = 0; o < P.length; i++, o += 3) {
       if (kit && kit[i] !== 2) continue;
@@ -323,28 +349,62 @@ export class Damage {
     }
     return out;
   }
+  /** Loose panels swing, a sprung door flaps. (The car's own acceleration, in its frame, from the speed it had last time.) */
+  swing(dt) {
+    const c = this.car, s = Math.sin(c.heading), k = Math.cos(c.heading), lv = this.lv ??= [c.vx, c.vz], dvx = (c.vx - lv[0]) / dt, dvz = (c.vz - lv[1]) / dt, ax = clamp(dvx * k - dvz * s, -30, 30), az = clamp(dvx * s + dvz * k, -30, 30), v = c.vF; lv[0] = c.vx; lv[1] = c.vz;
+    for (const [n, l] of this.loose) { const knock = l.swing(dt, ax, az, v); if (knock > 2.2 && c.speed > 1) { l.hits += knock; this.say('clack', ...l.mid); if (l.hits > 60 || (n === 'hood' && Math.abs(v) > 21 && Math.abs(l.a) > 0.9)) this.part(n, 2); } }
+    const D = c.door; if (D?.sprung && !D.held && !D.off && !(D.target > 0)) { let f = (-ax * Math.cos(D.angle) - az * Math.sin(D.angle) - Math.sign(v) * 0.03 * v * v * Math.sin(D.angle)) * 1.3 - 0.9 * (D.flap || 0); if (c.speed < 0.5) f -= D.angle > 0.35 ? 0 : -0.6; D.flap = (D.flap || 0) + f * dt; D.angle += D.flap * dt; if (D.angle < 0) { D.angle = 0; D.flap *= -0.25; } else if (D.angle > D.max) { D.angle = D.max; D.flap *= -0.3; } D.pivot.rotation.y = -D.angle; }
+  }
   /** Are its headlights smashed? */
-  get dark() { return this.shown[NOSE] > 0.28; }
+  get dark() { return this.lamps[0] && this.lamps[1]; }
   /** As new. */
   mend() {
-    this.axles(0, 0);
-    for (const p of this.pieces) { if (p.bent) { p.mesh.geometry = p.orig; if (p.glass) p.mesh.visible = true; loose(p.bent, p); } if (p.home) p.mesh.position.copy(p.home); }
+    const car = this.car; for (const l of this.loose.values()) l.free(); this.loose.clear(); if (this.bay) this.bay.removeFromParent(); this.engine?.removeFromParent();
+    if (car.squash.length === 4) car.squash.forEach((q, i) => { const u = q.userData; if (u.z0 !== undefined) q.position.z = u.z0; if (u.x0 !== undefined) q.position.x = u.x0; q.rotation.set(0, 0, 0); q.visible = true; if (car.lost[i]) { car.flatTo[i] = car.flat[i] = 0; } });
+    car.bent.fill(0); car.lost.fill(false); car.leak = 0; car.engineDead = false; if (car.door) { car.door.off = car.door.sprung = false; car.door.pivot.visible = true; if (!car.door.held && !(car.door.target > 0)) { car.door.angle = 0; car.door.pivot.rotation.y = 0; } }
+    for (const p of this.pieces) { if (p.bent) { p.mesh.geometry = p.orig; loose(p.bent, p); } if ((p.glass || p.tag) && !p.mesh.visible) p.mesh.visible = true; if (p.home) p.mesh.position.copy(p.home); if (p.baked) { p.mesh.matrixAutoUpdate = true; p.mesh.updateMatrix(); } }
     for (const s of Object.values(this.crazed || {})) s.free();
-    for (const h of this.car.halo || []) if (h.scale.x === 0) h.scale.setScalar(h.position.z > 0 ? 1.15 : 0.6);
-    for (let i = falling.length - 1; i >= 0; i--) if (falling[i].car === this.car) { falling[i].stay?.free(); falling[i].stay = null; }
-    if (this.car.fusion) this.car.fusion.onSplit = null; queue.delete(this); this.car.damage = null;
+    for (const h of car.halo || []) if (h.scale.x === 0) h.scale.setScalar(h.position.z > 0 ? 1.15 : 0.6);
+    for (let i = falling.length - 1; i >= 0; i--) if (falling[i].car === car) { falling[i].stay?.free(); falling[i].stay = null; }
+    if (car.fusion) car.fusion.onSplit = null; queue.delete(this); car.damage = null;
   }
 }
+const TOPS = { bus: 3.1, jeep: 2.35, truck: 2.35, armytruck: 2.35, soviet: 1.75, compact: 1.6, pickup: 1.9, volga: 1.66, chevy: 1.62, muscle: 1.32, sedan: 1.5, police: 1.5, coupe: 1.5, cabrio: 1.45, taxi: 1.45 };
+/** Where a window is along the car (m from its middle). */
+function mid(w) { let z = 0; for (let s = 0; s < w.n; s++) z += w.P[s * w.frames * 3 + 2]; return z / w.n; }
+const cutUp = new WeakMap();
+/** tessellated(), once for each shape and place: every truck is made of the same pieces. */
+function sheets(geo, m) { let by = cutUp.get(geo); if (!by) cutUp.set(geo, (by = new Map())); const k = m.elements.map((v) => Math.round(v * 1e3)).join(); if (!by.has(k)) by.set(k, tessellated(geo, m)); return by.get(k); }
+/** A box in sheets small enough to fold: its shape in the car's frame, no triangle longer than about 17 cm. */
+function tessellated(geo, m) {
+  let g = geo.clone().applyMatrix4(m); g.computeBoundingBox(); if (g.boundingBox.getSize(V).length() < 0.35) { if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)); g.computeBoundingSphere(); return g; } if (g.index) g = g.toNonIndexed(); const names = Object.keys(g.attributes), out = Object.fromEntries(names.map((n) => [n, []])), size = names.map((n) => g.attributes[n].itemSize);
+  const split = (t, depth) => { const d = (a, b) => Math.hypot(a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]), e = [d(t[0], t[1]), d(t[1], t[2]), d(t[2], t[0])], k = e.indexOf(Math.max(...e)); if (e[k] < 0.18 || depth > 12) { for (const v of t) names.forEach((n) => out[n].push(...v[n])); return; } const a = t[k], b = t[(k + 1) % 3], c = t[(k + 2) % 3], q = {}; names.forEach((n) => { q[n] = a[n].map((x, i) => (x + b[n][i]) / 2); }); split([a, q, c], depth + 1); split([q, b, c], depth + 1); };
+  for (let i = 0; i < g.attributes.position.count; i += 3) split([0, 1, 2].map((j) => Object.fromEntries(names.map((n, x) => [n, Array.from({ length: size[x] }, (_, c) => g.attributes[n].getComponent(i + j, c))]))), 0);
+  const o = new THREE.BufferGeometry(); names.forEach((n, x) => o.setAttribute(n, new THREE.BufferAttribute(new Float32Array(out[n]), size[x]))); o.setIndex(Array.from({ length: out.position.length / 3 }, (_, i) => i)); o.computeBoundingSphere(); return o;
+}
 /** Lets go of a bent copy without the buffers it shares with the shape it was made from. */
-function loose(g, p) { for (const n of Object.keys(g.attributes)) if (![p.P, p.N, p.K, p.C].includes(g.attributes[n])) g.deleteAttribute(n); if (g.index === p.orig.index) g.setIndex(null); g.dispose(); }
+function loose(g, p) { for (const n of Object.keys(g.attributes)) if (![p.P, p.N, p.K, p.C, p.S].includes(g.attributes[n])) g.deleteAttribute(n); if (g.index === p.src.index) g.setIndex(null); g.dispose(); }
 function drop(f) { f.road.free(); f.stay?.free(); }
 
-/** Once a frame: at most one car is bent a step further (the player's first), and the shards fall. */
-export function updateDamage(dt, mine = null) {
+// The first crash of a model has its panels to cut (parts.js) and, for the trucks, its sheets to divide: some tenths of a second. Done ahead, a mesh at a time while nothing else is going on.
+const primed = new Set(); let priming = null;
+function prime(car) {
+  if (primed.has(car.model) || priming || car.damage || car.wreck || car.spec.bike || car.spec.tank || !DATA) return; primed.add(car.model); const data = DATA.cars[ALIAS[car.model] || car.model] || synthetic(car.spec, TOPS[car.model] || 1.75);
+  const d = Object.create(Damage.prototype), todo = []; Object.assign(d, { car, data, defs: PARTS[car.model] || {}, pieces: [], windows: data.windows }); d.piece = (...a) => { todo.push(a); return { mesh: a[0] }; }; d.gather(); delete d.piece; if (d.defs.hood || d.defs.trunk?.box) bay(car.model, d.defs, car.spec); fetchEngine(car.model);
+  const ready = (p) => { const m = p?.mesh?.material; if (m?.isMaterial && !m.transparent && m.side === THREE.FrontSide) prepare(p.mesh.geometry, twoSided(m)); };   // (a panel that has come off shows its back)
+  const idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 60)), next = () => { const t0 = performance.now(); while (todo.length && performance.now() - t0 < 6) ready(d.piece(...todo.pop())); if (todo.length && !car.damage && car.group.parent) idle(next); else priming = null; }; priming = true; idle(next);
+}
+
+/** Once a frame: what has been crushed is looked at, at most one car is bent (the player's first; two if there is time), loose panels swing, and the shards fall. */
+export function updateDamage(dt, mine = null, cars = null) {
   if (queue.size) {
-    let d = mine?.damage && queue.has(mine.damage) ? mine.damage : null; if (!d) for (const q of queue) if (!q.car.offView) { d = q; break; }
-    if (d && !d.bend()) queue.delete(d);
+    const first = mine?.damage && queue.has(mine.damage) ? mine.damage : null, t0 = performance.now(); let ms = 0;
+    for (const d of first ? [first, ...queue] : [...queue]) { d.judge(); ms = performance.now() - t0; if (ms > 6) break; }   // (in a pile-up the others' turn comes in the next frames)
+    for (const d of first ? [first, ...queue] : [...queue]) { if (d.car.offView) continue; if (d.behind(d === first && ms ? 0 : dt)) { if (ms > 7) continue; d.bend(); ms += bendMs; } else if (d.since > 0.3 && d.judged === d.car.frame.rev && d.at === d.car.frame.rev && d.drawn === d.rev) queue.delete(d); }
   }
+  if (cars && !priming) for (const c of cars) if (!primed.has(c.model) && !c.spec.bike && !c.spec.tank) { prime(c); if (priming) break; }
+  if (cars) for (const c of cars) if (c.damage?.waits && !c.wreck && !c.offView) c.damage.inside();
+  if (cars && dt > 0) for (const c of cars) if (c.damage && !c.offView && (c.damage.loose.size || c.door?.sprung)) c.damage.swing(dt);
   for (let i = falling.length - 1; i >= 0; i--) {
     const f = falling[i], end = (f.road.w.frames - 1) / 15, was = f.t; f.t += dt;
     if (f.t > ROAD_LIFE + 1) { drop(f); falling.splice(i, 1); continue; }
@@ -355,4 +415,4 @@ export function updateDamage(dt, mine = null) {
     if (f.stay && f.t > CAR_LIFE) { if (f.t > CAR_LIFE + 1) { f.stay.free(); f.stay = null; } else f.stay.pose(end, 1 - (f.t - CAR_LIFE)); }
   }
 }
-export const damageStats = () => ({ bends, falling: falling.length, queue: queue.size, ready: !!DATA });
+export const damageStats = () => ({ bends, bendMs: +bendMs.toFixed(1), falling: falling.length, queue: queue.size, ready: !!DATA });

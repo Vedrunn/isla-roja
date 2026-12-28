@@ -17,6 +17,8 @@ import { postPose, startFall, shudder, swinging, fall } from './postphysics.js';
 const HI_N = 6, HI_RANGE = 30, TILE = 160, FAR_TILE = 200; // full models near; light copies; very light copies for tiles further than FAR_TILE m
 /** A car hitting a lamp faster than this (m/s, into it) knocks it over. */
 export const LAMP_DOWN = 9.5;
+/** What a lamp is once it has broken off (physics/poles.js): cast iron, heaviest at the foot; the spots of it that can touch things, as [x, y, z, radius]. */
+const POST = { kg: 95, com: 1.45, len: 3.9, points: [[0, 0.12, 0, 0.12], [0.1, 0.05, 0, 0.05], [-0.1, 0.05, 0, 0.05], [0, 0.05, 0.1, 0.05], [0, 0.05, -0.1, 0.05], [0, 0.42, 0, 0.09], [0, 0.65, 0, 0.1], ...[0.85, 1.05, 1.25, 1.45, 1.65, 1.85, 2.05, 2.25, 2.45, 2.8].map((y) => [0, y, 0, 0.055]), [0.3, 2.58, 0, 0.035], [-0.3, 2.58, 0, 0.035], [0, 3.12, 0, 0.11], [0, 3.35, 0, 0.12], [0, 3.6, 0, 0.17], [0, 3.85, 0, 0.05]] };
 /** Where car.js reports a car hitting a lamp: hit(lamp index, push x, push z, speed); set by buildLamps. */
 export const LAMP_HITS = { hit: null };
 let A = null;
@@ -83,7 +85,7 @@ export function buildLamps(scene, list, collide) {
     // the tile's ball round all its copies', and its run in the shared meshes (the light copy's and the lightest's)
     const set = { cx, cz, isFar: 0, ball: [cx, (y0 + y1) / 2 + 2.5, cz, Math.hypot(r, (y1 - y0) / 2) + 5.5, 0] };
     set.runs = [0, 1].map(() => ({ from: order.length, to: order.length + group.length, mode: 0 })); tileSets.push(set);
-    for (const L of group) { L.loIdx = order.length; order.push(L); }
+    for (const L of group) { L.loIdx = order.length; L.tile = set; order.push(L); }
   }
   // One mesh for each part, light and lightest, for all the lamps (a handful of draw calls, not three for every tile), tile after tile; each
   // frame the copies to be drawn are packed at its front (viewcull.js cullRuns). Each copy's ball: the post and its arm, upright or fallen over.
@@ -117,6 +119,7 @@ export function buildLamps(scene, list, collide) {
   };
 
   const bulbs = lamps.map((L) => [L.x, L.z, L.y + BULB_Y]);
+  const down = [];
   const active = new Set(); // lamps moving (shuddering or falling) or flickering
   let night = 0, pick = 0, nextFlicker = 4, hum = 0;
 
@@ -127,12 +130,12 @@ export function buildLamps(scene, list, collide) {
     /** The clock's night (0 day .. 1 night): the bulbs and glass glow. */
     setNight(v) { night = v; glass.emissiveIntensity = 1.0 * v; bulb.emissiveIntensity = 0.2 + 2.8 * v; },
     /** A knock on lamp i, pushed towards (dx, dz) by a blow of `speed` m/s (a car). */
-    hit(i, dx, dz, speed) {
+    hit(i, dx, dz, speed, by = null) {
       const L = lamps[i]; if (!L || L.fall || speed < 1) return;
       const l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
       const s = api.sound, near = s ? Math.max(0, 1 - camDist(L) / 60) : 0;
-      if (speed > LAMP_DOWN) { // knocked over: it pivots on its foot and falls the way it was pushed
-        startFall(L, ux, uz, speed * 0.06); L.broken = true; L.flick = null; setGlow(L, 0);
+      if (speed > LAMP_DOWN) { // knocked over: it breaks off above its foot (physics/poles.js)
+        startFall(L, ux, uz, speed * 0.06, { ...POST, firm: speed > 14 ? 0 : 2.5 }, by); down.push(L); L.broken = true; L.flick = null; setGlow(L, 0);
         L.box.cx = L.box.cz = 1e7; // nothing stands there any more
         if (s && !s.impacts?.lamp(L, speed, true) && near > 0) s.lampCrash?.(near, true);
         sparks(L, 14);
@@ -169,12 +172,13 @@ export function buildLamps(scene, list, collide) {
           startFlicker(L, rnd(0.6, 3.5), Math.random() < 0.15 ? rnd(2, 6) : 0); active.add(L);
         }
       }
+      for (const L of down) if (!active.has(L) && L.fall.body.disturbed()) active.add(L);   // (one that lay there, and a car has run into it)
       // the moving and flickering lamps
       let buzz = 0;
       for (const L of active) {
         let moved = false;
-        if (L.fall) { // a rod pivoting on its foot: angular acceleration (3g / 2h) sin a; it lands short of flat (the lantern takes the blow)
-          const ev = fall(L, dt, 3.8);
+        if (L.fall) {
+          const ev = fall(L, dt), b = balls[L.loIdx]; b[0] = L.fall.body.p.x; b[1] = L.fall.body.p.y; b[2] = L.fall.body.p.z; const t = L.tile.ball; t[3] = Math.max(t[3], Math.hypot(b[0] - t[0], b[1] - t[1], b[2] - t[2]) + 5.5);   // (it may be carried off: it is looked for where it is)
           if (ev === 'bounce') { const s = api.sound, near = Math.max(0, 1 - camDist(L) / 60); if (s && !s.impacts?.lampLands(L, L.fall.hit, 4) && near > 0) s.lampCrash?.(near, true); sparks(L, 20); }
           moved = true;
           if (ev === 'rest') active.delete(L);
@@ -212,7 +216,7 @@ export function buildLamps(scene, list, collide) {
     cam.updateMatrixWorld(); VIEW.setFromProjectionMatrix(PV.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     let n = 0;
     for (const L of slots) {
-      if (!L || !VIEW.intersectsSphere(BALL.set(V.set(L.x, L.y + 1.6, L.z), 4.6))) continue;
+      if (!L || !VIEW.intersectsSphere(BALL.set(L.fall ? L.fall.body.p : V.set(L.x, L.y + 1.6, L.z), 4.6))) continue;
       const mx = matrixOf(L), c = C.setRGB(L.glow, L.glow, L.glow);
       for (const m of hiDrawn) { m.setMatrixAt(n, mx); if (m.instanceColor) m.setColorAt(n, c); }
       n++;

@@ -76,9 +76,147 @@ export function skipDarkPointLights() {
 }
 skipDarkPointLights();
 
+// Two savings on the sun's light, for the same picture.
+// - Where a pixel falls in each cascade's map was worked out at every corner of every triangle and carried across it (sixteen numbers, the
+//   most of what a corner carries, for the millions of corners in view), though a pixel is only ever in one cascade or two. A
+//   MeshStandardMaterial's pixels know their own place and normal: they work it out themselves, for the cascades they are in.
+// - A face turned away from the sun gets none of it, and neither does one in full shadow: the map is not read for the first, and the light
+//   not worked out for either. (Not where the light comes through or round: the people's shader, LIT_ROUND, see patch().)
+{
+  const C = THREE.ShaderChunk, swap = (k, a, b) => { if (!C[k].includes(a)) throw new Error('shadows: three.js has changed its ' + k); C[k] = C[k].replace(a, b); };
+  swap('shadowmap_pars_vertex', 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];', `#ifndef STANDARD
+		varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];
+		#elif defined( FLAT_SHADED )
+		varying vec3 vSunN;
+		#endif`);
+  const from = C.shadowmap_vertex.indexOf('#pragma unroll_loop_start'), end = '#pragma unroll_loop_end', to = C.shadowmap_vertex.indexOf(end) + end.length, loop = C.shadowmap_vertex.slice(from, to);
+  if (!loop.includes('vDirectionalShadowCoord')) throw new Error('shadows: three.js has changed its shadowmap_vertex');
+  C.shadowmap_vertex = C.shadowmap_vertex.replace(loop, `#ifndef STANDARD
+		${loop}
+		#elif defined( FLAT_SHADED )
+		vSunN = shadowWorldNormal;
+		#endif`);
+  swap('shadowmap_pars_fragment', 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];', `#ifndef STANDARD
+		varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];
+		#else
+		uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+		#ifdef FLAT_SHADED
+		varying vec3 vSunN;
+		#define SUN_N vSunN
+		#else
+		#define SUN_N ( transpose( mat3( viewMatrix ) ) * vNormal )
+		#endif
+		#endif`);
+}
+function leanSun() {
+  const C = THREE.ShaderChunk, mark = '/* lean sun */'; let s = C.lights_fragment_begin;
+  if (s.includes(mark)) return;
+  const at = 'IncidentLight directLight;', coord = /vDirectionalShadowCoord\[ i \]/g, cascade = 'if( linearDepth >= csmx && ( linearDepth < csmy || UNROLLED_LOOP_INDEX == CSM_CASCADES - 1 ) ) {', call = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  if (!s.includes(at) || !coord.test(s)) return; // not the chunk this was written for: leave it alone
+  s = s.replace(at, `${at} ${mark}
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+	#ifdef STANDARD
+		vec3 sunP = - transpose( mat3( viewMatrix ) ) * ( vViewPosition + viewMatrix[ 3 ].xyz ), sunN = SUN_N;
+		#define SUN_COORD( M ) ( M * vec4( sunP + sunN * directionalLightShadow.shadowNormalBias, 1.0 ) )
+	#endif
+	#if defined( STANDARD ) && ! defined( LIT_ROUND )
+		#define SUN_FACED ( dot( geometryNormal, directLight.direction ) > 0.0 || dot( geometryClearcoatNormal, directLight.direction ) > 0.0 )
+	#else
+		#define SUN_FACED true
+	#endif
+#endif`).replace(coord, `
+	#ifdef STANDARD
+		SUN_COORD( directionalShadowMatrix[ i ] )
+	#else
+		vDirectionalShadowCoord[ i ]
+	#endif
+	`);
+  const i = s.indexOf(cascade); // (the blended cascades: what the game uses)
+  if (i > 0) { const j = s.indexOf(call, i); s = s.slice(0, i) + cascade.replace('if( ', 'if( SUN_FACED && ') + s.slice(i + cascade.length, j) + 'if ( any( greaterThan( directLight.color, vec3( 0.0 ) ) ) ) ' + s.slice(j); }
+  C.lights_fragment_begin = s;
+}
+leanSun();
+
+// The sun's maps are read by the graphics card's own depth comparison. three.js (r170) keeps a shadow map as a depth packed into the colours of an
+// RGBA picture, and its soft filter read 16 of them for every pixel, unpacked each one and compared it. Those 16 are weighted (1 - f, 1, 1, f) / 3
+// across and down, which is exactly four bilinear samples of a depth texture that compares as it filters: the same soft edge (to the filter's
+// 1/256 of a texel), a quarter of the reads. And with the depth itself kept, the casters need no colour: the maps are drawn with the colour
+// switched off, so that a caster's pixels cost nothing but their depth.
+{
+  const C = THREE.ShaderChunk, sampler = 'uniform sampler2D directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];', at = 'float getShadow( sampler2D shadowMap,';
+  if (!C.shadowmap_pars_fragment.includes(sampler) || !C.shadowmap_pars_fragment.includes(at)) throw new Error('shadows: three.js has changed its shadow shader');
+  C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace(sampler, sampler.replace('sampler2D', 'sampler2DShadow')).replace(at, `float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+		shadowCoord.xyz /= shadowCoord.w;
+		shadowCoord.z += shadowBias;
+		if ( shadowCoord.x < 0.0 || shadowCoord.x > 1.0 || shadowCoord.y < 0.0 || shadowCoord.y > 1.0 || shadowCoord.z > 1.0 ) return 1.0;
+		vec2 u = shadowCoord.xy * shadowMapSize + 0.5, f = fract( u ), c = floor( u ) - 0.5, w0 = 2.0 - f, w1 = 1.0 + f;
+		vec2 p0 = ( c - 1.0 + 1.0 / w0 ) / shadowMapSize, p1 = ( c + 1.0 + f / w1 ) / shadowMapSize;
+		float z = shadowCoord.z;
+		float shadow = ( w0.y * ( w0.x * textureLod( shadowMap, vec3( p0, z ), 0.0 ) + w1.x * textureLod( shadowMap, vec3( p1.x, p0.y, z ), 0.0 ) )
+			+ w1.y * ( w0.x * textureLod( shadowMap, vec3( p0.x, p1.y, z ), 0.0 ) + w1.x * textureLod( shadowMap, vec3( p1, z ), 0.0 ) ) ) / 9.0;
+		return mix( 1.0, shadow, shadowIntensity );
+	}
+	` + at);
+}
+/** What a pass that reads the sun's maps holds until it is given one (volumetric.js): three.js puts a plain texture where there is none, and a shader that compares depths may not read that. */
+export const NO_MAP = Object.assign(new THREE.DepthTexture(1, 1, THREE.UnsignedIntType), { compareFunction: THREE.LessEqualCompare, name: 'no sun map', needsUpdate: true });
+/** Gives a directional light its map: a depth texture, and the target it is drawn through (its colour, which WebGL's three.js wants, is one byte a texel and never written). */
+function depthMap(l, r) {
+  const s = l.shadow, w = s.mapSize.x, h = s.mapSize.y; let d = l.userData.depthMap;
+  if (d && s.map === d.read && d.draw.width === w && d.draw.height === h) return d;
+  s.map?.dispose();
+  const t = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); t.compareFunction = THREE.LessEqualCompare; t.minFilter = t.magFilter = THREE.LinearFilter; t.name = 'sun depth';
+  const draw = new THREE.WebGLRenderTarget(w, h, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: t });
+  // (three.js hands the shaders `shadow.map.texture`: between the drawings that is the depth)
+  d = l.userData.depthMap = { draw, read: { texture: t, dispose() { draw.dispose(); t.dispose(); } } };
+  s.map = d.read; s.camera.updateProjectionMatrix();
+  // (a far cascade is not drawn every frame: until it is, its new map must be there and hold no shadow. The graphics card refuses to draw anything that reads a depth map which is not there yet: the town was missing from that frame)
+  const was = r.getRenderTarget(), f = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel(); r.setRenderTarget(draw); r.clear(false, true, false); r.setRenderTarget(was, f, mip);
+  return d;
+}
+let DEPTH_ONLY = false;
+// three.js draws every caster with one depth material. The people (skinned) and the instanced meshes need another program of it than the plain ones, so it was worked
+// out again which, a long key of text put together and looked up, each time one kind followed the other: each kind has one of its own. (Not where three.js makes a copy
+// for the material itself: cut-outs, displacement, clipping.)
+const plain = (m) => !(m.alphaTest > 0 || m.displacementMap || m.clippingPlanes?.length);
+for (const C of [THREE.InstancedMesh, THREE.SkinnedMesh]) {
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), own = new WeakMap();
+  Object.defineProperty(C.prototype, 'customDepthMaterial', { configurable: true,
+    get() { const o = own.get(this); if (o) return o; const m = this.material; return m && (Array.isArray(m) ? m.every(plain) : plain(m)) ? depth : undefined; },
+    set(m) { if (m) own.set(this, m); else own.delete(this); } });
+}
+const beforeShadow = THREE.Mesh.prototype.onBeforeShadow;
+THREE.Mesh.prototype.onBeforeShadow = function (r, o, c, sc, g, depthMaterial, group) { depthMaterial.colorWrite = !DEPTH_ONLY; beforeShadow.call(this, r, o, c, sc, g, depthMaterial, group); };
+
 const LIT = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial;
 const DEFAULT_KEY = THREE.Material.prototype.customProgramCacheKey;
 const V = new THREE.Vector3(), M = new THREE.Matrix4(), LOOK = new THREE.Vector3(), ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+
+let OWN = null; const HOOKED = new WeakSet(), NONE = [];
+/** Has the renderer draw the sun's maps the way the shaders above read them, with the cascades (`own`: the Shadows they belong to) or without: every lit shader reads a depth now, whatever the sun is. */
+export function sunMaps(renderer, own = null) {
+  OWN = own; if (HOOKED.has(renderer.shadowMap)) return; HOOKED.add(renderer.shadowMap);
+  // three.js picks shadow casters by the MAIN camera's layers, so each light's map is rendered on its own with the main camera's layers set
+  // from that light's userData.layers (a mask, or minus the bits to add to the camera's own), then put back
+  const map = renderer.shadowMap, render = map.render.bind(map), one = [];
+  map.render = (lights, scene, cam) => {
+    if (!map.enabled || !lights.length) return render(lights, scene, cam);
+    const swapped = OWN ? OWN.oneDraw() : NONE; // (multi-material casters: one draw each while the shadows are drawn, see oneMaterial)
+    const mask = cam.layers.mask;
+    try {
+      for (const l of lights) {
+        one[0] = l; const v = l.userData.layers, s = l.shadow; cam.layers.mask = v === undefined ? mask : v < 0 ? mask | -v : v;
+        const due = map.autoUpdate && (s.autoUpdate || s.needsUpdate), depth = l.isDirectionalLight && (due || !s.map) ? depthMap(l, renderer) : null;
+        const i = s.autoUpdate && OWN?.runs ? l.userData.cascade : undefined, cut = i === undefined ? null : OWN.cutRuns(i);
+        if (depth) { s.map = depth.draw; DEPTH_ONLY = true; }
+        try { render(one, scene, cam); } finally {
+          if (depth) { s.map = depth.read; DEPTH_ONLY = false; }
+          if (cut) for (let k = 0; k < cut.length; k += 3) { cut[k].count = cut[k + 1]; cut[k].visible = cut[k + 2]; }
+        }
+      }
+    } finally { cam.layers.mask = mask; for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1]; swapped.length = 0; }
+  };
+}
 
 export class Shadows {
   constructor(renderer, scene, camera, sun) {
@@ -90,23 +228,7 @@ export class Shadows {
     this.patched = new WeakMap(); // material -> the cascade setup it was patched for
     this.big = new WeakSet(); this.frame = 0;
     this.runs = true; this.cut = []; // (runs = false: every cascade draws every copy, to compare)
-    // three.js picks shadow casters by the MAIN camera's layers, so each light's map is rendered on its own with the main camera's layers set
-    // from that light's userData.layers (a mask, or minus the bits to add to the camera's own), then put back
-    const map = renderer.shadowMap, render = map.render.bind(map), one = [];
-    map.render = (lights, scene, cam) => {
-      if (!map.enabled || !lights.length) return render(lights, scene, cam);
-      const swapped = this.oneDraw(); // (multi-material casters: one draw each while the shadows are drawn, see oneMaterial)
-      try {
-        if (!lights.some((l) => l.userData.layers !== undefined)) return render(lights, scene, cam);
-        const mask = cam.layers.mask;
-        for (const l of lights) {
-          one[0] = l; const v = l.userData.layers; cam.layers.mask = v === undefined ? mask : v < 0 ? mask | -v : v;
-          const i = l.shadow.autoUpdate && this.runs ? l.userData.cascade : undefined, cut = i === undefined ? null : this.cutRuns(i);
-          try { render(one, scene, cam); } finally { if (cut) for (let k = 0; k < cut.length; k += 3) { cut[k].count = cut[k + 1]; cut[k].visible = cut[k + 2]; } }
-        }
-        cam.layers.mask = mask;
-      } finally { for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1]; swapped.length = 0; }
-    };
+    sunMaps(renderer, this);
     this.single = new Map(); this.swapped = []; // caster -> [its material list, the one material its shadow is drawn with]
     const self = this, before = THREE.Mesh.prototype.onBeforeRender;
     THREE.Mesh.prototype.onBeforeRender = function (r, s, c, g, material) {
@@ -143,7 +265,7 @@ export class Shadows {
       lightDirection: this.dir.clone(), lightIntensity: this.sun.intensity, lightNear: 1, lightFar: LIGHT_FAR, lightMargin: MARGIN,
       customSplitsCallback: (n, near, f, out) => { for (const s of L.splits) out.push(Math.min(1, s / f)); },
     });
-    skipDarkPointLights(); // (the addon has just put in its own lights chunk)
+    skipDarkPointLights(); leanSun(); // (the addon has just put in its own lights chunk)
     this.csm.fade = true; // neighbouring cascades are blended, no seam where one ends
     this.key = `${L.cascades}|fade`;
     this.csm.lights.forEach((l, i) => {
@@ -187,14 +309,16 @@ export class Shadows {
     m.defines = m.defines || {};
     m.defines.USE_CSM = 1; m.defines.CSM_CASCADES = csm.cascades;
     if (csm.fade) m.defines.CSM_FADE = ''; else delete m.defines.CSM_FADE;
-    if (!this.patched.has(m)) {
+    if (!this.patched.has(m) && !m.onBeforeCompile.csm) {   // (csm: the copy of a material that has it already, a door seen from behind: done twice it would count as another program, and be built in the middle of a crash)
       const before = m.onBeforeCompile, beforeKey = m.customProgramCacheKey;
       // the default cache key is the hook's source text: keep the original hook's, or every patched material would look alike
       const base = beforeKey === DEFAULT_KEY ? before.toString() : null;
       m.onBeforeCompile = function (shader, renderer) {
         before.call(this, shader, renderer);
+        if (shader.fragmentShader.includes('#define RE_Direct ')) shader.fragmentShader = '#define LIT_ROUND\n' + shader.fragmentShader; // (a light of its own: it may light what is turned from the sun)
         shader.uniforms.CSM_cascades = U.cascades; shader.uniforms.cameraNear = U.near; shader.uniforms.shadowFar = U.far;
       };
+      m.onBeforeCompile.csm = true;
       m.customProgramCacheKey = function () { return (base ?? beforeKey.call(this)) + '#csm'; };
     }
     this.patched.set(m, this.key);

@@ -131,7 +131,7 @@ export class AIDriver {
       const b = obstacle(n++), fx = Math.sin(o.heading), fz = Math.cos(o.heading), cs = Math.abs(fx * P2.dx + fz * P2.dz), sn = Math.sqrt(Math.max(0, 1 - cs * cs));
       b.car = o; b.s = P2.s; b.lat = P2.lat; b.vs = o.vx * P2.dx + o.vz * P2.dz; b.vl = o.vz * P2.dx - o.vx * P2.dz; b.hs = cs * o.spec.len / 2 + sn * o.spec.wid / 2; b.hl = sn * o.spec.len / 2 + cs * o.spec.wid / 2;
       const D = o.driver; b.ai = D && D !== 'player' ? D : null;
-      b.dead = o.health <= 0 || !D || (D === 'player' ? o.stood > 3.5 : o.stood > 1.5 && (D.waitT > 0 || D.mode === 'shaken' || D.mode === 'aside' || D.jamT > 9));   // (it is not in a queue: it stands there)
+      b.dead = o.health <= 0 || o.overturned || !D || (D === 'player' ? o.stood > 3.5 : o.stood > 1.5 && (D.waitT > 0 || D.mode === 'shaken' || D.mode === 'aside' || D.jamT > 9));   // (it is not in a queue: it stands there)
       b.gap = b.s - b.hs - half;
     }
     this.nO = n;
@@ -487,7 +487,7 @@ export class AIDriver {
   // ---------------------------------------------------------------- doing
   update(dt) {
     const c = this.car; this.turnT -= dt; this.ignoreT -= dt; this.creepT -= dt; this.freeT -= dt; this.stillT = c.speed < 0.4 ? this.stillT + dt : 0;
-    if (c.health <= 0) { this.w.traffic.leave(this); c.signal = 0; this.drive(0, 1, 0, dt); return; }
+    if (c.health <= 0 || c.overturned) { this.w.traffic.leave(this); c.signal = 0; this.drive(0, 1, 0, dt); return; }
     if (this.waitT > 0) { this.waitT -= dt; if (this.pass) this.w.traffic.leave(this); if (this.waitT <= 0) this.resync(); c.signal = this.pro ? 0 : 2; this.drive(0, 1, 0, dt); return; }
     if (!this.segs.length) { this.resync(); if (!this.segs.length) { this.drive(0, 1, 0, dt); return; } }
     if (c.impact > 2.5 && c.impactKind) this.struck(c.impact, c.impactWith);
@@ -510,7 +510,7 @@ export class AIDriver {
   }
   /** The pedals for `acc`; uphill it takes more gas than he thought. */
   effort(dt) { const v = this.car.vF; if (this.car.shiftT > 0) { this.lastV = v; return this.pedals(this.acc); }   // (the clutch is down: more gas would not help)
-    this.push = this.acc > 0.1 && v < 4 ? clamp((this.push || 0) + (this.acc - (v - (this.lastV ?? v)) / dt) * dt * 1.5, 0, 4) : 0; this.lastV = v; return this.pedals(this.acc); }
+    this.push = this.acc > 0.1 && v < 4 ? clamp((this.push || 0) + (this.acc * dt - (v - (this.lastV ?? v))) * 1.5, 0, 4) : 0; this.lastV = v; return this.pedals(this.acc); }
   /** Forwards, or standing. (In reverse gear the pedals change places, car.js: the brake would drive him backwards. He stops first, then takes first gear.) */
   drive(throttle, brake, steer, dt) {
     const c = this.car; if (c.gear === -1) { if (c.vF < -0.6) { c.setControls(1, 0, steer, false, dt, true); return; } c.gear = 1; }
