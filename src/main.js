@@ -1093,7 +1093,7 @@ function updatePlay(dt) {
   p.human.mesh.material.visible = true;   // (first person: his own body is drawn too: the camera sits inside his head, whose inside faces away and is not drawn, and the near plane cuts the neck and shoulders, so what shows is his arms, his hands on the gun, and his chest and feet when he looks down)
   G.rig.update(dt, {
     fp: first, eye: first && car ? carEye(car) : null,
-    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 18 : 0,
+    x: P.x, z: P.z, ground: heli ? heli.y - 1.5 : ground.y(P.x, P.z), heading: P.heading, vF: P.vF, inCar: !!car || !!heli, len: car ? car.spec.len : heli ? 18 : 0, wid: car ? car.spec.wid : 0, air: !!heli,
     lift: car ? 0 : p.y, crouch: car ? 0 : p.crouch, aim: car ? G.combat.driveBy : heli ? false : G.combat.armed, zoom: heli ? false : G.combat.zoom,
     scope: G.combat.scopeFov, shoulder: car ? G.driveby.k : 0,
   }, grid);
