@@ -1,5 +1,7 @@
-// The sounds of the bank, made from nothing by sums: every one is worked out sample by sample here (no recordings are loaded), in
-// several takes that differ, and played where the thing is. `renderSound` is pure (node can write them to files); BankSounds plays them.
+// The sounds of the bank, each in several takes that differ, played where the thing is. What is heard are CC0 recordings, cut and
+// layered by tools/banksounds/make.py (assets/audio/bank; CREDITS.md there says what each is made of). Each also has a made-up
+// version, worked out sample by sample here, which stands in until its file has loaded or if it cannot be: `banked`, a chime that
+// tells him the money is in the account, is only that. `renderSound` is pure (node can write them to files); BankSounds plays them.
 //   where     head-related 3D (a PannerNode per sound) as seen from the camera, quieter and duller with distance
 //   rooms     the banking hall rings long and bright-ish, the steel vault short and hard; a sound heard through the walls from the
 //             street, or out of the shut vault, comes small and dull
@@ -138,6 +140,8 @@ export const SOUNDS = {
   banked: [1.4, 0.34, (o, sr, r) => { burst(o, sr, r, { dur: 0.1, type: 'lp', f: 600, gain: 1, tau: 0.03 }); rustle(o, sr, r, { at: 0.03, dur: 0.35, grains: 45, f: 4000, gain: 0.35 }); ring(o, sr, r, 0.42, [[1318, 0.3, 0.45], [2637, 0.18, 0.2], [3951, 0.09, 0.1]], 1, 0.004); ring(o, sr, r, 0.56, [[1760, 0.34, 0.4], [3520, 0.16, 0.14]], 1, 0.004); }],
 };
 export const TAKES = 4;
+/** The ones with no recording. */
+export const MADE_UP = ['banked'];
 
 /** One take of a sound, as samples at `sr`. */
 export function renderSound(name, take = 0, sr = 44100) {
@@ -171,10 +175,23 @@ export class BankSounds {
     this.sound = sound; this.zone = zone; this.vaultOpen = vaultOpen;
     this.buffers = new Map(); this.last = {}; this.loops = new Set(); this.voices = []; this.log = [];
     this.eye = { x: 0, y: 0, z: 0, r: [1, 0, 0], u: [0, 1, 0], b: [0, 0, 1] };
+    this.recorded = new Map(); this.loading = null;
   }
   get C() { return this.sound.ctx; }
+  /** Fetches the recordings, once, as soon as there is something to decode them with. Returns when all are in (or have failed). */
+  load() {
+    if (this.loading || !this.C) return this.loading;
+    const one = async (name, take) => {
+      try {
+        const res = await fetch(new URL(`../assets/audio/bank/${name}_${take}.ogg`, import.meta.url));
+        if (res.ok) this.recorded.set(name + take, await this.C.decodeAudioData(await res.arrayBuffer()));
+      } catch { /* (the made-up one stands in) */ }
+    };
+    const all = Object.keys(SOUNDS).filter((n) => !MADE_UP.includes(n)).flatMap((n) => Array.from({ length: TAKES }, (_, t) => one(n, t)));
+    return (this.loading = Promise.all(all));
+  }
   buffer(name, take) {
-    const key = name + take; let b = this.buffers.get(key);
+    const key = name + take; let b = this.recorded.get(key) || this.buffers.get(key);
     if (!b) {
       const data = renderSound(name, take, this.C.sampleRate);
       b = this.C.createBuffer(1, data.length, this.C.sampleRate); b.copyToChannel(data, 0); this.buffers.set(key, b);
@@ -252,6 +269,7 @@ export class BankSounds {
     const e = camera.matrixWorld.elements, E = this.eye;
     E.x = e[12]; E.y = e[13]; E.z = e[14]; for (let i = 0; i < 3; i++) { E.r[i] = e[i]; E.u[i] = e[4 + i]; E.b[i] = e[8 + i]; }
     const now = this.C?.currentTime; if (now === undefined) return;
+    this.load();
     this.voices = this.voices.filter((v) => v.end > now);
     for (const v of this.voices) this.place(v, 0.04);
   }
