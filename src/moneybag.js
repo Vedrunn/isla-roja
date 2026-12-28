@@ -5,7 +5,6 @@ import { BagMesh, BAG } from './bagmesh.js';
 import { bundles } from './bankprops.js';
 import { palmAt } from './bankrig.js';
 import { B } from './rig.js';
-import { RULES } from './heist.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -24,10 +23,11 @@ export class MoneyBag {
     this.zip = 0; this.lift = 0; this.hang = 0; this.count = 0;
     this.swing = new THREE.Vector2(); this.swingV = new THREE.Vector2(); this.was = null; this.vel = new THREE.Vector3();
     this.floorAt = 0; this.from = null; this.blend = 1;
+    this.side = 1;   // on his back: 1 its strap over the left shoulder, -1 over the right (the second bag, when both are there)
   }
 
   /** From his hand to his back or the other way: it goes over in a moment, not all at once. */
-  turnTo(state) { this.from = { p: this.group.position.clone(), q: this.group.quaternion.clone() }; this.blend = 0; this.state = state; this.was = null; }
+  turnTo(state, side = 1) { this.from = { p: this.group.position.clone(), q: this.group.quaternion.clone() }; this.blend = 0; this.state = state; this.side = side; this.was = null; }
 
   /** How far below the grip its bottom hangs (m). */
   get drop() { return this.mesh.height() + BAG.STRAP; }
@@ -82,9 +82,10 @@ export class MoneyBag {
   onBack(human) {
     const chest = human.list[B.Chest];
     chest.updateWorldMatrix(true, false); chest.getWorldQuaternion(_p);
-    this.group.position.set(0.03, -0.22 - this.mesh.height() / 2, -0.24).applyMatrix4(chest.matrixWorld);
+    const s = this.side, low = s < 0 ? 0.17 : 0;   // (the second lies lower and further out, across the first)
+    this.group.position.set(0.03 * s, -0.22 - this.mesh.height() / 2 - low, -0.24 - low * 0.45).applyMatrix4(chest.matrixWorld);
     // (its length across his back, tipped down to the right, its bottom against him)
-    this.group.quaternion.copy(_p).multiply(_q.setFromEuler(_e.set(0.12, 0, 0.42)));
+    this.group.quaternion.copy(_p).multiply(_q.setFromEuler(_e.set(0.12, 0, 0.42 * s)));
     this.group.updateMatrixWorld(true);
     this.hang += (0.55 - this.hang) * 0.2; this.lift = 1;
   }
@@ -94,16 +95,16 @@ export class MoneyBag {
     const chest = human.list[B.Chest], H = this.mesh.height(), g = this.group;
     const on = (x, y, z) => g.worldToLocal(new THREE.Vector3(x, y, z).applyMatrix4(chest.matrixWorld));
     g.updateMatrixWorld(true);
+    const s = this.side, out = s < 0 ? 0.012 : 0;   // (over the other strap where they cross)
     this.mesh.core.copy(on(0, -0.03, 0.04));
-    this.mesh.sling([new THREE.Vector3(0.25, H * 0.85, 0.05), ...SLING.map((p) => on(...p)), new THREE.Vector3(-0.27, H * 0.6, 0.07)]);
+    this.mesh.sling([new THREE.Vector3(0.25 * s, H * 0.85, 0.05), ...SLING.map(([x, y, z]) => on(x * s, y, z + Math.sign(z) * out)), new THREE.Vector3(-0.27 * s, H * 0.6, 0.07)]);
   }
 
-  /** A frame: `count` bundles in it, `human` who has it (if anyone). */
-  update(dt, count, human) {
+  /** A frame: `count` bundles in it, `fill` how much of what it takes (0..1), `human` who has it (if anyone). */
+  update(dt, count, human, fill = Math.min(1, count / 60)) {
     this.group.visible = this.state !== 'gone';
     if (this.state === 'gone') return;
     this.count = count;
-    const fill = Math.min(1, count / RULES.CAPACITY);
     let grip = null;
     if (this.state === 'back' && human) this.onBack(human);
     if (this.from && this.state !== 'floor') {

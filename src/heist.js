@@ -6,10 +6,11 @@ export const RULES = {
   SACKS: 4, STACKS: 3, BOXES: 3,
   SACK: 2500, STACK: 800, BOX: [200, 900],             // what each is worth ($): the deposit boxes hold what they hold
   UNIT: { sack: 250, stack: 100, box: 100 },           // what one bundle of each is worth ($)
-  CAPACITY: 96,               // bundles the bag holds (as many as the vault ever has)
+  BAGS: 2,                    // the bags there are to be had
+  LIMIT: 8000,                // what one bag takes ($): one is a passage home, two are the whole vault
   WAD: 2,                     // bundles a hand lifts at once
   HOLD: { combo: 2.5, wheel: 4.5 },                    // how long the use key is held (s): the rest is done by hand (bankacts.js)
-  SLOW: 0.26,                 // a full bag takes this much off his speed
+  SLOW: 0.22, EMPTY: 0.3,     // a full bag takes this much off his speed, an empty one this part of it; two bags, twice
   DRAWN: 40,                  // by day, a gun drawn in the bank: so long until somebody reaches the alarm (s)
   TRESPASS: 3, SEEN: 2.5,     // behind the counter by day, or seen there (or with a gun) by the night guard: so long to get out of it
   RESTOCK: 900,               // the vault is filled again so long after it was first touched (s)
@@ -20,7 +21,22 @@ const SOURCES = [['sack', RULES.SACKS], ['stack', RULES.STACKS], ['box', RULES.B
 const whole = (v) => Number.isInteger(v) && v >= 0;
 
 export class Heist {
-  constructor(rnd = Math.random) { this.rnd = rnd; this.bag = 0; this.count = 0; this.held = false; this.hand = []; this.restock(); }
+  constructor(rnd = Math.random) {
+    this.rnd = rnd; this.hand = [];
+    this.bags = Array.from({ length: RULES.BAGS }, () => ({ bag: 0, count: 0, held: false }));
+    this.active = 0;   // the bag he fills: the one in his hand
+    this.restock();
+  }
+  // ---- the bag he is at: its money, its bundles, whether it is on him
+  get bag() { return this.bags[this.active].bag; }
+  set bag(v) { this.bags[this.active].bag = v; }
+  get count() { return this.bags[this.active].count; }
+  set count(v) { this.bags[this.active].count = v; }
+  get held() { return this.bags[this.active].held; }
+  set held(v) { this.bags[this.active].held = v; }
+  /** All the money in all the bags, and in those on him. */
+  get total() { return this.bags.reduce((s, b) => s + b.bag, 0); }
+  get carried() { return this.bags.reduce((s, b) => s + (b.held ? b.bag : 0), 0); }
 
   /** The bank as it is on any morning (the bag, and what is in it, is another matter). */
   restock() {
@@ -43,7 +59,9 @@ export class Heist {
   openVault() { if (!this.combo || this.open) return false; this.open = true; this.trip(); return true; }
 
   /** How many bundles the next hand would lift from there. */
-  wad(kind, i) { const held = this.hand.reduce((s, b) => s + b.n, 0); return Math.max(0, Math.min(RULES.WAD, this.left(kind, i), RULES.CAPACITY - this.count - held)); }
+  wad(kind, i) { return Math.max(0, Math.min(RULES.WAD, this.left(kind, i), Math.floor((RULES.LIMIT - this.bag - this.hand.reduce((s, b) => s + b.v, 0)) / RULES.UNIT[kind]))); }
+  /** Is there room in bag `i` for one more bundle of that kind? */
+  fits(kind, i = this.active) { return this.bags[i].bag + RULES.UNIT[kind] <= RULES.LIMIT; }
   /** Bundles (up to RULES.WAD) out of their place into his hand: their worth (0: not to be had). Two hands. */
   take(kind, i) {
     const n = this.wad(kind, i);
@@ -62,9 +80,11 @@ export class Heist {
   putBack() { for (const b of this.hand) this.stock[b.kind + b.i] += b.n; this.hand = []; }
 
   /** How full the bag is, 0..1. */
-  get fill() { return Math.min(1, this.count / RULES.CAPACITY); }
-  /** How fast he goes with what he carries (1: as ever). */
-  get load() { return this.held && this.count ? 1 - RULES.SLOW * Math.min(1, 0.25 + 1.5 * this.fill) : 1; }
+  get fill() { return Math.min(1, this.bag / RULES.LIMIT); }
+  /** What he has on him weighs: 0 nothing, 1 one full bag, 2 two. */
+  get weight() { return this.bags.reduce((s, b) => s + (b.held ? RULES.EMPTY + (1 - RULES.EMPTY) * Math.min(1, b.bag / RULES.LIMIT) : 0), 0); }
+  /** How fast he goes with it (1: as ever). */
+  get load() { return 1 - RULES.SLOW * this.weight; }
 
   /** The alarm goes (once). */
   trip() { if (this.alarm) return false; this.alarm = true; this.touched(); return true; }
@@ -91,16 +111,18 @@ export class Heist {
   /** Seconds left before somebody reaches the alarm, while a gun is out by day (null: nobody is counting). */
   get countdown() { return !this.alarm && this.drawn > 0 ? Math.max(0, RULES.DRAWN - this.drawn) : null; }
 
-  /** The bag has been set down at home with nobody after him: what is in it is his. */
-  deliver(level, home) {
-    if (!this.bag || this.held || level > 0 || !home) return 0;
-    const v = this.bag; this.bag = 0; this.count = 0; return v;
+  /** Bag `i` has been set down at home with nobody after him: what is in it is his. */
+  deliver(level, home, i = this.active) {
+    const b = this.bags[i];
+    if (!b.bag || b.held || level > 0 || !home) return 0;
+    const v = b.bag; b.bag = 0; b.count = 0; return v;
   }
   /** Arrested or killed: what he has on him goes back (a bag left lying somewhere stays as it is). Returns what was lost. */
   lose() {
     this.putBack();
-    if (!this.held) return 0;
-    const v = this.bag; this.bag = 0; this.count = 0; this.held = false; return v;
+    let v = 0;
+    for (const b of this.bags) if (b.held) { v += b.bag; b.bag = 0; b.count = 0; b.held = false; }
+    return v;
   }
 
   /** Time passes. `away`: nobody there to see the vault being filled again. Returns true when it was. */
@@ -113,13 +135,19 @@ export class Heist {
   save() {
     const stock = { ...this.stock };
     for (const b of this.hand) stock[b.kind + b.i] += b.n;
-    return { bag: this.bag, count: this.count, held: this.held, combo: this.combo, open: this.open, clock: this.clock, boxes: this.boxes, stock };
+    return { bags: this.bags.map((b) => ({ ...b })), active: this.active, combo: this.combo, open: this.open, clock: this.clock, boxes: this.boxes, stock };
   }
   /** From a saved game; anything that does not read right is left as on any morning. */
   restore(d) {
     if (!d || typeof d !== 'object') return;
-    if (whole(d.bag) && whole(d.count) && d.count <= RULES.CAPACITY) { this.bag = d.bag; this.count = d.count; }
-    this.held = !!d.held; this.combo = !!d.combo; this.open = !!d.open && this.combo;
+    const bags = Array.isArray(d.bags) ? d.bags : [d];   // (a game saved with the one bag)
+    this.bags.forEach((b, i) => {
+      const o = bags[i]; if (!o) return;
+      if (whole(o.bag) && whole(o.count) && o.count <= o.bag) { b.bag = o.bag; b.count = o.count; }
+      b.held = !!o.held;
+    });
+    this.active = whole(d.active) && d.active < RULES.BAGS ? d.active : 0;
+    this.combo = !!d.combo; this.open = !!d.open && this.combo;
     this.clock = typeof d.clock === 'number' && d.clock >= 0 ? d.clock : null;
     if (Array.isArray(d.boxes) && d.boxes.length === RULES.BOXES && d.boxes.every(whole)) this.boxes = [...d.boxes];
     for (const [kind, n] of SOURCES) for (let i = 0; i < n; i++) {

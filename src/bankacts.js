@@ -32,7 +32,7 @@ export class Acts {
     this.held = { L: null, R: null };   // bundles in his hands: { mesh, k (how far it has settled into the grip), from, q }
     this.falling = [];                  // bundles let go, on their way down into the bag
     this.wheel = { k: 0, t: 0, spin: 0, beat: 0, loop: null };
-    this.carryW = 0;
+    this.carryW = 0; this.lean = 0;
   }
 
   get G() { return this.bank.G; }
@@ -81,7 +81,7 @@ export class Acts {
       f.mesh.quaternion.slerp(_q.copy(bag.group.quaternion), Math.min(1, dt * 9));
       if (f.t >= 1) {
         this.G.scene.remove(f.mesh);
-        if (this.bank.heist.stow()) { this.bank.sounds.play('bundle_drop', _a, { rate: 1.08 - 0.28 * bag.count / RULES.CAPACITY }); }
+        if (this.bank.heist.stow()) { this.bank.sounds.play('bundle_drop', _a, { rate: 1.08 - 0.28 * this.bank.heist.fill }); }
         this.bank.syncMoney();
       }
     }
@@ -104,7 +104,15 @@ export class Acts {
         h.dir.set(0, -1, 0); h.palm.set(-Math.cos(yaw), 0, Math.sin(yaw)); h.w = this.carryW; h.grip = 1;
       } else { h.w = 0; h.grip = 0; }
     }
-    applyPose(human, this.pose);
+    // (what he has on him bends him a little, and pulls him over from the arm that has a bag in it)
+    const heist = this.bank.heist, free = !this.gen && this.wheel.k < 0.05 && !this.G.combat.aiming;
+    this.lean += ((free ? heist.weight : 0) - this.lean) * ease(4, dt);
+    if (this.lean > 0.01) {
+      const bend = this.pose.bend, side = this.pose.side;
+      this.pose.bend += this.lean * 0.065; this.pose.side -= this.carryW * 0.02 * heist.fill;
+      applyPose(human, this.pose);
+      this.pose.bend = bend; this.pose.side = side;
+    } else applyPose(human, this.pose);
     // ---- the fingers
     const g = human.grips || (human.grips = { L: [0, 0, 0, 0], R: [0, 0, 0, 0] });
     for (const s of ['L', 'R']) { const q = this.pose.hands[s]; g[s][0] = 0; g[s][3] = q.w > 0.3 ? q.grip : 0; g[s][1] = q.w > 0.3 ? q.fist : 0; }
@@ -213,11 +221,11 @@ export class Acts {
   *setBag(spot) {
     const bag = this.bank.bag; if (bag.state !== 'hand' && bag.state !== 'back') return;
     const floor = this.floor();
-    if (bag.state === 'back') { bag.state = 'hand'; this.bank.sounds.play('cloth', bag.group.position); }
+    if (bag.state === 'back') { bag.turnTo('hand'); this.bank.sounds.play('cloth', bag.group.position); yield* this.wait(0.42); }
     const low = new THREE.Vector3(spot.x, floor + bag.drop - 0.035, spot.z), lower = new THREE.Vector3(spot.x, floor + bag.mesh.height() + 0.05, spot.z);
     const body = this.bodyFor(lower), hand = { at: () => low, dir: () => DOWN, palm: () => this.left().negate(), grip: 1 };
     yield* this.move(rnd(0.5, 0.6), { ...body, look: () => lower, L: hand });
-    this.bank.sounds.play('bag_down', spot, { gain: 0.6 + 0.6 * Math.min(1, bag.count / 40), rate: 1.08 - 0.22 * Math.min(1, bag.count / RULES.CAPACITY) });
+    this.bank.sounds.play('bag_down', spot, { gain: 0.6 + 0.6 * this.bank.heist.fill, rate: 1.08 - 0.22 * this.bank.heist.fill });
     yield* this.move(0.2, { L: { ...hand, at: () => lower } });
     // let go: it stays where it is, and its handles fall
     bag.place(bag.group.position.x, floor, bag.group.position.z, bag.yaw); bag.lift = 1;
@@ -234,10 +242,10 @@ export class Acts {
     yield* this.move(rnd(0.5, 0.62), { ...this.bodyFor(grip), look: () => grip, L: { ...hand, arc: 0.05 } });
     yield* this.move(0.14, { L: { ...hand, grip: 1 } });
     bag.state = 'hand'; bag.was = null; bag.lift = 0.3;
-    this.bank.sounds.play('bag_lift', grip, { rate: 1.08 - 0.2 * Math.min(1, bag.count / RULES.CAPACITY) });
+    this.bank.sounds.play('bag_lift', grip, { rate: 1.08 - 0.2 * this.bank.heist.fill });
     this.bank.changed();
     // up with it: the heavier, the slower, and the more he leans against it
-    const heavy = Math.min(1, bag.count / RULES.CAPACITY), up = new THREE.Vector3(), p = this.G.player;
+    const heavy = this.bank.heist.fill, up = new THREE.Vector3(), p = this.G.player;
     const hang = () => { const l = this.left(_a); return up.set(p.x + l.x * 0.31, floor + 0.83 - heavy * 0.03, p.z + l.z * 0.31); };
     yield* this.move(0.55 + heavy * 0.35, { drop: 0, back: 0, bend: heavy * 0.1, twist: 0, side: -heavy * 0.035, lookW: 0, L: { at: hang, dir: () => DOWN, grip: 1, arc: -0.03 } });
     yield* this.move(0.2, { bend: 0, side: 0 });
@@ -309,9 +317,16 @@ export class Acts {
   // ---------------------------------------------------------------- taking the money
   /** `l`: the thing at hand { kind: 'sack' | 'stack' | 'box', i, stand: [x, y], face: [dx, dy] }. The whole of it: there, bag down and open, bundle by bundle, shut and up. */
   *collect(l) {
-    const bank = this.bank, heist = bank.heist, bag = bank.bag, p = this.G.player, sounds = bank.sounds;
+    const bank = this.bank, heist = bank.heist, p = this.G.player;
     const [X, Z] = bank.W(...l.stand), heading = bank.heading(...l.face);
     const f = this.dirOf(...l.face), lf = new THREE.Vector3(f.z, 0, -f.x);
+    // ---- which bag: the one in his hand if it has room, else the other, on his back or lying near
+    const has = (b) => b.state === 'hand' || b.state === 'back';
+    const near = (b) => b.state === 'floor' && Math.hypot(b.group.position.x - X, b.group.position.z - Z) < 2.6;
+    const room = () => [heist.active, ...bank.bags.keys()].find((i) => heist.fits(l.kind, i) && (has(bank.bags[i]) || near(bank.bags[i])));
+    const first = room(); if (first === undefined) return;
+    yield* this.swapTo(first);
+    let bag = bank.bag;
     // ---- there, and the bag down beside him (if it is not there already)
     const spot = new THREE.Vector3(X + lf.x * 0.44 + f.x * 0.08, 0, Z + lf.z * 0.44 + f.z * 0.08);
     if (bag.state === 'floor' && Math.hypot(bag.group.position.x - spot.x, bag.group.position.z - spot.z) > 0.22) yield* this.pickUp();
@@ -329,14 +344,28 @@ export class Acts {
     if (sack && sack.open < 0.99) yield* this.untie(sack, l.i);
     // ---- bundle by bundle, two hands at a time
     let round = 0;
-    while (!this.wantOut && heist.has(l.kind, l.i) && heist.count < RULES.CAPACITY) {
-      for (const s of round % 4 === 3 ? ['R', 'L'] : ['L', 'R']) {
-        if (this.wantOut || !heist.has(l.kind, l.i) || this.held[s]) continue;
-        yield* this.pick(s, heap, l);
+    for (;;) {
+      while (!this.wantOut && heist.wad(l.kind, l.i)) {
+        for (const s of round % 4 === 3 ? ['R', 'L'] : ['L', 'R']) {
+          if (this.wantOut || !heist.wad(l.kind, l.i) || this.held[s]) continue;
+          yield* this.pick(s, heap, l);
+        }
+        yield* this.put();
+        round++;
+        if (round % 3 === 0 && !this.wantOut) yield* this.move(rnd(0.25, 0.45), { bend: this.pose.bend * 0.75, look: () => this.dirOf(...l.face, _b).multiplyScalar(0.7).add(_a.set(p.x, this.floor() + 0.8, p.z)), L: { w: 0 }, R: { w: 0 } });   // (a breath, a look at what is left)
       }
-      yield* this.put();
-      round++;
-      if (round % 3 === 0 && !this.wantOut) yield* this.move(rnd(0.25, 0.45), { bend: this.pose.bend * 0.75, look: () => this.dirOf(...l.face, _b).multiplyScalar(0.7).add(_a.set(p.x, this.floor() + 0.8, p.z)), L: { w: 0 }, R: { w: 0 } });   // (a breath, a look at what is left)
+      // this bag is full and there is more: shut it, sling it, and set the other down in its place
+      if (this.wantOut || !heist.has(l.kind, l.i)) break;
+      const next = bank.bags.findIndex((b, i) => i !== heist.active && heist.fits(l.kind, i) && has(b));
+      if (next < 0) break;
+      this.G.hud.toast('THAT ONE IS FULL', '', false, true);
+      yield* this.zip(0);
+      yield* this.takeBag();
+      yield* this.swapTo(next);
+      bag = bank.bag;
+      yield* this.setBag(spot);
+      yield* this.zip(1);
+      if (this.wantOut) return yield* this.rise(0.35);
     }
     if (this.wantOut) { yield* this.put(); return yield* this.rise(0.35); }
     // ---- shut, zipped, and up
@@ -344,7 +373,7 @@ export class Acts {
     bag.zipPoint(bag.zip, _a);
     yield* this.zip(0);
     yield* this.takeBag();
-    if (heist.count >= RULES.CAPACITY) this.G.hud.toast('THE BAG IS FULL', '', false, true);
+    if (heist.has(l.kind, l.i)) this.G.hud.toast(bank.bags.every(has) ? 'BOTH BAGS ARE FULL' : 'THE BAG IS FULL', '', false, true);
   }
 
   /** One bundle out of the heap into hand `s`. */
@@ -457,7 +486,18 @@ export class Acts {
     yield* this.rise(0.45);
   }
 
-  *pickUp() {
+  /** Makes bag `i` the one in his hand (or the one he is about to take up): the one that was goes on his back. */
+  *swapTo(i) {
+    const bank = this.bank, heist = bank.heist; if (i === heist.active) return;
+    const old = bank.bag, next = bank.bags[i];
+    heist.active = i;
+    let moved = false;
+    if (old.state === 'hand') { old.turnTo('back', 1); bank.sounds.play('cloth', old.group.position); moved = true; }
+    if (next.state === 'back') { next.turnTo('hand'); bank.sounds.play('cloth', next.group.position, { delay: 0.12 }); moved = true; }
+    if (moved) yield* this.move(0.45, { twist: 0, bend: 0.08 });
+  }
+  *pickUp(i = this.bank.heist.active) {
+    yield* this.swapTo(i);
     yield* this.toBag();
     if (this.wantOut) return;
     yield* this.takeBag();
