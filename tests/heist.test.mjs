@@ -81,8 +81,9 @@ test('a bag takes so much and no more; the next one takes the rest', () => {
   for (let i = 0; i < RULES.SACKS; i++) empty(h, 'sack', i);
   assert.equal(h.bag, RULES.LIMIT); assert.equal(h.fill, 1);
   assert.equal(h.fits('sack'), false); assert.equal(h.take('stack', 0), 0);
-  assert.equal(h.left('sack', 3), (RULES.SACKS * RULES.SACK - RULES.LIMIT) / RULES.UNIT.sack, 'what did not fit is still in its sack');
-  h.active = 1; empty(h, 'sack', 3);
+  const still = () => [0, 1, 2, 3].reduce((n, i) => n + h.left('sack', i), 0);
+  assert.equal(still(), (RULES.SACKS * RULES.SACK - RULES.LIMIT) / RULES.UNIT.sack, 'what did not fit is still in its sacks');
+  h.active = 1; for (let i = 0; i < RULES.SACKS; i++) empty(h, 'sack', i);
   assert.equal(h.total, RULES.SACKS * RULES.SACK);
 });
 
@@ -152,4 +153,11 @@ test('a saved game brings everything back, and nonsense in one is ignored', () =
   const bad = new Heist(() => 0.5); bad.restore({ bags: [{ bag: -5, count: 1e9 }], active: 7, stock: { sack0: 999 }, boxes: ['a'] });
   assert.equal(bad.active, 0);
   assert.equal(bad.bag, 0); assert.equal(bad.left('sack', 0), 10);
+});
+
+test('his two bags take $20,000, and the vault at its fullest is no more than that', () => {
+  assert.equal(RULES.BAGS * RULES.LIMIT, 20000);
+  const h = opened(() => 0.999);
+  const most = RULES.SACKS * RULES.SACK + RULES.STACKS * RULES.STACK + h.boxes.reduce((s, v) => s + v, 0);
+  assert.ok(most <= 20000 && most >= 19000, String(most));
 });

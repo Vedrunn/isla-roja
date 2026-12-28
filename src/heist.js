@@ -4,11 +4,11 @@
 export const RULES = {
   OPEN: 8, SHUT: 18,          // banking hours: a hold-up by day, a quiet job by night
   SACKS: 4, STACKS: 3, BOXES: 3,
-  SACK: 2500, STACK: 800, BOX: [200, 900],             // what each is worth ($): the deposit boxes hold what they hold
-  UNIT: { sack: 250, stack: 100, box: 100 },           // what one bundle of each is worth ($)
-  BAGS: 2,                    // the bags there are to be had
-  LIMIT: 8000,                // what one bag takes ($): one is a passage home, two are the whole vault
-  WAD: 2,                     // bundles a hand lifts at once
+  SACK: 4000, STACK: 800, BOX: [200, 500],             // what each is worth ($): the deposit boxes hold what they hold
+  UNIT: { sack: 400, stack: 100, box: 100 },           // what one bundle of each is worth ($)
+  BAGS: 2,                    // the bags he has on him
+  LIMIT: 10000,               // what one bag takes ($): two, $20,000, are more than the vault ever holds
+  WAD: 3,                     // bundles a hand lifts at once
   HOLD: { combo: 2.5, wheel: 6.8 },                    // how long the use key is held (s): the rest is done by hand (bankacts.js)
   SLOW: 0.22, EMPTY: 0.3,     // a full bag takes this much off his speed, an empty one this part of it; two bags, twice
   DRAWN: 40,                  // by day, a gun drawn in the bank: so long until somebody reaches the alarm (s)
