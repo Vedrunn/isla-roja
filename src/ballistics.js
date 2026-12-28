@@ -194,7 +194,7 @@ export function apply(g, combat, hit, damage, gun = 'pistol') {
   if (hit.through) for (const on of hit.through) { shoot(g, on, gun, damage, hit.t); shotUp(g, on.car); }
   if (!hit.kind) return;
   const t = hit.target, harm = hit.head ? LETHAL : damage;
-  combat.hitT = 0.12; combat.headshot = hit.head; g.sound.tick(hit.head);
+  combat.hitT = 0.12; combat.headshot = hit.head;
   if (hit.kind === 'officer' || hit.kind === 'ped' || hit.kind === 'driver') g.fx?.hit(hit.x, hit.y, hit.z, hit.d, clamp(damage / 40, 0.3, 1.5), hit.head); // blood
   if (hit.kind === 'officer' && t.mode === 'down') {
     t.death?.struck(hitInfo(null, hit, damage), true, clamp(damage / 45, 0.3, 1.2));              // a body on the ground is only hit again

@@ -9,7 +9,8 @@
 //                 street's echo; a soldier's round that misses cracks past, and what misses is heard where it strikes
 //   hits          a round of his into a wall, the ground or the sea, after its flight there and the way of the sound back. (Cars: carhits.js, impactsound.js)
 //   carrying      the sling, the magazine and the blade with every step: barely there, as the steps themselves
-//   how loud      LEVEL sets them all against the rest of the game; between each other they are as loud as they were approved
+//   how loud      as in life: a shot is far louder than anything a hand does to a gun. LEVEL sets them all against the rest of the game, SHOT how loud and how deep the shots are,
+//                 QUIET how far each kind of handling is under what the files hold (dB)
 import { clamp } from './util.js';
 import { raycast } from './world.js';
 import { ground } from './ground.js';
@@ -19,8 +20,13 @@ import { inShop } from './shops.js';
 const DIR = 'assets/audio/weapons/', AIR = 343, rnd = (a, b) => a + Math.random() * (b - a), db = (x) => 10 ** (x / 20);
 /** The game's weapons in the library. */
 export const CODE = { pistol: 'BER', revolver: 'C96', smg: 'TOM', shotgun: 'REM', rifle: 'AK47', sniper: 'K98', machete: 'MCH' };
-/** All of it, against the rest of the mix. At 1 his own guns are about as loud as the synthesized ones were (0.7 dB under them; measured, tests/weaponsound-harness.js), and each file as loud as it was approved. */
+/** All of it, against the rest of the mix. At 1 each file is as loud as it was approved, but for SHOT and QUIET. (Measured: levels() in tests/weaponsound-harness.js.) */
 export const LEVEL = 1;
+/** The shots, his and other people's. rate: all of them a little deeper than recorded; body: under each shot the same shot an octave down with only its lows left, the push in the chest (dB, by gun;
+ *  too much of it and the crack is lost), below `deep` Hz; low: the lows of all of it lifted (dB, below 170 Hz); gain (dB); echo: what the street gives back (dB); top: where it is pressed together rather than clipped, against full scale. */
+export const SHOT = { rate: 0.93, body: { pistol: -6, revolver: -5, smg: -9, rifle: -7, shotgun: -5, sniper: -4 }, deep: 300, low: 2.5, gain: 4.5, echo: 1, top: 1.7 };
+/** Everything a hand does, under what the files hold (dB). */
+export const QUIET = { walk: -13, run: -13, crouch: -14, away: -13, draw: -11, aim: -10, guard: -8, turn: -10, scope: -6, reload: -5, dry: -4, act: -3, after: -4, case: -4, mag: -7, swing: -3 };
 // The numbers of each gun's sounds. shot: near by, further off, far away; echo: street, indoors, open country, out of a car; act: the bolt or slide with the shot; rattle: the magazine under fire;
 // open: it stays open after the last round; hit: concrete, earth, water
 const GUN = {
@@ -48,7 +54,7 @@ const RELOAD = {
   pistol: { of: 1.1, at: [[0.08, '010'], [0.29, '011'], [0.6, '012'], [0.735, '013'], [0.84, '014', (o) => o.empty]] },
 };
 /** How many of a kind may sound at once, and what happens to one too many: 'old' the oldest makes room, 'no' it is not started, 'low' the quietest makes room. */
-const GROUP = { shot: [8, 'old'], echo: [4, 'old'], act: [6, 'old'], hit: [8, 'low'], casing: [4, 'no'], swing: [2, 'old'], foley: [4, 'no'] };
+const GROUP = { shot: [8, 'old'], body: [5, 'old'], echo: [4, 'old'], act: [6, 'old'], hit: [8, 'low'], casing: [4, 'no'], swing: [2, 'old'], foley: [4, 'no'] };
 
 export class WeaponSounds {
   constructor(sound) {
@@ -101,11 +107,12 @@ export class WeaponSounds {
     if (!this.has(code)) return null;
     const e = this.index[code], group = o.group || 'foley', C = this.C, now = C.currentTime, far = o.x !== undefined, v = { code, group, tag: o.tag, x: o.x, y: o.y, z: o.z, reach: o.reach || e.r, flat: o.flat, plain: o.plain }; let t = Math.max(o.at || 0, now + 0.002), h = null;
     if (far) { this.behind(v); h = this.heard(v); if (h.gain < 0.004) return null; if (!o.onTime) t += h.d / AIR; }
-    const rough = e.u + (o.add || 0) + (h ? 20 * Math.log10(h.gain) : 0); if (rough < -58 || !this.room(group, rough)) return null;
+    const rough = e.u + (o.add || 0) + (h ? 20 * Math.log10(h.gain) : 0); if (rough < -66 || !this.room(group, rough)) return null;
     const i = o.take || this.pick(code, o.k), b = this.buffers.get(`${code}/${i}`), src = C.createBufferSource(), g = C.createGain(), pitch = o.pitch ?? 0.03, vary = o.vary ?? 1.5;
-    src.buffer = b; src.playbackRate.value = 1 + rnd(-pitch, pitch); const gain = LEVEL * db((o.add || 0) + rnd(-vary, vary)), from = o.from || 0;
-    if (from > 0) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.015); } else g.gain.value = gain;
-    const out = this.sound.bus.weapon; let end = g; src.connect(g);
+    src.buffer = b; src.playbackRate.value = (o.rate || 1) * (1 + rnd(-pitch, pitch)); const gain = LEVEL * db((o.add || 0) + rnd(-vary, vary)), from = o.from || 0;
+    if (from > 0 || o.fade) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + (o.fade || 0.015)); } else g.gain.value = gain;
+    const out = o.gun ? (this.gun ??= this.barrel()) : this.sound.bus.weapon; let end = g;
+    if (o.lp) { const f = C.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = o.lp; src.connect(f).connect(g); } else src.connect(g);
     if (far) {
       v.lp = C.createBiquadFilter(); v.lp.type = 'lowpass'; v.lp.Q.value = 0.5; v.near = C.createGain(); v.pan = C.createPanner(); v.pan.panningModel = o.plain ? 'equalpower' : 'HRTF'; v.pan.rolloffFactor = 0;
       g.connect(v.lp).connect(v.near).connect(v.pan).connect(out); end = v.near; this.aim(v, 0, h);
@@ -113,7 +120,16 @@ export class WeaponSounds {
     const wet = (o.wet ?? 0) * e.s; if (wet > 0) { const s = C.createGain(); s.gain.value = wet; end.connect(s).connect(this.sound.room); }
     src.start(t, from); Object.assign(v, { src, g, rough, t0: t, end: t + (b.duration - from) / src.playbackRate.value + 0.05, take: i }); this.voices.push(v); this.log?.({ code, take: i, t, rough, d: h?.d, k: e.t[i - 1].k, group }); return v;
   }
-  stopTag(tag) { this.due = this.due.filter((q) => q.tag !== tag); for (const v of this.voices) if (v.tag === tag) this.stop(v); }
+  /** What every shot goes through on its way out: its lows lifted, louder, and its peaks pressed together softly where they would clip. */
+  barrel() {
+    const C = this.C, low = C.createBiquadFilter(), g = C.createGain(), press = C.createWaveShaper(), n = 8193, y = new Float32Array(n), W = 8; low.type = 'lowshelf'; low.frequency.value = 170; low.gain.value = SHOT.low;
+    for (let i = 0; i < n; i++) y[i] = SHOT.top * Math.tanh((((i / (n - 1)) * 2 - 1) * W) / SHOT.top); press.curve = y; press.oversample = '2x'; g.gain.value = db(SHOT.gain) / W; low.connect(g).connect(press).connect(this.sound.bus.weapon); return low;
+  }
+  /** A shot: the recording, and its body under it. */
+  bang(id, code, o) {
+    const v = this.play(code, { ...o, group: 'shot', pitch: 0.015, vary: 1, rate: SHOT.rate, gun: true }); if (v) this.play(code, { ...o, group: 'body', take: v.take, pitch: 0.01, vary: 0.5, rate: SHOT.rate / 2, lp: SHOT.deep, add: (o.add || 0) + SHOT.body[id], wet: 0, gun: true }); return v;
+  }
+  stopTag(tag, s = 0.05) { this.due = this.due.filter((q) => q.tag !== tag); for (const v of this.voices) if (v.tag === tag) this.stop(v, s); }
   /** In `t` seconds of the game's time: fn(how far into this frame, s). */
   later(t, tag, fn) { this.due.push({ t, tag, fn }); }
 
@@ -169,35 +185,35 @@ export class WeaponSounds {
     if (on) { const next = B.t + w.rate; t = Math.abs(next - t) < 0.03 ? Math.max(now + 0.002, next + (t - next) * 0.08) : t; }                                        // (a round after the last one, to the sample)
     else { this.lastEcho(); this.burst = { id, n: 0, rate: w.rate, auto: !!w.auto }; }
     const b = this.burst; b.n++; b.t = t; b.quiet = 0; const S = o.car ? { kind: 'car' } : this.place(); b.place = { kind: S.kind, k: S.k };
-    this.play(`${c}-${g.shot[0]}`, { group: 'shot', at: t, pitch: 0.015, vary: 1 });
-    if (g.act) this.play(`${c}-${!o.left && g.open ? g.open : g.act}`, { group: 'act', at: t, pitch: 0.015, vary: 1 }); if (g.rattle) this.play(`${c}-${g.rattle}`, { group: 'foley', at: t, pitch: 0.02 });
+    this.bang(id, `${c}-${g.shot[0]}`, { at: t });
+    if (g.act) this.play(`${c}-${!o.left && g.open ? g.open : g.act}`, { group: 'act', at: t, pitch: 0.015, vary: 1, add: QUIET.act, gun: true }); if (g.rattle) this.play(`${c}-${g.rattle}`, { group: 'foley', at: t, pitch: 0.02, add: QUIET.act });
     if (!w.auto || (b.n === 1 && S.kind !== 'open')) this.echo(id, t, 0, b.place);
-    this.stopTag('after'); for (const [s, n, when] of AFTER[id] || []) if (!when || when(o)) this.later(s, 'after', (d) => this.play(`${c}-${n}`, { group: 'act', at: this.C.currentTime + d, pitch: 0.015, vary: 1, tag: 'after' }));
+    this.stopTag('after'); for (const [s, n, when] of AFTER[id] || []) if (!when || when(o)) this.later(s, 'after', (d) => this.play(`${c}-${n}`, { group: 'act', at: this.C.currentTime + d, pitch: 0.015, vary: 1, add: QUIET.after, tag: 'after' }));
     return true;
   }
   /** The echo of a shot of his that went off at `t`, from `from` seconds after it. */
   echo(id, t, from, S) {
-    const e = GUN[id].echo, n = S.kind === 'car' ? e[3] || e[0] : S.kind === 'in' ? e[1] : S.kind === 'open' ? e[2] : e[0]; return this.play(`${CODE[id]}-${n}`, { group: 'echo', at: t + from, from, k: S.kind === 'car' ? null : S.k, pitch: 0, vary: 1 });
+    const e = GUN[id].echo, n = S.kind === 'car' ? e[3] || e[0] : S.kind === 'in' ? e[1] : S.kind === 'open' ? e[2] : e[0]; return this.play(`${CODE[id]}-${n}`, { group: 'echo', at: t + from, from, k: S.kind === 'car' ? null : S.k, pitch: 0, vary: 1, add: SHOT.echo, gun: true });
   }
   /** The burst is over: the echo of its last round (its first moments are under the shot itself). */
   lastEcho() { const b = this.burst; this.burst = null; if (!b?.auto || (b.n < 2 && b.place.kind !== 'open')) return; this.echo(b.id, b.t, Math.max(0, this.C.currentTime + 0.003 - b.t), b.place); }
   /** Nothing in the magazine and nothing to put in. */
-  dry(id) { const g = GUN[id]; return !!g && !!this.play(`${CODE[id]}-${g.dry}`, { group: 'act', pitch: 0.015, vary: 1 }); }
+  dry(id) { const g = GUN[id]; return !!g && !!this.play(`${CODE[id]}-${g.dry}`, { group: 'act', pitch: 0.015, vary: 1, add: QUIET.dry }); }
   /** He reloads, in `len` seconds. o: empty, need (how many rounds go in). */
   reload(id, len, o) {
     const R = RELOAD[id]; if (!R || !this.got(id)) return false; this.stopTag('reload'); if (id !== 'shotgun') this.stopTag('after');
-    for (const [s, n, when, k] of R.at) if (!when || when(o)) this.later((s * len) / R.of, 'reload', (d) => this.play(`${CODE[id]}-${n}`, { group: 'act', at: this.C.currentTime + d, k: k?.(o), pitch: 0.015, vary: 1, tag: 'reload' }));
+    for (const [s, n, when, k] of R.at) if (!when || when(o)) this.later((s * len) / R.of, 'reload', (d) => this.play(`${CODE[id]}-${n}`, { group: 'act', at: this.C.currentTime + d, k: k?.(o), pitch: 0.015, vary: 1, add: QUIET.reload, tag: 'reload' }));
     return true;
   }
-  /** Out of one hand and into the other: `was` is put away, `id` drawn (null: his fists). */
+  /** Out of one hand and into the other: `was` is put away, `id` drawn (null: his fists). Hardly more than cloth: soft at the start, without the bright clicks, the one running into the other; going through several, only the last is drawn. */
   swap(was, id) {
-    this.stopTag('reload'); this.stopTag('after'); this.stopTag('hand'); if (id) this.want(id); if ((was && !this.got(was)) || (id && !this.got(id))) return false;
-    if (was) this.play(`${CODE[was]}-002`, { group: 'foley', tag: 'hand' }); if (id) this.later(was ? 0.1 : 0, 'hand', (d) => this.play(`${CODE[id]}-001`, { group: 'foley', at: this.C.currentTime + d, tag: 'hand' })); this.was.aim = false; return true;
+    this.stopTag('reload'); this.stopTag('after'); this.stopTag('hand', 0.18); if (id) this.want(id); if ((was && !this.got(was)) || (id && !this.got(id))) return false;
+    if (was) this.play(`${CODE[was]}-002`, { group: 'foley', add: QUIET.away, fade: 0.09, lp: 2200, tag: 'hand' }); if (id) this.later(was ? 0.16 : 0.05, 'hand', (d) => this.play(`${CODE[id]}-001`, { group: 'foley', at: this.C.currentTime + d, add: QUIET.draw, fade: 0.09, lp: 2800, tag: 'hand' })); this.was.aim = false; return true;
   }
-  scope() { this.play('K98-014', { group: 'foley', vary: 1 }); }
+  scope() { this.play('K98-014', { group: 'foley', vary: 1, add: QUIET.scope }); }
   /** Something that flew or fell out of his gun meets the ground for the first time (weaponrig.js Props). what: 'case', 'mag', 'strip'. */
   lands({ what, id, empty }, x, y, z) {
-    const c = CODE[id], u = this.under(x, z), hard = u === 'hard', o = { group: what === 'case' ? 'casing' : 'foley', x, y, z, plain: true, wet: 0.05 };
+    const c = CODE[id], u = this.under(x, z), hard = u === 'hard', o = { group: what === 'case' ? 'casing' : 'foley', x, y, z, plain: true, wet: 0.05, add: what === 'case' ? QUIET.case : QUIET.mag };
     if (what === 'case') return this.play(`${c}-${GUN[id].cases[hard ? 0 : 1]}`, { ...o, k: { grass: this.spot.k === 'forest' ? 'long' : 'grass', dry: 'bare', sand: 'sand' }[u] });
     if (this.G.player.inCar || !['pistol', 'revolver', 'smg', 'rifle'].includes(id)) return null;
     return this.play(`${c}-025`, { ...o, group: 'act', k: !hard ? 'soft' : what === 'strip' ? 'hard' : empty ? 'empty' : 'rounds left' });
@@ -213,7 +229,7 @@ export class WeaponSounds {
   /** A shot of somebody else's at (x, y, z). False: not loaded. */
   theirs(id, x, y, z) {
     const g = GUN[id]; if (!g || !g.shot.every((n) => this.has(`${CODE[id]}-${n}`))) return false; const E = this.eye, d = Math.hypot(x - E.x, y - E.y, z - E.z) * rnd(0.94, 1.06), [mid, far] = RANGE[id], n = d < mid ? 0 : d < far ? 1 : 2, near = this.index[`${CODE[id]}-${g.shot[0]}`], e = this.index[`${CODE[id]}-${g.shot[n]}`];
-    this.play(`${CODE[id]}-${g.shot[n]}`, { group: 'shot', x, y, z, flat: true, reach: near.r, add: near.u - e.u, pitch: 0.015, vary: 1, wet: g.wet * (0.45 + Math.min(1, d / 70)) * 0.55 }); return true;
+    this.bang(id, `${CODE[id]}-${g.shot[n]}`, { x, y, z, flat: true, reach: near.r, add: near.u - e.u, wet: g.wet * (0.45 + Math.min(1, d / 70)) * 0.55 }); return true;
   }
   /** Somebody's round goes past him, from `from` through `to`, and strikes something behind. */
   missed(id, from, to) {
@@ -230,7 +246,7 @@ export class WeaponSounds {
   /** The blade through the air; it lands in `lead` seconds. id: the move; linked: straight after another cut. */
   swing(id, lead, linked) {
     if (!this.got('machete')) return false; const code = id === 'heavy' ? 'MCH-013' : id === 'chop' ? 'MCH-014' : linked ? 'MCH-015' : 'MCH-012', at = lead - 0.02 - this.index[code].m;
-    return !!this.play(code, { group: 'swing', at: this.C.currentTime + Math.max(0, at), from: Math.max(0, -at), tag: 'swing' });
+    return !!this.play(code, { group: 'swing', at: this.C.currentTime + Math.max(0, at), from: Math.max(0, -at), add: QUIET.swing, tag: 'swing' });
   }
   /** It lands in somebody. */
   cut(add = 0) { return this.got('machete') && !!this.play('MCH-024', { group: 'act', add }); }
@@ -238,8 +254,8 @@ export class WeaponSounds {
   // ---------------------------------------------------------------- carrying it
   /** One of his feet comes down (carsound.js walk). */
   step(P) {
-    const c = this.G?.combat, w = c?.weapon, code = w && CODE[w.id]; if (!code || !this.got(w.id) || c.reloadT > 0 || this.G.bank?.acting) return; const run = Math.abs(P.speed || 0) > 3.6, m = code === 'MCH' ? 3 : 0;
-    this.play(`${code}-0${String((P.crouch > 0.5 ? 7 : run ? 6 : 5) + m).padStart(2, '0')}`, { group: 'foley' });
+    const c = this.G?.combat, w = c?.weapon, code = w && CODE[w.id]; if (!code || !this.got(w.id) || c.reloadT > 0 || this.G.bank?.acting) return; const how = P.crouch > 0.5 ? 'crouch' : Math.abs(P.speed || 0) > 3.6 ? 'run' : 'walk', m = code === 'MCH' ? 3 : 0;
+    this.play(`${code}-0${String({ walk: 5, run: 6, crouch: 7 }[how] + m).padStart(2, '0')}`, { group: 'foley', add: QUIET[how], lp: 5000 });
   }
 
   /** Once a frame, after the camera is placed (main.js), in the game's time. */
@@ -252,10 +268,10 @@ export class WeaponSounds {
     if (this.burst && (this.burst.quiet += dt) > this.burst.rate + 1.6 * dt) this.lastEcho();
     // the gun coming up to the eye and down again; the blade into the guard; a quick turn with the blade out
     const W = this.was, P = G.player, aim = C.armed && (P.inCar ? !!C.driveBy : !!P.aiming) && !G.dying, code = CODE[w.id];
-    if (aim !== W.aim) { if (C.armed && this.got(w.id) && C.reloadT <= 0 && !(aim && C.shotT < 0.08) && !G.dying) this.play(`${code}-00${aim ? 3 : 4}`, { group: 'foley' }); W.aim = aim; }
-    const guard = C.blade && !P.inCar && !!P.guard; if (guard !== W.guard) { if (C.blade && !C.melee.id && this.got('machete')) this.play(guard ? 'MCH-005' : 'MCH-006', { group: 'foley' }); W.guard = guard; }
+    if (aim !== W.aim) { if (C.armed && this.got(w.id) && C.reloadT <= 0 && !(aim && C.shotT < 0.08) && !G.dying) this.play(`${code}-00${aim ? 3 : 4}`, { group: 'foley', add: QUIET.aim, fade: 0.03, lp: 5000 }); W.aim = aim; }
+    const guard = C.blade && !P.inCar && !!P.guard; if (guard !== W.guard) { if (C.blade && !C.melee.id && this.got('machete')) this.play(guard ? 'MCH-005' : 'MCH-006', { group: 'foley', add: QUIET.guard }); W.guard = guard; }
     W.turnT -= dt; const turn = Math.abs(Math.atan2(Math.sin(P.heading - W.heading), Math.cos(P.heading - W.heading))) / Math.max(dt, 1e-3); W.heading = P.heading; W.turn = (W.turn || 0) + (turn - (W.turn || 0)) * Math.min(1, dt * 14);
-    if (C.blade && !P.inCar && !C.melee.id && W.turn > 6 && W.turnT <= 0 && this.got('machete')) { W.turnT = 1.2; this.play('MCH-011', { group: 'foley' }); }
+    if (C.blade && !P.inCar && !C.melee.id && W.turn > 6 && W.turnT <= 0 && this.got('machete')) { W.turnT = 1.2; this.play('MCH-011', { group: 'foley', add: QUIET.turn }); }
   }
 }
 /** What is left of a shot `d` metres off: his own is 1. (As the police's shots were against his: 0.7 beside him, falling away with the distance.) */

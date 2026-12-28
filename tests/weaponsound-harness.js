@@ -50,3 +50,14 @@ export async function reload(id, empty, need = 10) { const b = await render((S, 
 /** Somebody else's shot by how far off he is: [m, which, LUFS]. */
 export async function far(id = 'pistol') { const rows = []; for (const d of [3, 10, 25, 45, 90, 180, 300, 450]) { const b = await render((S, W) => { W.theirs(id, 0, 1.6, -d); }, { sec: 4 }); rows.push([d, b.made[0]?.code, +b.made[0]?.t.toFixed(2), +lufs(b, 0.2).toFixed(1)]); } return rows; }
 export async function table() { return { LEVEL, against: await against(), ears: await ears(), burst: await burst(), far: await far() }; }
+/** How loud everything he does is (LUFS, the loudest 0.2 s, at the ear) and, of the shots, how much of it lies under 200 Hz (dB against the whole). */
+export async function levels() {
+  const r = { shot: {}, low: {}, hand: {} }, P = (speed, crouch = 0) => ({ speed, crouch });
+  for (const id of IDS) {
+    const b = await render((S, W) => { W.fired(spec(id), { left: 5 }); }, { sec: 2, place: STREET }), C = new OfflineAudioContext(2, b.length, SR), s = C.createBufferSource(); s.buffer = b; let n = s; for (const q of [0.54, 1.31]) { const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 200; f.Q.value = 20 * Math.log10(q); n = n.connect(f); } n.connect(C.destination); s.start();
+    const e = (x) => { let m = 0; for (let c = 0; c < 2; c++) for (const v of x.getChannelData(c)) m += v * v; return m; }; r.shot[id] = +lufs(b, 0.2).toFixed(1); r.low[id] = +(10 * Math.log10(e(await C.startRendering()) / e(b))).toFixed(1);
+    const h = {}, one = async (fn) => +lufs(await render(fn, { sec: 3, place: STREET, combat: { weapon: { id } } }), 0.2).toFixed(1);
+    h.walk = await one((S, W) => { W.step(P(1.6)); }); h.run = await one((S, W) => { W.step(P(5)); }); h.crouch = await one((S, W) => { W.step(P(1, 1)); }); h.swap = await one((S, W) => { W.swap(id, id === 'pistol' ? 'rifle' : 'pistol'); }); h.reload = await one((S, W, G) => { G.combat.reloadT = 9; W.reload(id, RELOAD[id], { empty: true, need: 9 }); }); r.hand[id] = h;
+  }
+  return r;
+}

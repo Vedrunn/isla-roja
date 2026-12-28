@@ -441,14 +441,6 @@ export class Sound {
       o.connect(g).connect(this.dst); o.start(t + delay); o.stop(t + delay + 0.4);
     }
   }
-  /** A short tick when a shot lands; sharper for a headshot. */
-  tick(head) {
-    if (!this.ctx) return;
-    const C = this.ctx, t = C.currentTime, o = C.createOscillator(), g = C.createGain();
-    o.type = 'square'; o.frequency.setValueAtTime(head ? 2600 : 1500, t); o.frequency.exponentialRampToValueAtTime(head ? 1400 : 900, t + 0.05);
-    g.gain.setValueAtTime(head ? 0.12 : 0.07, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-    o.connect(g).connect(this.dst); o.start(t); o.stop(t + 0.08);
-  }
   /** The dry click of an empty gun. */
   click(id) {
     if (!this.ctx || this.weapons?.dry(id)) return;
@@ -554,7 +546,7 @@ const ROUTES = {
   vehicle: ['tyrePop', 'crash', 'door'],
   weapon: ['gunshot', 'reload', 'swap', 'draw', 'punch', 'swish', 'slash', 'unsheathe', 'click', 'thud'],
   ambient: ['lampHum', 'lampTick', 'lampCrash', 'signCrash'],
-  ui: ['ding', 'tick', 'coin', 'heartbeat', 'wantedUp', 'wantedDown', 'wantedLost', 'wantedClear'],
+  ui: ['ding', 'coin', 'heartbeat', 'wantedUp', 'wantedDown', 'wantedLost', 'wantedClear'],
 };
 for (const [bus, names] of Object.entries(ROUTES)) {
   for (const name of names) {
