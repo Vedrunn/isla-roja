@@ -9,9 +9,10 @@ import { equivalent, stageOf } from '/src/physics/structure.js';
 import * as stages from '/src/physics/stages.js';
 import { Bodies, world } from '/src/physics/bodies.js';
 import { Damage } from '/src/cardamage.js';
+import { sunMaps } from '/src/shadows.js';
 
 export async function boot() {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; sunMaps(renderer);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.setSize(1200, 800); document.body.append(renderer.domElement);
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#aebccb');
   const sun = new THREE.DirectionalLight('#fff2dc', 3.2); sun.position.set(9, 14, 8); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 60 }); sun.shadow.mapSize.set(2048, 2048);

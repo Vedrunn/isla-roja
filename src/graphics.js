@@ -4,7 +4,7 @@
 import { setLoadRadius, warmingShaders } from './streaming.js';
 import * as THREE from 'three';
 import { PostFX } from './postfx.js';
-import { Shadows } from './shadows.js';
+import { Shadows, sunMaps } from './shadows.js';
 import { installHaze, Weather } from './atmosphere.js';
 import { setStoneQuality } from './stone.js';
 import { setHexQuality } from './roads.js';
@@ -82,6 +82,7 @@ export class Graphics {
     this.fx = attempt(() => PostFX.create(renderer, scene, camera));
     if (new URLSearchParams(location.search).has('nopost')) this.fx = null; // testing: straight to the screen
     this.shadows = new URLSearchParams(location.search).has('nocsm') ? null : attempt(() => new Shadows(renderer, scene, camera, sun)); // ?nocsm: the old single map
+    if (!this.shadows) sunMaps(renderer); // (the one map is read as the cascades' are)
     // what lights the air (volumetric.js): the sun's cascades while they are being drawn, the lamps and the headlights after dark
     if (this.fx) this.fx.air.light = () => { const c = this.g.clock, s = this.shadows; return c && { csm: s?.csm, on: !!s?.csm && renderer.shadowMap.enabled && sun.intensity > 0.01, sun, real: c.lampLights, lamps: c.lamps, hour: c.hour }; };
     this.weather = attempt(() => new Weather(G, scene, camera, sun)); // showers, wet streets, the wind in the trees (atmosphere.js)

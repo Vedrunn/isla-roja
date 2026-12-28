@@ -19,11 +19,12 @@ export const AIR = { sun: 0.0021, lamp: 0.0016, car: 0.0016, far: 120, damp: 1 }
 
 const MarchShader = /* glsl */`
   #include <packing>
-  uniform highp sampler2D tDepth; uniform sampler2D tS0, tS1, tS2; uniform mat4 uS[ ${MAPS} ]; uniform vec3 uSplit;
+  uniform highp sampler2D tDepth; uniform highp sampler2DShadow tS0, tS1, tS2; uniform float uMap; uniform mat4 uS[ ${MAPS} ]; uniform vec3 uSplit;
   uniform mat4 uProjInv, uCamWorld; uniform vec3 uCam, uSunDir, uSun, uLampC, uCarC; uniform float uFar, uCarK;
   uniform vec4 uLamp[ ${LAMPS} ]; uniform int uLamps, uCars; uniform vec4 uCarP[ ${CARS} ]; uniform vec4 uCarD[ ${CARS} ];
   varying vec2 vUv;
-  float open1( sampler2D t, vec3 p ) { return any( lessThan( p, vec3( 0.0 ) ) ) || any( greaterThan( p, vec3( 1.0 ) ) ) ? 1.0 : step( p.z - 0.0004, unpackRGBAToDepth( texture2D( t, p.xy ) ) ); }
+  // (the maps are depth textures that compare as they are read, shadows.js: at the middle of a texel, so that it is that texel alone)
+  float open1( sampler2DShadow t, vec3 p ) { return any( lessThan( p, vec3( 0.0 ) ) ) || any( greaterThan( p, vec3( 1.0 ) ) ) ? 1.0 : textureLod( t, vec3( ( floor( p.xy * uMap ) + 0.5 ) / uMap, p.z - 0.0004 ), 0.0 ); }
   float sunAt( vec3 w, float z ) {
     if ( z < uSplit.x ) return open1( tS0, ( uS[ 0 ] * vec4( w, 1.0 ) ).xyz );
     if ( z < uSplit.y ) return open1( tS1, ( uS[ 1 ] * vec4( w, 1.0 ) ).xyz );
@@ -100,7 +101,7 @@ export class VolumePass extends Pass {
     this.a = target(); this.b = target();
     const proj = { value: new THREE.Matrix4() }, texel = { value: new THREE.Vector2() };
     this.u = {
-      tDepth: { value: depth }, tS0: { value: null }, tS1: { value: null }, tS2: { value: null }, uS: { value: Array.from({ length: MAPS }, () => new THREE.Matrix4()) }, uSplit: { value: new THREE.Vector3() },
+      tDepth: { value: depth }, tS0: { value: null }, tS1: { value: null }, tS2: { value: null }, uMap: { value: 1024 }, uS: { value: Array.from({ length: MAPS }, () => new THREE.Matrix4()) }, uSplit: { value: new THREE.Vector3() },
       uProjInv: proj, uCamWorld: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3() }, uSun: { value: new THREE.Color() }, uFar: { value: AIR.far },
       uLamp: { value: vec4s(LAMPS) }, uLamps: { value: 0 }, uLampC: LAMPF.color, uCars: { value: 0 }, uCarP: { value: vec4s(CARS) }, uCarD: { value: vec4s(CARS) }, uCarC: LAMPF.carC, uCarK: { value: 0 },
     };
@@ -129,7 +130,7 @@ export class VolumePass extends Pass {
         const q = L[Math.min(i, L.length - 1)]; u['tS' + i].value = q.shadow.map.texture; u.uS.value[i].copy(q.shadow.matrix);
         s[i] = i < L.length ? (l.csm.breaks[i] * Math.min(c.far, l.csm.maxFar)) : 0;
       }
-      u.uSplit.value.set(...s);
+      u.uSplit.value.set(...s); u.uMap.value = L[0].shadow.mapSize.x;
     }
     // the lamps: those of the world's shaders and the five real lights nearest the player; the furthest fade out before they are dropped
     const cam = u.uCam.value, damp = AIR.lamp * k * (1 + 1.4 * WET.y + 0.5 * WET.x), out = u.uLamp.value; let n = 0;

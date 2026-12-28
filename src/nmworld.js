@@ -150,21 +150,41 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the ground hook: heights (or a bridge deck, or a pier), slopes, deep water
   const decks = [];
+  // each square's decks in the list's own order (the first that holds a point gives its height), a line's one entry a length
+  const DECK_CELL = 16, deckCells = new Map(); let indexed = 0;
+  const indexDecks = () => {
+    deckCells.clear(); indexed = decks.length;
+    const put = (q, x0, x1, z0, z1) => {
+      for (let i = Math.floor(x0 / DECK_CELL); i <= Math.floor(x1 / DECK_CELL); i++) for (let j = Math.floor(z0 / DECK_CELL); j <= Math.floor(z1 / DECK_CELL); j++) {
+        const k = i * 65536 + j, l = deckCells.get(k); if (l) l.push(q); else deckCells.set(k, [q]);
+      }
+    };
+    for (const d of decks) {
+      if (d.pad) { const c = d.a ? Math.abs(d.c) : 1, s = d.a ? Math.abs(d.s) : 0, rx = d.hx * c + d.hz * s + 0.1, rz = d.hx * s + d.hz * c + 0.1; put({ d }, d.cx - rx, d.cx + rx, d.cz - rz, d.cz + rz); continue; }
+      const r = d.hw + 0.5;
+      for (let i = 0; i < d.pts.length - 1; i++) {
+        const [ax, az] = d.pts[i], [bx, bz] = d.pts[i + 1];
+        put({ d, i, ax, az, ex: bx - ax, ez: bz - az }, Math.max(d.x0, Math.min(ax, bx) - r), Math.min(d.x1, Math.max(ax, bx) + r), Math.max(d.z0, Math.min(az, bz) - r), Math.min(d.z1, Math.max(az, bz) + r));
+      }
+    }
+  };
   const deckAt = (x, z) => {
     const shop = shopFloor(x, z); if (shop !== null) return shop;   // (inside a shop, or on the steps to its door)
-    for (const d of decks) {
+    // only what reaches this square of the map (DECK_CELL metres): asked over a thousand times a frame, and each time every pad and every length of every deck was tried
+    if (indexed !== decks.length) indexDecks();
+    const near = deckCells.get(Math.floor(x / DECK_CELL) * 65536 + Math.floor(z / DECK_CELL)); if (!near) return null;
+    for (let n = 0; n < near.length; n++) {
+      const q = near[n], d = q.d;
       if (d.pad) { // (a turned pad: the villa's terrace)
         const dx = x - d.cx, dz = z - d.cz, lx = d.a ? dx * d.c - dz * d.s : dx, lz = d.a ? dx * d.s + dz * d.c : dz;
         if (Math.abs(lx) <= d.hx && Math.abs(lz) <= d.hz) return d.y; continue;
       }
       if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) continue;
-      for (let i = 0; i < d.pts.length - 1; i++) {
-        const [ax, az] = d.pts[i], [bx, bz] = d.pts[i + 1], ex = bx - ax, ez = bz - az, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), t = Math.max(0, Math.min(1, t0));
-        // (a bridge has no round cap beyond its ends: the half circle of deck height past each end stood up to 0.8 m off the sloping approach, a step across the road)
-        if ((d.road || d.cut) && (t0 < 0 || t0 > 1)) continue;
-        const off = Math.hypot(ax + ex * t - x, az + ez * t - z);
-        if (off < d.hw + 0.4 && !(off < d.lo)) return d.hs[i] + (d.hs[i + 1] - d.hs[i]) * t + 0.02;   // (lo: a sidewalks' deck, from the kerbs out)
-      }
+      const { ax, az, ex, ez, i } = q, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), t = Math.max(0, Math.min(1, t0));
+      // (a bridge has no round cap beyond its ends: the half circle of deck height past each end stood up to 0.8 m off the sloping approach, a step across the road)
+      if ((d.road || d.cut) && (t0 < 0 || t0 > 1)) continue;
+      const off = Math.hypot(ax + ex * t - x, az + ez * t - z);
+      if (off < d.hw + 0.4 && !(off < d.lo)) return d.hs[i] + (d.hs[i + 1] - d.hs[i]) * t + 0.02;   // (lo: a sidewalks' deck, from the kerbs out)
     }
     return null;
   };

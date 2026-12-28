@@ -391,16 +391,16 @@ function materials(set = 'stone') {
   stone.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = NIGHT;
     sh.vertexShader = 'attribute vec3 iWall;\nattribute vec3 iTrim;\nattribute vec3 iWood;\nattribute vec4 iSide;\nattribute vec2 iDim;\n' +
-      'varying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHeroY = position.y; vHeroWall = iWall; vHeroTrim = iTrim; vHeroP = position; vHeroN = normal; vHeroWood = iWood; vHeroSide = iSide; vHeroDim = iDim;');
-    sh.fragmentShader = 'uniform float uNight;\nvarying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying float vHeroY;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\nfloat heroWinLit;\n' +
+      'varying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHeroWall = iWall; vHeroTrim = iTrim; vHeroP = position; vHeroN = normal; vHeroWood = iWood; vHeroSide = iSide; vHeroDim = iDim;');
+    sh.fragmentShader = 'uniform float uNight;\nvarying vec3 vHeroWall;\nvarying vec3 vHeroTrim;\nvarying vec3 vHeroP;\nvarying vec3 vHeroN;\nvarying vec3 vHeroWood;\nvarying vec4 vHeroSide;\nvarying vec2 vHeroDim;\nfloat heroWinLit;\n' +
       sh.fragmentShader.replace('#include <color_fragment>',
       `#include <color_fragment>
  float heroA = vColor.a, heroBand = step( 0.25, heroA ) * ( 1.0 - step( 0.75, heroA ) );
  diffuseColor.rgb *= mix( vHeroTrim, vHeroWall, max( step( 0.75, heroA ), heroBand ) );
  // a model without painted windows (side.y = 0) may carry a paling in side.w: its colours drained toward the wall paint (the Calle de Colores houses in the pale quarters)
  if ( vHeroSide.y <= 0.0 && vHeroSide.w > 0.0 ) { float lum = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( lum * 1.12 ) * mix( vec3( 1.0 ), vHeroWall, 0.8 ), vHeroSide.w ); }
- if ( heroBand > 0.5 ) { float f = fract( vHeroY / 0.46 ), d = min( f, 1.0 - f ) * 0.46; diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.008, 0.022, d ) ); }
+ if ( heroBand > 0.5 ) { float f = fract( vHeroP.y / 0.46 ), d = min( f, 1.0 - f ) * 0.46; diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.008, 0.022, d ) ); }
  // the bare walls (the ends of a row, a step between two houses, the back): windows in rows, set by the model (MODELS.side), no two
  // alike: closed louvred shutters, one leaf open on the dark room, or glass; a lintel, a sill and a lighter surround; a few lit at night
  heroWinLit = 0.0;
@@ -592,19 +592,21 @@ class Herd {
    * still falls into it is drawn as its shadow-only box; one that neither it nor its shadow reaches, not at all.
    */
   update(P, view, far) {
-    const sizes = Object.values(this.attrs), reach = shadowReach();
+    const sizes = this.sizes ??= Object.values(this.attrs), reach = shadowReach();
     for (const H of this.hands) {
       if (!H) continue;
       for (const L of H.lv) { L.count = 0; if (L.own) for (const m of L.own) m.castShadow = !reach; }   // (no cascades: they cast into the one shadow map themselves)
       H.sh.count = 0;
       for (let i = 0; i < H.items.length; i++) {
-        const it = H.items[i], d = Math.hypot(it.c.x - P.x, it.c.y - P.y, it.c.z - P.z);
+        const it = H.items[i], dx = it.c.x - P.x, dy = it.c.y - P.y, dz = it.c.z - P.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (d - it.r > far) continue;
         if (!view.sphere(it.c.x, it.c.y, it.c.z, it.r)) { // out of view: its shadow only, from the box, if it falls into the view
           if (d - it.r < reach && view.caster(it.c.x, it.c.y, it.c.z, it.r, it.top)) H.sh.list[H.sh.count++] = i;
           continue;
         }
-        const L = H.lv[d < this.dist[1] ? 0 : d < this.dist[2] ? 1 : 2];
+        // (the finer model comes in where it always did and stays 3 m longer: walking along the line between two levels swapped the house to and fro)
+        const was = it.lv ?? 2, lv = d < this.dist[1] + (was < 1 ? 3 : 0) ? 0 : d < this.dist[2] + (was < 2 ? 3 : 0) ? 1 : 2; it.lv = lv;
+        const L = H.lv[lv];
         L.list[L.count++] = i;
       }
       for (const L of H.all) {

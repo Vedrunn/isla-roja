@@ -510,7 +510,7 @@ export class AIDriver {
   }
   /** The pedals for `acc`; uphill it takes more gas than he thought. */
   effort(dt) { const v = this.car.vF; if (this.car.shiftT > 0) { this.lastV = v; return this.pedals(this.acc); }   // (the clutch is down: more gas would not help)
-    this.push = this.acc > 0.1 && v < 4 ? clamp((this.push || 0) + (this.acc - (v - (this.lastV ?? v)) / dt) * dt * 1.5, 0, 4) : 0; this.lastV = v; return this.pedals(this.acc); }
+    this.push = this.acc > 0.1 && v < 4 ? clamp((this.push || 0) + (this.acc * dt - (v - (this.lastV ?? v))) * 1.5, 0, 4) : 0; this.lastV = v; return this.pedals(this.acc); }
   /** Forwards, or standing. (In reverse gear the pedals change places, car.js: the brake would drive him backwards. He stops first, then takes first gear.) */
   drive(throttle, brake, steer, dt) {
     const c = this.car; if (c.gear === -1) { if (c.vF < -0.6) { c.setControls(1, 0, steer, false, dt, true); return; } c.gear = 1; }

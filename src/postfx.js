@@ -172,6 +172,21 @@ class DofPass extends BokehPass {
   }
 }
 
+// ---------------------------------------------------------------- anti-aliasing: the stock SMAA, the same result for less
+// Its second pass searches along each edge, and is meant to skip the pixels that lie on none (most of them). But it read its textures with
+// automatic level of detail inside those branches, which Direct3D only allows by running both sides: every pixel made the whole search. The
+// textures have one level: asked for by number, the branch is a branch. Its two targets hold edges (0 or 1) and weights out of an 8-bit
+// table: 8 bits each hold them exactly, for a half and a quarter of the memory traffic of the stock half floats.
+class EdgePass extends SMAAPass {
+  constructor(w, h) {
+    super(w, h);
+    Object.assign(this.edgesRT.texture, { type: THREE.UnsignedByteType, format: THREE.RGFormat }); this.weightsRT.texture.type = THREE.UnsignedByteType;
+    const m = this.materialWeights, src = m.fragmentShader;
+    m.fragmentShader = src.replace(/texture2D\( (\w+), (.+?), 0\.0 \)/g, 'textureLod( $1, $2, 0.0 )');
+    if (m.fragmentShader === src) console.warn('postfx: SMAAShader has changed, its searches run on every pixel');
+  }
+}
+
 // ---------------------------------------------------------------- the last pass: the player's picture settings, vignette, grain, dithering
 // On the finished, display-ready picture (after the grade and SMAA), each step skipped when its setting is neutral:
 //   chromatic aberration (red and blue pulled apart towards the edges), contrast-adaptive sharpening (AMD's CAS, simplified: four
@@ -465,6 +480,8 @@ export class PostFX {
   constructor(renderer, scene, camera) {
     Object.assign(this, { r: renderer, scene, camera });
     this.composer = new EffectComposer(renderer); // its two ping-pong targets are half float
+    // (three.js gives every target a depth buffer; the scene has its own, and all that is drawn into these is one full-screen triangle after another)
+    this.flat = [this.composer.renderTarget1, this.composer.renderTarget2];
     this.scenePass = new ScenePass(scene, camera);
     this.ao = new AOPass(scene, camera, this.scenePass.depth, this.scenePass.target);
     this.ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
@@ -476,9 +493,10 @@ export class PostFX {
     this.dof = new DofPass(scene, camera, this.scenePass.depth);
     this.blur = new MotionBlurPass(camera, this.scenePass.depth);
     this.output = new GradePass(makeLUT()); // tone mapping, sRGB and the colour grade in one pass
-    this.smaa = new SMAAPass(2, 2);
+    this.smaa = new EdgePass(2, 2);
     this.film = new ShaderPass(FilmShader);
     for (const p of [this.scenePass, this.ao, this.ssr, this.air, this.blur, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
+    for (const t of [...this.flat, this.bloom.renderTargetBright, ...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical, this.smaa.edgesRT, this.smaa.weightsRT]) t.depthBuffer = false;
     this.ao.enabled = false; this.dof.enabled = false; this.blur.enabled = false;
     this.time = 0;
     this.resize();

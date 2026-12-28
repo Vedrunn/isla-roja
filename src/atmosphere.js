@@ -20,6 +20,8 @@ const SEA_LEVEL = -0.6; // islandData.js SEA
 export const HAZE = { x: 0.0007, y: 1 / 55, z: SEA_LEVEL, w: 0.3 };
 const HAZE_BASE = { density: 0.0007, white: 0.3 };
 
+// (A MeshStandardMaterial's pixels know where they are already, from vViewPosition: the fog's distance and place are worked out from that there,
+// not carried from every corner of every triangle: four numbers less for each of the millions the city has.)
 const HAZE_GLSL = `
 	// height haze (atmosphere.js): exponential in height above the sea, integrated along the ray from the eye, then the distance fog
 	float hk = max( hazeP.y, 1e-4 );
@@ -35,10 +37,11 @@ let installed = false;
 export function installHaze() {
   if (installed) return true;
   const C = THREE.ShaderChunk, edits = [
-    ['fog_pars_vertex', 'varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vFogWorld;'],
+    ['fog_pars_vertex', 'varying float vFogDepth;', '#ifndef STANDARD\n\tvarying float vFogDepth;\n\tvarying vec3 vFogWorld;\n\t#endif'],
     // the world position from the view-space one (rigid view matrix: rotate back by its transpose)
-    ['fog_vertex', 'vFogDepth = - mvPosition.z;', 'vFogDepth = - mvPosition.z;\n\tvFogWorld = transpose( mat3( viewMatrix ) ) * ( mvPosition.xyz - viewMatrix[ 3 ].xyz );'],
-    ['fog_pars_fragment', 'varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vFogWorld;\n\tuniform vec4 hazeP;'],
+    ['fog_vertex', 'vFogDepth = - mvPosition.z;', '#ifndef STANDARD\n\tvFogDepth = - mvPosition.z;\n\tvFogWorld = transpose( mat3( viewMatrix ) ) * ( mvPosition.xyz - viewMatrix[ 3 ].xyz );\n\t#endif'],
+    ['fog_pars_fragment', 'varying float vFogDepth;', '#ifndef STANDARD\n\tvarying float vFogDepth;\n\tvarying vec3 vFogWorld;\n\t#endif\n\tuniform vec4 hazeP;'],
+    ['fog_fragment', '#ifdef USE_FOG', '#ifdef USE_FOG\n\t#ifdef STANDARD\n\tfloat vFogDepth = vViewPosition.z;\n\tvec3 vFogWorld = - transpose( mat3( viewMatrix ) ) * ( vViewPosition + viewMatrix[ 3 ].xyz );\n\t#endif'],
     ['fog_fragment', '\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', HAZE_GLSL],
   ];
   if (!edits.every(([k, a]) => C[k].includes(a))) { console.warn('atmosphere: the fog chunks are not the expected ones, no haze'); return false; }
