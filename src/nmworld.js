@@ -11,7 +11,7 @@ import { Sea } from './water.js';
 import { lawnMaterial, grassField } from './grass.js';
 import { sceneryParts, depthMaterial, tickWind } from './foliage.js';
 import { shopFloor, shopLift, addRoom } from './shops.js';
-import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT, LAND_Y, roadNear } from './nmroads.js';
+import { buildRoads, resample, roadIndex, ROAD_WIDTH, SIDEWALK, STEP, LIFT, LAND_Y, roadNear, PAVINGS } from './nmroads.js';
 import { WALK_Y } from './sidewalks.js';
 import { buildLandmarks } from './nmlandmarks.js';
 import { bayBridgeBulbs } from './baybridge.js';
@@ -21,6 +21,7 @@ import { buildVilla, villaLot } from './villa.js';
 import { buildQuinta, quintaLot } from './quinta.js';
 import { planYard, buildYardGround, YARD } from './hangars.js';
 import { STATION, planStation } from './station.js';
+import { planHospital, buildHospitalGrounds } from './hospital.js';
 import { ARMERIA, planArmeria } from './armeria.js';
 import { loadProps, buildProps } from './props.js';
 import { buildBarrio } from './barrio.js';
@@ -243,7 +244,7 @@ export function buildWorld(scene, grid, data) {
   // the bay bridge's structure (baybridge.js: sidewalks and balustrade out to 14.6 m, the obelisks to 17 m): no street front leans on it
   { const s0 = bridge.s0 - 2, s1 = BR.L - bridge.s1 + 2, sm = (s0 + s1) / 2;
     addSite({ kind: 'bridge', cx: BR.A[0] + BR.ux * sm, cz: BR.A[1] + BR.uz * sm, hw: (s1 - s0) / 2, hd: 17.5, c: BR.ux, s: -BR.uz }); }
-  const hospital = findSite('hospital', SITES.hospital, 25, 29, 5, 520);
+  let hospital = findSite('hospital', SITES.hospital, 25, 29, 5, 520);
   const shop = findSite('gunshop', SITES.gunshop, ARMERIA.LA / 2, ARMERIA.LB / 2, 1.6), armeria = data.heroes && shop ? planArmeria(shop, hAt) : null;   // (armeria.js)
   const safe = findSite('safehouse', SITES.safe, 6, 5.5, 1.6);
   const parks = REFUGES.slice(1).map(([name, px, py]) => { const p = findSite('park', [px, py], 20, 16, 3.5); if (p) p.name = name; return p; }).filter(Boolean);
@@ -296,11 +297,16 @@ export function buildWorld(scene, grid, data) {
   // buildings alone: La Esquina (and now and then El Balcón) on every square corner, rows of La Fila, El Malecón and La Celeste between
   const fronts = data.heroes ? planStreetFronts({ lines, hAt, houses: data.houses, sitesAt, addSite, SIDEWALK, Y0: LIFT.main + WALK_Y,
     spec03: building03Spec(), zoneAt: (x, z) => zoneOf(x / SCALE + GW / 2, z / SCALE + GH / 2) }) : { sites: [], balcones: [] };
-  if (stationLot) {
+  // the houses on a lot taken after they were planned make way for it
+  const clearFor = (lot) => {
     const on = (a, b, m) => { for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) if (inRect(b, ...toW(a, a.hw * (i / 4 - 1), a.hd * (j / 4 - 1)), m)) return true; return false; };
-    for (let i = fronts.sites.length - 1; i >= 0; i--) { const q = fronts.sites[i]; if (Math.hypot(q.cx - stationLot.cx, q.cz - stationLot.cz) < 80 && (on(q, stationLot, 0.3) || on(stationLot, q, 0.3))) { removeSite(q); fronts.sites.splice(i, 1); } }
-    addSite(stationLot);
-  }
+    for (let i = fronts.sites.length - 1; i >= 0; i--) { const q = fronts.sites[i]; if (Math.hypot(q.cx - lot.cx, q.cz - lot.cz) < 110 && (on(q, lot, 0.3) || on(lot, q, 0.3))) { removeSite(q); fronts.sites.splice(i, 1); } }
+    addSite(lot);
+  };
+  if (stationLot) clearFor(stationLot);
+  // ---- the Calixto García hospital (hospital.js): its whole lot, wider and deeper than the middle of it chosen above
+  const calixto = data.heroes && hospital ? planHospital(hospital, hAt, (x, z) => idx.onAny(x, z), SIDEWALK) : null;
+  if (calixto) { removeSite(hospital); hospital = calixto.s; clearFor(hospital); }
   // ---- the district reorganization (reorganize.js): the buildings classified and repainted by quarter, the spacious quarters thinned, their new
   // buildings (villas, mansions, hotels...) planned; El Capitolio and the Zona Industrial untouched. No building is resized.
   const reorg = data.heroes ? reorganize({ sites: fronts.sites, removeSite, addSite, inSite, lines, idx, hAt, SIDEWALK }) : { plots: [], extras: [], freed: [], stats: {} };
@@ -335,6 +341,7 @@ export function buildWorld(scene, grid, data) {
   };
   const heroSites = fronts.sites, balcones = fronts.balcones.filter((b) => heroSites.includes(b));
   if (station) heroSites.push(station.site);
+  if (calixto) heroSites.push(calixto.site);
   if (armeria) heroSites.push(armeria.site);
   if (yard) heroSites.push(...yard.sites);   // the hangars and their yard (hangars.js): hero buildings too, drawn the same way
   heroSites.push(...hotels.sites);
@@ -427,7 +434,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- open ground (not a road or pavement, a house, a site, the airfield): for the trees and the grass
   const OPEN = openGround(roads, lines, houses.list, inSite, hAt, meta, X0, Z0, cols, rows, S, grid);
-  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, [...reorg.extras, ...hotels.gardens, ...beach.gardens]);
+  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, [...reorg.extras, ...hotels.gardens, ...beach.gardens], undefined, calixto?.plants);
   const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && OPEN(x, z) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
@@ -435,6 +442,7 @@ export function buildWorld(scene, grid, data) {
   for (const s of villas) { const v = buildVilla(scene, grid, s); if (v) decks.push(...v.decks); } // each on its terrace, which is ground to stand on
   for (const s of quintas) { const q = buildQuinta(scene, grid, s); if (q) decks.push(...q.decks); } // each on its levelled yard
   if (station) { buildYardGround(scene, station, 'station ground'); decks.push(...station.decks); }
+  if (calixto) { buildHospitalGrounds(scene, calixto, grassArea, PAVINGS[quarterAt(...calixto.lot.front)] || PAVINGS.centro); decks.push(...calixto.decks); }
   if (armeria) { buildYardGround(scene, armeria, 'gun shop ground', heroMaps('nave').dressed && { ...heroMaps('nave').dressed, tile: 4 }); decks.push(...armeria.decks); addRoom(armeria.site, ARMERIA.ROOM, armeria.top); }
   if (yard) { buildYardGround(scene, yard); decks.push(...yard.decks); }   // the hangars' yard: its foundation, the ramp at its gate
   decks.push(...hotels.decks);   // the hotels' forecourts and pool terraces
@@ -458,7 +466,7 @@ export function buildWorld(scene, grid, data) {
     const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
     return { kind, cx: s.cx, cz: s.cz, a: s.a, c: s.c, s: s.s, hw: s.hw, hd: s.hd, y: s.y, poly, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), fill: true, ...extra };
   };
-  if (hospital) blocks.push(blockOf(hospital, 'hospital'));
+  if (hospital) blocks.push(blockOf(hospital, 'hospital', calixto ? { spot: calixto.spot, wake: calixto.wake } : {}));
   if (shop) blocks.push(blockOf(shop, 'gunshop'));
   for (const p of parks) blocks.push(blockOf(p, 'park', { name: p.name }));
   blocks.push(blockOf(plaza, 'plaza', { name: plaza.name }));
@@ -491,6 +499,7 @@ export function buildWorld(scene, grid, data) {
   const streetLamps = roads.lamps, nStreet = streetLamps.bulbs.length;
   if (spots.bridge) streetLamps.bulbs.push(...bayBridgeBulbs(spots.bridge));   // the bay bridge's globes light the deck like street lamps (no lamp model of the game's own)
   if (station) streetLamps.bulbs.push(...stationLot.bulbs);
+  if (calixto) streetLamps.bulbs.push(...calixto.bulbs);
   if (armeria) streetLamps.bulbs.push(...shop.bulbs);
   if (yard) streetLamps.bulbs.push(...yard.s.bulbs);   // the hangars' and their yard's lamps (hangars.js): they light it after dark as the street lamps do
   let lampGlow = (v) => streetLamps.setNight(v);
@@ -687,12 +696,12 @@ function openGround(roads, lines, houses, inSite, hAt, meta, X0, Z0, cols, rows,
 }
 
 /** Trees, palms and bushes: woods up the hills, palms along the shore and the main roads, a few in the gardens, palms round the parks. Each trunk is solid. */
-function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null, gardens = [], noTrees = null) {
+function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null, gardens = [], noTrees = null, raised = []) {
   const TILE = 250;
   let s = 72; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const tiles = new Map();
-  const add = (kind, x, z, sc) => {
-    const y = hAt(x, z), k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+  const add = (kind, x, z, sc, y = hAt(x, z)) => {   // (y: planted up on a terrace)
+    const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
     let t = tiles.get(k); if (!t) tiles.set(k, (t = { tree: [], palm: [], bush: [], cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE }));
     t[kind].push([x, y, z, sc, rnd() * 6.283, rnd()]);
     if (kind !== 'bush') grid.add({ x0: x - 0.3 * sc, z0: z - 0.3 * sc, x1: x + 0.3 * sc, z1: z + 0.3 * sc, h: y + 8 * sc, small: true });
@@ -721,6 +730,7 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
       add('palm', p.cx + u * p.c + v * p.s, p.cz - u * p.s + v * p.c, 1 + rnd() * 0.2);
     }
   }
+  for (const [kind, x, z, sc, y] of raised) add(kind, x, z, sc, y);   // the hospital's, on its terrace
   const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
   const PLACE = {
     tree: (e) => [e[0], e[1] - 0.1, e[2], e[3], e[3] * (0.9 + e[5] * 0.4), e[3], e[4]],
