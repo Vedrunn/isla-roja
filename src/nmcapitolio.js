@@ -259,14 +259,8 @@ export function capitolioPlan(pod, site = capitolioSite()) {
     for (let k = 0; k < 6; k++) { const t = (k / 6) * Math.PI * 2 + Math.PI / 6; palm(e * 53 + Math.cos(t) * 13, rv + Math.sin(t) * 13, 0.95); }
     for (const u of [92, 100]) if (u < uMax) { palm(e * u, 0, 1.1); palm(e * u, -16, 1.0); }   // beside the hemicycles
   }
-  // the Parque Central: royal palms down the walks; the Fuente de la India's square: a pair either side
+  // the Parque Central (laid out by parks.js); the Fuente de la India's square: a pair of palms either side
   const park = { kind: 'park', name: 'PARQUE CENTRAL', ...box(PARK.x0, PARK.x1, PARK.z0, PARK.z1, 'park') };
-  const pcx = park.cx, pcz = park.cz;
-  for (let k = 0; k < 8; k++) {
-    const t = (k / 8) * Math.PI * 2, ex = Math.cos(t), ez = Math.sin(t);
-    const reach = Math.min(Math.abs(ex) > 1e-3 ? (park.hw - 4) / Math.abs(ex) : Infinity, Math.abs(ez) > 1e-3 ? (park.hd - 4) / Math.abs(ez) : Infinity);
-    for (let r = 20; r < reach - 4; r += 11) for (const sd of [-1, 1]) palms.push([pcx + ex * r - ez * 3.6 * sd, pcz + ez * r + ex * 3.6 * sd, 1.05]);
-  }
   const india = box(INDIA.x0, INDIA.x1, INDIA.z0, INDIA.z1, 'plaza');
   // the Gran Teatro: on the corner of the Prado and San José, across San José from the Capitolio, its front on the Prado's pavement
   const TH = 22.93, TW = 25.18;                                   // its half depth and half width (game metres: teatro.bin's extent)
@@ -360,8 +354,8 @@ function lampPosts(points) {
   return { solid: mergeGeometries(solid), glass: mergeGeometries(glass), tops };
 }
 
-/** A figure of marble (or bronze) from simple solids, standing at (x, y, z) facing `face` (radians about y, 0 = +z): about 2 m × s. */
-function statueFigure(list, x, y, z, s, face, pose = 'orator') {
+/** The Indian woman of the fountain, in marble, from simple solids, at (x, y, z) facing `face` (radians about y, 0 = +z): about 2 m × s. */
+function statueFigure(list, x, y, z, s, face) {
   const m = new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationY(face)).multiply(new THREE.Matrix4().makeScale(s, s, s));
   const add = (g) => list.push(g.applyMatrix4(m));
   const limb = (ax, ay, az, bx, by, bz, r0, r1) => {
@@ -370,23 +364,14 @@ function statueFigure(list, x, y, z, s, face, pose = 'orator') {
     g.translate((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2); add(g);
   };
   const ball = (px, py, pz, rx, ry, rz) => add(new THREE.SphereGeometry(1, 10, 7).scale(rx, ry, rz).translate(px, py, pz));
-  if (pose === 'seated') {   // the Indian woman of the fountain: seated, the shield and the cornucopia
-    ball(0, 0.55, 0, 0.42, 0.3, 0.38); limb(-0.15, 0.55, 0.1, -0.15, 0.55, 0.55, 0.12, 0.1); limb(0.15, 0.55, 0.1, 0.15, 0.55, 0.55, 0.12, 0.1);
-    limb(-0.15, 0.55, 0.55, -0.15, 0.05, 0.6, 0.1, 0.08); limb(0.15, 0.55, 0.55, 0.15, 0.05, 0.6, 0.1, 0.08);
-    ball(0, 1.0, 0, 0.26, 0.38, 0.2); ball(0, 1.5, 0.02, 0.13, 0.16, 0.14);
-    limb(-0.25, 1.25, 0, -0.45, 0.95, 0.2, 0.07, 0.06); limb(0.25, 1.25, 0, 0.5, 1.45, 0.1, 0.07, 0.06);
-    add(new THREE.ConeGeometry(0.18, 0.7, 8).rotateZ(-0.6).translate(0.62, 1.6, 0.1));            // the horn of plenty
-    add(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 12).rotateX(Math.PI / 2).translate(-0.55, 0.85, 0.25));   // the shield
-    for (let k = 0; k < 7; k++) { const t = -0.9 + k * 0.3; limb(0, 1.62, -0.05, Math.sin(t) * 0.12, 1.95, -0.08, 0.025, 0.015); }   // the feathered crown
-    return;
-  }
-  // José Martí: standing, his right arm raised to the people, in a long coat
-  limb(-0.13, 0, 0, -0.12, 0.9, 0, 0.11, 0.13); limb(0.13, 0, 0.08, 0.12, 0.9, 0, 0.11, 0.13);
-  add(new THREE.CylinderGeometry(0.26, 0.36, 0.75, 10).translate(0, 0.95, 0));                  // the coat's skirts
-  ball(0, 1.35, 0, 0.27, 0.36, 0.18); ball(0, 1.62, 0, 0.32, 0.12, 0.17);
-  limb(0, 1.68, 0, 0, 1.78, 0, 0.07, 0.07); ball(0, 1.9, 0.01, 0.11, 0.13, 0.12);
-  limb(-0.3, 1.62, 0, -0.36, 1.2, 0.08, 0.075, 0.06); limb(-0.36, 1.2, 0.08, -0.3, 0.92, 0.15, 0.06, 0.05);
-  limb(0.3, 1.62, 0, 0.5, 1.95, 0.15, 0.075, 0.06); limb(0.5, 1.95, 0.15, 0.62, 2.3, 0.3, 0.06, 0.05);
+  // seated, the shield and the cornucopia
+  ball(0, 0.55, 0, 0.42, 0.3, 0.38); limb(-0.15, 0.55, 0.1, -0.15, 0.55, 0.55, 0.12, 0.1); limb(0.15, 0.55, 0.1, 0.15, 0.55, 0.55, 0.12, 0.1);
+  limb(-0.15, 0.55, 0.55, -0.15, 0.05, 0.6, 0.1, 0.08); limb(0.15, 0.55, 0.55, 0.15, 0.05, 0.6, 0.1, 0.08);
+  ball(0, 1.0, 0, 0.26, 0.38, 0.2); ball(0, 1.5, 0.02, 0.13, 0.16, 0.14);
+  limb(-0.25, 1.25, 0, -0.45, 0.95, 0.2, 0.07, 0.06); limb(0.25, 1.25, 0, 0.5, 1.45, 0.1, 0.07, 0.06);
+  add(new THREE.ConeGeometry(0.18, 0.7, 8).rotateZ(-0.6).translate(0.62, 1.6, 0.1));            // the horn of plenty
+  add(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 12).rotateX(Math.PI / 2).translate(-0.55, 0.85, 0.25));   // the shield
+  for (let k = 0; k < 7; k++) { const t = -0.9 + k * 0.3; limb(0, 1.62, -0.05, Math.sin(t) * 0.12, 1.95, -0.08, 0.025, 0.015); }   // the feathered crown
 }
 
 /** One of the Blender models into `parent` at (x, y, z) turned by `a`: a mesh per material; the stone weathered, the glass lit at night.
@@ -547,50 +532,8 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
     block(e * 24.5, vTop - 2, 2.4, 1.6, 2.4); block(e * 24.5, F + 11, 2.4, 1.6, 2.4);
   }
 
-  // ---- the Parque Central: walks from José Martí's column to the corners and the sides' middles, a ring round it, the column with
-  // his statue in white marble, benches along the walks, lamp posts
-  const marble = [], benches = [];
-  {
-    const pk = plan.park, pcx = pk.cx, pcz = pk.cz, plook = paveLook(pcx, pcz, 0, 'plaza'), y0 = hAt(pcx, pcz);
-    const pave = (x0, z0, x1, z1, w) => {   // a walk in short flat pieces, each at its own ground's height
-      const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 3.5)), ang = Math.atan2(x1 - x0, z1 - z0);
-      for (let k = 0; k < n; k++) {
-        const t = (k + 0.5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, h = hAt(x, z);
-        const g = paveBox(-w / 2, -L / n / 2 - 0.15, w / 2, L / n / 2 + 0.15, h - 0.6, h + WALK_Y - 0.03, plook, pcx, pcz);
-        if (g) { parts.push(g.rotateY(ang).translate(x, 0, z)); paved.push({ cx: x, cz: z, hx: w / 2, hz: L / n / 2 + 0.15, a: ang, h: h + WALK_Y - 0.03 }); }
-      }
-    };
-    for (let k = 0; k < 8; k++) {
-      const t = (k / 8) * Math.PI * 2, ex = Math.cos(t), ez = Math.sin(t);
-      const reach = Math.min(Math.abs(ex) > 1e-3 ? (pk.hw - 0.5) / Math.abs(ex) : Infinity, Math.abs(ez) > 1e-3 ? (pk.hd - 0.5) / Math.abs(ez) : Infinity);
-      pave(pcx + ex * 15, pcz + ez * 15, pcx + ex * reach, pcz + ez * reach, k % 2 ? 4 : 5.5);
-      for (let r = 25; r < reach - 6; r += 11) for (const sd of [-1, 1]) {   // a bench either side, facing the walk
-        const bx = pcx + ex * r - ez * 3.6 * sd, bz = pcz + ez * r + ex * 3.6 * sd, h = hAt(bx, bz), f = Math.atan2(ez * sd, -ex * sd);
-        const m4 = new THREE.Matrix4().makeTranslation(bx, h, bz).multiply(new THREE.Matrix4().makeRotationY(f));
-        benches.push(new THREE.BoxGeometry(1.9, 0.08, 0.5).translate(0, 0.45, 0).applyMatrix4(m4), new THREE.BoxGeometry(1.9, 0.45, 0.07).translate(0, 0.72, -0.24).applyMatrix4(m4));
-        for (const e of [-0.8, 0.8]) benches.push(new THREE.BoxGeometry(0.08, 0.45, 0.45).translate(e, 0.22, 0).applyMatrix4(m4));
-      }
-      const lx = pcx + ex * (reach * 0.55) + ez * 2.8, lz = pcz + ez * (reach * 0.55) - ex * 2.8;
-      lamp(lx, lz, hAt(lx, lz) + WALK_Y);
-    }
-    for (let k = 0; k < 32; k++) {   // the ring round the column
-      const t = (k / 32) * Math.PI * 2, rm = 12.5, len = (2 * Math.PI * 15) / 32 + 0.3, x = pcx + Math.cos(t) * rm, z = pcz + Math.sin(t) * rm, h = hAt(x, z);
-      const g = paveBox(-2.5, -len / 2, 2.5, len / 2, h - 0.6, h + WALK_Y - 0.03, plook, pcx, pcz);
-      if (g) { parts.push(g.rotateY(-t).translate(x, 0, z)); paved.push({ cx: x, cz: z, hx: 2.5, hz: len / 2, a: -t, h: h + WALK_Y - 0.03 }); }
-    }
-    // the monument: a stepped base, the tall pedestal with its cornice, the figure in marble looking west, to the Capitolio
-    const steps = [[7, 0.35], [6.2, 0.7], [5.4, 1.05]];
-    for (const [w, h] of steps) marble.push(new THREE.BoxGeometry(w, 0.4, w).translate(pcx, y0 - 0.05 + h - 0.2, pcz));
-    marble.push(new THREE.BoxGeometry(3.2, 4.6, 3.2).translate(pcx, y0 + 1.05 + 2.3, pcz));
-    marble.push(new THREE.BoxGeometry(3.8, 0.5, 3.8).translate(pcx, y0 + 1.05 + 0.25, pcz));
-    marble.push(new THREE.BoxGeometry(3.9, 0.45, 3.9).translate(pcx, y0 + 5.65 + 0.22, pcz));
-    marble.push(new THREE.BoxGeometry(2.4, 1.3, 2.4).translate(pcx, y0 + 6.1 + 0.65, pcz));
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) marble.push(new THREE.BoxGeometry(dz ? 2.0 : 0.12, 2.2, dx ? 2.0 : 0.12).translate(pcx + dx * 1.62, y0 + 3.2, pcz + dz * 1.62));   // its panels
-    statueFigure(marble, pcx, y0 + 7.4, pcz, 1.55, -Math.PI / 2);
-    grid.add({ cx: pcx, cz: pcz, hx: 3.5, hz: 3.5, a: 0, h: y0 + 1.1 });
-    grid.add({ cx: pcx, cz: pcz, hx: 1.9, hz: 1.9, a: 0, h: y0 + 11 });
-  }
-
+  // ---- (the Parque Central is parks.js's)
+  const marble = [];
   // ---- the Fuente de la India: her square at the Prado's south end, the round basin, the pedestal with its dolphins, her seated figure
   {
     const q = plan.india, h = hAt(q.cx, q.cz), qlook = paveLook(q.cx, q.cz, 0, 'plaza');
@@ -607,7 +550,7 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
       marble.push(new THREE.SphereGeometry(1, 8, 6).scale(0.35, 0.35, 0.7).rotateY(-t + Math.PI / 2).rotateX(0.5).translate(fx + dx * 1.9, y + 0.9, fz + dz * 1.9));
       marble.push(new THREE.ConeGeometry(0.22, 0.6, 6).translate(fx + dx * 2.35, y + 0.55, fz + dz * 2.35));
     }
-    statueFigure(marble, fx, y + 3.5, fz, 1.5, -Math.PI / 2, 'seated');
+    statueFigure(marble, fx, y + 3.5, fz, 1.5, -Math.PI / 2);
     const water = new THREE.Mesh(new THREE.CircleGeometry(4.35, 40).rotateX(-Math.PI / 2).translate(fx, y + 0.62, fz),
       new THREE.MeshStandardMaterial({ color: '#3d6f7c', roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.85 }));
     water.receiveShadow = true; group.add(water);
@@ -621,11 +564,6 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
     const g = mergeGeometries(marble.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); return x; }));
     const mm = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#efece4', roughness: 0.42 })); mm.castShadow = mm.receiveShadow = true; mm.name = 'capitolio_marble'; group.add(mm);
   }
-  if (benches.length) {
-    const g = mergeGeometries(benches.map((x) => x.toNonIndexed()));
-    const bm = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#2f3b2c', roughness: 0.6, metalness: 0.3 })); bm.castShadow = true; group.add(bm);
-  }
-
   // the bronze standards on the front cheeks, and the lamp posts
   for (const [x, y, z] of standards) lp.push([x, y, z, false]);
   const posts = lampPosts(lp);

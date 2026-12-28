@@ -297,6 +297,18 @@ export function promenadeSlab(x0, z0, x1, zEdge, look, cx, cz) {
   return { walk: toGeometry(w, true), kerb: toGeometry(k, false) };
 }
 
+/** Paving laid over uneven ground (the parks' walks): `quads` of four points [x, y, z], one normal up for all. */
+export function paveCloth(quads, look, cx, cz) {
+  const w = new Buf(), [A, B] = attrsOf(look, cx, cz);
+  for (const q of quads) {
+    const base = w.n;
+    for (const p of q) { w.P.push(...p); w.N.push(0, 1, 0); w.A.push(...A); w.B.push(...B); }
+    const up = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]);
+    if (up > 0) w.I.push(base, base + 1, base + 2, base, base + 2, base + 3); else w.I.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  }
+  return toGeometry(w, true);
+}
+
 /** A raised strip of paving (a park path): a box whose faces all take the setts. */
 export function paveBox(x0, z0, x1, z1, y0, y1, look, cx, cz) {
   const w = new Buf(), [A, B] = attrsOf(look, cx, cz);

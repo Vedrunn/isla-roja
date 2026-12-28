@@ -254,6 +254,11 @@ It writes `assets/buildings/hospitalbuilding{,_far,_box}.irb` and `src/hospitalm
 police station's maps (`TEXTURES.policia`), so it adds no texture. `src/hospital.js` puts it on its lot, gives the stair, ramp and
 terrace their ground, and paves the strip between the wall and the street's pavement.
 
+## The park kit
+`parkkit.py` models the 23 pieces of the parks (benches, lamps, glorieta, fountains, Martí, the obelisk, the coffee stand, the playground...) at three levels; `exportpark.py` bakes their shading into vertex colours and writes `assets/buildings/park.irb`, `park_far.irb`, `park_box.irb` and `src/parkmodels.js`; `renderpark.py` takes a preview picture of each piece (`ONLY=bust,marti`, `LEVEL`, `OUT`). `src/parks.js` lays them out. The levels can be exported side by side: `LEVELS=0`, `LEVELS=1`, `LEVELS=2` (about 25 s together).
+
+    blender -b --factory-startup --python tools/buildings/exportpark.py
+
 ## IRB1
 
 Little endian, the whole file gzipped: `'IRB1'`, u32 vertex count, u32 index count, u32 group count, f32 bbox min xyz, f32 bbox max xyz;

@@ -24,6 +24,7 @@ import { STATION, planStation } from './station.js';
 import { planHospital, buildHospitalGrounds } from './hospital.js';
 import { ARMERIA, planArmeria } from './armeria.js';
 import { loadProps, buildProps } from './props.js';
+import { loadParks, planParks, gradeParks, buildParks } from './parks.js';
 import { buildBarrio } from './barrio.js';
 import { Streamer, loadRadius } from './streaming.js';
 import { building03Spec, building03Levels } from './building03.js';
@@ -107,7 +108,7 @@ function fillBridgeEnds(H, cols, rows, S, X0, Z0, br, s0, s1, hw) {
 export async function loadWorld() {
   const get = (f, t) => fetch(DATA + f).then((r) => { if (!r.ok) throw new Error(`${DATA + f}: ${r.status}`); return r[t](); });
   let [meta, bin, roads, houses, heroes] = await Promise.all([get('terrain.json', 'json'), get('terrain.bin', 'arrayBuffer'), get('roads.json', 'json'), get('houses.json', 'json'),
-    loadHeroBuildings().catch((e) => { console.warn('nmworld: hero buildings not loaded,', e); return null; }), loadProps()]);
+    loadHeroBuildings().catch((e) => { console.warn('nmworld: hero buildings not loaded,', e); return null; }), loadProps(), loadParks()]);
   const hb = new Uint8Array(bin, 0, 2);
   if (hb[0] === 0x1f && hb[1] === 0x8b) bin = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const raw = new Uint16Array(bin), H = new Float32Array(raw.length);
@@ -173,8 +174,10 @@ export function buildWorld(scene, grid, data) {
       }
     }
   };
+  let greens = null;   // (the parks, once built: parks.js)
   const deckAt = (x, z) => {
     const shop = shopFloor(x, z); if (shop !== null) return shop;   // (inside a shop, or on the steps to its door)
+    const step = greens?.floor(x, z) ?? null; if (step !== null) return step;   // (the parks' steps, the glorieta's floor)
     for (const d of porches.get(pk(x, z)) || []) {
       const dx = x - d.cx, dz = z - d.cz;
       if (Math.abs(dx * d.c - dz * d.s) <= d.hx && Math.abs(dx * d.s + dz * d.c) <= d.hz) return d.y;
@@ -371,6 +374,13 @@ export function buildWorld(scene, grid, data) {
   heroSites.push(...hotels.sites);
   console.info('nmworld: sites', sites.filter((s) => s.kind !== 'hero').map((s) => `${s.kind} ${s.cx.toFixed(0)},${s.cz.toFixed(0)} (${s.score?.toFixed(0) ?? '-'})`).join(' · '));
 
+  // ---- the parks (parks.js), planned once everything else has its place: their walks go on to the pavements, and their ground is smoothed inside them
+  const parkPlans = data.heroes ? planParks([...parks, plaza], (at) => {
+    for (let d = 0; d <= 12; d += 0.4) { const [x, z] = at(d); if (d > 0.4 && inSite(x, z)) return 0.2; if (idx.onAny(x, z) < SIDEWALK - 0.15) return d; }
+    return 0.2;
+  }) : [];
+  gradeParks(H, cols, rows, S, X0, Z0, parkPlans);
+
   // ---- the buildings (the hero buildings alone: herobuildings.js draws every copy instanced), the roads and their lamps
   const collide = (x0, z0, x1, z1, h, small = false) => grid.add({ x0, z0, x1, z1, h: h + hAt((x0 + x1) / 2, (z0 + z1) / 2), small });
   // the houses of the villa, mansion and beach villa lots (housemodels.js): hero buildings too, after the rest so nothing planned above moves
@@ -412,7 +422,7 @@ export function buildWorld(scene, grid, data) {
 
   // ---- the landmarks
   spots.bridge = { A: bridge.raw[0], B: bridge.raw[1], y0: bridge.y0, y1: bridge.y1, hw: bridge.hw, s0: bridge.s0, s1: bridge.s1 };
-  spots.plaza = plazaAt;
+  spots.plaza = parkPlans.length ? null : plazaAt;   // (the plain monument, only without the parks' own)
   const lm = buildLandmarks(scene, grid, lines, spots);
   for (const d of lm.decks) { if (d.line) d.road = { cls: 'national', surface: 'paved' }; decks.push(d); }
   const capitolio = buildCapitolio(scene, grid, hAt, cap, capPod);
@@ -474,8 +484,9 @@ export function buildWorld(scene, grid, data) {
 
   // ---- open ground (not a road or pavement, a house, a site, the airfield): for the trees and the grass
   const OPEN = openGround(roads, lines, houses.list, inSite, hAt, meta, X0, Z0, cols, rows, S, grid);
-  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, [...planted, ...hotels.gardens, ...beach.gardens], undefined, calixto?.plants);
-  const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && OPEN(x, z) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
+  greens = parkPlans.length ? buildParks(scene, grid, hAt, parkPlans) : null;
+  const trees = plantScenery(scene, grid, hAt, OPEN, X0, Z0, (cols - 1) * S, (rows - 1) * S, [...parks, plaza], cap, [...planted, ...hotels.gardens, ...beach.gardens], undefined, calixto?.plants, parkPlans, greens?.walkAt);
+  const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && (greens?.lawn(x, z) || (OPEN(x, z) && !greens?.walkAt(x, z))) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
   if (safe) buildSafehouse(scene, grid, safe);
@@ -541,6 +552,7 @@ export function buildWorld(scene, grid, data) {
   if (station) streetLamps.bulbs.push(...stationLot.bulbs);
   if (calixto) streetLamps.bulbs.push(...calixto.bulbs);
   if (armeria) streetLamps.bulbs.push(...shop.bulbs);
+  if (greens) streetLamps.bulbs.push(...greens.bulbs);
   if (yard) streetLamps.bulbs.push(...yard.s.bulbs);   // the hangars' and their yard's lamps (hangars.js): they light it after dark as the street lamps do
   let lampGlow = (v) => streetLamps.setNight(v);
   if (streetLamps.bulbs.length) {
@@ -576,6 +588,7 @@ export function buildWorld(scene, grid, data) {
     if (shopFloor(x, z) !== null) return shopLift(x, z);
     const h = hAt(x, z), d = decks.length ? deckAt(x, z) : null; if (d !== null && d > h - 1) return 0;   // (a bridge, a terrace, a yard: exactly their own height)
     const p = laid.pointIn(x, z); if (p) return p.h - h;
+    const w = greens?.lift(x, z) ?? null; if (w !== null) return w;
     const r = under(x, z); if (r !== null) return r;
     return sidewalks.pointIn(x, z) ? LIFT.main + WALK_Y : LAND_Y;
   };
@@ -606,6 +619,7 @@ export function buildWorld(scene, grid, data) {
       streetLamps.update(dt, cam);
       roads.signs.update(dt, cam);
       trees.update(dt, cam);
+      greens?.update(cam, dt);
       sky.position.copy(cam.position);
       sunDisc.position.copy(cam.position).addScaledVector(sunDir, 900); sunDisc.lookAt(cam.position);
     },
@@ -738,11 +752,12 @@ function openGround(roads, lines, houses, inSite, hAt, meta, X0, Z0, cols, rows,
 }
 
 /** Trees, palms and bushes: woods up the hills, palms along the shore and the main roads, a few in the gardens, palms round the parks. Each trunk is solid. */
-function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null, gardens = [], noTrees = null, raised = []) {
+function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null, gardens = [], noTrees = null, raised = [], plans = [], paved = null) {
   const TILE = 250;
   let s = 72; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const tiles = new Map();
   const add = (kind, x, z, sc, y = hAt(x, z)) => {   // (y: planted up on a terrace)
+    if (paved?.(x, z)) { rnd(); rnd(); return; }   // (a park's walk, out to the pavement; the numbers drawn all the same: every other tree stays where it was)
     const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
     let t = tiles.get(k); if (!t) tiles.set(k, (t = { tree: [], palm: [], bush: [], cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE }));
     t[kind].push([x, y, z, sc, rnd() * 6.283, rnd()]);
@@ -764,8 +779,9 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
   if (formal) for (const [x, z, sc] of formal.palms) add('palm', x, z, sc * (0.95 + rnd() * 0.12));
   // the gardens of the new villas, mansions and hotels (reorganize.js)
   for (const [kind, x, z, sc] of gardens) if (hAt(x, z) > 1.2) add(kind, x, z, sc);
-  // the parks and the plaza: royal palms round the edge
-  for (const p of parks) {
+  // the parks as planned (parks.js); without their plan, royal palms round the edge
+  for (const P of plans) for (const [kind, x, z, sc] of P.plants) add(kind, x, z, sc * (0.94 + rnd() * 0.12));
+  if (!plans.length) for (const p of parks) {
     const n = p.kind === 'plaza' ? 12 : 16;
     for (let k = 0; k < n; k++) {
       const t = (k / n) * Math.PI * 2, u = Math.cos(t) * (p.hw - 3), v = Math.sin(t) * (p.hd - 3);

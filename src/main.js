@@ -163,7 +163,7 @@ G.doors = new Doors(G);     // the driver's door swings open and shut (cardoors.
 G.driveby = new DriveBy(G); // Calvin leaning out of a car window / turned round on a bike to shoot (driveby.js)
 // refuges: the safehouse, the Plaza Central (beside its monument) and the parks of Vedado and La Víbora
 HIDEOUTS.length = 0; HIDEOUTS.push({ x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'SAFEHOUSE' });
-for (const b of city.blocks) if (b.kind === 'park' || b.kind === 'plaza') HIDEOUTS.push({ x: Math.round(b.cx), z: Math.round(b.cz + (b.kind === 'plaza' ? 15 : 0)), name: b.name });
+for (const b of city.blocks) if (b.kind === 'park' || b.kind === 'plaza') HIDEOUTS.push({ x: Math.round(b.cx), z: Math.round(b.cz + (b.kind === 'plaza' ? 15 : 0)), name: b.name, park: true, up: b.name === 'PARQUE CENTRAL' ? 13 : b.name === 'PARQUE DE VEDADO' ? 10.5 : 7.5 });   // (up: the sign over the glorieta's roof, over Martí)
 G.hideouts = new Hideouts(G); G.hideouts.list = HIDEOUTS;
 G.wanted = new Wanted(G);      // the stars, the crimes behind them and what the police know (wanted.js; every number: wantedconfig.js)
 G.stars = new WantedHud(G);    // and how they are shown (wantedhud.js)

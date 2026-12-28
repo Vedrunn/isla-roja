@@ -12,6 +12,7 @@
 const STATIC = new Set([
   'street lamp', 'road signs', 'roads', 'paint', 'ground', 'hero buildings', 'props', 'grass', 'placeholders', 'capitolio', 'barrio',
   'villa', 'villa terrace', 'quinta', 'quinta ground', 'quinta trees', 'bay bridge', 'docks', 'hangar yard ground', 'station ground', 'gun shop ground', 'safehouse',
+  'parks',    // (parks.js: its levels are shown and hidden)
   'greenery', // (the trees, palms and bushes, in tiles: nmworld.js)
 ]);
 
