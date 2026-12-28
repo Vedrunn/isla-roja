@@ -9,7 +9,7 @@ export const RULES = {
   BAGS: 2,                    // the bags there are to be had
   LIMIT: 8000,                // what one bag takes ($): one is a passage home, two are the whole vault
   WAD: 2,                     // bundles a hand lifts at once
-  HOLD: { combo: 2.5, wheel: 4.5 },                    // how long the use key is held (s): the rest is done by hand (bankacts.js)
+  HOLD: { combo: 2.5, wheel: 6.8 },                    // how long the use key is held (s): the rest is done by hand (bankacts.js)
   SLOW: 0.22, EMPTY: 0.3,     // a full bag takes this much off his speed, an empty one this part of it; two bags, twice
   DRAWN: 40,                  // by day, a gun drawn in the bank: so long until somebody reaches the alarm (s)
   TRESPASS: 3, SEEN: 2.5,     // behind the counter by day, or seen there (or with a gun) by the night guard: so long to get out of it

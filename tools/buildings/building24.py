@@ -44,6 +44,8 @@ DESK = (4.1, 18.0)                      # where one stands to search the manager
 WHEEL = (11.1, 12.95)                    # where one stands to open the vault
 HINGE = (VD0, BK - 0.02)                # the vault door's hinge; it swings out towards the hall
 DOOR_W = VD1 - VD0
+DIAL = (0.27, 1.38)                     # the combination dial on the door: along it from the hinge, up
+BOLT_Z = (0.45, 1.23, 2.08)             # the heights of the three bolt bars
 SACKS = [(9.0, 18.55), (10.2, 18.7), (12.3, 18.7), (13.6, 18.5)]     # the payroll: x, y of each sack
 STACKS = [(8.4, 15.3), (8.4, 16.5), (8.4, 17.7)]                  # bundles of notes on the table along the left wall
 BOXES = [(13.95, 15.3), (13.95, 16.5), (13.95, 17.5)]                # the deposit boxes along the right wall: where one stands
@@ -818,6 +820,50 @@ def wheel(hid='bank_wheel'):
     return M
 
 
+def dial(hid='bank_dial'):
+    """The combination dial, about the origin, in the door's plane: a hundred marks, the tens longer, and its knob."""
+    M = {k: MB(hid + '_' + k) for k in H.KEYS}
+    I = M['iron']
+    cyl(I, (0, 0), 0.12, -0.29, -0.255, 'chrome', 32, axis='y')
+    for k in range(50):
+        a = 2 * math.pi * k / 50
+        r0 = 0.085 if k % 5 == 0 else 0.1
+        beam3(I, (r0 * math.sin(a), -0.291, r0 * math.cos(a)), (0.116 * math.sin(a), -0.291, 0.116 * math.cos(a)), 0.004, 0.003, 'vault_d', up=V((0, 1, 0)))
+    bx(I, -0.006, 0.006, -0.294, -0.29, 0.055, 0.08, 'brass')                 # the nought
+    cyl(I, (0, 0), 0.052, -0.335, -0.29, 'brass', 24, axis='y')
+    for k in range(3):                                                        # the knob's grips
+        a = 2 * math.pi * k / 3
+        bx(I, 0.04 * math.sin(a) - 0.012, 0.04 * math.sin(a) + 0.012, -0.355, -0.29, 0.04 * math.cos(a) - 0.012, 0.04 * math.cos(a) + 0.012, 'vault_d')
+    return M
+
+
+def bolts(hid='bank_bolts'):
+    """The bolt work on the door's face, as it stands locked: three bars out over the frame, joined by an upright behind the wheel. The game slides it."""
+    M = {k: MB(hid + '_' + k) for k in H.KEYS}
+    I = M['iron']
+    w = DOOR_W + 0.04
+    for z in BOLT_Z:
+        cyl(I, (-0.268, z), 0.03, 1.20, w + 0.11, 'chrome', 12, axis='x')
+        cyl(I, (-0.268, z), 0.034, w + 0.03, w + 0.05, 'vault_d', 12, axis='x')
+        bx(I, 1.18, 1.24, -0.305, -0.236, z - 0.045, z + 0.045, 'brass')
+    bx(I, 1.195, 1.225, -0.262, -0.24, BOLT_Z[0], BOLT_Z[-1], 'chrome')
+    return M
+
+
+def keepers(hid='bank_keepers'):
+    """On the frame beside the door's free edge: what the bolts' ends go into (it does not move)."""
+    M = {k: MB(hid + '_' + k) for k in H.KEYS}
+    I = M['iron']
+    w = DOOR_W + 0.04
+    for z in BOLT_Z:
+        bx(I, w + 0.04, w + 0.17, -0.30, -0.02, z - 0.075, z - 0.04, 'vault_d')
+        bx(I, w + 0.04, w + 0.17, -0.30, -0.02, z + 0.04, z + 0.075, 'vault_d')
+        bx(I, w + 0.12, w + 0.17, -0.30, -0.02, z - 0.04, z + 0.04, 'vault_d')
+        for k in (-1, 1):
+            cyl(I, (w + 0.105, z + k * 0.058), 0.012, -0.315, -0.30, 'brass', 8, axis='y')
+    return M
+
+
 def door(hid='bank_door'):
     """The vault's door: its hinge on the z axis at the origin, the door along +x (DOOR_W wide), its face towards -y."""
     M = {k: MB(hid + '_' + k) for k in H.KEYS}
@@ -828,11 +874,18 @@ def door(hid='bank_door'):
     bx(I, 0.06, w - 0.06, -0.02, 0.03, 0.08, h - 0.06, 'vault_d')
     for z in (0.35, h / 2, h - 0.35):
         cyl(I, (-0.02, -0.12), 0.07, z - 0.16, z + 0.16, 'chrome', 12)
-        for y in (-0.02, -0.2):
-            cyl(I, (y, z), 0.05, w - 0.02, w + 0.07, 'chrome', 10, axis='x')
     cx = w * 0.55                                       # (the hand wheel is a model of its own, wheel(), that the game turns: HUB)
-    cyl(I, (cx, h * 0.8), 0.13, -0.27, -0.235, 'chrome', 20, axis='y')
-    cyl(I, (cx, h * 0.8), 0.05, -0.3, -0.27, 'vault_d', 12, axis='y')
+    for z in BOLT_Z:                                    # the guides the bolt bars (bolts()) run in
+        for x in (1.30, w - 0.05):
+            bx(I, x - 0.035, x + 0.035, -0.30, -0.235, z - 0.065, z - 0.035, 'vault_d')
+            bx(I, x - 0.035, x + 0.035, -0.30, -0.235, z + 0.035, z + 0.065, 'vault_d')
+            bx(I, x - 0.035, x + 0.035, -0.315, -0.30, z - 0.065, z + 0.065, 'brass')
+    for z in (0.92, 1.56):                              # the grab bar at the free edge: its two posts and the bar
+        cyl(I, (w - 0.13, z), 0.022, -0.38, -0.235, 'brass', 10, axis='y')
+    cyl(I, (w - 0.13, -0.38), 0.022, 0.88, 1.60, 'chrome', 12)
+    dx, dz = DIAL
+    cyl(I, (dx, dz), 0.145, -0.255, -0.235, 'brass', 24, axis='y')                  # the dial's bezel (the dial itself: dial())
+    bx(I, dx - 0.008, dx + 0.008, -0.285, -0.255, dz + 0.128, dz + 0.17, 'brass')    # the index mark over it
     bx(I, cx - 0.26, cx + 0.26, -0.245, -0.235, h * 0.16, h * 0.16 + 0.16, 'brass')
     text(I, Frame((0, -0.245, 0), (1, 0, 0), (0, -1, 0)), cx, h * 0.16 + 0.045, 'B.N.C.', 0.09, 'sign_k', depth=0.006)
     return M

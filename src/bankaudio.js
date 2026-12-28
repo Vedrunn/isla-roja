@@ -94,6 +94,9 @@ export const SOUNDS = {
     filter(o, sr, 'lp', 1100);
   }, true],
   boom: [1.8, 0.85, (o, sr, r) => { burst(o, sr, r, { dur: 0.25, type: 'lp', f: 420, gain: 1.4 }); ring(o, sr, r, 0, [[41, 0.42, 1], [67, 0.3, 0.8], [151, 0.2, 0.4], [388, 0.16, 0.2], [921, 0.09, 0.1]]); ring(o, sr, r, between(r, 0.11, 0.16), CLUNK, 0.25); }],
+  dial_tick: [0.06, 0.22, (o, sr, r) => { burst(o, sr, r, { dur: 0.004, type: 'hp', f: 3200, gain: 0.7 }); ring(o, sr, r, 0, [[between(r, 2900, 3300), 0.006, 0.6], [5200, 0.003, 0.3], [1150, 0.008, 0.2]]); }],
+  tumbler: [0.35, 0.45, (o, sr, r) => { burst(o, sr, r, { dur: 0.01, f: 2100, gain: 0.8 }); ring(o, sr, r, 0, [[610, 0.022, 0.8], [1480, 0.016, 0.5], [2900, 0.008, 0.3]]); const t = between(r, 0.05, 0.08); ring(o, sr, r, t, [[240, 0.04, 0.9], [770, 0.02, 0.35]]); burst(o, sr, r, { at: t, dur: 0.03, type: 'lp', f: 600, gain: 0.5 }); }],
+  seal: [1.1, 0.6, (o, sr, r) => { burst(o, sr, r, { dur: 0.5, type: 'lp', f: 130, gain: 2.6, tau: 0.09 }); ring(o, sr, r, 0, [[38, 0.2, 1], [74, 0.12, 0.6], [196, 0.06, 0.25]]); burst(o, sr, r, { at: 0.08, dur: 0.95, f: 1500, q: 0.5, gain: 0.28, up: 0.25, tau: 0.26 }); ring(o, sr, r, between(r, 0.3, 0.45), [[880, 0.05, 0.14], [1330, 0.03, 0.09]]); }],
   // ---- drawers
   handle: [0.22, 0.3, (o, sr, r) => { ring(o, sr, r, 0, [[2450, 0.022, 0.6], [3920, 0.012, 0.3], [880, 0.02, 0.3]]); ring(o, sr, r, between(r, 0.05, 0.09), [[2100, 0.016, 0.35], [3400, 0.01, 0.2]]); burst(o, sr, r, { dur: 0.02, f: 3000, gain: 0.25 }); }],
   slide: [1.42, 0.4, (o, sr, r) => {

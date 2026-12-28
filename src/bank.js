@@ -13,7 +13,7 @@ import { view } from './viewcull.js';
 import { occluders } from './occlusion.js';
 import { Room } from './room.js';
 import { AlarmBell } from './bankfx.js';
-import { Acts } from './bankacts.js';
+import { Acts, SWUNG } from './bankacts.js';
 import { Drawer, Sack, Heap, AlarmLamp, slip, NOTE } from './bankprops.js';
 import { MoneyBag } from './moneybag.js';
 import { BankSounds } from './bankaudio.js';
@@ -23,7 +23,6 @@ const RISER = 0.04;                      // the ramps' steps (m): a car rolls up
 const INSIDE_LAMP = 0.2, DIM = [0.4, 0.4, 0.4];
 const PEOPLE_IN = 34, PEOPLE_OUT = 40;   // the staff are there while he is this near the middle of the lot (m)
 const GUARD_IN = 60, GUARD_OUT = 75;
-const SWUNG = 1.75;                      // how far the vault's door goes round (rad)
 const HOME = 9;                          // the safehouse's doorstep (m)
 const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const money = (v) => '$' + v.toLocaleString('en-US');
@@ -69,7 +68,7 @@ export class Bank {
     this.held = 0; this.holding = null; this.swing = 0; this.gunSeen = false; this.present = false; this.guards = []; this.guardT = 0;
     this.doorBox = this.addDoorBox(); this.leafBox = this.addLeafBox();
     this.sounds = new BankSounds(G.sound, (x, y, z) => this.zoneAt(x, y, z), () => this.heist.open);
-    this.loops = []; this.wheelAngle = 0; this.opening = null; this.wired = false; this.dirty = false; this.saveT = 0;
+    this.loops = []; this.wheelAngle = 0; this.dialAngle = 0; this.boltsDrawn = 0; this.opening = false; this.coast = 0; this.hauling = false; this.wired = false; this.dirty = false; this.saveT = 0;
     this.backT = 0; this.chatter = 3; this.framed = true;
     this.acts = new Acts(this); this.squadT = 0;
     this.bells = new AlarmBell(this, [[12.6, BANK.PY - 0.15, 3.3, 'out'], [BANK.HINGE[0] + BANK.DOOR_W / 2, BANK.HINGE[1] - 0.01, 3.7, 'in']]);
@@ -162,7 +161,7 @@ export class Bank {
     const plain = (roughness, metalness) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
     const mats = [];
     for (let i = 0; i < 12; i++) mats[i] = i === 2 ? plain(0.45, 0.4) : plain(0.9, 0);
-    const [door, wheel] = await Promise.all(['bank_door', 'bank_wheel'].map((n) => fetchIRB(`assets/buildings/${n}.irb`)));
+    const [door, wheel, dial, bolts, keepers] = await Promise.all(['bank_door', 'bank_wheel', 'bank_dial', 'bank_bolts', 'bank_keepers'].map((n) => fetchIRB(`assets/buildings/${n}.irb`)));
     const s = this.lot, scene = this.G.scene, [X, Z] = this.W(0, 0);
     // everything that moves hangs from one group in the bank's frame: (x, height, -y)
     const root = new THREE.Group(); root.name = 'bank props'; root.position.set(X, this.top, Z); root.rotation.y = s.a; scene.add(root);
@@ -170,6 +169,9 @@ export class Bank {
     const leaf = mesh(door); leaf.position.set(BANK.HINGE[0], 0, -BANK.HINGE[1]); root.add(leaf);
     const hand = mesh(wheel); hand.position.set(BANK.HUB[0], BANK.HUB[1], 0); leaf.add(hand);
     this.door = leaf; this.wheel = hand;
+    this.dial = mesh(dial); this.dial.position.set(BANK.DIAL[0], BANK.DIAL[1], 0); leaf.add(this.dial);
+    this.bolts = mesh(bolts); leaf.add(this.bolts);
+    const catches = mesh(keepers); catches.position.copy(leaf.position); root.add(catches);
     const front = BANK.VAULT[1] - BANK.CAB_D;
     const drawers = BANK.BOXES.map(([, y]) => new Drawer(root, { at: [front, BANK.DRAWER.Z, -y], width: BANK.DRAWER.W, height: BANK.DRAWER.H, depth: 0.42, travel: 0.38, value: RULES.UNIT.box }));
     const [dx, dy, dz, dw, dh] = BANK.DESK_DRAWER;
@@ -197,7 +199,7 @@ export class Bank {
   furnish() {
     if (!this.props) return;
     const h = this.heist, d = this.saved;
-    this.setSwing(h.open ? 1 : 0); this.setDoorBox(!h.open); this.solid(this.leafBox, h.open); this.opening = null;
+    this.setSwing(h.open ? 1 : 0); this.setDoorBox(!h.open); this.solid(this.leafBox, h.open); this.opening = false; this.setBolts(h.open ? 1 : 0); this.setDial(0); this.stopGroan();
     for (const q of [...this.props.drawers, this.props.desk]) q.set(0);
     this.props.sacks.forEach((k, i) => k.shape(h.left('sack', i), h.left('sack', i) < h.full('sack', i) ? 1 : 0));
     this.syncMoney();
@@ -240,7 +242,10 @@ export class Bank {
   }
   setSwing(v) { this.swing = v; if (this.door) this.door.rotation.y = -v * SWUNG; }
   setWheel(a) { this.wheelAngle = a; if (this.wheel) this.wheel.rotation.z = a; }
-  shutVault() { this.heist.open = false; this.setSwing(0); this.setDoorBox(true); this.opening = null; this.changed(); }
+  setDial(a) { this.dialAngle = a; if (this.dial) this.dial.rotation.z = a; }
+  /** The bolt bars: 0 out into the frame (locked), 1 drawn back into the door. */
+  setBolts(k) { this.boltsDrawn = k; if (this.bolts) this.bolts.position.x = -0.17 * k; }
+  shutVault() { this.heist.open = false; this.setSwing(0); this.setDoorBox(true); this.opening = false; this.changed(); }
 
   get acting() { return !!this.acts?.busy; }
   /** After the animation has posed him (combat.js): his hands on what he is at, and the bag in them. */
@@ -256,7 +261,7 @@ export class Bank {
   makeHud() {
     if (typeof document === 'undefined') return;
     const css = document.createElement('style');
-    css.textContent = `#bank-hud { position: absolute; top: 12vh; left: 50%; transform: translateX(-50%); text-align: center; font: 500 clamp(11px, .75vw, 16px)/1.7 var(--display); letter-spacing: .24em; text-transform: uppercase; color: #f3e9d0; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5); white-space: nowrap; }
+    css.textContent = `#bank-hud { position: absolute; bottom: 19vh; left: 50%; transform: translateX(-50%); text-align: center; font: 500 clamp(11px, .75vw, 16px)/1.7 var(--display); letter-spacing: .24em; text-transform: uppercase; color: #f3e9d0; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5); white-space: nowrap; }
 #bank-hud[hidden] { display: none; }
 #bank-hud .alarm { color: #ff6a55; }
 #bank-hud .bar { width: 220px; height: 5px; margin: 6px auto 0; background: rgba(0,0,0,.45); }
@@ -363,11 +368,11 @@ export class Bank {
     const h = this.heist, acts = this.acts, near = (x, y, r) => Math.hypot(px - x, py - y) < r, P = this.props;
     if (!h.open && near(...BANK.WHEEL, 1.3)) {
       const stand = [BANK.HINGE[0] + BANK.HUB[0], BANK.HINGE[1] - 0.86];
-      return h.combo ? { key: 'wheel', label: 'HOLD · OPEN THE VAULT', hold: RULES.HOLD.wheel, stand, view: [-1, 0.14], done: () => this.openVault() }
+      return h.combo ? { key: 'wheel', label: 'HOLD · OPEN THE VAULT', hold: RULES.HOLD.wheel, stand, view: [-0.6, 0.8], done: () => this.openVault() }
         : { label: day ? 'THE VAULT · THE MANAGER KNOWS THE COMBINATION' : 'THE VAULT · THE COMBINATION IS SOMEWHERE HERE' };
     }
     // the open door: from the hall side of it
-    if (h.open && py < BANK.HINGE[1] - 0.3 && near(BANK.HINGE[0] - 0.9, BANK.HINGE[1] - 1.2, 1.15)) return { key: 'close', label: 'CLOSE THE VAULT', tap: () => acts.run('closeVault', acts.closeVault()) };
+    if (h.open && !this.opening && px > BANK.HINGE[0] - 0.2 && near(BANK.HINGE[0] + 0.55, BANK.HINGE[1] - 1.7, 0.95)) return { key: 'close', label: 'CLOSE THE VAULT', tap: () => acts.run('closeVault', acts.closeVault()) };
     const desk = P.desk, atDesk = near(desk.base.x, 18.1, 1.25);
     if (!h.combo) {
       const m = this.staff.find((p) => p.role === 'manager');
@@ -395,14 +400,13 @@ export class Bank {
     return { key: best.kind + best.i, label, view: true, face: best.face, tap: () => acts.run('collect', acts.collect(best)) };
   }
   learn(es, en) { this.heist.learn(); this.G.hud.toast(es, en, false, true); this.changed(); }
+  /** The bolts are drawn: he hauls the door open (bankacts.js), and its own weight takes it the rest of the way (swingDoor). */
   openVault() {
     if (!this.heist.openVault()) return;
-    this.setDoorBox(false); this.opening = 0;
-    const [x, y] = [BANK.HINGE[0] + 2.65, BANK.HINGE[1] - 1.33], [X, Z] = this.W(x, y);
-    this.acts.run('stepBack', this.acts.walk(X, Z, this.heading(-0.7, 0.7), 1.2));
-    this.sounds.play('bolts', this.door.getWorldPosition(new THREE.Vector3()).setY(this.top + 1.2));
-    if (!this.wired) this.vaultAlarm();
-    this.wired = true; this.changed();
+    this.setDoorBox(false); this.setBolts(1); this.opening = true; this.coast = 0; this.changed();
+    const w = this.acts.wheel; w.k = 0; w.loop?.stop(); w.loop = null;
+    const [X, Z] = this.W(BANK.HINGE[0] + 1.1, BANK.HINGE[1] - 0.9), p = this.G.player;
+    if (Math.hypot(p.x - X, p.z - Z) < 2.5) this.hauling = this.acts.run('vault', this.acts.haulDoor());   // (the door waits for his hands)
   }
   /** The vault is wired: the bells, five stars at once, and a squad at the door a few seconds later. */
   vaultAlarm() {
@@ -421,18 +425,26 @@ export class Bank {
     }
   }
 
-  /** The heavy door on its way round, with its noise. */
-  swingDoor(dt) {
-    if (this.opening === null || !this.door) return;
-    const was = this.opening; this.opening += dt;
-    const t = Math.max(0, Math.min(1, (this.opening - 0.6) / 3)), v = t * t * t * (t * (t * 6 - 15) + 10);
-    this.setSwing(v);
+  /** The hinges' groan while the door moves at `w` rad/s. */
+  groan(w) {
+    if (!this.door) return;
     const at = this.door.localToWorld(new THREE.Vector3(1.4, 1.1, 0));
-    if (was <= 0.6 && this.opening > 0.6) { this.groan = this.sounds.loop('groan', at); this.loops.push(this.groan); }
-    this.groan?.drive(30 * t * t * (1 - t) * (1 - t) * 0.55 + 0.15 * (t > 0 && t < 1), at);
-    if (t >= 1) {
-      this.opening = null; this.groan?.stop(); this.loops.splice(this.loops.indexOf(this.groan), 1); this.groan = null;
-      this.solid(this.leafBox, true); this.sounds.play('boom', at, { gain: 0.6 });
+    if (!this.hinges) { this.hinges = this.sounds.loop('groan', at); this.loops.push(this.hinges); }
+    this.hinges.drive(0.2 + w * 1.1, at);
+  }
+  stopGroan() { if (!this.hinges) return; this.hinges.stop(); const i = this.loops.indexOf(this.hinges); if (i >= 0) this.loops.splice(i, 1); this.hinges = null; }
+
+  /** The door going on by itself once nobody has hold of it: it loses a little speed on the way and meets its stop. */
+  swingDoor(dt) {
+    // (the alarm's contact is at the door: it goes as the door leaves its frame)
+    if (this.heist.open && !this.wired && this.swing > 0.03) { this.wired = true; this.vaultAlarm(); this.changed(); }
+    if (!this.opening || !this.door || this.hauling) return;
+    this.coast = Math.max(0.2, this.coast - 0.2 * dt);
+    const a = Math.min(SWUNG, this.swing * SWUNG + this.coast * dt);
+    this.setSwing(a / SWUNG); this.groan(this.coast);
+    if (a >= SWUNG) {
+      this.opening = false; this.stopGroan(); this.solid(this.leafBox, true);
+      this.sounds.play('boom', this.door.localToWorld(new THREE.Vector3(1.6, 1.1, 0)), { gain: 0.3 + this.coast * 0.6 });
     }
   }
 
@@ -577,7 +589,7 @@ export class Bank {
         }
       } else if (prompt) G.hud.prompt('·', prompt.label);
     }
-    acts.turnWheel(dt, holding, [BANK.HINGE[0] + BANK.HUB[0], BANK.HINGE[1] - 0.86]);
+    acts.turnWheel(dt, holding, this.held);
     acts.update(dt, input);
     this.keepBag(dt, input, foot, !!prompt);
     this.frame(dt);
@@ -585,6 +597,7 @@ export class Bank {
     if (this.dirty && (this.saveT -= dt) <= 0) { this.keep(); this.saveT = 2; }
     // ---- the bank's own corner of the screen
     const lines = [];
+    if (acts.dialing !== null) lines.push([`Combination · ${['4', '18', '61'].map((n, i) => (i < acts.dialing ? `${n} ✓` : i === acts.dialing ? `‹ ${n} ›` : '··')).join('  ')}`]);
     if (h.countdown !== null && d < 60) lines.push([`Silent alarm in ${Math.ceil(h.countdown)} s`, 'alarm']);
     else if (h.alarm && inside) lines.push(['¡Alarma!', 'alarm']);
     h.bags.forEach((b) => { if (b.bag) lines.push([`Bag ${money(b.bag)}${b.bag >= RULES.LIMIT ? ' · full' : ` of ${money(RULES.LIMIT)}`} · ${!b.held ? 'it lies where you left it' : G.wanted.level ? 'lose the police' : 'set it down at the safehouse'}`]); });

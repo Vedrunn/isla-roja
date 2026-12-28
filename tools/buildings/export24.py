@@ -139,7 +139,7 @@ def write_js(solids):
            f'export const BANK = {{ id: {json.dumps(B.ID)}, WAYS: [[{B.PX0:g}, {B.PX1:g}], [{B.YG0:g}, {B.YG1:g}]], LA: {B.LA:g}, LB: {B.LB:g}, W: {B.W:g}, PY: {B.PY:g}, CEIL: {B.CEIL:g},',
            f'  GUARDS: {rows(B.GUARDS)}, NIGHT_GUARD: {rows(B.NIGHT_GUARD)},',
            f'  TELLERS: {rows(B.TELLERS)}, MANAGER: {row(B.MANAGER)}, CLIENTS: {rows(B.CLIENTS)},',
-           f'  DESK: {row(B.DESK)}, WHEEL: {row(B.WHEEL)}, HINGE: {row(B.HINGE)}, HUB: {row(B.HUB)}, DOOR_W: {B.DOOR_W:.2f},',
+           f'  DESK: {row(B.DESK)}, WHEEL: {row(B.WHEEL)}, HINGE: {row(B.HINGE)}, HUB: {row(B.HUB)}, DOOR_W: {B.DOOR_W:.2f}, DIAL: {row(B.DIAL)},',
            f'  SACKS: {rows(B.SACKS)}, STACKS: {rows(B.STACKS)}, BOXES: {rows(B.BOXES)},',
            f'  RESTRICTED: {rows(B.RESTRICTED)}, INSIDE: {row(B.INSIDE)}, T: {B.T:g},',
            f'  VAULT: [{B.VX0:g}, {B.VX1:g}], CAB_D: {B.CAB_D:g}, DRAWER: {{ W: {B.DRAWER_W:g}, H: {B.DRAWER_H:g}, Z: {B.DRAWER_Z:g} }}, DESK_DRAWER: {row(B.DESK_DRAWER)}, ALLEY_BAG: {row(B.ALLEY_BAG)},',
@@ -156,7 +156,7 @@ if __name__ == '__main__':
         write_js(B.build()[3]); sys.exit(0)
     for lvl in [v for v in want.split(',')]:
         if lvl == 'props':
-            prop('bank_door', B.door); prop('bank_wheel', B.wheel)
+            prop('bank_door', B.door); prop('bank_wheel', B.wheel); prop('bank_dial', B.dial); prop('bank_bolts', B.bolts); prop('bank_keepers', B.keepers)
             continue
         lvl = int(lvl)
         t = time.time()

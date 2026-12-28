@@ -24,6 +24,10 @@ const HOLD = [1, -1].map((side) => {
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 });
 export const DRAWER_TIME = 0.95;
+export const SWUNG = 1.75;   // how far the vault's door goes round (rad)
+const TAU = Math.PI * 2;
+// ---- the combination: right to 4, left to 18, right to 61 (the dial's angle at each stop), each so long; then across to the wheel
+const STOPS = [0, TAU * (0.04 - 2), TAU * (0.18 - 1), TAU * (0.61 - 2)], STOP_TIME = 1.25, DIALLED = STOP_TIME * 3, ACROSS = 0.6;
 
 export class Acts {
   /** `bank`: its G, heist, W(x, y), top, heading(dx, dy), lot, sounds; `bag`, `props` once they are there. */
@@ -31,7 +35,7 @@ export class Acts {
     this.bank = bank; this.pose = newPose(); this.gen = null; this.name = ''; this.dt = 0; this.wantOut = false; this.speed = 0;
     this.held = { L: null, R: null };   // bundles in his hands: { mesh, k (how far it has settled into the grip), from, q }
     this.falling = [];                  // bundles let go, on their way down into the bag
-    this.wheel = { k: 0, t: 0, spin: 0, beat: 0, loop: null };
+    this.wheel = { k: 0, t: 0, spin: 0, beat: 0, loop: null }; this.dialing = null;
     this.carryW = 0; this.lean = 0;
   }
 
@@ -51,9 +55,11 @@ export class Acts {
     this.dropHands(); this.bank.heist.putBack(); this.bank.syncMoney();
     for (const f of this.falling) this.G.scene.remove(f.mesh);
     this.falling = [];
-    this.wheel.k = 0; this.wheel.loop?.stop(); this.wheel.loop = null;
+    this.wheel.k = 0; this.wheel.loop?.stop(); this.wheel.loop = null; this.dialing = null;
+    this.bank.hauling = false;
+    if (this.bank.heist.open && this.bank.door && this.bank.swing < 1) this.bank.opening = true;   // (let go of half way, the door goes on by itself)
     for (const l of this.bank.loops || []) l.stop();
-    this.bank.loops = [];
+    this.bank.loops = []; this.bank.hinges = null;
   }
   dropHands() { for (const s of ['L', 'R']) if (this.held[s]) { this.G.scene.remove(this.held[s].mesh); this.held[s] = null; } }
 
@@ -511,75 +517,179 @@ export class Acts {
 
   // ---------------------------------------------------------------- the vault's door
   /** His shoulder to it: it goes round on its hinges and he walks with it, then the wheel throws the bolts. */
-  *closeVault() {
-    const bank = this.bank, door = bank.door, sounds = bank.sounds, p = this.G.player;
+  /** The door's own frame in the world: a point of it, the way its face looks, and the heading of a man facing that face. */
+  leaf() {
+    const door = this.bank.door;
     const local = (x, y, z, out = new THREE.Vector3()) => { door.updateMatrixWorld(true); return door.localToWorld(out.set(x, y, z)); };
     const normal = () => new THREE.Vector3(0, 0, 1).applyQuaternion(door.getWorldQuaternion(_q));
-    const stand = () => local(1.45, 0, 0.86);
-    const s = stand(), n = normal();
-    yield* this.walk(s.x, s.z, Math.atan2(-n.x, -n.z));
+    const along = () => new THREE.Vector3(1, 0, 0).applyQuaternion(door.getWorldQuaternion(_q));
+    const facing = () => { const n = normal(); return Math.atan2(-n.x, -n.z); };
+    return { local, normal, along, facing };
+  }
+  /** Hands set where their points are now (they have hold of something that moves). */
+  keepHands(hands) {
+    for (const k of Object.keys(hands)) { const h = this.pose.hands[k], t = hands[k]; h.pos.copy(t.at()); h.dir.copy(t.dir()); h.palm.copy(t.palm()); }
+  }
+  /** His feet going with a door: to (x, z), facing `heading`, walking forwards or back as that takes him. */
+  follow(at, heading) {
+    const p = this.G.player, dx = at.x - p.x, dz = at.z - p.z, d = Math.hypot(dx, dz);
+    p.x = at.x; p.z = at.z; p.heading += turn(p.heading, heading) * ease(10, this.dt);
+    p.speed = Math.min(1.4, d / Math.max(1e-3, this.dt)); p.moveSign = dx * Math.sin(p.heading) + dz * Math.cos(p.heading) < 0 ? -1 : 1;
+  }
+
+  // ---------------------------------------------------------------- the vault's door
+  /** The bolts are drawn: both hands on the grab bar at its free edge, his weight back until it breaks loose, then walking back with it;
+   *  half way round he lets go, and it carries on by itself. */
+  *haulDoor() {
+    const bank = this.bank, sounds = bank.sounds, p = this.G.player, L = this.leaf(), bar = BANK.DOOR_W + 0.04 - 0.13;
+    const spot = () => L.local(1.98, 0, 0.6);   // (beside the bar's end, clear of the counter behind him)
+    const s = spot();
+    yield* this.walk(s.x, s.z, L.facing(), 1.2);
+    const grip = (y) => ({ at: () => L.local(bar, y, 0.415), dir: () => L.along().negate(), palm: () => L.normal().negate(), grip: 1 });
+    const hands = { L: grip(1.34), R: grip(1.06) }, handle = () => L.local(bar, 1.2, 0.38);
+    yield* this.move(0.55, { bend: 0.2, drop: 0.05, twist: 0.3, back: 0, look: handle, ...hands });
+    sounds.play('seal', handle());
+    // the strain: it does not want to come
+    yield* this.move(0.85, { bend: 0.06, drop: 0.16, back: 0.14, each: (e) => { bank.setSwing((0.035 * e * e) / SWUNG); this.keepHands(hands); this.follow(spot(), L.facing()); } });
+    let a = bank.swing * SWUNG, w = 0.1;
+    while (a < 0.8 && !this.wantOut) {
+      w += (0.62 - w) * ease(1.5, this.dt); a += w * this.dt;
+      bank.setSwing(a / SWUNG); bank.groan(w);
+      this.follow(spot(), L.facing());
+      this.keepHands(hands); this.pose.look.copy(handle());
+      this.pose.back += (0.05 - this.pose.back) * ease(2, this.dt); this.pose.drop += (0.08 - this.pose.drop) * ease(2, this.dt);
+      yield;
+    }
+    // a last heave, and let go: its weight does the rest
+    bank.hauling = false; bank.coast = w + 0.12; p.speed = 0; p.moveSign = 1;
+    yield* this.move(0.3, { bend: 0.04, drop: 0.02, back: 0, twist: 0.1, L: { w: 0, grip: 0 }, R: { w: 0, grip: 0 } });
+    const [x, z] = bank.W(BANK.HINGE[0] + 2.65, BANK.HINGE[1] - 1.45);
+    this.wantOut = false;
+    yield* this.walk(x, z, bank.heading(-0.75, 0.65), 1.2);
+    yield* this.rise(0.4);
+  }
+
+  /** Shuts it: drawn round by its end until there is room in front of it, then both hands on its face and shoved home, and the wheel
+   *  turned back to throw the bolts. */
+  *closeVault() {
+    const bank = this.bank, sounds = bank.sounds, p = this.G.player, L = this.leaf(), edge = BANK.DOOR_W + 0.04;
+    // (the counter leaves no room beyond the door's end: he takes it by the edge from the vault's side of it)
+    const beside = () => L.local(1.64, 0, -0.55), toEnd = (at) => { const e = L.local(edge, 0, 0); return Math.atan2(e.x - at.x, e.z - at.z); };
+    const s = beside();
+    yield* this.walk(s.x, s.z, toEnd(s));
     if (this.wantOut) return;
-    const hand = (x, side) => ({ at: () => local(x, 1.18, 0.27), dir: () => new THREE.Vector3(0, 1, 0).addScaledVector(normal(), -0.15).normalize(), palm: () => normal().negate(), grip: 0 });
-    const hands = { L: hand(1.64, 1), R: hand(1.24, -1) };
-    yield* this.move(0.6, { bend: 0.34, drop: 0.08, back: 0.1, look: () => local(1.45, 1.2, 0.3), ...hands });
-    const loop = sounds.loop('groan', local(1.4, 1.1, 0.2), { gain: 1 });
-    bank.loops.push(loop);
+    const end = (y) => ({ at: () => L.local(edge + 0.015, y, -0.07), dir: () => L.normal(), palm: () => L.along().negate(), grip: 0.85 });
+    const pull = { L: end(1.3), R: end(1.02) }, look = () => L.local(edge, 1.2, 0);
+    yield* this.move(0.55, { bend: 0.18, drop: 0.05, look, ...pull });
+    bank.hauling = true; bank.opening = false;
+    let a = bank.swing * SWUNG, w = 0.05;
+    while (a > 0.6) {
+      w += (0.6 - w) * ease(1.6, this.dt); a = Math.max(0.6, a - w * this.dt);
+      bank.setSwing(a / SWUNG); bank.groan(w);
+      const at = beside();
+      this.follow(at, toEnd(at));
+      this.keepHands(pull); this.pose.look.copy(look()); this.pose.back += (0.1 - this.pose.back) * ease(3, this.dt);
+      yield;
+    }
+    bank.stopGroan(); p.speed = 0; p.moveSign = 1;
+    // round the end of it to its face
+    yield* this.move(0.3, { bend: 0.04, drop: 0, back: 0, L: { w: 0, grip: 0 }, R: { w: 0, grip: 0 } });
+    const front = () => L.local(1.45, 0, 0.82);
+    for (const [x, y] of [[2.15, -1.18], [1.65, -1.68]]) { const [X, Z] = bank.W(BANK.HINGE[0] + x, BANK.HINGE[1] + y); yield* this.walk(X, Z, L.facing(), 1.3); }
+    yield* this.walk(front().x, front().z, L.facing(), 1.2);
+    const hand = (x) => ({ at: () => L.local(x, 1.18, 0.27), dir: () => new THREE.Vector3(0, 1, 0).addScaledVector(L.normal(), -0.15).normalize(), palm: () => L.normal().negate(), grip: 0 });
+    const hands = { L: hand(1.5), R: hand(1.12) };
+    yield* this.move(0.5, { bend: 0.34, drop: 0.08, back: 0.1, look: () => L.local(1.35, 1.2, 0.3), ...hands });
     const from = bank.swing;
     let u = 0;
     while (u < 1) {
-      u = Math.min(1, u + this.dt / 3.2);
+      u = Math.min(1, u + this.dt / 2.2);
       const e = u * u * (2.2 - 1.2 * u);   // (slow to get going: it is heavy; still moving as it meets its frame)
-      bank.setSwing(from * (1 - e));
-      const at = stand(), px = p.x, pz = p.z, n2 = normal();
-      p.x = at.x; p.z = at.z; p.heading += turn(p.heading, Math.atan2(-n2.x, -n2.z)) * ease(10, this.dt);
-      p.speed = Math.min(1.4, Math.hypot(p.x - px, p.z - pz) / Math.max(1e-3, this.dt)); p.moveSign = 1;
-      for (const k of ['L', 'R']) { this.pose.hands[k].pos.copy(hands[k].at()); this.pose.hands[k].dir.copy(hands[k].dir()); this.pose.hands[k].palm.copy(hands[k].palm()); }
-      this.pose.look.copy(local(1.45, 1.2, 0.3));
+      bank.setSwing(from * (1 - e)); bank.groan(Math.sin(Math.PI * Math.min(0.95, u)) * 0.7);
+      this.follow(front(), L.facing()); this.keepHands(hands);
+      this.pose.look.copy(L.local(1.35, 1.2, 0.3));
       this.pose.bend = 0.34 + 0.12 * Math.sin(Math.PI * Math.min(1, u * 2.2));
-      loop.drive(Math.min(1, u * 3) * 0.9, local(1.4, 1.1, 0.2));
       yield;
     }
-    p.speed = 0; loop.stop(); bank.loops.splice(bank.loops.indexOf(loop), 1);
-    sounds.play('boom', local(0.9, 1.2, 0.2));
+    p.speed = 0; p.moveSign = 1; bank.stopGroan(); bank.hauling = false;
+    sounds.play('boom', L.local(0.9, 1.2, 0.2));
     bank.shutVault();
     yield* this.move(0.14, { bend: 0.5 });
     yield* this.move(0.35, { bend: 0.1, drop: 0, back: 0, L: { w: 0 }, R: { w: 0 } });
     // the wheel, a turn back: the bolts go home
-    const rim = (a) => local(BANK.HUB[0] + Math.cos(a) * 0.4, BANK.HUB[1] + Math.sin(a) * 0.4, 0.42);
-    const hub = () => local(BANK.HUB[0], BANK.HUB[1], 0.4);
-    const h0 = local(BANK.HUB[0], 0, 0.86);
+    const rim = (a) => L.local(BANK.HUB[0] + Math.cos(a) * 0.4, BANK.HUB[1] + Math.sin(a) * 0.4, 0.42);
+    const hub = () => L.local(BANK.HUB[0], BANK.HUB[1], 0.4);
+    const h0 = L.local(BANK.HUB[0], 0, 0.86);
     yield* this.walk(h0.x, h0.z, bank.heading(0, 1));
-    const grip = (a) => ({ at: () => rim(a), dir: () => hub().sub(rim(a)).normalize(), palm: () => normal().negate(), grip: 0.8 });
-    yield* this.move(0.45, { bend: 0.16, look: hub, L: grip(2.5), R: grip(0.4) });
+    const hold = (a) => ({ at: () => rim(a), dir: () => hub().sub(rim(a)).normalize(), palm: () => L.normal().negate(), grip: 0.8 });
+    yield* this.move(0.45, { bend: 0.16, look: hub, L: hold(2.5), R: hold(0.4) });
     const w0 = bank.wheelAngle;
-    yield* this.move(0.8, { L: grip(1.3), R: grip(-0.8), each: (e) => bank.setWheel(w0 + e * 2.4) });
+    sounds.play('gears', hub(), { gain: 0.8 });
+    yield* this.move(1, { L: hold(1.3), R: hold(-0.8), each: (e) => { bank.setWheel(w0 + e * 2.4); bank.setBolts(1 - e); } });
     sounds.play('bolts', hub());
+    bank.setDial(0);
     yield* this.rise(0.5);
   }
 
-  // ---------------------------------------------------------------- the wheel (the use key held: bank.js)
-  /** `held`: he is turning it, `u` how far. Hand over hand round the rim, his weight going with each pull. */
-  turnWheel(dt, held, stand) {
+  /** The dial: the right hand on its knob turning it a wrist's worth at a time, letting go and taking it again; the left hand flat on
+   *  the door. It moves only while he has hold of it. */
+  dialStep(W, L, u, away) {
+    const bank = this.bank, P = this.pose, i = Math.min(2, Math.floor(u / STOP_TIME)), x = clamp((u / STOP_TIME - i - 0.06) / 0.84);
+    this.dialing = i;
+    const from = STOPS[i], by = STOPS[i + 1] - from, n = Math.max(1, Math.ceil(Math.abs(by) / 2.6));
+    const g = Math.min(n - 1, Math.floor(x * n)), f = x >= 1 ? 1 : x * n - g, turning = f < 0.7, q = jerk(turning ? f / 0.7 : (f - 0.7) / 0.3);
+    const angle = from + (by * (g + (turning ? q : 1))) / n;
+    const marks = Math.floor(angle / (TAU / 25));
+    if (marks !== W.mark) { if (W.mark !== undefined && u > 0.2) bank.sounds.play('dial_tick', L.local(BANK.DIAL[0], BANK.DIAL[1], 0.35, _a)); W.mark = marks; }
+    if (x >= 1 && W.stop !== i) { W.stop = i; bank.sounds.play('tumbler', L.local(BANK.DIAL[0], BANK.DIAL[1], 0.3, _a)); }
+    if (x < 0.5) W.stop = null;
+    bank.setDial(angle);
+    // the wrist: with the dial while he has it, back again with the fingers opened
+    const roll = Math.sign(by) * (turning ? -0.7 + 1.4 * q : 0.7 - 1.4 * q), normal = L.normal();
+    const palm = DOWN.clone().applyAxisAngle(normal, roll), reach = away < 0.3 ? jerk(clamp(u / 0.45)) : 0;
+    const knob = L.local(BANK.DIAL[0], BANK.DIAL[1], 0.335);
+    const R = P.hands.R, Lh = P.hands.L;
+    R.pos.copy(knob).addScaledVector(palm, -(turning ? 0.036 : 0.06)).addScaledVector(normal, 0.012).addScaledVector(L.along(), 0.012);
+    R.dir.copy(normal).multiplyScalar(-0.75).addScaledVector(L.along(), -0.6).addScaledVector(UP, 0.22).normalize();   // (in line with the forearm that comes up to it)
+    R.palm.copy(palm); R.w = reach; R.grip = turning ? 0.62 : 0.2;
+    L.local(BANK.DIAL[0] - 0.2, 1.08, 0.262, Lh.pos);
+    Lh.dir.set(0, 1, 0); Lh.palm.copy(normal).negate(); Lh.w = reach; Lh.grip = 0;
+    P.bend = 0.2 * reach + 0.015 * Math.sin(u * 2.2); P.drop = 0.06 * reach; P.back = 0.04 * reach; P.twist = -0.08 * reach; P.side = 0;
+    P.look.copy(knob); P.lookW = reach;
+  }
+
+  // ---------------------------------------------------------------- the dial and the wheel (the use key held: bank.js)
+  /** `held`: the key is down, `u` for how long he has been at it (s). The three numbers on the dial, then across to the wheel, hand over
+   *  hand round its rim, and the bolts coming back out of the frame as it goes round. */
+  turnWheel(dt, held, u) {
     const W = this.wheel, bank = this.bank, p = this.G.player, door = bank.door;
+    if (!held && bank.boltsDrawn > 0 && !bank.heist.open && !this.gen) bank.setBolts(Math.max(0, bank.boltsDrawn - dt * 3));   // (let go of, the bolts drop back)
+    this.dialing = null;
     if (!held && W.k <= 0) return;
     W.k = clamp(W.k + (held ? dt / 0.4 : -dt / 0.3));
     if (!door) return;
-    const local = (x, y, z, out) => { door.updateMatrixWorld(true); return door.localToWorld(out.set(x, y, z)); };
+    const L = this.leaf(), local = L.local, dialing = u < DIALLED;
     if (held) {
-      const [X, Z] = bank.W(...stand), h = bank.heading(0, 1), k = ease(7, dt);
-      const d = Math.hypot(X - p.x, Z - p.z), px = p.x, pz = p.z;
-      p.x += (X - p.x) * k; p.z += (Z - p.z) * k; p.heading += turn(p.heading, h) * k; p.vx = p.vz = 0;
-      p.speed = d > 0.06 ? Math.hypot(p.x - px, p.z - pz) / Math.max(1e-3, dt) : 0; p.busy = true; p.placed = true;
+      const s = dialing ? local(BANK.DIAL[0] - 0.15, 0, 0.8) : local(BANK.HUB[0], 0, 0.86);
+      const h = bank.heading(0, 1), k = ease(dialing ? 7 : 6, dt);
+      const d = Math.hypot(s.x - p.x, s.z - p.z), px = p.x, pz = p.z;
+      p.x += (s.x - p.x) * k; p.z += (s.z - p.z) * k; p.heading += turn(p.heading, h) * k; p.vx = p.vz = 0;
+      p.speed = d > 0.06 ? Math.min(1.4, Math.hypot(p.x - px, p.z - pz) / Math.max(1e-3, dt)) : 0; p.busy = true; p.placed = true;
       p.sync();
-      if (W.k > 0.85 && d < 0.2) {
-        const v = 1.75 * (0.75 + 0.25 * Math.sin(W.t * 4.7));
+      if (dialing) this.dialStep(W, L, u, d);
+      else if (W.k > 0.85 && u >= DIALLED + ACROSS) {
+        const v = 2.4 * (0.75 + 0.25 * Math.sin(W.t * 4.7));
         W.spin += v * dt; bank.setWheel(bank.wheelAngle - v * dt); W.t += dt;
+        bank.setBolts(clamp((u - DIALLED - ACROSS) / (RULES.HOLD.wheel - DIALLED - ACROSS)));
         if ((W.beat -= dt) <= 0) { W.beat = rnd(0.16, 0.24); bank.sounds.play('ratchet', local(BANK.HUB[0], BANK.HUB[1], 0.4, _a)); }
+        if (u > RULES.HOLD.wheel - 0.75 && !W.thrown) { W.thrown = true; bank.sounds.play('bolts', local(1.5, 1.2, 0.3, _a)); }
         W.loop ||= bank.sounds.loop('gears', local(BANK.HUB[0], BANK.HUB[1], 0.3, _a));
-        W.loop.drive(v / 2, _a);
+        W.loop.drive(v / 2.4, _a);
       }
+      if (u < DIALLED + ACROSS) W.thrown = false;
     } else if (W.loop) { W.loop.stop(); W.loop = null; }
     if (W.k <= 0) { this.pose = newPose(); p.busy = false; p.placed = false; return; }
+    if (dialing) return;
     const P = this.pose, e = jerk(W.k);
     // hand over hand: each holds the rim and draws it round, then lets go and reaches back for the next hold
     for (const [s, base, off] of [['L', 2.55, 0], ['R', 0.6, 0.5]]) {
