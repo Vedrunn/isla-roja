@@ -1450,7 +1450,7 @@ export function buildCity(scene, grid, graph, layout, opts = {}) {
       if (bl.name) labels.push({ text: bl.name, x: cx, z: cz, kind: 'poi' });
       return;
     }
-    if (bl.kind === 'hospital' || bl.kind === 'gunshop') return; // built by places.js
+    if (bl.kind === 'hospital' || bl.kind === 'gunshop') return; // built by hospital.js and places.js
     if (landmark(bl, R, cx, cz)) return;                         // the new city's big places (see landmark below)
     if (bl.kind === 'plaza') {
       if (bl.style === 'vieja') {
