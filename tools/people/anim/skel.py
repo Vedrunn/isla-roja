@@ -79,20 +79,26 @@ class Skel:
             for f, fin in enumerate(self.hands[h]):
                 for j in range(3):
                     local[self.names[fin['bones'][j]]] = Quaternion(Vector(fin['axis']), fingers[h][f * 3 + j])
-            # the thumb comes across and closes over the fingers when they shut into a fist (as herorig.js does)
-            o = min(1, max(0, (fingers[h][6] - .95) / .45)); b = self.names[self.hands[h][0]['bones'][0]]
+            # as they shut, the fingers go over into the clenched fist (as herorig.js does)
+            o = min(1, max(0, (fingers[h][6] - .95) / .45))
             if o > 0:
-                v = Vector((OPP[0], OPP[1] * (1 if h == 'L' else -1), OPP[2] * (1 if h == 'L' else -1)))
-                local[b] = Quaternion(v.normalized(), v.length * o) @ local[b]
+                for n, (x, y, z, w) in enumerate(FIST):
+                    b = self.names[self.hands[h][n // 3]['bones'][n % 3]]; m = 1 if h == 'L' else -1
+                    local[b] = local[b].slerp(Quaternion((w, x, y * m, z * m)), o)
         return local
-
-
-OPP = (-.117, -.26, .613)      # how the base of the left thumb turns to lie over the closed fingers (axis x angle; solved once: tip and knuckle within 3 mm)
 
 
 def _js(path, start):
     s = open(os.path.join(REPO, "src", path), encoding="utf8").read()
     return s[s.index(start):]
+
+
+def _fist():
+    s = _js("fistjoints.js", "const JOINTS = ")[15:]
+    return json.loads(re.sub(r",\s*\]$", "]", s[:s.index("];") + 1]))
+
+
+FIST = _fist()      # the clenched left hand, thumb to little finger, three joints each (x y z w)
 
 
 def calvin():

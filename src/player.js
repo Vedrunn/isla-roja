@@ -8,6 +8,8 @@ import { createHuman } from './humans.js';
 import { store } from './prefs.js';
 
 const tmp = [], PUSH = [0, 0];
+/** The trucks and the jeep are bigger than their numbers say: [half the width, half the length] of the body as it is drawn (m). */
+export const HULL = { truck: [1.2, 2.93], armytruck: [1.2, 2.93], jeep: [1.2, 2.93] };
 /**
  * How far a circle of radius `r` at (x, z) has to move to be out of a car: the car's whole body, an oriented rectangle rounded at the corners, so there is
  * no gap between a car's collision circles to walk (or fall) through (the old circles left holes in the middle of the longer cars and the bikes).
@@ -16,7 +18,7 @@ const tmp = [], PUSH = [0, 0];
 export function carPush(x, z, car, r) {
   const s = car.spec, sn = Math.sin(car.heading), cs = Math.cos(car.heading);
   const dx = x - car.x, dz = z - car.z, fwd = dx * sn + dz * cs, lat = dx * cs - dz * sn; // along the car, and out to its left
-  const hl = s.len / 2 - 0.03, hw = s.wid / 2 - 0.03 + (s.bike ? 0.14 : 0); // (a bike's saddlebags, pipes and boards stand out past its width)
+  const H = HULL[car.model], hl = H ? H[1] : s.len / 2 - 0.03, hw = H ? H[0] : s.wid / 2 - 0.03 + (s.bike ? 0.14 : 0); // (a bike's saddlebags, pipes and boards stand out past its width)
   const ex = lat - clamp(lat, -hw, hw), ez = fwd - clamp(fwd, -hl, hl), d = Math.hypot(ex, ez);
   let pl = 0, pf = 0;
   if (d > 1e-4) { if (d >= r) return null; const k = (r - d) / d; pl = ex * k; pf = ez * k; }
@@ -81,6 +83,7 @@ export class Player {
     else if (!this.busy && (moving || square)) { const most = this.aiming ? Infinity : 10 * dt, a = angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt)); this.heading += Math.max(-most, Math.min(most, a)); }   // (10 rad/s: turning right round takes him a third of a second)
     const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.2 : this.guard ? 1.1 : run ? 5.6 : 2) * (lock ? 0.3 : 1) * easeIn;
     this.drive(want, dir, aw || lock ? Infinity : want ? GAIN : this.speed > 1.2 ? LOSE : REST, dt);
+    this.room?.brake(this, grid, cars);                              // (what is ahead of him stops him before his arms and knees are in it: elbowroom.js)
     const ox = this.x, oz = this.z;
     this.x += this.vx * dt;
     this.z += this.vz * dt;
@@ -93,7 +96,11 @@ export class Player {
     }
     for (const car of cars) {
       if (Math.abs(car.x - this.x) > car.spec.len || Math.abs(car.z - this.z) > car.spec.len) continue;
-      pushOutOfCar(this, car, 0.35);
+      pushOutOfCar(this, car, aw || this.y > 0 ? 0.35 : 0.42);      // (0.42: his arms swing out that far; on his way to the door he has to come closer)
+    }
+    if (!aw) for (let pass = 0; pass < 2; pass++) {                   // the same off a wall, where there is that much room
+      const near = circleContacts(grid, this.x, this.z, 0.42, tmp); if (near.length !== 1 || near[0].box.sign !== undefined) break;
+      const c = near[0]; this.x += c.nx * Math.min(c.pen, dt * 1.5); this.z += c.nz * Math.min(c.pen, dt * 1.5);
     }
     this.crouch = damp(this.crouch, this.crouching ? 1 : 0, 14, dt);
     this.sync();

@@ -76,14 +76,14 @@ function parse(buf) {
       const m = mats[m8[i]] || mats[0];
       color2[i * 3] = m.c2[0]; color2[i * 3 + 1] = m.c2[1]; color2[i * 3 + 2] = m.c2[2];
       for (let k = 0; k < 4; k++) { surf[i * 4 + k] = m.surf[k]; pat[i * 4 + k] = m.pat[k]; skinIndex[i * 4 + k] = si8[i * 4 + k]; skinWeight[i * 4 + k] = sw8[i * 4 + k] / 255; }
-      if (lay && (m.pat[0] === 18 || m.pat[0] === 19)) { pat[i * 4 + 1] = lay[i * 2] / 65535; pat[i * 4 + 2] = lay[i * 2 + 1] / 65535; }   // (peopleshader.js)
+      if (lay && m.pat[0] >= 18) { pat[i * 4 + 1] = lay[i * 2] / 65535; pat[i * 4 + 2] = lay[i * 2 + 1] / 65535; }   // (heroshader.js)
     }
     const index = n > 65535 ? new Uint32Array(L.tris * 3) : new Uint16Array(L.tris * 3);
     const i16 = new Uint16Array(buf.slice(f(o.index), f(o.index) + L.tris * 6));
     index.set(i16);
     // (the hands are modelled open: close the fingers so they can hold a gun, or hang relaxed when empty; a hero's finger bones do that)
     const out = { position, normal, color, color2, surf, pat, clip, skinIndex, skinWeight, index, count: n };
-    return json.hero ? wearWatch(out, m8, mats) : gripHands(out);
+    return json.fitted ? out : json.hero ? wearWatch(out, m8, mats) : gripHands(out);   // (fitted: tools/people/detail has already laid the watch on the wrist)
   });
   return { json, lods };
 }

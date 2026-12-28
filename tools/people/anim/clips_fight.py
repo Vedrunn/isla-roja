@@ -53,8 +53,8 @@ def cross(sk):
 def hook(sk):
     a = new(sk, 'hook', .66)
     a.key(.11, hips=(.03, .865, -.02), hr=(4, -14, -3), lean=11, turn=18, handL=(.26, 1.36, .26), poleL=(1, -.3, 0), eL=(-.1, .5, .9), nL=(-.8, -.2, .2), plantL=(.105, .20, -6), handR=GR, rideR=1)
-    a.key(.21, hips=(-.02, .868, .05), hr=(4, -60, 2), lean=10, turn=-26, look=(5, 0, -3), clL=(10, 20), handL=(-.08, 1.50, .60), poleL=(1, .15, .1), eL=(-1, .05, .15), nL=(.1, -.5, -.9), handR=GR, rideR=1, plantL=(.105, .20, -54), pitchL=34, pitchR=4, hard=True)
-    a.key(.30, hips=(-.02, .868, .04), hr=(4, -64, 2), turn=-32, clL=(10, 16), handL=(-.26, 1.48, .44), poleL=(1, .15, .1), eL=(-1, .05, -.3), nL=(.3, -.5, -.8), plantL=(.105, .20, -58), pitchL=34, rideR=1)
+    a.key(.21, hips=(-.02, .868, .05), hr=(4, -60, 2), lean=10, turn=-26, look=(5, 0, -3), clL=(10, 20), handL=(-.08, 1.50, .60), poleL=(.1, .22, -1), eL=(-1, .05, .15), nL=(.1, -.5, -.9), handR=GR, rideR=1, plantL=(.105, .20, -54), pitchL=34, pitchR=4, hard=True)
+    a.key(.30, hips=(-.02, .868, .04), hr=(4, -64, 2), turn=-32, clL=(10, 16), handL=(-.26, 1.48, .44), poleL=(.1, .22, -1), eL=(-1, .05, -.3), nL=(.3, -.5, -.8), plantL=(.105, .20, -58), pitchL=34, rideR=1)
     a.key(.48, hr=(3, -38, 0), turn=-10, handL=(.04, 1.43, .34), poleL=(.4, -1, -.1), nL=G['nL'], eL=G['eL'], clL=(3, 8), plantL=(.105, .20, -20), pitchL=8, rideR=.4)
     a.key(.58, rideR=0)
     return a.event(.21, 'hit')

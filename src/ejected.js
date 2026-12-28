@@ -16,6 +16,7 @@ import { circleContacts } from './world.js';
 import { ground } from './ground.js';
 import { surface } from './fx.js';
 import { clamp, dist, angleWrap, lerp } from './util.js';
+import { LegRoom } from './legroom.js';
 
 const HIP = 0.96;      // standing hip height (rig.js)
 const LIE = 0.2;       // hip height when lying on the road
@@ -245,6 +246,7 @@ export class Ejected {
   }
 
   update(dt, P) {
+    const P0 = this.g.player;
     const g = this.g;
     for (const e of this.list) {
       e.t += dt;
@@ -300,6 +302,7 @@ export class Ejected {
       this.apply(e, dt, e.cur);
       if (e.state === 'pull' && !e.solo && e.walkIn) this.grab(e);
     }
+    if (P0 && !P0.inCar && !g.dying) for (const e of this.list) if (!e.gone && !e.attached && e.h && (e.state === 'lie' || e.state === 'rise') && dist(e.x, e.z, P0.x, P0.z) < 1.6) (e.room ??= new LegRoom()).apart(P0.human, e.h, e.t);      // (Calvin's feet beside him, not in him)
     for (const e of this.list) if (e.gone && e.wrap.parent) this.dispose(e);
     this.list = this.list.filter((e) => !e.gone);
   }
@@ -364,10 +367,11 @@ export class Ejected {
    * whose seat is higher or lower than the one they were made in: while a hand is on him it goes up or down with him.
    */
   hold(e, plan, tc) {
+    const legs = this.g.dying?.death?.legs; if (legs) legs.lift[0] = legs.lift[1] = 0;
     if (!e?.act || e.state !== 'pull' || Math.abs(e.lift || 0) < 0.015) return;
     const H = this.g.player.human;
     for (const [side, s] of [[1, 'L'], [-1, 'R']]) {
-      const k = Math.max(plan.curve('collar' + s, tc), plan.curve('arm' + s, tc)); if (k < 0.01) continue;
+      const k = Math.max(plan.curve('collar' + s, tc), plan.curve('arm' + s, tc)); if (k < 0.01) continue; if (legs) { legs.lift[side > 0 ? 0 : 1] = e.lift * k; continue; }      // (legroom.js puts the hands on him)
       const hand = H.bones[side > 0 ? 'LeftHand' : 'RightHand']; hand.updateWorldMatrix(true, false);
       _target.setFromMatrixPosition(hand.matrixWorld); _target.y += e.lift;
       reachHand(H, side, _target, _pole.set(0.7 * side, -0.8, -0.2), k);
@@ -424,5 +428,6 @@ export class Ejected {
     // the other arm swings out for balance
     const o = side > 0 ? 'Right' : 'Left', ua = B[o + 'UpperArm'].rotation, fa = B[o + 'Forearm'].rotation;
     ua.x = lerp(ua.x, -0.6, grip * 0.8); ua.z = lerp(ua.z, -side * 0.55, grip * 0.8); fa.x = lerp(fa.x, -0.6, grip * 0.8);
+    m.updateMatrixWorld(true); (e.room ??= new LegRoom()).apart(H, e.h, e.t, 0.3);      // (beside him, not through him)
   }
 }

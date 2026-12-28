@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { RIG, B } from './rig.js';
 import { HERO_RIGS, heroBones, HeroFollow, handsOf, GRIPPING } from './herorig.js';
 import { peopleMaterial } from './peopleshader.js';
+import { heroMaterial } from './heroshader.js';
 import { personGeometry, decorate } from './people.js';
 
 // ---------------------------------------------------------------- wardrobe
@@ -326,7 +327,7 @@ export const STOCK_TWIST = -0.6;
 /** A person to place in the scene: move `group`, then call update() with what they are doing. */
 export function createHuman(look = 'calvin', level = 1) {
   const group = new THREE.Group(), list = skeleton(look);
-  const mesh = new THREE.SkinnedMesh(body(look, level), peopleMaterial(true)); // (a material of his own: his hair and skirt sway by it)
+  const mesh = new THREE.SkinnedMesh(body(look, level), look === 'calvin' ? heroMaterial(true) : peopleMaterial(true)); // (a material of his own: his hair and skirt sway by it)
   mesh.add(list[0]);
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
@@ -457,7 +458,7 @@ export function seatDriver(seat, look = null) {
   mesh.scale.setScalar(k);
   mesh.position.set(at.x, at.y - 0.25 - 0.96 * k, at.z);
   seat.add(mesh);
-  seat.userData.dress = (isPlayer) => { mesh.geometry = bake(isPlayer ? 'calvin' : other, 'seat', SEATED, isPlayer ? 1 : 2); };
+  seat.userData.dress = (isPlayer) => { mesh.geometry = bake(isPlayer ? 'calvin' : other, 'seat', SEATED, isPlayer ? 1 : 2); mesh.material = isPlayer ? heroMaterial() : material(); };
 }
 
 // ---------------------------------------------------------------- riders
@@ -536,7 +537,7 @@ export function rideDriver(seat, P) {
   mesh.scale.setScalar(k);
   mesh.position.set(P.hips[0], P.hips[1] - 0.96 * k, P.hips[2]);
   seat.add(mesh);
-  seat.userData.dress = (isPlayer, steer = 0) => { mesh.geometry = bakeFor(isPlayer ? 'calvin' : other, steer); };
+  seat.userData.dress = (isPlayer, steer = 0) => { mesh.geometry = bakeFor(isPlayer ? 'calvin' : other, steer); mesh.material = isPlayer ? heroMaterial() : material(); };
   // where the hands hold the grips, in the figure's own space (driveby.js keeps the off hand on the bar while he aims with the other)
   const local = ([x, y, z]) => [(x - P.hips[0]) / k, (y - P.hips[1]) / k + 0.96, (z - P.hips[2]) / k];
   seat.userData.grip = (steer = 0) => P.hands(steer).map(local);

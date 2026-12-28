@@ -6,6 +6,8 @@
 // tipped) played through monotone cubic splines on the same skeleton the person walks with. The key before a landing is a hard
 // corner, so a body arrives with a thump instead of a glide; after it a damped spring layer shakes the limbs, and the body
 // slides on, bleeds into a pool and twitches. Every fall is jittered a little, so no two look the same.
+import { boardFit, mountFit } from './seatfit.js';
+import { LegRoom } from './legroom.js';
 import * as THREE from 'three';
 import { angleWrap, clamp } from './util.js';
 import { circleContacts } from './world.js';
@@ -483,10 +485,11 @@ class Death {
   }
   get lying() { return this.landed; }
   /** Is he (as good as) still in the seat of the car he is getting into or out of: his hips within a step of it? */
-  get inCar() {
+  get inCar() { return this.within(0.3); }
+  within(r) {
     if (!this.car) return false;
     const at = this.g.ejected.seatAt(this.car);
-    return Math.hypot(this.px - at.x, this.pz - at.z) < 0.3;
+    return Math.hypot(this.px - at.x, this.pz - at.z) < r;
   }
   get done() { return this.tc >= this.track.end; }
   /** Which way he faces now (the heading he fell with, turned by the fall): where he stands when he is up again. */
@@ -663,6 +666,8 @@ class Death {
     h.frame = f; poseBones(h.list, f, [f.hips[0] / k, f.hips[1] / k, f.hips[2] / k]);
     this.ring(dt);
     SPRING.forEach((n, i) => { const x = this.spring[i].x; if (x[0] || x[2]) h.bones[n].quaternion.multiply(_q.setFromEuler(_e.set(x[0], 0, x[2]))); });
+    if (this.car && this.plan.board) { if (!this.car.spec.bike) boardFit(h, this.car, this.name, this.tc, clamp(this.plan.curve('door', this.tc) / 1.2, 0, 1)); else if (this.name !== 'unseat') mountFit(h, this.car, this.tc, this.plan.end, this.name === 'mount'); }      // (through this car's door, over its sill and under its roof: seatfit.js)
+    if (this.other) (this.legs ??= new LegRoom()).apart(h, this.other, this.tc, 0.3);      // (the man he drags out of the car: beside him, not through him)
     if (!this.lethal && this.landed && this.tc < this.lieEnd) h.bones.Chest.quaternion.multiply(_q.setFromEuler(_e.set(Math.sin(this.t * 4.2) * 0.03, 0, 0)));   // (getting his breath back)
   }
   /** The springs of the limbs, critically-ish damped, so a landing rings for a moment. */

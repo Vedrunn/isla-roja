@@ -283,6 +283,21 @@ class Actor:
         q1 = turn(o1, mid - A, hx); q2 = turn(o2, end - mid, hx)
         return R[ip].inverted() @ q1, q1.inverted() @ q2, miss
 
+    FIST_BEND = 8       # (degrees a closed fist may stand off the line of the forearm: a punch lands on a straight wrist)
+
+    def _fist(self, f):
+        """How much of a fist the fingers make (not a grip round something): 0..1. Only the main character's: the other man is left as he is."""
+        if self.sk.name != 'calvin': return 0
+        return 1 - ss(max(abs(a - b) for a, b in zip(f[3:], SHAPES['fist'][3:])), .12, .55)
+
+    def _straight(self, q, s, k):
+        """The hand's turn on the forearm, q, with the knuckles brought into line with the forearm; the way the palm faces stays."""
+        sk = self.sk; ax = sk.off[sk.idx[NM[s] + 'Hand']].normalized(); i, hd = sk.idx['finger3-1.' + s], Vector((0, 0, 0))
+        while sk.names[i] != NM[s] + 'Hand': hd = hd + sk.off[i]; i = sk.parent[i]
+        d = (q @ hd).normalized(); a = ax.angle(d); lim = self.FIST_BEND * D
+        if a <= lim: return q
+        return q.slerp(Quaternion(d.cross(ax).normalized(), a - lim) @ q, k)
+
     def _arm(self, L, hips, v, s):
         sk, N, sg = self.sk, NM[s], SGN[s]
         f, o, tw, el = v['arm' + s]; up, fw = v['cl' + s]
@@ -293,7 +308,7 @@ class Actor:
         a = E(-f, sg * tw, sg * o); u, w = clav(a)
         C = N + 'Shoulder'; L[C] = E(0, -sg * w, sg * u)
         qa, qb = a, E(-el, 0, 0)
-        hw = None
+        hw = None; fist = self._fist(v['f' + s])
         if v['ori' + s][0] > 0.001 or ik > 0.001:
             e, n = Vector(v['e' + s]).normalized(), Vector(v['n' + s]); n = Vector((n.x, n.y, n.z)); n = (n - e * n.dot(e)).normalized()
             from mathutils import Matrix
@@ -308,7 +323,8 @@ class Actor:
                 R0 = E(*ref['hr']) @ E(ref['lean'] * 0.48, ref['turn'] * 0.42, ref['bend'] * 0.5) @ E(ref['lean'] * 0.52, ref['turn'] * 0.58, ref['bend'] * 0.5)
                 q = (L['Hips'] @ L['Spine'] @ L['Chest']) @ R0.inverted()
                 tgt = tgt.lerp(Vector(v['hips']) + q @ (tgt - Vector(ref['hips'])), rw)    # (and goes where the hips go)
-            if v['ori' + s][0] > 0.5: tgt = tgt - hw @ Vector((0, -sk.palm, 0))       # (the target is the middle of the palm)
+            mid = tgt; palm = Vector((0, -sk.palm, 0)); on = v['ori' + s][0] > 0.5
+            if on: tgt = mid - hw @ palm       # (the target is the middle of the palm)
             px, py, pz = v['pole' + s]; pole = (L['Hips'] @ L['Spine'] @ L['Chest']) @ Vector((sg * px, py, pz))
             best = None
             for _ in range(2):      # (the shoulder blade follows the arm, the arm hangs on the shoulder blade)
@@ -316,6 +332,9 @@ class Actor:
                 u2, w2 = clav(L[C] @ qa2); extra = min(miss, 0.07) / 0.07
                 L[C] = E(0, -sg * (lerp(w, w2, ik) + 14 * extra * ik), sg * lerp(u, u2, ik))
             qa2, qb2, miss = self._two(L, hips, C, N + 'UpperArm', N + 'Forearm', N + 'Hand', tgt, pole)
+            for _ in range(5 if on and fist > 0.001 else 0):      # (a fist follows the forearm, and the forearm goes where the fist then has to be)
+                W = L['Hips'] @ L['Spine'] @ L['Chest'] @ L[C] @ qa2 @ qb2; tgt = mid - (W @ self._straight(W.inverted() @ hw, s, fist)) @ palm
+                qa2, qb2, miss = self._two(L, hips, C, N + 'UpperArm', N + 'Forearm', N + 'Hand', tgt, pole)
             if ik > 0.9: self.reach = getattr(self, 'reach', []) + ([(round(self.now, 2), s, round(miss, 3))] if miss > 0.015 else [])
             qa = qa.slerp(qa2, ik); qb = qb.slerp(qb2, ik)
         L[N + 'UpperArm'], L[N + 'Forearm'] = qa, qb
@@ -325,6 +344,7 @@ class Actor:
         if ow > 0.001:
             W = L['Hips'] @ L['Spine'] @ L['Chest'] @ L[C] @ qa @ qb
             qh = qh.slerp(W.inverted() @ hw, ow)
+        if fist > 0.001: qh = self._straight(qh, s, fist)
         # roll of the hand: part of it belongs to the forearm (the two bones of it cross), and no wrist bends past what a wrist can
         ax = sk.off[sk.idx[N + 'Hand']].normalized(); d = Vector((qh.x, qh.y, qh.z)).dot(ax)
         ang = 2 * math.atan2(d, qh.w); ang = (ang + math.pi) % (2 * math.pi) - math.pi

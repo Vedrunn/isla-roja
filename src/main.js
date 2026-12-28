@@ -426,7 +426,8 @@ function startDying() {
   if (!(G.player.inCar && G.driveby.sitting && !G.player.inCar.spec.bike)) G.driveby.release();   // (at the wheel of a car he stays where he is, and folds over it)
   const b = G.dying?.board;
   if (b) { // hit while he was getting into or out of a car
-    if (G.dying.death?.inCar) backToSeat(b);                              // as good as in the seat: he slumps over the wheel like any driver who is shot
+    if (b.car.door) G.driveby.pane(b.car, 0);
+    if (G.dying.death?.within(b.kind === 'jack' || !G.dying.death.plan || b.car.spec.bike ? 0.3 : 0.85)) backToSeat(b);                              // as good as in the seat: he slumps over the wheel like any driver who is shot
     else if (G.dying.death?.plan) { G.doors.free(b.car, 0.4); if (b.car.driver === 'held') shoved(b.car); }
     else if (b.kind === 'in' && b.opened && !b.shut) G.doors.open(b.car, 0.4); // otherwise he goes down beside the car, and its door shuts when nobody stands in its swing
   }
@@ -461,7 +462,7 @@ function startDying() {
 function backToSeat(b) {
   const car = b.car, plan = G.dying.death?.plan;
   if (plan && b.kind === 'in' && G.dying.death.tc > plan.at('shut', 99)) G.doors.close(car); else G.doors.free(car, 0.4);   // (a door he was pulling shut goes on shutting)
-  if (plan && !car.spec.bike) { G.driveby.sitter.reset(); G.driveby.sitter.arrive(plan.out); G.driveby.sitting = true; }   // (he folds over the wheel from the pose he is in)
+  if (plan && !car.spec.bike) { G.driveby.sitter.reset(); G.driveby.sitter.arrive(plan.out, plan.seat || 0); G.driveby.sitting = true; }   // (he folds over the wheel from the pose he is in)
   G.player.inCar = car; endDying();
   car.driver = 'player'; car.seatHide = 0; car.slumped = false; car.owned = true; car.throttle = 0;
   if (b.kind === 'in' && b.opened && !b.shut) G.doors.open(car, 0.4);   // (the door he held open shuts; one that was already shutting goes on doing so)
@@ -607,6 +608,7 @@ function endDying() {
   G.player.walk = null; G.player.speed = 0;
   if (G.driveby.sitter.dead) { G.driveby.sitter.dead = false; G.driveby.release(); }
   if (!G.dying) return;
+  if (G.dying.board?.car.door) G.driveby.pane(G.dying.board.car, 0);
   G.dying.death?.release();
   const car = G.player.inCar; if (car?.seat?.children[0]) car.seat.children[0].rotation.x = 0;
   G.dying = null; G.player.human.setLevel(0); G.player.sync();
@@ -751,7 +753,7 @@ function pullOut(car, swap, ej) {
   car.driver = null; car.throttle = 0; car.auto = true; car.gear = 1;
   const go = () => {
     const death = act(car, fall, {});
-    G.ejected.seize(ej, his, death);
+    G.ejected.seize(ej, his, death); death.other = ej.h;
     G.dying = { t: 0, thrown: true, death, board: { car, kind: 'jack', swap, how, ej } };
   };
   if (dist(p.x, p.z, st.x, st.z) < 0.3) go();
@@ -772,7 +774,21 @@ function afterJack(b) {
   endDying(); G.doors.free(b.car, Infinity);
   const go = () => beginEnter(b.car, b.swap, clip('enter').at('in'));
   if (dist(p.x, p.z, st.x, st.z) < 0.45) go();
-  else p.walk = { path: [[st.x, st.z]], i: 0, t: 0, max: 5, done: go, fail: () => sitDown(b.car, b.swap) };
+  else p.walk = { path: [...roundHim(b.car, b.ej, st), [st.x, st.z]], i: 0, t: 0, max: 6, done: go, fail: () => sitDown(b.car, b.swap) };
+}
+/** The man he has thrown down lies between him and the door: he goes round behind him (the open door is on the other side), not over him. */
+function roundHim(car, ej, st) {
+  const p = G.player, B = ej?.h?.bones; if (!B || ej.gone) return [];
+  const sn = Math.sin(car.heading), cs = Math.cos(car.heading), local = (x, z) => [(x - car.x) * cs - (z - car.z) * sn, (x - car.x) * sn + (z - car.z) * cs];
+  const a = local(p.x, p.z), b = local(st.x, st.z), dl = b[0] - a[0], df = b[1] - a[1], ll = dl * dl + df * df || 1; let near = Infinity, back = Infinity, lo = Infinity, hi = -Infinity;
+  for (const n of ['Head', 'Chest', 'Hips', 'LeftShin', 'RightShin', 'LeftFoot', 'RightFoot', 'LeftHand', 'RightHand']) {
+    const m = B[n].matrixWorld.elements, [la, fo] = local(m[12], m[14]), u = clamp(((la - a[0]) * dl + (fo - a[1]) * df) / ll, 0, 1);
+    near = Math.min(near, Math.hypot(la - a[0] - dl * u, fo - a[1] - df * u)); back = Math.min(back, fo); lo = Math.min(lo, la); hi = Math.max(hi, la);
+  }
+  if (near > 0.4) return [];
+  const fo = Math.min(back - 0.55, a[1], b[1]), out = [];
+  for (const la of [Math.min(a[0], hi + 0.1), Math.max(b[0], lo - 0.1)]) { const x = car.x + cs * la + sn * fo, z = car.z - sn * la + cs * fo; if (!standable(x, z, car)) return []; out.push([x, z]); }
+  return out;
 }
 function beginEnter(car, swap, from = 0) {
   if (performs(G.player.human, 'carEnter')) { const death = act(car, 'carEnter', { from }); G.dying = { t: 0, thrown: true, death, board: { car, kind: 'in', swap } }; return; }
@@ -789,6 +805,7 @@ function boardingStep() {
   if (plan) { // (the door is in his hand: the clip knows how far it is open)
     if (b.car.door) G.doors.drive(b.car, plan.curve('door', tc) / 1.2);
     G.ejected.hold(b.ej, plan, tc);
+    if (b.car.door) G.driveby.pane(b.car, clamp(Math.min(tc / 0.35, (plan.end - tc) / 0.35), 0, 1));     // (his arm goes over the door: its window is down for that)
     if (b.car.spec.bike) {
       if (b.kind === 'unseat') { if (!b.done && tc >= plan.at('hit')) { b.done = true; shoved(b.car); if (!G.sound.impacts?.blow({ x: b.car.x, y: ground.y(b.car.x, b.car.z) + 1.3, z: b.car.z, power: 0.6 })) G.sound.punch?.(true); } } else G.driveby.sitter.board(b.car, G.player.human, plan, tc);
     }
@@ -802,10 +819,11 @@ function boardingStep() {
 }
 function finishEnter() {
   const b = G.dying.board, plan = G.dying.death.plan;
-  if (plan) { G.driveby.sitter.reset(); G.driveby.sitter.arrive(plan.out); G.doors.free(b.car, 0.3); }
+  if (plan) { G.driveby.sitter.reset(); G.driveby.sitter.arrive(plan.out, plan.seat || 0); G.doors.free(b.car, 0.3); }
   G.player.inCar = b.car; endDying();     // (the live figure goes back to full size and is hidden: the seat takes over)
   b.car.seatHide = 0;
   sitDown(b.car, b.swap);
+  if (plan && b.car.seat) b.car.seat.visible = false;      // (Calvin himself is in it from the first frame: not the figure of the car and he together)
 }
 /** He is at the wheel: the engine starts, and the figure in the seat is Calvin's. */
 function sitDown(car, swap) {
@@ -949,6 +967,7 @@ function updatePlay(dt) {
   for (const q of G.peds.list) _worldPeds.push(q);
   for (const o of G.combat.officers.list) if (o.mode !== 'down') _worldPeds.push(o);
   for (const e of G.ejected.list) _worldPeds.push(e);
+  G.worldPeds = _worldPeds; p.room ||= G.combat.room;
   const P0 = G.playerPos();
   G.aiw.begin(dt, G.cars, _worldPeds, car || heli ? null : p, P0.x, P0.z);
   for (const ai of G.ais) ai.update(dt);

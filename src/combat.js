@@ -1,6 +1,7 @@
 // Weapons, the Tab weapon wheel, shooting (on foot and from cars), player health and the combat HUD.
 import * as THREE from 'three';
 import { raycast, circleContacts } from './world.js';
+import { ElbowRoom } from './elbowroom.js';
 import { ground } from './ground.js';
 import { surface } from './fx.js';
 import { FAILS } from './missions.js';
@@ -425,12 +426,20 @@ export class Combat {
     const u = m.t / mv.len, [s0, s1] = mv.step || [0, mv.hit];
     if (mv.lunge && m.target && u >= s0 && u < s1) {         // a step in to the man
       const t = m.target, d = dist(p.x, p.z, t.x, t.z);
-      const near = mv.blade ? 1.35 : 1.05;
+      const near = Math.max(mv.near || 0, 1.05);
       if (d > near) { const s = Math.min((mv.lunge / ((s1 - s0) * mv.len)) * dt, d - near), fx = Math.sin(p.heading), fz = Math.cos(p.heading); p.x += fx * s; p.z += fz * s; }
+    }
+    if (mv.near && m.target && !m.target.lying && u < mv.hit) {   // too close for this blow: half a step back while he winds up
+      const t = m.target, q = t.q || t, d = dist(p.x, p.z, q.x, q.z); if (d < mv.near && d > 0.01) { const s = Math.min(mv.near - d, 3.4 * dt); p.x += ((p.x - q.x) / d) * s; p.z += ((p.z - q.z) / d) * s; }
     }
     if (!m.hitDone && u >= mv.hit) { m.hitDone = true; this.landBlow(m.id); }
     if (m.queue && u >= mv.cancel) this.startMove(m.queue === 'heavy' ? 'heavy' : this.nextMove(this.meleeTarget(2.4)));
     else if (u >= 1) { m.id = null; m.from = null; m.mix = 1; m.idle = 0; p.faceLock = 0; }
+  }
+  /** The room in front of him the blow that is going needs until it has landed, and is pulled back: { reach, y, fan } (elbowroom.js), or null. */
+  blowRoom() {
+    const m = this.melee, mv = m.id && MOVES[m.id]; if (!mv?.room || this.armed) return null;
+    return m.t / mv.len < mv.hit + 0.18 ? mv.room : null;
   }
   /**
    * With the fists (or the machete) and on his feet: with bare fists the aim button holds the guard up as a cover (COMBAT_Block_Hold); the guard is up for a while after every
@@ -605,7 +614,7 @@ export class Combat {
 
   // ---------------------------------------------------------------- the player's guns and animation
   /** The guns in Calvin's hand: detailed models with moving parts, animated by weaponrig.js. */
-  buildArms() { this.rigs = new WeaponRigs(this.g, this.g.player.human); }
+  buildArms() { this.room = new ElbowRoom(this.g); this.rigs = new WeaponRigs(this.g, this.g.player.human); }
 
   /** Animate Calvin: walking, crouching, jumping and whatever the hands are doing. */
   pose(dt) {
@@ -619,6 +628,7 @@ export class Combat {
     const hold = !this.armed ? null : w.id === 'pistol' || w.id === 'revolver' ? 'pistol' : 'long';
     if (!this.armed) this.stepMelee(dt); else if (this.melee.id) { this.melee.id = null; this.melee.from = null; this.melee.mix = 1; p.faceLock = 0; } // (put the gun away mid-move: the move stops)
     this.stepReact(dt);
+    this.room.settle(dt, this.blowRoom());          // out of people, walls and cars, as far as his arms, the gun or the blow need (elbowroom.js)
     const m = this.melee, fighting = !this.armed && !p.inCar && (!!m.id || m.fightT > 0 || m.block || (!!this.react && !this.react.held)), blade = this.blade && !p.inCar;
     const db = this.g.driveby, ride = !!p.inCar;
     if (!ride) {

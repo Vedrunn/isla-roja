@@ -37,14 +37,16 @@ const dense = (o, guard = GUARD) => {
 };
 const guardPose = dense({}), bladeGuard = dense({}, BLADE_GUARD);
 
+const SWING = [-0.4, 0, 0.4], WIDE = [-0.8, -0.4, 0, 0.4, 0.8];   // (blows that come round from the side)
 /**
  * len: seconds; hit: when (0..1) the blow lands; cancel: from when the next click may cut the recovery short; dmg; reach (m); legs: the legs
  * belong to the move (a kick); blade: with the machete; chain: straight after another cut he is wound up already, and the move begins this
- * far in (s); blend: how long the cut before it takes to run out into this one (s); step: when he steps in (0..1; otherwise up to the blow); sweep: how many men it goes through; power: how hard the victim is thrown; lunge: how far he steps in; keys: [time, pose, 'out'?] (the blow itself eases out)
+ * far in (s); near: how close to the man he stands when it lands (nearer, and the fist or the shin would be in him); room: { reach, y, fan }: how far from his middle it goes, at what
+ * height and to which sides (rad), so that he keeps that far from a wall (elbowroom.js); blend: how long the cut before it takes to run out into this one (s); step: when he steps in (0..1; otherwise up to the blow); sweep: how many men it goes through; power: how hard the victim is thrown; lunge: how far he steps in; keys: [time, pose, 'out'?] (the blow itself eases out)
  */
 export const MOVES = {
   jab: {
-    len: 0.3, hit: 0.4, cancel: 0.55, dmg: 22, reach: 1.9, power: 0.45, lunge: 0.3,
+    near: 0.95, room: { reach: 0.92, y: 1.25 }, len: 0.3, hit: 0.4, cancel: 0.55, dmg: 22, reach: 1.9, power: 0.45, lunge: 0.3,
     keys: [
       [0.16, { Ch: [0.05, -0.24, 0], LU: [-1.0, -0.3, 0.2], LF: [-2.15, 0, 0], Hd: [0.16, 0.3, 0] }],
       [0.4, { LSh: [0, -0.34, 0], Ch: [0.08, 0.14, 0], Sp: [0.22, 0, 0], Hp: [0, -0.1, 0], LU: [-1.52, -0.12, 0.06], LF: [-0.08, 0, 0], LT: [-0.55, 0.06, 0.1], LS: [0.3, 0, 0], dy: -0.09 }, 'out'],
@@ -52,7 +54,7 @@ export const MOVES = {
     ],
   },
   cross: {
-    len: 0.4, hit: 0.46, cancel: 0.6, dmg: 34, reach: 1.95, power: 0.7, lunge: 0.4,
+    near: 1.12, room: { reach: 0.98, y: 1.29 }, len: 0.4, hit: 0.46, cancel: 0.6, dmg: 34, reach: 1.95, power: 0.7, lunge: 0.4,
     keys: [
       [0.22, { Hp: [0, -0.52, 0], Ch: [0.06, -0.44, 0], Hd: [0.14, 0.55, 0], RSh: [0, -0.22, 0], RU: [-0.7, 0.7, -0.3], RF: [-2.3, 0, 0], RT: [0.3, 0, -0.12], RS: [0.75, 0, 0], dy: -0.11 }],
       [0.46, { Hp: [0, 0.28, 0], Ch: [0.1, 0.58, 0], Sp: [0.32, 0, 0], Hd: [0.1, -0.4, 0], RSh: [0, 0.42, 0], RU: [-1.55, 0.28, -0.1], RF: [-0.06, 0, 0], LU: [-1.15, -0.2, 0.2], LF: [-2.1, 0, 0], RT: [0.15, 0, -0.12], RS: [1.05, 0, 0], LT: [-0.62, 0, 0.1], LS: [0.45, 0, 0], dy: -0.1 }, 'out'],
@@ -60,7 +62,7 @@ export const MOVES = {
     ],
   },
   hook: {
-    len: 0.44, hit: 0.48, cancel: 0.62, dmg: 38, reach: 1.8, power: 0.85, lunge: 0.25,
+    near: 0.92, room: { reach: 0.66, y: 1.33, fan: SWING }, len: 0.44, hit: 0.48, cancel: 0.62, dmg: 38, reach: 1.8, power: 0.85, lunge: 0.25,
     keys: [
       [0.24, { Hp: [0, -0.46, 0], Ch: [0.05, -0.48, 0], Hd: [0.12, 0.5, 0], LU: [-0.15, 0.4, 1.25], LF: [-1.05, 0, 0], LT: [-0.35, 0, 0.12], dy: -0.1 }],
       [0.5, { Hp: [0, 0.22, 0], Ch: [0.08, 0.66, 0], Sp: [0.2, 0, 0], Hd: [0.1, -0.35, 0], LSh: [0, -0.3, 0], LU: [-0.2, -0.95, 1.28], LF: [-1.5, 0, 0], RU: [-0.9, 0.5, -0.2], RF: [-2.1, 0, 0], LT: [-0.5, 0.2, 0.1], LS: [0.5, 0, 0], dy: -0.1 }, 'out'],
@@ -68,7 +70,7 @@ export const MOVES = {
     ],
   },
   uppercut: {
-    len: 0.46, hit: 0.5, cancel: 0.64, dmg: 42, reach: 1.7, power: 1.0, lunge: 0.25,
+    near: 0.9, room: { reach: 0.68, y: 1.35 }, len: 0.46, hit: 0.5, cancel: 0.64, dmg: 42, reach: 1.7, power: 1.0, lunge: 0.25,
     keys: [
       [0.26, { Hp: [0, -0.36, 0], Ch: [0.22, -0.36, 0], Sp: [0.38, 0, 0], Hd: [0.2, 0.4, 0], RU: [0.15, 0.35, -0.25], RF: [-1.1, 0, 0], RT: [0.25, 0, -0.12], RS: [0.95, 0, 0], LT: [-0.55, 0.06, 0.12], LS: [0.8, 0, 0], dy: -0.22 }],
       [0.52, { Hp: [0, 0.2, 0], Ch: [-0.1, 0.42, 0], Sp: [-0.06, 0, 0], Hd: [-0.06, -0.3, 0], RSh: [0, 0.3, 0], RU: [-1.25, 0.2, -0.12], RF: [-1.75, 0, 0], RT: [-0.2, 0, -0.12], RS: [0.2, 0, 0], LT: [-0.5, 0, 0.1], LS: [0.4, 0, 0], LU: [-1.1, -0.2, 0.2], dy: 0.0 }, 'out'],
@@ -76,7 +78,7 @@ export const MOVES = {
     ],
   },
   kick: {
-    len: 0.62, hit: 0.46, cancel: 0.68, dmg: 36, reach: 2.2, power: 1.0, lunge: 0.2, legs: true,
+    near: 1.3, room: { reach: 1.18, y: 0.92 }, len: 0.62, hit: 0.46, cancel: 0.68, dmg: 36, reach: 2.2, power: 1.0, lunge: 0.2, legs: true,
     keys: [
       [0.24, { RT: [-1.45, 0, -0.1], RS: [1.85, 0, 0], RFt: [0.5, 0, 0], LT: [0.05, 0, 0.05], LS: [0.15, 0, 0], Sp: [0.05, 0, 0], Ch: [-0.1, -0.1, 0], Hp: [0, -0.2, 0], LU: [-0.7, -0.2, 0.8], RU: [-0.6, 0.2, -0.8], LF: [-1.3, 0, 0], RF: [-1.3, 0, 0], dy: 0 }],
       [0.46, { RT: [-1.62, 0, -0.08], RS: [0.12, 0, 0], RFt: [0.4, 0, 0], LT: [0.05, 0, 0.05], LS: [0.12, 0, 0], Sp: [-0.14, 0, 0], Ch: [-0.24, -0.1, 0], Hp: [0, 0.1, 0], Hd: [0.1, 0.1, 0], LU: [-0.55, -0.2, 0.9], RU: [-0.5, 0.2, -0.9], LF: [-1.2, 0, 0], RF: [-1.2, 0, 0], dy: 0.01 }, 'out'],
@@ -84,7 +86,7 @@ export const MOVES = {
     ],
   },
   roundhouse: {
-    len: 0.72, hit: 0.5, cancel: 0.74, dmg: 46, reach: 2.2, power: 1.25, lunge: 0.15, legs: true,
+    near: 1.35, room: { reach: 1.3, y: 0.88, fan: WIDE }, len: 0.72, hit: 0.5, cancel: 0.74, dmg: 46, reach: 2.2, power: 1.25, lunge: 0.15, legs: true,
     keys: [
       [0.28, { Hp: [0, -0.7, 0], Ch: [0, -0.36, 0], RT: [-0.7, 0, -0.95], RS: [1.65, 0, 0], RFt: [0.4, 0, 0], LT: [0, 0, 0.05], LS: [0.2, 0, 0], LU: [-0.5, 0, 0.8], RU: [-0.4, 0, -0.9], LF: [-0.9, 0, 0], RF: [-0.9, 0, 0], Sp: [0.05, 0, 0], dy: -0.02 }],
       [0.52, { Hp: [0, 0.72, 0], Ch: [-0.1, 0.2, 0], RT: [-1.25, 0.7, -0.5], RS: [0.2, 0, 0], RFt: [0.3, 0, 0], LT: [0, 0, 0.05], LS: [0.25, 0, 0], Sp: [-0.2, 0, 0], LU: [-0.2, 0, 1.2], RU: [-0.3, 0, -1.1], LF: [-0.5, 0, 0], RF: [-0.5, 0, 0], Hd: [0.05, -0.5, 0], dy: 0 }, 'out'],
@@ -100,7 +102,7 @@ export const MOVES = {
     ],
   },
   // the machete. RH: x cocks the wrist back (-) or lays the blade out along the arm (+), y rolls the palm up (-) or down (+), so that the edge leads
-  slash: { // from the right shoulder down across to the left hip
+  slash: { near: 1.35, room: { reach: 1.2, y: 1.2, fan: WIDE }, // from the right shoulder down across to the left hip
     len: 0.62, hit: 0.484, cancel: 0.64, chain: 0.11, dmg: 55, reach: 2.35, power: 0.9, lunge: 0.45, blade: true,
     keys: [
       [0.26, { Sp: [0.06, -0.1, 0], Ch: [0.02, -0.5, 0], Hd: [0.1, 0.5, 0], RSh: [0, -0.25, 0], RU: [-1.75, -0.95, -0.25], RF: [-1.5, 0, 0], RH: [-0.35, -0.5, 0], LU: [-0.9, -0.3, 0.35], LF: [-1.4, 0, 0] }],
@@ -108,7 +110,7 @@ export const MOVES = {
       [0.66, { Sp: [0.3, 0.1, 0], Ch: [0.22, 0.6, 0], Hd: [0.08, -0.5, 0], RSh: [0, 0.35, 0], RU: [-0.85, 0.95, 0], RF: [-0.55, 0, 0], RH: [0.6, -0.9, 0], LU: [0.1, 0, 0.6], LF: [-1.1, 0, 0] }],
     ],
   },
-  backslash: { // back again, from the left shoulder out to the right
+  backslash: { near: 1.35, room: { reach: 1.15, y: 1.2, fan: WIDE }, // back again, from the left shoulder out to the right
     len: 0.56, hit: 0.473, cancel: 0.66, chain: 0.08, dmg: 50, reach: 2.35, power: 0.85, lunge: 0.35, blade: true,
     keys: [
       [0.24, { Sp: [0.15, 0.1, 0], Ch: [0.1, 0.6, 0], Hd: [0.1, -0.4, 0], RSh: [0, 0.35, 0], RU: [-1.5, 1.1, 0], RF: [-1.7, 0, 0], RH: [-0.2, 0.6, 0], LU: [-0.2, 0, 0.6], LF: [-1.2, 0, 0] }],
@@ -116,7 +118,7 @@ export const MOVES = {
       [0.64, { Sp: [0.12, -0.05, 0], Ch: [0.05, -0.45, 0], Hd: [0.1, 0.4, 0], RSh: [0, -0.2, 0], RU: [-1.3, -0.95, -0.2], RF: [-0.3, 0, 0], RH: [0.5, 0.9, 0], LU: [-0.7, -0.2, 0.4], LF: [-1.3, 0, 0] }],
     ],
   },
-  chop: { // over the head and straight down
+  chop: { near: 1.35, room: { reach: 1.2, y: 1.1 }, // over the head and straight down
     len: 0.72, hit: 0.472, cancel: 0.76, blend: 0.23, dmg: 100, reach: 2.3, power: 1.2, lunge: 0.5, blade: true,
     keys: [
       [0.32, { Sp: [-0.1, 0, 0], Ch: [-0.2, -0.2, 0], Hd: [0.2, 0.2, 0], RSh: [0, -0.1, 0], RU: [-2.75, -0.1, -0.15], RF: [-1.35, 0, 0], RH: [-0.5, 0, 0], LU: [-1.1, -0.3, 0.3], LF: [-1.3, 0, 0] }],
@@ -124,7 +126,7 @@ export const MOVES = {
       [0.7, { Sp: [0.5, 0, 0], Ch: [0.3, 0.3, 0], Hd: [-0.15, -0.2, 0], RSh: [0, 0.15, 0], RU: [-0.95, 0.25, 0], RF: [-0.25, 0, 0], RH: [0.6, 0, 0], LU: [0.1, 0, 0.4], LF: [-1.1, 0, 0] }],
     ],
   },
-  heavy: { // the strong one (right click): the blade drawn right back, a step in, and through everybody in front of him with his whole weight
+  heavy: { near: 1.35, room: { reach: 1.25, y: 1, fan: WIDE }, // the strong one (right click): the blade drawn right back, a step in, and through everybody in front of him with his whole weight
     len: 1.02, hit: 0.549, cancel: 0.84, chain: 0.04, blend: 0.24, dmg: 160, reach: 2.6, power: 1.25, lunge: 0.8, step: [0.33, 0.52], sweep: 3, blade: true,
     keys: [
       [0.34, { Hp: [0, -0.7, 0], Sp: [-0.05, -0.25, 0], Ch: [-0.05, -0.6, 0], Hd: [0.1, 0.9, 0], RSh: [0, -0.3, 0], RU: [-2.3, -0.9, -0.4], RF: [-1.6, 0, 0], RH: [-0.5, -0.4, 0], LU: [-1.45, -0.3, 0.2], LF: [-0.5, 0, 0] }],
@@ -135,8 +137,8 @@ export const MOVES = {
 };
 // two blows that exist only as Blender clips (tools/people/anim/clips_combat.py), named by `clip`: the right hook that ends the combo's four, and the heavy
 // overhand right that is one of the finishers. Their keys (the cross's) only pose him if the clip file is missing.
-MOVES.hook_r = { len: 0.5, hit: 0.52, cancel: 0.7, dmg: 36, reach: 1.8, power: 0.9, lunge: 0.25, clip: 'COMBAT_Hook_Right', keys: [...MOVES.cross.keys] };
-MOVES.overhand = { len: 0.62, hit: 0.61, cancel: 0.8, dmg: 52, reach: 1.9, power: 1.25, lunge: 0.2, clip: 'COMBAT_Punch_Heavy', keys: [...MOVES.cross.keys] };
+MOVES.hook_r = { near: 0.95, room: { reach: 0.7, y: 1.35, fan: SWING }, len: 0.5, hit: 0.52, cancel: 0.7, dmg: 36, reach: 1.8, power: 0.9, lunge: 0.25, clip: 'COMBAT_Hook_Right', keys: [...MOVES.cross.keys] };
+MOVES.overhand = { near: 1.14, room: { reach: 1, y: 1.33 }, len: 0.62, hit: 0.61, cancel: 0.8, dmg: 52, reach: 1.9, power: 1.25, lunge: 0.2, clip: 'COMBAT_Punch_Heavy', keys: [...MOVES.cross.keys] };
 // resolve every pose into a full array, and note which bones each move uses
 for (const m of Object.values(MOVES)) { m.keys = m.keys.map(([t, p, e]) => ({ t, p: dense(p, m.blade ? BLADE_GUARD : GUARD), out: e === 'out' })); }
 

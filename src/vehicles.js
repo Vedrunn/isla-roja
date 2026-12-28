@@ -19,7 +19,8 @@ function fender(parent, R, w, centre, arc, mat, x, y, z) {
   return put(parent, cache(`fnd${R},${w},${centre},${arc}`, () => new THREE.CylinderGeometry(R, R, w, 28, 1, true, centre - arc / 2, arc).rotateZ(Math.PI / 2)), mat, x, y, z);
 }
 /** 45-degree V-twin: crankcase, finned barrels, heads, rocker boxes, pushrods, plug leads. */
-function vtwin(b, y0, z0) {
+function vtwin(b, y0, z0, k = 1) {
+  if (k !== 1) { const g = new THREE.Group(); g.position.set(0, y0, z0); g.scale.setScalar(k); b.add(g); b = g; y0 = z0 = 0; }
   put(b, ball(0.11, 1, 1.15, 1.7), alu(), 0, y0, z0); put(b, box(0.17, 0.2, 0.36), casting(), 0, y0 - 0.1, z0 - 0.06);
   for (const s of [1, -1]) {
     const cyl = new THREE.Group(); cyl.position.set(0, y0 + 0.05, z0 + 0.04 * s); cyl.rotation.x = s * 0.4; b.add(cyl);
@@ -78,10 +79,10 @@ export function buildChopper(c1, c2) {
   put(front, ball(0.09, 1, 1, 0.9), chrome(), 0, -0.1, 0.12); put(front, ball(0.07, 1, 1, 0.5), lens(), 0, -0.1, 0.2); rod(front, [0, 0, 0], [0, -0.1, 0.1], 0.012, chrome());
   // frame: hardtail backbone, down tube, rigid rear triangle
   const fr = steel();
-  pipe(b, [[0, 0.92, headZ - 0.04], [0, 0.88, -0.1], [0, 0.66, -0.5], [0, 0.45, -0.78], [0, Rr, rz]], 0.028, fr);
+  pipe(b, [[0, 0.92, headZ - 0.04], [0, 0.88, 0.06], [0, 0.68, -0.14], [0, 0.61, -0.5], [0, 0.45, -0.78], [0, Rr, rz]], 0.028, fr);
   pipe(b, [[0, 0.88, headZ - 0.05], [0, 0.55, 0.28], [0, 0.34, 0.1], [0, 0.34, -0.3], [0, 0.4, -0.7]], 0.026, fr);
   side((s) => { pipe(b, [[0.07 * s, 0.34, -0.3], [0.09 * s, 0.34, -0.7], [0.1 * s, Rr, rz]], 0.022, fr); pipe(b, [[0.06 * s, 0.7, -0.52], [0.09 * s, 0.5, -0.8], [0.1 * s, Rr, rz]], 0.02, fr); });
-  vtwin(b, 0.44, 0.1);
+  vtwin(b, 0.43, 0.13, 0.84);                                       // (small enough to stand under the tank, and between a rider's legs)
   // peanut tank with flames, thin solo seat, sissy bar, fender
   put(b, loft([[-0.02, 0.05, 0.9, 1.0, 2.6], [0.06, 0.12, 0.88, 1.06, 2.6], [0.22, 0.145, 0.88, 1.1, 2.8], [0.36, 0.11, 0.9, 1.07], [0.45, 0.05, 0.95, 1.02]]), flames(c1, c2));
   put(b, loft([[-0.68, 0.09, 0.7, 0.76, 3], [-0.5, 0.17, 0.66, 0.78, 3], [-0.2, 0.17, 0.66, 0.78, 3], [-0.02, 0.1, 0.7, 0.76, 3]]), leather('#241a14'));
@@ -120,15 +121,15 @@ export function buildRoadster(c1, c2) {
   put(front, box(0.34, 0.035, 0.1), chrome(), 0, 0.05, 0);
   put(front, ball(0.125, 1, 1, 1.0), chrome(), 0, 0.06, 0.2); put(front, torus(0.118, 0.016, 'z'), chrome(), 0, 0.06, 0.31); put(front, ball(0.105, 1, 1, 0.4), lens(), 0, 0.06, 0.31);   // headlight
   fender(front, Rf + 0.05, 0.19, 0.95, 2.6, P, 0, wy, wz); put(front, box(0.2, 0.02, 0.26), chrome(), 0, wy + Rf + 0.09, wz + 0.05);
-  put(front, cache('ws', () => new THREE.CylinderGeometry(0.45, 0.45, 0.46, 20, 1, true, Math.PI - 0.6, 1.2)), std('#bcd6e0', { transparent: true, opacity: 0.32, side: THREE.DoubleSide, roughness: 0.05 }), 0, 0.38, 0).rotation.x = -0.28;
+  put(front, cache('ws', () => new THREE.CylinderGeometry(0.45, 0.45, 0.46, 20, 1, true, -0.6, 1.2)), std('#bcd6e0', { transparent: true, opacity: 0.32, side: THREE.DoubleSide, roughness: 0.05 }), 0, 0.38, -0.36).rotation.x = -0.28;
   // frame, swingarm, shocks
   const fr = casting();
-  pipe(b, [[0, 0.92, headZ - 0.04], [0, 0.9, -0.2], [0, 0.66, rz + 0.1]], 0.03, fr); pipe(b, [[0, 0.86, headZ - 0.06], [0, 0.5, 0.3], [0, 0.3, 0.1], [0, 0.32, -0.3]], 0.028, fr);
+  pipe(b, [[0, 0.92, headZ - 0.04], [0, 0.88, 0.32], [0, 0.72, 0.1], [0, 0.7, -0.25], [0, 0.66, rz + 0.1]], 0.03, fr); pipe(b, [[0, 0.86, headZ - 0.06], [0, 0.5, 0.3], [0, 0.3, 0.1], [0, 0.32, -0.3]], 0.028, fr);
   side((s) => {
     pipe(b, [[0.1 * s, 0.34, -0.3], [0.12 * s, 0.33, -0.6], [0.115 * s, Rr, rz]], 0.024, fr);
     rod(b, [0.17 * s, 0.34, rz + 0.22], [0.19 * s, 0.7, rz + 0.1], 0.02, chrome()); rod(b, [0.17 * s, 0.4, rz + 0.2], [0.185 * s, 0.62, rz + 0.12], 0.034, std('#3a3d41', { metalness: 0.4 }));
   });
-  vtwin(b, 0.42, 0.14);
+  vtwin(b, 0.42, 0.14, 0.88);
   // exhaust: two pipes on the right, long mufflers with flared ends
   for (const [x, y] of [[-0.2, 0.46], [-0.22, 0.3]]) pipe(b, [[x + 0.02, y + 0.1, 0.26], [x - 0.03, y, 0.1], [x - 0.03, y - 0.03, -0.3], [x - 0.04, y - 0.02, -0.5]], 0.03, chrome());
   side((s) => { put(b, tube(0.07, 0.62, 'z', 14, 0.058), chrome(), 0.21 * s, 0.3, -0.72); put(b, tube(0.075, 0.05, 'z', 14, 0.07), chrome(), 0.21 * s, 0.3, -1.06); });

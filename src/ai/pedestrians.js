@@ -156,7 +156,7 @@ export class Pedestrians {
   /** Whoever comes towards him: a step to the side in good time, each to his own right. */
   elbows(p) {
     let push = 0, hold = 1; const v = Math.hypot(p.vx, p.vz); if (v < 0.2) { p.avoid = 0; p.hold = 1; return; } const fx = p.vx / v, fz = p.vz / v;
-    for (const q of this.w.pedsNear(p.x, p.z, 4, NP)) {
+    for (const q of this.w.pedsNear(p.x, p.z, 4, NP)) {              // (the player too, when he is on foot)
       if (q === p || q === p.lead || q.lead === p) continue; const dx = q.x - p.x, dz = q.z - p.z, s = dx * fx + dz * fz; if (s < 0 || s > 4) continue; const l = dz * fx - dx * fz, close = v - ((q.wx || 0) * fx + (q.wz || 0) * fz); if (Math.abs(l) > 0.75 || close < 0.15) continue;
       const near = 1 - s / 4, side = l > 0.12 ? -1 : l < -0.12 ? 1 : 1; push += side * near * (0.8 - Math.abs(l)); if (s < 0.8 && Math.abs(l) < 0.35) hold = 0.4;
     }

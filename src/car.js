@@ -210,10 +210,10 @@ const DOORS = {
   coupe: { x0: 0.5, zf: 0.87, zr: -0.455, y0: 0.36, top: 1.38, max: 1.05 },
   cabrio: { x0: 0.5, zf: 0.88, zr: -0.44, y0: 0.36, top: 1.3, max: 1.1 },
   taxi: { x0: 0.5, zf: 0.88, zr: -0.44, y0: 0.36, top: 1.3, max: 1.1 },
-  muscle: { x0: 0.5, zf: 0.67, zr: -0.49, y0: 0.33, top: 1.2, max: 1.0 },
+  muscle: { x0: 0.5, zf: 0.67, zr: -0.49, y0: 0.33, top: 1.2, max: 1.2 },
   police: { x0: 0.5, zf: 0.92, zr: -0.3, y0: 0.4, top: 1.45, max: 1.2 },   // (the patrol car is the '57 sedan: cruiser.js)
-  volga: { x0: 0.65, zf: 0.8, zr: -0.12, y0: 0.45, top: 1.58, max: 1.1 },   // (the saloons' doors, read off their side views)
-  chevy: { x0: 0.6, zf: 0.93, zr: -0.125, y0: 0.33, top: 1.58, max: 1.1 },
+  volga: { x0: 0.65, zf: 0.8, zr: -0.12, y0: 0.45, top: 1.58, max: 1.3 },   // (the saloons' doors, read off their side views)
+  chevy: { x0: 0.6, zf: 0.93, zr: -0.125, y0: 0.33, top: 1.58, max: 1.2 },
 };
 
 const BLENDER = new Set(['tank', 'jeep', 'armytruck', 'truck']);   // (the tank is the AMX-30; the jeep and both trucks are the M715)

@@ -15,6 +15,7 @@ import { circleContacts, lineOfSight, raycast } from './world.js';
 import { smallClear } from './camera.js';
 import { carPush } from './player.js';
 import { limbTo } from './footlock.js';
+import { LegRoom } from './legroom.js';
 import { B } from './rig.js';
 import { ground } from './ground.js';
 import { surface } from './fx.js';
@@ -229,6 +230,10 @@ export class Takedown {
    * feet stay where they are. By the clip's own curve `hold`, so none of it is there before he reaches out nor after he has let go.
    */
   fit(human, up) {
+    this.reach(human, up);
+    const s = this.s; if (s?.D && s.human) (s.legs ??= new LegRoom()).apart(human, s.human, s.t);      // (then his legs beside the other man's, not through them)
+  }
+  reach(human, up) {
     const s = this.s, w = s && s.D ? clip(s.how.his).curve('hold', s.t) : 0; if (w < 0.001) return;
     const { list, group } = human, V = s.human.group, base = group.position.y + up, k = s.size - 1, a = Math.sin(s.h), b = Math.cos(s.h);
     const move = (p, out) => out.set((p.x - V.position.x) * k, V.position.y - base + (p.y - base) * k, (p.z - V.position.z) * k).multiplyScalar(w);   // (from where the clip has it to where it is on him)

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { clip, newFrame, copyFrame, mixFrame, poseBones } from './clips.js';
 import { reachHand, reachFoot } from './humans.js';
 import { RIM } from './wheelgrip.js';
+import { seatFit, seatLegs, holdBar, SADDLE, peg } from './seatfit.js';
 import { angleWrap, clamp } from './util.js';
 import { ground } from './ground.js';
 
@@ -15,7 +16,7 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const REST = 38 * D, UP = 1.0, DOWN = 0.7;   // where the hands hold the rim (above nine and three o'clock), and how far up and down the wheel takes them before they slide back (rad)
 const EXTEND = 30 * D, ROLL = [0, 65 * D]; // the wrist is bent back this far against the forearm; how far round the rim that may put the hand (0: straight on from the side, 90: on the near side)
 const POLE_L = new THREE.Vector3(1, -0.35, 0), POLE_R = new THREE.Vector3(-1, -0.35, 0), GRIP_L = new THREE.Vector3(1, -0.55, -0.35), GRIP_R = new THREE.Vector3(-1, -0.55, -0.35);
-const KNEE_L = new THREE.Vector3(0.55, 0.1, 1), KNEE_R = new THREE.Vector3(-0.55, 0.1, 1), KNEE_OUT = new THREE.Vector3(0.6, 0.1, 1);
+const KNEE_L = new THREE.Vector3(1.05, 0.15, 1), KNEE_R = new THREE.Vector3(-1.05, 0.15, 1), KNEE_OUT = new THREE.Vector3(0.9, 0.1, 1);
 const _f = newFrame(), _b = newFrame(), _w = new THREE.Matrix4(), _v = new THREE.Vector3(), _t = new THREE.Vector3(), _s = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _h = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _c = new THREE.Vector3(), _rad = new THREE.Vector3(), _tan = new THREE.Vector3(), _dir = new THREE.Vector3(), _back = new THREE.Vector3(), _pole = new THREE.Vector3();
@@ -30,12 +31,15 @@ function elbow(S, T, pole, l1, l2, out) {
   return out.multiplyScalar(x).add(S).addScaledVector(_v, h);
 }
 
+const NOSIT = [0, 0], _bar = new THREE.Vector3();
+/** The way grip s of a bike points: out from its middle, turned with the bars (`M`: the rider's matrix). */
+export const barOut = (s, car, M) => { const a = car.steerAngle || 0, k = s ? -1 : 1; return _bar.set(Math.cos(a) * k, 0, -Math.sin(a) * k).transformDirection(M); };
 export class AtWheel {
   constructor(g) { this.g = g; this.reset(); this.from = newFrame(); this.fromT = 1; this.t = 0; }
   static get ready() { return !!clip('drive'); }
   reset() { this.psi = [REST, Math.PI - REST]; this.car = null; this.out = 0; this.pull = 0; this.look = 0; this.rev = 0; this.foot = 0; this.tuck = 0; this.slump = 0; this.fp = 0; this.vF = 0; this.hd = 0; }
   /** He has just got in: go on from the pose he sat down in (a frame in the clip's own space: the ground under the seat). */
-  arrive(f) { copyFrame(this.from, f); this.fromT = 0; }
+  arrive(f, seat = 0) { copyFrame(this.from, f); this.from.hips[1] -= seat; this.fromT = 0; }      // (`seat`: how much higher this car's seat is than the clip's)
 
   /** What the car does to him, eased. */
   feel(dt, car) {
@@ -68,12 +72,14 @@ export class AtWheel {
     const c = clip('drive'), k0 = c.sample(0, _b).k, y0 = _b.hips[1], B = human.bones, list = human.list;
     c.sample(this.t, _f);
     if (this.fromT < 1) { this.fromT += dt / 0.4; if (this.fromT < 1) mixFrame(_f, this.from, 1 - sm(this.fromT)); }
-    poseBones(list, _f, [_f.hips[0] / k0, HIP + (_f.hips[1] - y0) / k0, _f.hips[2] / k0]); human.frame = copyFrame(this.fr ??= newFrame(), _f);
+    const fit = seatFit(car), sat = this.fromT < 1 ? sm(this.fromT) : 1;       // (on the cushion of this car and with his feet on its floor: seatfit.js)
+    poseBones(list, _f, [_f.hips[0] / k0, HIP + (_f.hips[1] - y0) / k0 + (fit?.up || 0), _f.hips[2] / k0 + (fit?.fwd || 0)]); human.frame = copyFrame(this.fr ??= newFrame(), _f);
     const { out, pull, look, rev, slump } = this, live = 1 - slump, on = human.wheel = [0, 0];
     // (in first person he sits back in the seat: his shoulders are behind the eyes and his arms reach forward to the wheel)
     this.turn(B.Spine, -pull * 0.6 + slump * 0.42 - this.fp * 0.2 * live, -rev * 0.3, out * 0.5); this.turn(B.Chest, -pull * 0.4 + slump * 0.3, -rev * 0.35, out * 0.5);
     this.turn(B.Neck, slump * 0.35, (look * 0.4 - rev * 0.45) * live, -out * 0.3); this.turn(B.Head, slump * 0.35, (look * 0.6 - rev * 0.65) * live + slump * 0.5, -out * 0.5 + slump * 0.2);
-    if (car.throttle || car.brake) this.turn(B.RightFoot, clamp((car.throttle || 0) * 0.16, 0, 0.2), 0, 0);
+    human.group.updateMatrixWorld(true);
+    if (fit) seatLegs(human, fit, human.group.matrixWorld, sat, clamp(car.throttle || 0, 0, 1), car); else if (car.throttle || car.brake) this.turn(B.RightFoot, clamp((car.throttle || 0) * 0.16, 0, 0.2), 0, 0);
     human.group.updateMatrixWorld(true);
     const helm = car.helm; if (!helm) return;
     helm.pivot.parent.updateWorldMatrix(true, false);
@@ -129,9 +135,9 @@ export class AtWheel {
     const U = car.seat?.userData, M = car.seat?.children[0]?.matrixWorld; if (!U?.grip) return;
     car.seat.children[0].updateWorldMatrix(true, false);
     const grip = U.grip(car.steerAngle || 0), L = plan.curve('gripL', tc), R = plan.curve('gripR', tc), r = plan.curve('pegR', tc);
-    if (L > 0.002) reachHand(human, 1, _t.fromArray(grip[0]).applyMatrix4(M), GRIP_L, L);
-    if (R > 0.002) reachHand(human, -1, _t.fromArray(grip[1]).applyMatrix4(M), GRIP_R, R);
-    if (r > 0.002 && U.feet) reachFoot(human, -1, _t.fromArray(U.feet[1]).applyMatrix4(M), KNEE_R, r);
+    if (L > 0.002) holdBar(human, 0, _t.fromArray(grip[0]).applyMatrix4(M), barOut(0, car, M), GRIP_L, L);
+    if (R > 0.002) holdBar(human, 1, _t.fromArray(grip[1]).applyMatrix4(M), barOut(1, car, M), GRIP_R, R);
+    if (r > 0.002 && U.feet) reachFoot(human, -1, peg(car, 1, _t).applyMatrix4(M), KNEE_R, r);
   }
   ride(dt, car, human) {
     this.saddle(car, human);
@@ -143,18 +149,18 @@ export class AtWheel {
     const U = car.seat.userData, P = U.pose || { spine: 0.2, chest: 0.1, head: -0.2, toe: 0.12 }, B = human.bones, list = human.list, { out, pull, look, tuck, foot } = this, br = Math.sin(this.t * 1.7) * 0.014;
     const roll = car.roll || 0, down = foot * (1 - Math.min(1, Math.abs(roll) * 2));
     for (let i = 0; i < 21; i++) list[i].quaternion.identity();
-    list[0].position.set(0.035 * down, HIP, 0); B.Hips.rotation.set(0, 0, -0.06 * down);
+    const sit = SADDLE[car.model] || NOSIT; list[0].position.set(0.035 * down, HIP + sit[0], sit[1]); B.Hips.rotation.set(0, 0, -0.06 * down);
     B.Spine.rotation.set(P.spine + br + tuck * 0.22 - pull * 0.5, look * 0.25, out * 0.2 + 0.05 * down); B.Chest.rotation.set(P.chest + br + tuck * 0.12 - pull * 0.3, look * 0.3, 0);
     B.Neck.rotation.set(-tuck * 0.12, look * 0.3, -roll * 0.35); B.Head.rotation.set(P.head - tuck * 0.2 + pull * 0.3, look * 0.6, -roll * 0.45);
     human.group.updateMatrixWorld(true);
     const M = human.group.matrixWorld, grip = U.grip?.(car.steerAngle || 0), feet = U.feet;
-    if (grip) { reachHand(human, 1, _t.fromArray(grip[0]).applyMatrix4(M), GRIP_L); reachHand(human, -1, _t.fromArray(grip[1]).applyMatrix4(M), GRIP_R); }
+    if (grip) for (const s of [0, 1]) holdBar(human, s, _t.fromArray(grip[s]).applyMatrix4(M), barOut(s, car, M), s ? GRIP_R : GRIP_L);
     if (!feet) return;
     const toe = _p.setFromEuler(_e.set(P.toe ?? 0.12, 0, 0)).clone(), gq = human.group.getWorldQuaternion(new THREE.Quaternion());
     for (const s of [0, 1]) {
-      _t.fromArray(feet[s]).applyMatrix4(M); const bone = s ? B.RightFoot : B.LeftFoot; let turn = gq.clone().multiply(toe);
+      peg(car, s, _t).applyMatrix4(M); const bone = s ? B.RightFoot : B.LeftFoot; let turn = gq.clone().multiply(toe);
       if (!s && down > 0.002) { // (a foot on the road when it stands)
-        const cs = Math.cos(car.heading), sn = Math.sin(car.heading), x = car.x + cs * 0.4 + sn * 0.02, z = car.z - sn * 0.4 + cs * 0.02;
+        const cs = Math.cos(car.heading), sn = Math.sin(car.heading), x = car.x + cs * 0.4 - sn * 0.09, z = car.z - sn * 0.4 - cs * 0.09;
         _v.set(x, ground.y(x, z) + 0.095, z); _t.lerp(_v, down); _t.y += Math.sin(down * Math.PI) * 0.06; turn.slerp(_q.setFromEuler(_e.set(0, car.heading + 0.25, 0)), down);
       }
       reachFoot(human, s ? -1 : 1, _t, s ? KNEE_R : down > 0.5 ? KNEE_OUT : KNEE_L);
