@@ -158,8 +158,10 @@ leanSun();
 	}
 	` + at);
 }
+/** What a pass that reads the sun's maps holds until it is given one (volumetric.js): three.js puts a plain texture where there is none, and a shader that compares depths may not read that. */
+export const NO_MAP = Object.assign(new THREE.DepthTexture(1, 1, THREE.UnsignedIntType), { compareFunction: THREE.LessEqualCompare, name: 'no sun map', needsUpdate: true });
 /** Gives a directional light its map: a depth texture, and the target it is drawn through (its colour, which WebGL's three.js wants, is one byte a texel and never written). */
-function depthMap(l) {
+function depthMap(l, r) {
   const s = l.shadow, w = s.mapSize.x, h = s.mapSize.y; let d = l.userData.depthMap;
   if (d && s.map === d.read && d.draw.width === w && d.draw.height === h) return d;
   s.map?.dispose();
@@ -168,6 +170,8 @@ function depthMap(l) {
   // (three.js hands the shaders `shadow.map.texture`: between the drawings that is the depth)
   d = l.userData.depthMap = { draw, read: { texture: t, dispose() { draw.dispose(); t.dispose(); } } };
   s.map = d.read; s.camera.updateProjectionMatrix();
+  // (a far cascade is not drawn every frame: until it is, its new map must be there and hold no shadow. The graphics card refuses to draw anything that reads a depth map which is not there yet: the town was missing from that frame)
+  const was = r.getRenderTarget(), f = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel(); r.setRenderTarget(draw); r.clear(false, true, false); r.setRenderTarget(was, f, mip);
   return d;
 }
 let DEPTH_ONLY = false;
@@ -202,7 +206,7 @@ export function sunMaps(renderer, own = null) {
     try {
       for (const l of lights) {
         one[0] = l; const v = l.userData.layers, s = l.shadow; cam.layers.mask = v === undefined ? mask : v < 0 ? mask | -v : v;
-        const due = map.autoUpdate && (s.autoUpdate || s.needsUpdate), depth = l.isDirectionalLight && (due || !s.map) ? depthMap(l) : null;
+        const due = map.autoUpdate && (s.autoUpdate || s.needsUpdate), depth = l.isDirectionalLight && (due || !s.map) ? depthMap(l, renderer) : null;
         const i = s.autoUpdate && OWN?.runs ? l.userData.cascade : undefined, cut = i === undefined ? null : OWN.cutRuns(i);
         if (depth) { s.map = depth.draw; DEPTH_ONLY = true; }
         try { render(one, scene, cam); } finally {

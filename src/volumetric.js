@@ -11,6 +11,7 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { LAMPF, LAMP_N } from './lampfield.js';
 import { WET } from './atmosphere.js';
+import { NO_MAP } from './shadows.js';
 
 const OWN_BEAM = 0.04;   // how much of his own headlights' beams the driver sees in the air in first person
 const STEPS = 12, NEAR_LAMPS = 5, LAMPS = 20, CARS = 4, MAPS = 3;
@@ -101,7 +102,7 @@ export class VolumePass extends Pass {
     this.a = target(); this.b = target();
     const proj = { value: new THREE.Matrix4() }, texel = { value: new THREE.Vector2() };
     this.u = {
-      tDepth: { value: depth }, tS0: { value: null }, tS1: { value: null }, tS2: { value: null }, uMap: { value: 1024 }, uS: { value: Array.from({ length: MAPS }, () => new THREE.Matrix4()) }, uSplit: { value: new THREE.Vector3() },
+      tDepth: { value: depth }, tS0: { value: NO_MAP }, tS1: { value: NO_MAP }, tS2: { value: NO_MAP }, uMap: { value: 1024 }, uS: { value: Array.from({ length: MAPS }, () => new THREE.Matrix4()) }, uSplit: { value: new THREE.Vector3() },
       uProjInv: proj, uCamWorld: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3() }, uSun: { value: new THREE.Color() }, uFar: { value: AIR.far },
       uLamp: { value: vec4s(LAMPS) }, uLamps: { value: 0 }, uLampC: LAMPF.color, uCars: { value: 0 }, uCarP: { value: vec4s(CARS) }, uCarD: { value: vec4s(CARS) }, uCarC: LAMPF.carC, uCarK: { value: 0 },
     };
