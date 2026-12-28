@@ -31,7 +31,7 @@ export class Motion {
     this.roll = 0; this.tilt = 0;
     this.vx = 0; this.vz = 0; this.ax = 0; this.az = 0; this.turn = 0;
     this.sway = new THREE.Vector3(); this.swayV = new THREE.Vector3();
-    this.last = null; this.t = Math.random() * 10; this.own = true; this.lock = null;   // (lock: footlock.js, put there by humans.js for Calvin)
+    this.climb = 0; this.last = null; this.t = Math.random() * 10; this.own = true; this.lock = null;   // (lock: footlock.js, put there by humans.js for Calvin)
   }
   /** Forget the motion so far (after a jump in place: respawned, handed back from deaths.js; lift: what he stands on now lies this far over the ground, go on from there). */
   reset(lift) { if (lift !== undefined) { this.lift = lift; this.kept = true; } this.last = null; this.lock?.reset(); this.vx = this.vz = this.ax = this.az = this.turn = 0; this.sway.set(0, 0, 0); this.swayV.set(0, 0, 0); }
@@ -92,7 +92,10 @@ export class Motion {
     // Only for a figure standing in the world itself: one carried by another object (ejected.js: thrown out of a car, inside a group of
     // its own) has its position in that object's frame, and that module puts it on the ground
     this.own = !g.parent || g.parent.isScene === true;
-    const lift = this.own ? footing(x, z) - ground.y(x, z) : 0;
+    const st = this.own ? surface.stair?.(x, z) : null, pace = Math.hypot(this.vx, this.vz);
+    this.climb = st && pace > 0.3 ? (this.vx * st.ux + this.vz * st.uz) / pace : 0;   // up (1) or down (-1) a stair
+    // (going along a stair the body follows its slope and only the feet go from tread to tread; standing, he is on the tread he is on)
+    const lift = this.own ? (footing(x, z) - ground.y(x, z)) * (st ? 1 - clamp(pace / 0.6, 0, 1) : 1) : 0;
     this.lift += (lift - this.lift) * (fresh && !this.kept ? 1 : ease(14, dt)); this.kept = false;
     return this.lift + this.pelvis;
   }
@@ -111,7 +114,9 @@ export class Motion {
         const foot = list[FEET[i][1]];
         foot.updateWorldMatrix(true, false);
         _v.setFromMatrixPosition(foot.matrixWorld);
-        d[i] = clamp(footing(_v.x, _v.z) - base, -0.4, 0.4);
+        let y = footing(_v.x, _v.z);
+        if (this.climb > 0.3 && h.moves && !h.moves.down[i]) { const k = 0.2 / Math.hypot(this.vx, this.vz); y = Math.max(y, footing(_v.x + this.vx * k, _v.z + this.vz * k)); }   // (a foot on its way up a stair clears the next edge before it is over it)
+        d[i] = clamp(y - base, -0.4, 0.4);
       }
       const low = Math.min(0, d[0], d[1]);
       this.pelvis += (low * this.ikW - this.pelvis) * ease(12, dt);

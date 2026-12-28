@@ -5,6 +5,7 @@
 // when he turns on the spot he steps round.
 import * as THREE from 'three';
 import { B } from './rig.js';
+import { surface } from './fx.js';
 
 const SIDES = [[1, B.LeftThigh, B.LeftShin, B.LeftFoot, B.LeftToeBase], [-1, B.RightThigh, B.RightShin, B.RightFoot, B.RightToeBase]];
 export const HEEL = new THREE.Vector3(0, -0.09, -0.075); const UP = new THREE.Vector3(0, 1, 0);
@@ -72,7 +73,7 @@ export class FootLock {
         f.t += dt; const k = 1 - sm(f.t / f.len); f.ox = f.from[0] * k; f.oz = f.from[1] * k; f.oy = f.from[2] * k; lift = (0.022 + 0.09 * Math.hypot(f.from[0], f.from[1])) * Math.sin(Math.PI * clamp(f.t / f.len, 0, 1));
         f.on = false; if (f.t >= f.len) f.t = -1;
       } else if (down) {
-        if (!f.on || f.heel !== heel) { if (!f.on) f.yaw = yaw + f.oy; f.on = true; f.heel = heel; f.x = P.x + f.ox; f.z = P.z + f.oz; }
+        if (!f.on || f.heel !== heel) { if (!f.on) f.yaw = yaw + f.oy; if (!f.on && gait && h.motion.climb) this.tread(h, m, _b); f.on = true; f.heel = heel; f.x = P.x + f.ox; f.z = P.z + f.oz; }
         f.ox = f.x - P.x; f.oz = f.z - P.z; f.oy = wrap(f.yaw - yaw);
         const r = Math.hypot(f.ox, f.oz);
         if (gait && (r > FAR || Math.abs(f.oy) > ROUND)) { f.off = true; f.on = false; }
@@ -102,6 +103,13 @@ export class FootLock {
       for (const f of this.feet) { const n = Math.max(Math.hypot(f.ox, f.oz) / 0.075, Math.abs(f.oy) / 0.3); if (f.on && n > most) { most = n; best = f; } }
       if (best) { best.from = [best.ox, best.oz, best.oy]; best.len = 0.24 + 0.4 * Math.hypot(best.ox, best.oz); best.t = 0; this.rest = 0; }
     }
+  }
+
+  /** A foot has come down on a stair, its ball at `b`: how far (m, the way he goes) that is past where the whole sole lies on the tread. calvinmove.js makes it good over the next steps. */
+  tread(h, m, b) {
+    const st = surface.stair?.(b.x, b.z); if (!st) return;
+    const up = h.motion.climb > 0, T = st.deck.tread, e = (st.at - (up ? 0.58 : 0.42)) * T * (up ? 1 : -1);   // (the heel reaches further back from the ball than the toes do forwards)
+    m.miss = e;
   }
 
   /** Last of all: no part of a sole goes into what is under it (the toes as he pushes off, a heel coming down, the edge of a kerb). `at(x, z)`: the height there. */

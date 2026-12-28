@@ -44,6 +44,13 @@ def box(mat, x0, x1, y0, y1, z0, z1, rot=None):
     bm.verts.index_update(); _add(mat, bm)
 
 
+def quad(mat, *pts):
+    """One face, its corners anticlockwise as seen from its front."""
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(p) for p in pts])
+    bm.verts.index_update(); _add(mat, bm)
+
+
 def cyl(mat, x, y, z0, z1, r0, r1=None, seg=12, caps=True, rot=None, smooth=True):
     r1 = r0 if r1 is None else r1
     bm = bmesh.new()
@@ -492,7 +499,10 @@ STEPS, RISE, TREAD = 30, (BASE - 0.9) / 30, 0.85
 y_top = CY0
 for i in range(STEPS):
     z1 = BASE - i * RISE
-    box('stone', -15.0, 15.0, y_top - (i + 1) * TREAD, y_top - i * TREAD, 0.9, z1)
+    ya, yb, z0 = y_top - (i + 1) * TREAD, y_top - i * TREAD, z1 - RISE
+    # a tread and a riser, not a block down to the ground: the blocks behind one another cost the game a layer of stone each
+    quad('stone', (-15.0, ya, z1), (15.0, ya, z1), (15.0, yb, z1), (-15.0, yb, z1))
+    quad('stone', (-15.0, ya, z0), (15.0, ya, z0), (15.0, ya, z1), (-15.0, ya, z1))
     box('trim', -15.0, 15.0, y_top - (i + 1) * TREAD - 0.05, y_top - (i + 1) * TREAD + 0.12, z1 - 0.06, z1)
 y_bot = y_top - STEPS * TREAD
 for sgn in (-1, 1):

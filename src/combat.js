@@ -224,7 +224,7 @@ export class Combat {
     for (let i = 0; i < WEAPONS.length; i++) {
       if (I.pressed(`Digit${i + 1}`)) { const n = i === 0 && this.index === 0 ? MACHETE : i; this.select(n); if (this.wheelOpen) this.hover = n; this.drawWheel(); } // (1 again: the machete)
     }
-    if (!car && I.hit('reload')) this.reload();
+    if (I.hit('reload')) this.reload();   // (on foot and at the wheel)
     if (this.reloadT > 0) {
       this.reloadT -= dt;
       if (this.reloadT <= 0) {

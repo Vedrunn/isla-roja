@@ -16,7 +16,8 @@ A driving-first action game in a browser tab, set in Havana in July 1970. Calvin
 | E / Q | shift up / down in a **manual** car (each car has its own gearbox, manual or automatic, as such a car had; Settings → Gameplay can make them all one or the other) |
 | Tab (hold) or 1–8 | weapon wheel: fists, pistol, Mauser C96, Tommy gun, Remington 31 shotgun, AK-47, Kar98k sniper rifle, machete; **1** again changes between fists and machete |
 | Crouch + hold R + left mouse | behind somebody who has not noticed you: the silent kill with the machete |
-| R | reload on foot · reset the car |
+| R | reload, on foot and in a car |
+| Backspace | put the car back on the road (standing still) |
 | T (D-pad right) | car radio: next station, or off |
 | Y (left stick press) | car radio: next song (Radio Sesenta) |
 | H | horn (hold it) |

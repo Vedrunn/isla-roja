@@ -61,8 +61,8 @@ const CSS = `
 /** The pause menu's controls, in groups (the keys are the player's own, from the bindings). */
 const HELP = [
   ['ON FOOT', [[['forward', 'left', 'back', 'right'], 'move / drive', 'wasd'], [['sprint'], 'run'], [['jump', 'handbrake'], 'jump · handbrake'], [['crouch'], 'crouch']]],
-  ['COMBAT', [[['aim', 'fire'], 'aim · shoot · machete'], [['wheel'], 'weapons (1-8)'], [['reload'], 'reload · reset car']]],
-  ['DRIVING', [[['interact'], 'get in / out of a car'], [['shiftUp', 'shiftDown'], 'gears']]],
+  ['COMBAT', [[['aim', 'fire'], 'aim · shoot · machete'], [['wheel'], 'weapons (1-8)'], [['reload'], 'reload']]],
+  ['DRIVING', [[['interact'], 'get in / out of a car'], [['shiftUp', 'shiftDown'], 'gears'], [['resetCar'], 'reset car']]],
   ['MAP & SOUND', [[['map'], 'city map'], [['camera'], 'camera distance'], [['mute'], 'mute'], [['fps'], 'performance overlay']]],
 ];
 /** A mouse button as a small mouse with that button lit (left, middle or right), else null. */

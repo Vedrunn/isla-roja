@@ -484,11 +484,15 @@ export function buildCapitolio(scene, grid, hAt, plan, pod) {
   for (const w of pod.walls) wallRun(w);
   for (const w of pod.cheeks) wallRun(w);
   for (const f of pod.flights) {
-    const sd = f.sd, tread = f.run / f.steps, r = f.rise / f.steps, lo = Math.min(f.hs, level) - 1.0;
+    // only what shows, a tread and a riser a step: as solid blocks down to the foundation they were drawn one behind the other, up to
+    // sixty layers of stone in every pixel (23 ms a frame looking up the flight to Dragones)
+    const sd = f.sd, tread = f.run / f.steps, r = f.rise / f.steps, t0 = f.t - f.w / 2, t1 = f.t + f.w / 2;
+    const at = (d, t, y) => (sd.axis === 'x' ? [sd.b - sd.out * d, y, t] : [t, y, sd.b - sd.out * d]), topOf = (k) => f.hs + r * (k + 0.5);
     for (let k = 0; k < f.steps; k++) {
-      const d0 = k * tread, d1 = (k + 1) * tread, top = f.hs + r * (k + 0.5), t0 = f.t - f.w / 2, t1 = f.t + f.w / 2;
-      const [ax, az] = sd.axis === 'x' ? [sd.b - sd.out * d0, t0] : [t0, sd.b - sd.out * d0], [bx, bz] = sd.axis === 'x' ? [sd.b - sd.out * d1, t1] : [t1, sd.b - sd.out * d1];
-      wallG.box(Math.min(ax, bx), Math.max(ax, bx), lo, top, Math.min(az, bz), Math.max(az, bz), k % 2 ? wallCol : copeCol);
+      const d0 = k * tread, d1 = (k + 1) * tread, top = topOf(k), col = k % 2 ? wallCol : copeCol;
+      wallG.quad(at(d0, t0, top), at(d1, t0, top), at(d1, t1, top), at(d0, t1, top), at((d0 + d1) / 2, f.t, top - 1), col);
+      const last = r > 0 ? k === 0 : k === f.steps - 1, foot = last ? top - Math.abs(r) - 0.5 : topOf(r > 0 ? k - 1 : k + 1), d = r > 0 ? d0 : d1;   // (its riser is at its low side; the lowest goes on down into the ground)
+      wallG.quad(at(d, t0, foot), at(d, t1, foot), at(d, t1, top), at(d, t0, top), at((d0 + d1) / 2, f.t, (foot + top) / 2), col);
     }
   }
   // bronze lamp standards on the front cheeks' heads, by the pavement

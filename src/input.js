@@ -29,7 +29,7 @@ export const ACTIONS = [
   { id: 'crouch', ctx: 'foot', label: 'Crouch', keys: ['ControlLeft', 'ControlRight'], pad: 'Pad10' },
   { id: 'aim', ctx: 'foot', label: 'Aim · strong machete cut', keys: ['Mouse2'], pad: 'Pad6', mode: 'aimMode' },
   { id: 'fire', ctx: 'foot', label: 'Shoot · punch · slash', keys: ['Mouse0'], pad: 'Pad7' },
-  { id: 'reload', ctx: 'foot', label: 'Reload', keys: ['KeyR'], pad: 'Pad1' },
+  { id: 'reload', ctx: 'both', label: 'Reload', keys: ['KeyR'], pad: 'Pad1' },
   { id: 'interact', ctx: 'both', label: 'Get in / out of a car', keys: ['KeyF'], pad: 'Pad3' },
   { id: 'wheel', ctx: 'both', label: 'Weapon wheel', keys: ['Tab'], pad: 'Pad14' },
   // vehicle
@@ -40,7 +40,7 @@ export const ACTIONS = [
   { id: 'handbrake', ctx: 'vehicle', label: 'Handbrake', keys: ['Space'], pad: 'Pad0' },
   { id: 'shiftUp', ctx: 'vehicle', label: 'Shift up (manual cars)', keys: ['KeyE'], pad: 'Pad12' },
   { id: 'shiftDown', ctx: 'vehicle', label: 'Shift down (manual cars)', keys: ['KeyQ'], pad: 'Pad13' },
-  { id: 'resetCar', ctx: 'vehicle', label: 'Put the car back on the road', keys: ['KeyR'], pad: 'Pad1' },
+  { id: 'resetCar', ctx: 'vehicle', label: 'Put the car back on the road', keys: ['Backspace'] },
   { id: 'wheelie', ctx: 'vehicle', label: 'Wheelie (motorbikes)', keys: ['ControlLeft', 'ControlRight'], pad: 'Pad2' },
   { id: 'vehAim', ctx: 'vehicle', label: 'Lean out and aim', keys: ['Mouse2'], pad: 'Pad4', mode: 'aimMode' },
   { id: 'vehFire', ctx: 'vehicle', label: 'Shoot from the car', keys: ['Mouse0'], pad: 'Pad5' },

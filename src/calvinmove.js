@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { B } from './rig.js';
 import { clip, newFrame, copyFrame, mixFrame } from './clips.js';
 import { MOVES } from './melee.js';
+import { surface } from './fx.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sm = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -26,7 +27,7 @@ export class CalvinMove {
   constructor() {
     this.out = newFrame(); this.from = newFrame(); this.fromT = 1; this.fromLen = 0.25;
     this.phase = 0; this.t = Math.random() * 5; this.M = 0; this.strafe = 0; this.settle = false; this.rest = 0; this.n = Math.random() * 99;
-    this.idle = Math.random() * 5; this.gaited = false; this.fresh = true;       // idle: the standing clip's own clock; fresh: his feet are somewhere new
+    this.idle = Math.random() * 5; this.gaited = false; this.miss = 0; this.fresh = true;       // idle: the standing clip's own clock; fresh: his feet are somewhere new
     this.mix = [1, 0, 0, 0, 0, 0]; this.way = [1, 0, 0, 0]; this.th = 0;           // how much of each gait, and which way he goes (from where he faces)
     this.duty = 0.6; this.down = [true, true];                                     // how long a foot stays down (of a stride), and whether each is down now (left, right): footlock.js keeps it there
     this.fight = newFrame(); this.fightFrom = newFrame(); this.fightMix = 1; this.move = null; this.moveT = 0; this.legs = 0; this.tail = null;
@@ -77,7 +78,10 @@ export class CalvinMove {
     if (cur) v *= 0.35;                                                              // (the step into a blow is the blow's own)
     if (s.react?.lock) v = 0;                                                        // (a dodge, a stagger, a fall: the clip has the feet)
     if (v > 0.3) this.th = Math.atan2(lx, lz); this.blend(v, this.th * this.strafe, dt);
-    const want = sm(v / 0.95);
+    // on a stair the steps are as long as the treads: one a step at a walk, two at a run (climb: anim.js)
+    const P = h.group.position, st = Math.abs(m.climb) > 0.5 && w.crouch < 0.5 && w.fight < 0.5 ? surface.stair?.(P.x, P.z) : null;
+    const cycle = st ? (st.deck.tread * (v > 1.7 ? 4 : 2)) / Math.abs(m.climb) : 0; if (!st) this.miss = 0;
+    const want = st ? sm(v / 0.5) * clamp(cycle / this.stride(STAND_SET), 0.36, 1) : sm(v / 0.95);
     if (this.M < 0.04 && want > this.M) { // setting off: the slack leg goes first (crouched, and sideways or backwards with a gun up, the one that his stance leaves free)
       const L = w.crouch > 0.5 ? true : this.strafe > 0.5 && (Math.abs(lx) > Math.abs(lz) || lz < 0) ? lx < 0 && Math.abs(lx) > Math.abs(lz) : this.onLeft(); this.phase = L ? 0.2 : 0.7;
     }
@@ -98,7 +102,8 @@ export class CalvinMove {
       }
       if (C > 0.001) { const k = this.stride(CROUCH_SET); stride = C < 0.999 ? stride + (k - stride) * C : k; }
     }
-    let go = (v / (stride * Math.max(0.5, M))) * dt;
+    let go = (v / (cycle || stride * Math.max(0.5, M))) * dt;
+    if (cycle && this.miss) { const k = this.miss * Math.min(1, go * 6), most = go * cycle * 0.5, c = clamp(k, -most, most); this.miss -= c; go += c / cycle; }   // (the feet come down in the middle of the treads: a little sooner, or later)
     if (this.settle) { go = Math.min(Math.max(go, 1.25 * dt), Math.max(0, this.rest - this.phase)); if (this.phase + go >= 1) this.rest -= 1; }
     this.phase = (this.phase + go) % 1;
 
@@ -129,7 +134,7 @@ export class CalvinMove {
       if (this.landT >= L.dur || k <= 0) this.land = null; else mixFrame(o, L.sample(this.landT, _a), k);
     }
 
-    const D = this.duty, step = M > 0.35, q = this.phase; this.gaited = step; this.down[0] = step ? q < D : true; this.down[1] = step ? (q + 0.5) % 1 < D : true;
+    const D = this.duty, step = M > (cycle ? 0.25 : 0.35), q = this.phase; this.gaited = step; this.down[0] = step ? q < D : true; this.down[1] = step ? (q + 0.5) % 1 < D : true;
 
     if (w.fight > 0.001) this.fists(dt, w, cur, M, o, s); else { this.move = null; this.fightMix = 1; }
     this.armed(w, pose, o);

@@ -9,6 +9,7 @@ import { clamp, lerp } from './util.js';
 export const surface = {
   sidewalks: null,
   drawn: null,       // (city.drawn: how far what is drawn at a spot lies above ground.y)
+  stair: null,       // (city.stairAt: the stair at a spot, stairs.js)
   y(x, z) { return ground.y(x, z) + this.over(x, z); },
   over(x, z) { return this.drawn ? this.drawn(x, z) : this.sidewalks?.pointIn(x, z) ? 0.2 : 0; },
   /** The height a car at (x, z) stands at: what is done at a car (its door, its seat) is laid on this. */

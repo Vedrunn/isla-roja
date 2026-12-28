@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoadGraph, ANCHORS, Grid } from './world.js';
+import { slopeY, stairIn } from './stairs.js';
 import { ground } from './ground.js';
 import { Sea } from './water.js';
 import { lawnMaterial, grassField } from './grass.js';
@@ -191,7 +192,7 @@ export function buildWorld(scene, grid, data) {
       const q = near[n], d = q.d;
       if (d.pad) { // (a turned pad: the villa's terrace)
         const dx = x - d.cx, dz = z - d.cz, lx = d.a ? dx * d.c - dz * d.s : dx, lz = d.a ? dx * d.s + dz * d.c : dz;
-        if (Math.abs(lx) <= d.hx && Math.abs(lz) <= d.hz) return d.y; continue;
+        if (Math.abs(lx) <= d.hx && Math.abs(lz) <= d.hz) return d.stair ? slopeY(d, lx, lz) : d.y; continue;
       }
       if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) continue;
       const { ax, az, ex, ez, i } = q, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), t = Math.max(0, Math.min(1, t0));
@@ -594,9 +595,10 @@ export function buildWorld(scene, grid, data) {
   // how far what is drawn at a spot lies above (or below) the height of the ground there, for whatever stands or lies on it (fx.js surface): the feet, the bodies, the marks
   const laid = new Grid(16); for (const b of capitolio.paved) laid.add({ ...b, small: true });
   const under = roadNear(lines);
+  const stairs = decks.filter((d) => d.stair), stairAt = (x, z) => stairIn(stairs, x, z);
   const drawn = (x, z) => {
     if (shopFloor(x, z) !== null) return shopLift(x, z);
-    const h = hAt(x, z), d = decks.length ? deckAt(x, z) : null; if (d !== null && d > h - 1) return 0;   // (a bridge, a terrace, a yard: exactly their own height)
+    const h = hAt(x, z), d = decks.length ? deckAt(x, z) : null; if (d !== null && d > h - 1) return stairAt(x, z)?.over ?? 0;   // (the treads of a stair; a bridge, a terrace, a yard: exactly their own height)
     const p = laid.pointIn(x, z); if (p) return p.h - h;
     const w = greens?.lift(x, z) ?? null; if (w !== null) return w;
     const r = under(x, z); if (r !== null) return r;
@@ -617,7 +619,7 @@ export function buildWorld(scene, grid, data) {
   }
 
   const city = {
-    blocks, buildings: houses.buildings, heroes, sidewalks, drawn, labels, trees: [], walks,
+    blocks, buildings: houses.buildings, heroes, sidewalks, drawn, stairAt, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : streetLamps.bulbs[i][4] ?? 1), grass: grassArea,

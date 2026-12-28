@@ -6,6 +6,7 @@ import { topAt, STEP } from './traverse.js';
 import { topOf } from './physics/carshapes.js';
 import { PROP_HITS } from './physics/breakables.js';
 import { ground } from './ground.js';
+import { surface } from './fx.js';
 import { angleWrap, damp, clamp } from './util.js';
 import { createHuman } from './humans.js';
 import { store } from './prefs.js';
@@ -87,7 +88,7 @@ export class Player {
     const lock = this.faceLock > 0;                  // in the middle of a blow he keeps his eyes on the man and hardly moves (combat.js)
     if (lock) this.faceLock -= dt;
     else if (!this.busy && (moving || square)) { const most = this.aiming ? Infinity : 10 * dt, a = angleWrap(face - this.heading) * (1 - Math.exp(-(this.aiming ? 25 : 12) * dt)); this.heading += Math.max(-most, Math.min(most, a)); }   // (10 rad/s: turning right round takes him a third of a second)
-    const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.2 : this.guard ? 1.1 : run ? 5.6 : 2) * (lock ? 0.3 : 1) * easeIn * (this.load ?? 1);
+    const want = !moving ? 0 : (this.crouching ? 1.4 : this.aiming ? 2.2 : this.guard ? 1.1 : run ? 5.6 : 2) * this.onStair(dir) * (lock ? 0.3 : 1) * easeIn * (this.load ?? 1);
     if (this.air) { if (moving) this.drive(Math.max(want, this.speed * 0.98), dir, 5, dt); }   // (in the air he goes on as he was going: he can only steer a little)
     else this.drive(want, dir, aw || lock ? Infinity : want ? GAIN : this.speed > 1.2 ? LOSE : REST, dt);
     if (!this.air) this.room?.brake(this, grid, cars);                              // (what is ahead of him stops him before his arms and knees are in it: elbowroom.js)
@@ -129,6 +130,8 @@ export class Player {
     this.vy -= (this.held > 0 ? 8.5 : 13) * dt; this.y += this.vy * dt;
     if (this.vy <= 0 && this.y <= base) { const v = -this.vy; this.y = base; this.vy = 0; this.air = false; this.held = 0; if (v > 10.5) g?.occupants?.tumble([this.vx, -2, this.vz], (v - 9) ** 1.5 * 4); else if (v > 8.6) g?.combat.hurt((v - 8) * 3); }   // (four metres down and more: his legs do not hold him)
   }
+  /** How much of his pace he keeps going `dir` on a stair (straight up or down it, half; along a tread, all). */
+  onStair(dir) { const st = this.air ? null : surface.stair?.(this.x, this.z); return st ? 1 - 0.5 * Math.abs(Math.sin(dir) * st.ux + Math.cos(dir) * st.uz) : 1; }
   /** Change how he moves towards `want` m/s along `dir`, by at most `rate` (m/s each second). */
   drive(want, dir, rate, dt) {
     const had = Math.hypot(this.vx, this.vz), k = had > 0.01 ? Math.abs(this.speed) / had : 0;   // (something else set his speed meanwhile: stopped him, put him somewhere)

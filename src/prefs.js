@@ -276,11 +276,11 @@ export const LAYOUTS = {
   wasd: { label: 'WASD (DEFAULT)', map: {} },
   esdf: { label: 'ESDF', map: { forward: ['KeyE', 'ArrowUp'], back: ['KeyD', 'ArrowDown'], left: ['KeyS', 'ArrowLeft'], right: ['KeyF', 'ArrowRight'],
     accelerate: ['KeyE', 'ArrowUp'], brake: ['KeyD', 'ArrowDown'], steerLeft: ['KeyS', 'ArrowLeft'], steerRight: ['KeyF', 'ArrowRight'],
-    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], resetCar: ['KeyT'], camera: ['KeyV'], map: ['KeyM'], radio: ['KeyB'] } },
+    interact: ['KeyG'], shiftUp: ['KeyR'], shiftDown: ['KeyW'], reload: ['KeyT'], camera: ['KeyV'], map: ['KeyM'], radio: ['KeyB'] } },
   arrows: { label: 'ARROWS + RIGHT HAND', map: { forward: ['ArrowUp', null], back: ['ArrowDown', null], left: ['ArrowLeft', null], right: ['ArrowRight', null],
     accelerate: ['ArrowUp', null], brake: ['ArrowDown', null], steerLeft: ['ArrowLeft', null], steerRight: ['ArrowRight', null],
     sprint: ['ShiftRight', null], jump: ['Numpad0', null], crouch: ['ControlRight', null], handbrake: ['Numpad0', null], wheelie: ['ControlRight', null],
-    interact: ['Enter', null], reload: ['Numpad1', null], resetCar: ['Numpad1', null], shiftUp: ['Numpad5', null], shiftDown: ['Numpad2', null],
+    interact: ['Enter', null], reload: ['Numpad1', null], shiftUp: ['Numpad5', null], shiftDown: ['Numpad2', null],
     wheel: ['Numpad3', null], map: ['Numpad8', null], camera: ['Numpad9', null] } },
 };
 export function layoutBindings(name) {
@@ -319,6 +319,10 @@ function validBindings(raw, problems) {
     if (r.pad === null || (typeof r.pad === 'string' && /^Pad\d{1,2}$/.test(r.pad))) b[a.id].pad = r.pad;
     if (a.lock) b[a.id].keys[0] = a.lock;
   }
+  // resetting the car used to share the reload key, which now reloads in a car too: it moves to its own key, or to none if that is taken
+  const rc = b.resetCar, rl = [...b.reload.keys, b.reload.pad].filter(Boolean);
+  if (rl.includes(rc.pad)) rc.pad = null;
+  if (rc.keys.some((k) => rl.includes(k))) { rc.keys = defaultBindings().resetCar.keys; if (conflicts(b).some((q) => q.a === 'resetCar' || q.b === 'resetCar')) rc.keys = [null, null]; }
   // an action newer than the file: where the player has already put something else on its default, it starts unbound there
   for (const a of ACTIONS) if (!raw[a.id]) for (const { a: x, b: y, code } of conflicts(b)) if (x === a.id || y === a.id) {
     b[a.id].keys = b[a.id].keys.map((k) => (k === code ? null : k)); if (b[a.id].pad === code) b[a.id].pad = null;

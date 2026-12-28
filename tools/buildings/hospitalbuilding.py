@@ -24,6 +24,7 @@ KEYS = H.KEYS
 WALK = lambda x: -2.43 + 0.019 * (x - 29.0)     # the pavement along the front (measured on the lot)
 STAIR = (23.0, 35.0)                            # the great stair, between these
 NSTEP, RISER, TREAD = 16, 0.153, 0.36
+PARAPET = 0.75                                  # the walls either side of it, over the terrace
 STAIR_Y = NSTEP * TREAD                         # where it arrives on the terrace
 RAMP = (56.4, 60.9)                             # the ambulances' ramp
 RAMP_Y = 14.0
@@ -382,23 +383,21 @@ def terrace(M, rnd, S):
         S.append((x - 0.3, x + 0.3, 0.5, LB, 1.6))
     fence(M, (0.3, LB - 0.3), (LA - 0.3, LB - 0.3), 0.0)
     S.append((0.0, LA, LB - 0.6, LB, 1.6))
-    # ---- the great stair: its treads and their noses, the cheek walls stepping up with it, an iron handrail up the middle
+    # ---- the great stair: its treads and their noses, a wall either side of it from the pavement to a parapet over the terrace, an iron handrail up the middle
     for i in range(-2, NSTEP):
         z = -(NSTEP - 1 - i) * RISER
         a, b = i * TREAD, (i + 1) * TREAD
-        bx(WL, s0, s1, a, b, z - 0.4, z - 0.035, 'step_r')
+        P.quad(WL, FRONT(a), s0, s1, z - RISER - 0.02, z - 0.035, 'step_r')
         bx(ST, s0, s1, a - 0.035, b, z - 0.035, z, 'step')
     paving(M, s0 - 0.5, s1 + 0.5, STAIR_Y, STAIR_Y + 1.8, 0.004, rnd, s=1.5)
     for x0, x1, Fc, lo in ((s0 - 0.5, s0, RIGHT(s0), 0), (s1, s1 + 0.5, LEFT(s1), 1)):
-        for k in range(4):
-            a, b = k * STAIR_Y / 4, (k + 1) * STAIR_Y / 4
-            top = -(NSTEP - (k + 1) * 4) * RISER + 0.55
-            bx(WL, x0, x1, a, b, FOOT, top, 'stone_r')
-            bx(ST, x0 - 0.06, x1 + 0.06, a - 0.04, b + 0.04, top, top + 0.11, 'trim')
+        # (it holds the terrace up: a cheek that stepped down with the treads left the terrace's edge open above it)
+        bx(WL, x0, x1, 0.0, STAIR_Y + 0.1, FOOT, PARAPET, 'stone_r')
+        bx(ST, x0 - 0.06, x1 + 0.06, 0.0, STAIR_Y + 0.1, PARAPET, PARAPET + 0.11, 'trim')
         xc = (x0 + x1) / 2
-        pier(M, xc, 0.0, WALK(xc) - 0.1, h=1.75, lamp=True)
+        pier(M, xc, 0.0, WALK(xc) - 0.1, h=1.3 - WALK(xc) + 0.1, lamp=True)
         pier(M, xc, STAIR_Y + 0.35, 0.0, h=1.3, lamp=True)
-        S.append((x0, x1, -0.3, STAIR_Y + 0.6, 1.4))
+        S.append((x0, x1, -0.3, STAIR_Y + 0.6, PARAPET + 0.11))
     mid = (s0 + s1) / 2
     beam3(M['iron'], (mid, 0.2, -NSTEP * RISER + 1.0), (mid, STAIR_Y - 0.1, 0.95), 0.06, 0.06, 'iron')
     for k in range(5):
@@ -416,7 +415,7 @@ def terrace(M, rnd, S):
     for x0, x1, Fc in ((r0 - 0.4, r0, RIGHT(r0)), (r1, r1 + 0.4, LEFT(r1))):
         for k in range(4):
             a, b = k * RAMP_Y / 4, (k + 1) * RAMP_Y / 4
-            top = RAMP_Z * (1 - (k + 1) / 4) + 0.5
+            top = 0.5                         # (level: it holds the terrace up beside the ramp)
             bx(WL, x0, x1, a, b, FOOT, top, 'stone_r')
             bx(ST, x0 - 0.05, x1 + 0.05, a, b + 0.03, top, top + 0.1, 'trim')
         xc = (x0 + x1) / 2

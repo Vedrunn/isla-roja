@@ -8,6 +8,7 @@ import { MODELS } from './herobuildings.js';
 import { HOSPITAL } from './hospitalmodels.js';
 import { sidewalkMaterial, paveBox } from './sidewalks.js';
 import { lawnMaterial } from './grass.js';
+import { LEAD } from './stairs.js';
 
 const RISER = 0.04;                       // the ramp's steps (metres): a car rolls up them
 const INSIDE = 0.2, DIM = [0.4, 0.4, 0.4];   // a lamp under a roof, against a street lamp
@@ -29,10 +30,10 @@ export function planHospital(lot, hAt, road, SIDEWALK) {
   const foot = walkAt(sm), top = Math.max(foot + NSTEP * STEP - 0.02, hi + 0.04);
   if (top - foot > NSTEP * STEP + 0.2) console.warn('hospital: the stair stops', (top - foot - NSTEP * STEP).toFixed(2), 'm short of the pavement');
 
-  // ---- the ground: the terrace (round the stair and the ramp), the stair's treads, the ramp's steps
+  // ---- the ground: the terrace (round the stair and the ramp), the stair (a slope for the body, treads for the feet: stairs.js), the ramp's steps
   const pad = (x0, x1, y0, y1, y) => { const [cx, cz] = P((x0 + x1) / 2, (y0 + y1) / 2); return { pad: true, cx, cz, hx: (x1 - x0) / 2, hz: (y1 - y0) / 2, a: lot.a, c: lot.c, s: lot.s, y }; };
   const decks = [], land = NSTEP * TREAD, [s0, s1] = STAIR, [r0, r1] = RAMP;
-  for (let i = 0; i < NSTEP; i++) decks.push(pad(s0, s1, i * TREAD, (i + 1) * TREAD, top - (NSTEP - 1 - i) * STEP));
+  const stair = { ...pad(s0, s1, -LEAD * TREAD, land, top), stair: true, n: NSTEP, tread: TREAD, rise: STEP, foot: null }; decks.push(stair);
   const n = Math.ceil(RAMP_RISE / RISER), d = RAMP_Y / n;
   for (let i = 0; i < n; i++) decks.push(pad(r0, r1, i * d, (i + 1) * d, top - RAMP_RISE * (1 - (i + 1) / n)));
   for (const [x0, x1] of [[0, s0], [s1, r0], [r1, LA]]) decks.push(pad(x0, x1, 0, land, top));
@@ -46,7 +47,8 @@ export function planHospital(lot, hAt, road, SIDEWALK) {
     const z1 = lz >= oz + 7 ? oz + 1.6 : lz;
     apron.push({ x0: lx, x1: lx + 1, z0: oz, z1, y: hAt(...toW(lx + 0.5, (oz + z1) / 2)) + APRON });
   }
-  for (const q of apron) { const [cx, cz] = toW((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2); decks.push({ pad: true, cx, cz, hx: 0.5, hz: (q.z1 - q.z0) / 2, a: lot.a, c: lot.c, s: lot.s, y: q.y }); }
+  for (const q of apron) { const [cx, cz] = toW((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2); decks.push({ pad: true, cx, cz, hx: 0.505, hz: (q.z1 - q.z0) / 2, a: lot.a, c: lot.c, s: lot.s, y: q.y }); }   // (a hair over their joints)
+  { const at = (x) => apron.find((q) => q.x0 <= x - ox && q.x1 > x - ox).y; stair.foot = [at(s0 + 0.5), at(s1 - 0.5)]; }
 
   const u = [lot.c, -lot.s], b = [-lot.s, -lot.c], mid = toW(LA / 2 - ox, oz - LB / 2);
   const s = { ...lot, cx: mid[0], cz: mid[1], hw: LA / 2, hd: LB / 2, y: top };

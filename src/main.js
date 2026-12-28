@@ -134,7 +134,7 @@ await progress(0.84, 'Hiring the extras');
 G.player = new Player(scene); G.player.traverse = new Traverse(G);   // (over walls and up on things: traverse.js)
 G.places = new Places(G); // the hospital and the gun shop add their buildings to the city and to the map
 G.pins = new Pins(G);     // and their pins (and El Capitolio's), on the maps and floating over the places themselves (pins.js)
-G.props = new Breakables(G, scene); surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null; G.props.plant(city.streetLamps.lamps || []); G.props.load().catch((e) => console.warn('street furniture', e));   // bins, crates, drums, hydrants, benches (physics/breakables.js)
+G.props = new Breakables(G, scene); surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null; surface.stair = city.stairAt || null; G.props.plant(city.streetLamps.lamps || []); G.props.load().catch((e) => console.warn('street furniture', e));   // bins, crates, drums, hydrants, benches (physics/breakables.js)
 lightWorld(scene); // every street lamp in sight lights the world's own surfaces at night (lampfield.js)
 G.aiw = new AIWorld(G);  // the streets, the rules of the road and the news, which every driver, passer-by and policeman goes by (ai/world.js)
 G.signals = new Signals(scene); G.aidebug = new AIDebug(G);   // indicators and brake lights; what the AI thinks (F9)
@@ -147,7 +147,7 @@ G.passage = PASSAGE;
 G.missions = new MissionRunner(G);
 G.combat = new Combat(G, camera);
 G.cheats = new Cheats(G);   // typed words: "poopy" is God Mode (cheats.js)
-surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null;
+surface.sidewalks = city.sidewalks; surface.drawn = city.drawn || null; surface.stair = city.stairAt || null;
 G.fx = new Fx(G);               // smoke, blood and skid marks (fx.js)
 G.bodies = loose.bodies = new Bodies(scene, 70); G.bodies.grid = around.grid = grid;   // loose things: panels and wheels off cars, broken street furniture (physics/bodies.js)
 G.crashfx = new CrashFx(G);     // sparks, dust, steam and clatter where things meet (physics/crashfx.js)

@@ -967,7 +967,7 @@ export class SettingsMenu {
     const L = [
       [`${k('forward')} ${k('left')} ${k('back')} ${k('right')}`, 'drive / walk'], [`${k('jump')}`, 'jump · handbrake'], [k('crouch'), 'crouch'], [k('wheel'), 'weapons'],
       [`${k('aim')} · ${k('fire')}`, 'aim · shoot, also while driving'], [k('interact'), 'enter / exit car'], [`${k('shiftUp')} / ${k('shiftDown')}`, 'shift up / down'],
-      ['ENTER', 'start mission'], [k('sprint'), 'run'], ['CLICK', 'mouse look'], [k('camera'), 'camera'], [k('map'), 'map'], [k('reload'), 'reload / reset car'],
+      ['ENTER', 'start mission'], [k('sprint'), 'run'], ['CLICK', 'mouse look'], [k('camera'), 'camera'], [k('map'), 'map'], [k('reload'), 'reload'], [k('resetCar'), 'reset car'],
       [k('mute'), 'mute'], ['ESC', 'pause'],
     ];
     box.innerHTML = L.map(([key, what]) => `<span><b>${esc(key)}</b> ${what}</span>`).join('') + (Input.padConnected ? '<span><b>CONTROLLER</b> connected</span>' : '');
