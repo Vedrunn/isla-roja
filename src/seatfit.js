@@ -34,7 +34,7 @@ export function seatFit(car) {
   const fig = car.seat?.children[0]; if (!fig || car.spec.bike || car.spec.tracked) { fits.set(key, null); return null; }
   car.group.updateMatrixWorld(true);
   const M = fig.matrixWorld, meshes = [], k = fig.scale.x || 1;
-  const parts = (o) => { if (o === car.seat) return; if (o.levels) return parts(o.levels[0].object); if (o.isMesh && !o.isSkinnedMesh) meshes.push(o); for (const c of o.children) parts(c); }; parts(car.group);   // (not the figure in the seat, nor the shells a car is drawn with far off or parked)
+  const parts = (o) => { if (o === car.seat) return; if (o.levels?.length) return parts(o.levels[0].object); if (o.isMesh && !o.isSkinnedMesh) meshes.push(o); for (const c of o.children) parts(c); }; parts(car.group);   // (not the figure in the seat, nor the shells a car is drawn with far off or parked)
   const wheel = car.helm?.pivot, inWheel = (o) => { for (; o; o = o.parent) if (o === wheel) return true; return false; }, solid = meshes.filter((o) => !inWheel(o));
   // (a car's sides are single sheets seen from one side only: both sides count here)
   const sides = new Map(); for (const o of solid) for (const m of [].concat(o.material)) if (!sides.has(m)) { sides.set(m, m.side); m.side = THREE.DoubleSide; }

@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Interior lab</title><base href="/">
+<!-- Every car's cabin on an empty plate, seen from the driver's eyes and from outside: tests/interiorlab.js. Open /tests/interiorlab.html on the game's server. -->
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+<style>body{margin:0;background:#777;font:12px monospace;color:#fff}canvas{display:block}</style>
+<script type="module">import('/tests/interiorlab.js').then(async (m) => { window.LAB = await m.boot(); document.title = 'READY'; }).catch((e) => { document.title = 'ERR'; document.body.append(e.stack); });</script>

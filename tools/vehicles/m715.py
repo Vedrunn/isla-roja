@@ -113,6 +113,47 @@ def front_body(paint):
     return body
 
 
+def open_top(ob):
+    """The lid of a box taken off, its rounded rim left."""
+    K.apply_mods(ob)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    top = max(v.co.z for v in bm.verts)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v.co.z > top - 1e-4 for v in f.verts)], context='FACES')
+    bm.to_mesh(ob.data)
+    bm.free()
+    return ob
+
+
+def shell(path):
+    """The body round the cabin in the game's axes (x left, y up, z forward), for tools/interiors: groups 0 paint, 1 canvas, 3 the rest, and the glass."""
+    import numpy as np
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    P, N, G, W = [], [], [], []
+    for ob in bpy.data.objects:
+        if ob.type != 'MESH':
+            continue
+        me = ob.evaluated_get(dg).to_mesh()
+        me.calc_loop_triangles()
+        M = np.array(ob.matrix_world)
+        co = np.array([v.co for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
+        kind = {'paint': 0, 'canvas': 1, 'glass': 4}.get(ob.data.materials[0].name.split('.')[0] if ob.data.materials else '', 3)
+        for t in me.loop_triangles:
+            p = co[list(t.vertices)]
+            if p[:, 1].max() < -0.6 or p[:, 1].min() > 1.4:
+                continue
+            p = np.stack([-p[:, 0], p[:, 2], p[:, 1]], 1)
+            n = np.cross(p[1] - p[0], p[2] - p[0])
+            n = n / (np.linalg.norm(n) + 1e-12)
+            (W if kind == 4 else P).append(p)
+            if kind != 4:
+                N.append(np.stack([n] * 3)); G.append(kind)
+        ob.evaluated_get(dg).to_mesh_clear()
+    np.savez_compressed(path, solid=np.array(P, float), normal=np.array(N, float), group=np.array(G), glass=np.array(W, float))
+    print('shell', len(P), 'glass', len(W))
+
+
 def build():
     root = K.reset()
     paint = mat('paint', '#565c42', 0.68)
@@ -121,7 +162,7 @@ def build():
     steel = mat('steel', '#2c2e29', 0.55, 0.55)
     rubber = mat('rubber', '#1c1c1a', 0.94)
     dark = mat('dark', '#1f211e', 0.75)
-    glass = mat('glass', '#26343b', 0.08, 0.3, alpha=0.55)
+    glass = mat('glass', '#26343b', 0.08, 0.3, alpha=0.26)      # (clear enough to see the cabin through it, and out of it)
     interior = mat('interior', '#2e3024', 0.9)
     lamp = mat('lamp', '#fff6d0', 0.2, 0.0, emit='#fff0b0', emit_strength=0.7)
     amber = mat('amber', '#d97a14', 0.3, 0.0, emit='#ff8a10', emit_strength=0.6)
@@ -197,7 +238,7 @@ def build():
     box('plate', (0.50, 0.02, 0.12), (0, 2.785, 0.62), mat('plate', '#e8e4d0', 0.8))
 
     # ------------------------------------------------------------------ cab
-    box('cab', (2.0 * BW, 1.40, 0.94), (0, 0.28, 1.09), paint, bev=0.055, bsegs=3)
+    open_top(box('cab', (2.0 * BW, 1.40, 0.94), (0, 0.28, 1.09), paint, bev=0.055, bsegs=3))       # (a tub: what is in it comes from tools/interiors, cars.py m715)
     for sx in (-1, 1):
         x = sx * (BW + 0.002)
         # door outline: four seam lines, hinges, handle, lock
@@ -234,16 +275,11 @@ def build():
     # canvas top: a rounded slab, a visor over the windshield, a drop at the back with a small window; canvas side drapes
     cs = [(-0.46, 1.02, 2.00, 2.22), (-0.30, 1.07, 2.02, 2.27), (0.60, 1.07, 2.02, 2.27), (1.00, 1.05, 2.01, 2.25), (1.15, 1.00, 2.02, 2.18)]
     loft('roof', [superring(0, y, (zb + zt) / 2, hw, (zt - zb) / 2, p=3.2, n=30) for y, hw, zb, zt in cs], canvas, sharp=70)
-    box('canvas_rear', (2.0 * BW - 0.06, 0.06, 0.58), (0, -0.44, 1.83), canvas, bev=0.02, bsegs=2)
+    for w, h, x, z in ((2.0 * BW - 0.06, 0.24, 0, 1.66), (2.0 * BW - 0.06, 0.10, 0, 2.07), (BW - 0.42, 0.24, -(BW + 0.36) / 2, 1.90), (BW - 0.42, 0.24, (BW + 0.36) / 2, 1.90)):   # (round the window)
+        box('canvas_rear', (w, 0.06, h), (x, -0.44, z), canvas)
     box('rear_window', (0.80, 0.02, 0.26), (0, -0.475, 1.90), glass)
     for sx in (-1, 1):
         box('canvas_drape', (0.045, 0.26, 0.14), (sx * (BW - 0.03), -0.32, 2.02), canvas)
-    # inside: dash, wheel, bench seat
-    box('dash', (1.7, 0.26, 0.22), (0, 0.80, 1.46), interior)
-    tube('steering_wheel', [(-0.40 + 0.17 * math.cos(TAU * i / 14), 0.60 + 0.065 * math.sin(TAU * i / 14), 1.52 + 0.17 * math.sin(TAU * i / 14)) for i in range(15)], 0.014, dark)
-    box('steering_col', (0.04, 0.04, 0.32), (-0.40, 0.70, 1.34), dark, rot=(0.9, 0, 0))
-    box('seat', (1.8, 0.54, 0.16), (0, 0.05, 1.02), interior)
-    box('seat_back', (1.8, 0.14, 0.52), (0, -0.30, 1.32), interior)
 
     # ------------------------------------------------------------------ cargo bed: tub with arches, floor, olive slat rack, bows
     zlo, zrail = 0.62, 1.14
@@ -327,5 +363,7 @@ if __name__ == '__main__':
         for n in names:
             v = VIEWS[n]
             K.render(os.path.join(RENDERS, 'm715_%s.png' % n), v['cam'], v['target'], lens=v['lens'], ground='#eeeeec')
+    if 'shell' in args:
+        shell(os.path.join(HERE, '..', 'interiors', 'work', 'm715.npz'))
     if 'export' in args:
         print('GLB', K.export_glb(OUT))

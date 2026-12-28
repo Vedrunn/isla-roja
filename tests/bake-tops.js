@@ -8,7 +8,7 @@ export function tops(car) {
   const L = car.spec.len, W = car.spec.wid, S = STEP, nz = Math.round(L / S) + 1, nx = Math.floor(W / 2 / S) + 1, H = new Float32Array(nz * nx), v = [0, 1, 2].map(() => new THREE.Vector3()), M = new THREE.Matrix4(), g = car.group;
   g.updateMatrixWorld(true); const inv = g.matrixWorld.clone().invert();
   const walk = (o) => {
-    if (!o.visible || o === car.seat) return; if (o.levels) return walk(o.levels[0].object);
+    if (!o.visible || o === car.seat) return; if (o.levels?.length) return walk(o.levels[0].object);
     if (!left(o) && o.geometry.attributes.position) {
       const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count; M.multiplyMatrices(inv, o.matrixWorld);
       for (let i = 0; i < n; i += 3) {

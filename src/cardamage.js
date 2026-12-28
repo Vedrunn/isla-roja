@@ -149,11 +149,12 @@ export class Damage {
     this.gone = new Map(); this.shots = {}; this.pieces = []; this.F = null; this.rev = 0; this.at = -1; this.depth = 0; this.since = 0; this.luck = {}; for (const n of Object.keys(RULES)) this.luck[n] = 0.8 + Math.random() * 0.45; this.seed = 1 + Math.floor(Math.random() * 2e9); this.glassK = 0.85 + Math.random() * 0.4;
     const s = car.spec, big = !data.windows.windscreen, top = Math.min(data.hi[1], TOPS[car.model] || 1.6); this.cabin = { z0: big ? -s.len * 0.3 : -1.05, z1: big ? s.len * 0.25 : 0.72, belt: big ? top * 0.6 : 1.0, top, hx: s.wid * 0.38 };
     if (car.fusion) car.fusion.onSplit = () => { this.gather(); this.bend(true); };
+    car.interior?.hold(() => { this.gather(); this.rev++; this.bend(true); });   // (its seats, dashboard and linings go with the metal: interiors.js)
     this.gather(); fetchEngine(car.model);
   }
   /** The meshes that bend, each with its shape as it was made and where it stands on the car. (The wheels, the steering wheel and the driver are left alone.) */
   gather() {
-    const car = this.car, lod = car.body.children.find((o) => o.isLOD), had = new Map(this.pieces.map((p) => [p.mesh, p])), out = [], boxes = Object.fromEntries(Object.entries(this.defs).filter(([, d]) => d.box)), any = Object.keys(boxes).length > 0;
+    const car = this.car, lod = car.body.children.find((o) => o.isLOD && o.levels.length), had = new Map(this.pieces.map((p) => [p.mesh, p])), out = [], boxes = Object.fromEntries(Object.entries(this.defs).filter(([, d]) => d.box)), any = Object.keys(boxes).length > 0;
     const skip = new Set([car.helm?.pivot, car.seat, ...car.squash]);
     const walk = (o, m, far, door) => {
       if (skip.has(o) || o.isSprite || o.name === 'glass shards' || o.name.startsWith('loose ') || o.isInstancedMesh) return;
@@ -170,6 +171,7 @@ export class Damage {
   piece(o, own, far, door, boxes) {
     const mat = Array.isArray(o.material) ? o.material[0] : o.material, p = { mesh: o, orig: o.geometry, src: o.geometry, far, m: own, door, glass: mat.transparent && mat.opacity < 0.9, tag: null }, e = own.elements; p.plain = Math.abs(e[0] - 1) + Math.abs(e[5] - 1) + Math.abs(e[10] - 1) < 1e-4;
     for (const [name, d] of Object.entries(this.defs)) if (d.names?.test(o.name) && (!d.side || Math.sign(e[12] || o.geometry.attributes.position.getX(0)) === d.side)) p.tag = name;
+    if (o.userData.cabin) { const names = Object.keys(this.defs).filter((n) => n.startsWith('doorR') && this.defs[n].box); p.cab = true; if (o.userData.axis) p.plain = false; else if (!door && names.length) p.names = ['', ...names]; p.full = p.src.index.array; p.part = null; p.names ??= null; return p; }
     if (!p.plain && !p.tag && !far && this.data.made && o.children.length === 0) { // built up of many small meshes, each in a frame of its own (the trucks, the simply built cars): laid out in the car's frame, in sheets small enough to fold
       o.updateMatrix(); p.src = sheets(o.geometry, own); p.baked = new THREE.Matrix4().copy(own).multiply(M.copy(o.matrix).invert()).invert(); p.m = new THREE.Matrix4(); p.plain = true;
     }
@@ -210,7 +212,7 @@ export class Damage {
       const meshes = [], box = new THREE.Box3(), mid = def.box ? [0, 1, 2].map((a) => { const lo = def.box[a * 2], hi = def.box[a * 2 + 1]; return (lo + hi) / 2; }) : [0, 0, 0];
       if (!def.box) { for (const p of this.pieces) if (name === 'doorL' ? p.door && !p.far : p.tag === name) { p.src.computeBoundingBox(); box.union(p.src.boundingBox.clone().applyMatrix4(p.m)); } if (!box.isEmpty()) box.getCenter(V).toArray(mid); }
       for (const p of this.pieces) {
-        if (p.far || p.glass || !p.mesh.parent) continue; const id = name === 'doorL' ? (p.door ? 0 : -1) : p.tag === name ? 0 : p.names ? p.names.indexOf(name) : -1; if (id < 0 || (id === 0 && !p.tag && name !== 'doorL')) continue;
+        if (p.far || p.glass || !p.mesh.parent || (p.cab && (!p.mesh.visible && p.mesh !== car.interior.flap || (p.mesh === car.interior.flap && car.interior.apart?.parts.some((m) => m.visible))))) continue; if (p.cab && p.names) this.linings(p); const id = name === 'doorL' ? (p.door ? 0 : -1) : p.tag === name ? 0 : p.names ? p.names.indexOf(name) : -1; if (id < 0 || (id === 0 && !p.tag && name !== 'doorL')) continue;
         let g; if (p.tag) { g = p.orig.clone().applyMatrix4(p.m); g.translate(-mid[0], -mid[1], -mid[2]); if (id === 0) p.mesh.visible = false; } else g = lift(p.bent || p.src, p.full, id ? p.part : null, id, p.m, mid);
         if (g) { const m = new THREE.Mesh(g, name === 'doorL' ? p.mesh.material : twoSided(p.mesh.material)); m.castShadow = true; meshes.push({ mesh: m, p }); }
       }
@@ -259,7 +261,7 @@ export class Damage {
     const w = this.windows[name]; if (!w || this.gone.has(name) || this.car.wreck) return;
     const s = new Shards(w, null); s.pose(0, 1, 1.1); this.gone.set(name, 'crazed'); (this.crazed ??= {})[name] = s; this.near().add(s.mesh); this.crazeAt = -1; queue.add(this); this.rev++; this.tell(0.45);
   }
-  near() { return this.car.body.children.find((o) => o.isLOD)?.levels[0].object || this.car.body; }
+  near() { return this.car.body.children.find((o) => o.isLOD && o.levels.length)?.levels[0].object || this.car.body; }
   shatter(name) {
     const w = this.windows[name], car = this.car; if (!w || this.gone.get(name) === 'gone') return;
     this.crazed?.[name]?.free(); if (this.crazed) delete this.crazed[name];
@@ -295,6 +297,7 @@ export class Damage {
     for (let i = 0; i < 4; i++) { const s = i % 2 ? -1 : 1, front = i < 2, end = front ? F[FRONT] : F[REAR], back = Math.min(0.09, Math.max(0, end.at(s * w) - 0.2) * 0.5), inn = Math.min(0.05, Math.max(0, F[s > 0 ? LEFT : RIGHT].at(front ? zf : -zf) - 0.08) * 0.5), u = q[i].userData; q[i].position.z = (u.z0 ??= q[i].position.z) + (front ? -back : back); q[i].position.x = (u.x0 ??= q[i].position.x) - s * inn; q[i].rotation.set(0, s * bent[i] * (front ? 0.2 : 0.09) * (i % 3 ? -1 : 1), s * bent[i] * 0.14); }
   }
   put(p) {
+    if (p.cab && !p.mesh.visible) return;   // (the cabin's other level: when it is drawn, interiors.js says so)
     const g0 = p.src, any = this.any; let g = p.bent; if (p.tag && this.state[p.tag]) { p.mesh.visible = false; return; }
     if (!g) {
       if (!any && !this.gone.size && !Object.keys(this.state).length) return;
@@ -320,7 +323,7 @@ export class Damage {
   }
   /** Leaves out of a mesh what is no longer part of it: broken windows, panels that are loose or gone, the far model's lost wheels. */
   sift(p) {
-    const broken = p.glass && this.gone.size > 0, away = p.names && (Object.keys(this.state).length || this.torn.some(Boolean)); if (!p.bent || (!broken && !away)) return;
+    const broken = p.glass && this.gone.size > 0, away = p.names && (Object.keys(this.state).length || this.torn.some(Boolean)); if (!p.bent || (!broken && !away)) return; if (away && p.cab) this.linings(p);
     const key = `${this.gone.size}|${broken ? [...this.gone.keys()] : ''}|${away ? Object.entries(this.state).filter((s) => s[1]).map((s) => s[0]) : ''}|${away && p.far ? this.torn : ''}`; if (p.sifted === key) return; p.sifted = key;
     const I = p.full, keep = [], who = broken ? (p.who ??= WHO.get(p.orig) || (WHO.set(p.orig, this.whose(I, p.P0 ??= floats(p.src.attributes.position), p.m.elements)), WHO.get(p.orig))) : null, out = away ? p.names.map((n) => (n && ((this.state[n] || 0) > 0 && (n !== 'doorL') || (n.startsWith('wheel') && this.torn[+n[5]]))) ? 1 : 0) : null;
     for (let i = 0, t = 0; i < I.length; i += 3, t++) if (!(who && who[t] && this.gone.has(who[t])) && !(out && p.part && out[p.part[t]])) keep.push(I[i], I[i + 1], I[i + 2]);
@@ -338,6 +341,12 @@ export class Damage {
       const d = Math.abs(P[o] - P0[o]) + Math.abs(P[o + 1] - P0[o + 1]) + Math.abs(P[o + 2] - P0[o + 2]); if (d < 0.015) continue;
       const x = (P0[o] + e[12]) * 0.6, y = P0[o + 1] + e[13] - 0.45, z = (P0[o + 2] + e[14]) * 0.35, k = Math.min(0.17, d * 1.1) / (Math.hypot(x, y, z) || 1); P[o] -= x * k; P[o + 1] -= y * k; P[o + 2] -= z * k;
     }
+  }
+  /** Which triangles of a cabin are the lining of a door that can come off (the driver's own is a piece by itself). */
+  linings(p) {
+    if (p.part) return; const I = p.full, P = p.P0 ??= floats(p.src.attributes.position), N = p.N0 ??= floats(p.src.attributes.normal), out = new Uint8Array(I.length / 3), list = p.names.slice(1).map((n) => this.defs[n].box);
+    for (let i = 0, t = 0; i < I.length; i += 3, t++) { const c = (a) => (P[I[i] * 3 + a] + P[I[i + 1] * 3 + a] + P[I[i + 2] * 3 + a]) / 3, x = c(0); if (x > -0.6) continue; const y = c(1), z = c(2), k = list.findIndex((b) => y > b[2] && y < b[3] && z > b[4] && z < b[5] && (N[I[i] * 3] > 0.5 || (x < -0.69 && y > b[2] + 0.2))); /* (what faces inwards: not the end of the seat, nor the floor) */ if (k >= 0) out[t] = k + 1; }
+    p.part = out;
   }
   /** Which window each triangle of the glass is in (null: a lamp's glass). */
   whose(I, A, e) {
@@ -363,7 +372,7 @@ export class Damage {
     if (car.squash.length === 4) car.squash.forEach((q, i) => { const u = q.userData; if (u.z0 !== undefined) q.position.z = u.z0; if (u.x0 !== undefined) q.position.x = u.x0; q.rotation.set(0, 0, 0); q.visible = true; if (car.lost[i]) { car.flatTo[i] = car.flat[i] = 0; } });
     car.bent.fill(0); car.lost.fill(false); car.leak = 0; car.engineDead = false; if (car.door) { car.door.off = car.door.sprung = false; car.door.pivot.visible = true; if (!car.door.held && !(car.door.target > 0)) { car.door.angle = 0; car.door.pivot.rotation.y = 0; } }
     for (const p of this.pieces) { if (p.bent) { p.mesh.geometry = p.orig; loose(p.bent, p); } if ((p.glass || p.tag) && !p.mesh.visible) p.mesh.visible = true; if (p.home) p.mesh.position.copy(p.home); if (p.baked) { p.mesh.matrixAutoUpdate = true; p.mesh.updateMatrix(); } }
-    for (const s of Object.values(this.crazed || {})) s.free();
+    car.interior?.hold(null); for (const s of Object.values(this.crazed || {})) s.free();
     for (const h of car.halo || []) if (h.scale.x === 0) h.scale.setScalar(h.position.z > 0 ? 1.15 : 0.6);
     for (let i = falling.length - 1; i >= 0; i--) if (falling[i].car === car) { falling[i].stay?.free(); falling[i].stay = null; }
     if (car.fusion) car.fusion.onSplit = null; queue.delete(this); car.damage = null;

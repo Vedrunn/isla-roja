@@ -4,6 +4,7 @@ import { Car, MODELS } from '/src/car.js';
 import { Grid } from '/src/world.js';
 import { loadCrash, updateDamage } from '/src/cardamage.js';
 import { loadVehicleModels } from '/src/vehmodels.js';
+import { loadInteriors } from '/src/interiors.js';
 import { stepVehicles } from '/src/physics/vehicles.js';
 import { equivalent, stageOf } from '/src/physics/structure.js';
 import * as stages from '/src/physics/stages.js';
@@ -18,7 +19,7 @@ export async function boot() {
   const sun = new THREE.DirectionalLight('#fff2dc', 3.2); sun.position.set(9, 14, 8); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 60 }); sun.shadow.mapSize.set(2048, 2048);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#6d6a64', roughness: 1 })); floor.receiveShadow = true;
   scene.add(sun, sun.target, new THREE.HemisphereLight('#cfe0ff', '#7a7264', 1.5), floor);
-  await Promise.all([loadCrash(), loadVehicleModels()]);
+  await Promise.all([loadCrash(), loadVehicleModels(), loadInteriors()]);
   world.bodies = new Bodies(scene, 80);
   const L = { stages, Damage, world, THREE, renderer, scene, sun, MODELS, cars: [], grid: new Grid(), camera: new THREE.PerspectiveCamera(32, 1, 0.1, 300) };
   L.car = (model, x = 0, z = 0, heading = 0, v = 0, o = {}) => { const c = new Car(scene, { model, x, z, heading, ...o }); c.vx = Math.sin(heading) * v; c.vz = Math.cos(heading) * v; c.driver = o.driver ?? null; c.syncMesh(0); L.cars.push(c); return c; };

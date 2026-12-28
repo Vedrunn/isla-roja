@@ -14,6 +14,7 @@ import { loadVillaAssets } from './villa.js';
 import { loadBuilding03 } from './building03.js';
 import { loadQuinta } from './quinta.js';
 import { loadVehicleModels } from './vehmodels.js';
+import { loadInteriors, readyCabins } from './interiors.js';
 import { loadClips } from './clips.js';
 import { TankGun } from './tankfire.js';
 import { loadGrassAssets, bakeLawn } from './grass.js';
@@ -114,7 +115,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------------------------------------------------------- game object
 const grid = new Grid(16);
 await progress(0.08, 'Surveying the island');
-const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadQuinta(), loadCapitolio(), loadVehicleModels(), loadClips()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
+const [mapData] = await Promise.all([loadWorld(), loadRoadTextures(), loadSidewalkTextures(), loadStoneTextures(), loadLampAssets(), loadGrassAssets(), loadGunAssets(), loadVillaAssets(), loadBuilding03(), loadQuinta(), loadCapitolio(), loadVehicleModels(), loadInteriors(), loadClips()]); // La Habana 1972 (newmap/data): the baked ground, the traced roads, the houses
 await progress(0.3, 'Drawing the streets of Havana');
 const havana = buildWorld(scene, grid, mapData); // ground, sea, roads, houses, landmarks, the street graph and the places the missions go (nmworld.js)
 const { city, island, graph } = havana;
@@ -1285,7 +1286,7 @@ installUiStyle(); // the windows in the menu's language (uistyles.js): last, whe
 G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 onGlass((level, x, z) => { const P = G.playerPos(), k = Math.max(0, 1 - Math.hypot(x - P.x, z - P.z) / 70); G.sound.glassBreak?.(level * k * k); });
 G.damageStats = damageStats; loadCrash();   // (0.9 MB, while the menu is up)
-ready((o) => G.gfx.ahead(o)); fetchEngines();   // (what is under the bonnets: in the graphics card before anybody crashes)
+ready((o) => G.gfx.ahead(o)); fetchEngines(); readyCabins();   // (what is under the bonnets: in the graphics card before anybody crashes)
 for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play does this each frame, the main menu does not (unplaced bikes piled up at 0,0)
 freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)
 setState('title');
