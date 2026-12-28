@@ -573,7 +573,7 @@ html.calm .pz-grain, html.calm .pz-light { animation: none !important; }
 /* ---------------- the map (M) ---------------- */
 .map-frame { padding: 16px 16px 12px; text-align: center; }
 .map-head { position: relative; z-index: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 24px; margin-bottom: 8px; }
-.map-title { font-size: 18px; letter-spacing: 6px; color: var(--gold-hi); white-space: nowrap; }
+.map-title { text-transform: uppercase; font-size: 18px; letter-spacing: 6px; color: var(--gold-hi); white-space: nowrap; }
 .map-title::before { content: '★ '; color: var(--brass-hi); }
 #map-route { font: 600 15px var(--display); letter-spacing: 2px; text-align: right; color: var(--parch); }
 #map-route b { color: #8ec1ff; }
@@ -585,6 +585,7 @@ html.calm .pz-grain, html.calm .pz-light { animation: none !important; }
 #bigmap .keys { position: relative; z-index: 1; margin-top: 8px; font-size: 13px; letter-spacing: 1px; }
 .leg.gold { color: var(--gold-hi); } .leg.red { color: #ee4a5f; } .leg.blue { color: #6fa4ff; }
 
+#brief-title, #res-title, .ending h1 { text-transform: uppercase; }
 #ending { background: linear-gradient(#0d0907, #4a0a14); }
 .ending { max-width: 640px; text-align: center; padding: 20px; }
 .ending p { font-family: var(--type); font-size: 19px; line-height: 1.6; margin-bottom: 16px; }

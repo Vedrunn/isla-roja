@@ -9,6 +9,7 @@ import { store } from './prefs.js';
 import { SIGHT } from './wantedconfig.js';
 import { ATLAS, RADAR, drawWorld, drawAtlasLabels, blip, terrain } from './atlas.js';
 import { drawPin } from './pins.js';
+import { DIAL, drawRim, drawScale, drawNorth, label as word } from './uidials.js';
 
 const $ = (id) => document.getElementById(id);
 const MS = 1.5;   // minimap bitmap: px per metre
@@ -43,17 +44,15 @@ export class HUD {
   }
 
   /**
-   * The minimap's rim, drawn once on #minimap-bezel (232 css px, at twice the resolution; the window's edge is at r = 88.6): a thin dark band
-   * with a brass hairline on its inside and a faint one outside. The middle is left clear for the map.
+   * The minimap's rim, drawn once on #minimap-bezel (232 css px, at twice the resolution; the window's edge is at r = 88.6): a soft dark edge
+   * and a gold hairline (uidials.js). The middle is left clear for the map.
    * Round its left side, on #hp-ring, the health: an arc broken into HP_SEGS pieces that empty from the top (setHealth).
    */
   drawBezel() {
     const cv = $('minimap-bezel'); if (!cv) return;
-    const g = cv.getContext('2d'), c = 116, TAU = Math.PI * 2;
+    const g = cv.getContext('2d'), c = 116;
     g.scale(cv.width / 232, cv.width / 232);
-    g.beginPath(); g.arc(c, c, 95, 0, TAU); g.arc(c, c, 88, 0, TAU); g.fillStyle = 'rgba(12,8,5,.55)'; g.fill('evenodd');
-    g.lineWidth = 1.3; g.strokeStyle = 'rgba(217,164,65,.8)'; g.beginPath(); g.arc(c, c, 88.6, 0, TAU); g.stroke();
-    g.lineWidth = 1; g.strokeStyle = 'rgba(240,220,174,.25)'; g.beginPath(); g.arc(c, c, 95, 0, TAU); g.stroke();
+    drawRim(g);
     // the health arc: a dim track and a fill per piece, from the bottom (115°) round the left to the top (245°)
     const svg = $('hp-ring'); if (!svg) return;
     const R = 101.5, A0 = 115, A1 = 245, GAP = 2.2, pt = (a) => `${(c + R * Math.cos((a * Math.PI) / 180)).toFixed(2)} ${(c + R * Math.sin((a * Math.PI) / 180)).toFixed(2)}`;
@@ -173,6 +172,7 @@ export class HUD {
    * on the rim; on the city plan (`labels`) each has its name beside it.
    */
   drawPins(ctx, to, scale, clipR, g, labels = false, W = 0, H = 0) {
+    const named = [], heads = [];   // (names last, over every pin; one that would cover another name or a pin goes to the left of its own)
     for (const p of g?.pins?.list || []) {
       let [x, y] = to(p.x, p.z), k = scale, tip = y;
       if (clipR) {
@@ -180,10 +180,14 @@ export class HUD {
         if (dd > lim) { x = clipR + (dx / dd) * lim; y = clipR + (dy / dd) * lim; k *= 0.85; tip = y + 19 * k; }
       } else if (x < -30 || y < -40 || x > W + 30 || y > H + 30) continue;
       drawPin(ctx, x, tip, p.color, p.glyph, k);
-      if (labels) {
-        ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
-        ctx.strokeStyle = 'rgba(246,238,216,.95)'; ctx.strokeText(p.name, x + 15 * k, tip - 19 * k); ctx.fillStyle = '#1c1a16'; ctx.fillText(p.name, x + 15 * k, tip - 19 * k);
-      }
+      if (labels) heads.push({ p, x, y: tip - 19 * k, r: 13 * k });
+    }
+    for (const h of heads) {
+      ctx.font = '600 12px Oswald, sans-serif';
+      const w = ctx.measureText(h.p.name).width + h.p.name.length * 1.5, box = (s) => (s > 0 ? [h.x + h.r + 3, h.x + h.r + 3 + w] : [h.x - h.r - 3 - w, h.x - h.r - 3]);
+      const hits = ([a, b]) => named.filter((n) => Math.abs(n[2] - h.y) < 15 && n[0] < b && n[1] > a).length + heads.filter((o) => o !== h && Math.abs(o.y - h.y) < o.r + 7 && o.x - o.r < b && o.x + o.r > a).length;
+      const side = hits(box(1)) > hits(box(-1)) ? -1 : 1, b = box(side);
+      named.push([...b, h.y]); word(ctx, h.p.name, side > 0 ? b[0] : b[1], h.y, 12, side > 0 ? 'left' : 'right');
     }
   }
 
@@ -345,13 +349,13 @@ export class HUD {
     let el = this.bannerEl;
     if (!el) {
       const st = document.createElement('style');
-      st.textContent = '#district-banner { position: fixed; top: 14%; left: 0; right: 0; text-align: center; pointer-events: none; z-index: 6; opacity: 0; transition: opacity .9s ease; color: #f5e6bf; font: 700 34px Oswald, sans-serif; letter-spacing: 12px; text-shadow: 0 2px 10px rgba(0,0,0,.7); }'
+      st.textContent = '#district-banner { position: fixed; top: 14%; left: 0; right: 0; text-align: center; pointer-events: none; z-index: 6; opacity: 0; transition: opacity .9s ease; color: #f5e6bf; font: 700 34px Oswald, sans-serif; letter-spacing: 12px; text-transform: uppercase; text-shadow: 0 2px 10px rgba(0,0,0,.7); }'
         + '#district-banner small { display: block; margin-top: 4px; font: 400 13px "Special Elite", serif; letter-spacing: 4px; color: #e0c27a; }'
         + '#district-banner.on { opacity: 1; }';
       document.head.append(st);
       el = this.bannerEl = document.createElement('div'); el.id = 'district-banner'; document.body.append(el);
     }
-    el.innerHTML = `${name}<small>HAVANA · JULY 1970</small>`;
+    el.innerHTML = `<span>${name.toLowerCase()}</span><small>HAVANA · JULY 1970</small>`;
     el.classList.add('on'); clearTimeout(this.bannerT); this.bannerT = setTimeout(() => el.classList.remove('on'), 3600);
   }
 
@@ -460,57 +464,17 @@ export class HUD {
     ctx.restore();
   }
 
+  /** The speedometer (uidials.js), painted again only when something on it has moved. */
   drawGauge(car) {
-    const ctx = this.gauge, c = 105; ctx.setTransform(2.4, 0, 0, 2.4, 0, 0); ctx.clearRect(0, 0, 210, 210);
-    if (!car) return;
-    // quiet: a faint dark face with a thin brass rim, the speed round the outside, the revs as a thin arc inside, the gear and km/h in the middle
-    const TAU = Math.PI * 2, arc = (r, a0, a1) => { ctx.beginPath(); ctx.arc(c, c, r, a0, a1); };
-    const face = ctx.createRadialGradient(c, c, 30, c, c, 100); face.addColorStop(0, 'rgba(12,8,5,.5)'); face.addColorStop(1, 'rgba(12,8,5,.26)');
-    ctx.fillStyle = face; arc(100, 0, TAU); ctx.fill();
-    ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(217,164,65,.7)'; arc(99, 0, TAU); ctx.stroke();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 3;
-    // speed scale (outer)
-    const mph = store.get('units') === 'imperial', top = mph ? 120 : 180; // the units setting: a 0-120 mph dial, or 0-180 km/h
-    const ang = (v) => ((135 + (v / top) * 270) * Math.PI) / 180;
-    ctx.font = '600 11px Oswald, sans-serif';
-    for (let v = 0; v <= top; v += 10) {
-      const a = ang(v), major = v % 20 === 0;
-      ctx.strokeStyle = major ? 'rgba(240,220,174,.9)' : 'rgba(217,164,65,.55)'; ctx.fillStyle = 'rgba(240,220,174,.85)';
-      ctx.lineWidth = major ? 1.8 : 1;
-      ctx.beginPath(); ctx.moveTo(c + Math.cos(a) * (major ? 83 : 87), c + Math.sin(a) * (major ? 83 : 87)); ctx.lineTo(c + Math.cos(a) * 93, c + Math.sin(a) * 93); ctx.stroke();
-      if (major) ctx.fillText(v, c + Math.cos(a) * 72, c + Math.sin(a) * 72);
+    const ctx = this.gauge, mph = store.get('units') === 'imperial'; let d = null, id = '';
+    if (car) {
+      d = { v: Math.abs(car.vF) * (mph ? 2.23694 : 3.6), top: mph ? 120 : 180, unit: mph ? 'MPH' : 'KM/H', f: Math.max(0, car.rpm) / car.spec.redline, gear: car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : String(car.gear),
+        shift: !car.auto && car.gear > 0 && car.gear < car.box.gears && car.rpm > car.box.upAt(1) && car.pull > 0, pull: car.pull > 0, hp: Math.max(0, Math.min(1, car.health / 100)) };   // (shift: where a driver in a hurry changes up)
+      id = `${Math.round(d.v * 4)} ${Math.round(d.f * 200)} ${d.unit}${d.gear}${d.shift}${d.pull}${Math.round(d.hp * 50)}`;
     }
-    // revs (inner): a thin arc over 240 degrees, lit up to the engine's speed; its last eighth is the red zone
-    const s = car.spec, rpm = Math.max(0, car.rpm), frac = Math.min(1.02, rpm / s.redline), f = Math.min(1, frac);
-    const R = 50, A0 = (150 * Math.PI) / 180, SPAN = (240 * Math.PI) / 180, RED = 7 / 8;
-    ctx.shadowBlur = 0; ctx.lineWidth = 4; ctx.lineCap = 'butt';
-    ctx.strokeStyle = 'rgba(240,220,174,.14)'; arc(R, A0, A0 + SPAN * RED); ctx.stroke();
-    ctx.strokeStyle = 'rgba(238,74,95,.3)'; arc(R, A0 + SPAN * RED, A0 + SPAN); ctx.stroke();
-    if (f > 0) { ctx.strokeStyle = '#f2c14e'; arc(R, A0, A0 + SPAN * Math.min(f, RED)); ctx.stroke(); }
-    if (f > RED) { ctx.strokeStyle = '#ee4a5f'; arc(R, A0 + SPAN * RED, A0 + SPAN * f); ctx.stroke(); }
-    // gear (red when it is time to shift up)
-    const g = car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : String(car.gear);
-    const shiftNow = !car.auto && car.gear > 0 && car.gear < car.box.gears && car.rpm > car.box.upAt(1) && car.pull > 0;   // (where a driver in a hurry changes up)
-    ctx.shadowBlur = 3;
-    ctx.fillStyle = shiftNow ? '#ff6a5a' : car.pull > 0 ? '#f6e3b4' : 'rgba(246,227,180,.4)'; ctx.font = '700 30px Oswald, sans-serif'; ctx.fillText(g, c, c - 4);
-    ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.font = '600 8.5px Oswald, sans-serif';
-    ctx.fillText(car.auto ? 'AUTOMATIC' : 'MANUAL', c, c + 20);
-    ctx.fillText('RPM ×1000', c, c - 33);
-    const kmh = Math.abs(car.vF) * (mph ? 2.23694 : 3.6); // (in the chosen units)
-    ctx.fillStyle = '#f6e3b4'; ctx.font = '700 20px Oswald, sans-serif'; ctx.fillText(Math.round(kmh), c, c + 50);
-    ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.font = '600 8.5px Oswald, sans-serif'; ctx.fillText(mph ? 'MPH' : 'KM/H', c, c + 65);
-    ctx.shadowBlur = 0;
-    // damage
-    const hp = Math.max(0, car.health / 100);
-    ctx.fillStyle = 'rgba(240,220,174,.16)'; ctx.fillRect(c - 26, c + 76, 52, 2.5);
-    ctx.fillStyle = hp < 0.35 ? '#ee4a5f' : '#a9d47c'; ctx.fillRect(c - 26, c + 76, 52 * Math.min(1, hp), 2.5);
-    // speed needle
-    const a = ang(Math.min(top * 1.03, kmh));
-    ctx.lineCap = 'round'; ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 3;
-    ctx.strokeStyle = '#ee4a5f'; ctx.lineWidth = 2.4; ctx.beginPath();
-    ctx.moveTo(c + Math.cos(a) * 60, c + Math.sin(a) * 60); ctx.lineTo(c + Math.cos(a) * 93, c + Math.sin(a) * 93); ctx.stroke();
-    ctx.shadowBlur = 0; ctx.lineCap = 'butt';
+    if (id === this.gaugeId) return; this.gaugeId = id;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    if (d) { ctx.scale(DIAL.scale, DIAL.scale); DIAL.draw(ctx, d); }
   }
 
   // ================================================================ the city plan (M)
@@ -579,7 +543,8 @@ export class HUD {
 
   plan() { return this.island ? ISLAND_PLAN : CITY_PLAN; }
   fitK() { const cv = $('bigmap-canvas'), P = this.plan(); return Math.min(cv.width / (P.x1 - P.x0), cv.height / (P.z1 - P.z0)); }
-  fitAll() { const P = this.plan(); this.view = { cx: (P.x0 + P.x1) / 2, cz: (P.z0 + P.z1) / 2, k: this.fitK() }; }
+  /** The whole island, a little smaller than the window: the screen's words stand round it. */
+  fitAll() { const P = this.plan(); this.view = { cx: (P.x0 + P.x1) / 2, cz: (P.z0 + P.z1) / 2, k: this.fitK() * 0.86 }; }
   centerOnPlayer() { const P = this.lastG.playerPos(); this.view = { cx: P.x, cz: P.z, k: Math.max(this.fitK() * 2.6, Math.min(this.view?.k || 0, ZOOM_MAX) ) }; this.clampView(); }
   clampView() { const v = this.view, P = this.plan(); v.cx = Math.min(P.x1, Math.max(P.x0, v.cx)); v.cz = Math.min(P.z1, Math.max(P.z0, v.cz)); }
   /** Screen → world on the plan. */
@@ -596,15 +561,25 @@ export class HUD {
     if (!this.view) this.fitAll(); else { this.view.k = Math.max(this.view.k, this.fitK() * 0.85); this.clampView(); }
     this.drawBigMap(canvas, g);
   }
-  sizeMap(canvas) { canvas.width = Math.round(Math.min(innerWidth * 0.9, 1560)); canvas.height = Math.round(Math.max(280, innerHeight - 236)); }
+  /** Where the screen's own words stand over the map, in its pixels: no word of the map goes under them. */
+  typeOnMap(canvas) {
+    const c = canvas.getBoundingClientRect(); if (!c.width) return [];
+    return ['.map-title', '#map-route', '.map-tools', '#bigmap .keys'].map((q) => document.querySelector(q).getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - c.left - 60, r.top - c.top - 14, r.right - c.left + 60, r.bottom - c.top + 14]);
+  }
+  sizeMap(canvas) { canvas.width = innerWidth; canvas.height = innerHeight; }
 
   /** The city plan: the printed map, the route, the marks, and everything on it. */
   drawBigMap(canvas, g) {
     this.lastG = g;
-    if (canvas.width !== Math.round(Math.min(innerWidth * 0.9, 1560)) || canvas.height !== Math.round(Math.max(280, innerHeight - 236))) this.sizeMap(canvas);
+    if (canvas.width !== innerWidth || canvas.height !== innerHeight) this.sizeMap(canvas);
     const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d'), v = this.view, k = v.k;
     const to = (x, z) => [W / 2 + (x - v.cx) * k, H / 2 + (z - v.cz) * k];
     ctx.imageSmoothingQuality = 'high';
+    // the line at the top first, the route in numbers: the map's words keep clear of it
+    if (this.el.mapRoute) {
+      const nav = this.nav, n = nav?.marks.length || 0;
+      this.el.mapRoute.innerHTML = !n && nav?.guide ? `OBJECTIVE <b>${Navigator.fmt(nav.guide.length)}</b> · ${Navigator.eta(nav.guide.length)} by car · click the plan to put down a mark of your own` : n ?`NEXT MARK <b>${Navigator.fmt(nav.remaining)}</b> · ${Navigator.eta(nav.remaining)} by car${n > 1 ? ` · ALL ${n} <b>${Navigator.fmt(nav.total)}</b>` : ''}` : 'click the plan to put down a mark: the shortest route appears';
+    }
     const atlas = !!this.island; // the island map is drawn from the live world (atlas.js): terrain, blocks, streets, highways, bridges, rails, marks
     const cityA = atlas ? 0 : 1;
     const vx0 = v.cx - W / 2 / k, vz0 = v.cz - H / 2 / k, vx1 = v.cx + W / 2 / k, vz1 = v.cz + H / 2 / k;
@@ -612,7 +587,7 @@ export class HUD {
       ctx.fillStyle = `rgb(${ATLAS.deep})`; ctx.fillRect(0, 0, W, H);
       ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-v.cx, -v.cz);
       drawWorld(ctx, g, k, { x0: vx0, z0: vz0, x1: vx1, z1: vz1 }, ATLAS, { minStreet: 0.9, minAvenue: 1.5 }); ctx.restore();
-      drawAtlasLabels(ctx, g, to, k, W, H);
+      drawAtlasLabels(ctx, g, to, k, W, H, k >= 0.5, this.typeOnMap(canvas));
     } else { ctx.fillStyle = '#7fb0ac'; ctx.fillRect(0, 0, W, H); }
     if (cityA > 0) { // the printed plan of every quarter and town, as sharp as the zoom needs
       ctx.save(); ctx.globalAlpha = cityA; ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-v.cx, -v.cz);
@@ -631,15 +606,7 @@ export class HUD {
     // the map is aged towards its edges
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.72); vg.addColorStop(0, 'rgba(27,19,12,0)'); vg.addColorStop(1, 'rgba(27,19,12,.42)');
     if (!atlas) { ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); }
-    ctx.fillStyle = 'rgba(27,19,12,.9)'; ctx.fillRect(14, H - 50, bar + 20, 38); ctx.strokeStyle = '#8a6a2e'; ctx.lineWidth = 2; ctx.strokeRect(14, H - 50, bar + 20, 38);
-    ctx.fillStyle = '#f2c14e'; ctx.fillRect(24, H - 26, bar, 5); ctx.fillRect(24, H - 32, 2, 17); ctx.fillRect(24 + bar - 2, H - 32, 2, 17);
-    ctx.fillStyle = '#f0dcae'; ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 24, H - 36);
-    // compass rose on a brass-edged leather disc
-    ctx.save(); ctx.translate(W - 56, H - 66);
-    ctx.fillStyle = 'rgba(27,19,12,.9)'; ctx.beginPath(); ctx.arc(0, 0, 44, 0, 7); ctx.fill(); ctx.strokeStyle = '#8a6a2e'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.strokeStyle = '#1b130c'; ctx.lineWidth = 1.5;
-    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -27); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath(); ctx.fillStyle = i === 3 ? '#ee4a5f' : '#d9a441'; ctx.fill(); ctx.stroke(); }
-    ctx.fillStyle = '#f2c14e'; ctx.font = '700 13px Oswald, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', 0, -36); ctx.restore();
+    const mx = 0.042 * W, my = 0.165 * H; drawScale(ctx, mx, H - my, bar, metres >= 1000 ? `${metres / 1000} km` : `${metres} m`); drawNorth(ctx, W - mx - 20, H - my - 26);
     // the gold or red mission star, the police, the green hideouts
     const tg = g.missions.target;
     if (tg) { const [x, y] = to(...tg); ctx.fillStyle = g.missions.active ? '#c8102e' : '#d9a441'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2; star(ctx, x, y, 13); ctx.fill(); ctx.stroke(); }
@@ -650,23 +617,15 @@ export class HUD {
     ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI - P.heading);
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1c1a16'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
-    ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#1c1a16'; ctx.strokeStyle = 'rgba(246,238,216,.95)'; ctx.lineWidth = 3;
-    ctx.strokeText('YOU', px + 13, py + 16); ctx.fillText('YOU', px + 13, py + 16);
+    word(ctx, 'YOU', px + 14, py + 12);
     // the marks, with the length of the way to each
     const nav = this.nav, hover = this.cursor && nav ? this.markAt(this.cursor) : -1;
     (nav?.marks || []).forEach((m, i) => {
       const [x, y] = to(m.x, m.z); pin(ctx, x, y, i + 1, hover === i ? 1.55 : 1.3, i === 0);
       const leg = nav.legs[i]; if (!leg) return;
       const text = `${Navigator.fmt(leg.length)} · ${Navigator.eta(leg.length)}${hover === i ? '  ✕ remove' : ''}`;
-      ctx.font = '700 12px Oswald, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      const w = ctx.measureText(text).width + 12;
-      ctx.fillStyle = 'rgba(28,26,22,.88)'; ctx.fillRect(x + 12, y - 36, w, 20); ctx.fillStyle = '#efe3c6'; ctx.fillText(text, x + 18, y - 26);
+      word(ctx, text, x + 16, y - 26, 12.5);
     });
-    // header line: the route in numbers
-    if (this.el.mapRoute) {
-      const n = nav?.marks.length || 0;
-      this.el.mapRoute.innerHTML = !n && nav?.guide ? `OBJECTIVE <b>${Navigator.fmt(nav.guide.length)}</b> · ${Navigator.eta(nav.guide.length)} by car · click the plan to put down a mark of your own` : n ?`NEXT MARK <b>${Navigator.fmt(nav.remaining)}</b> · ${Navigator.eta(nav.remaining)} by car${n > 1 ? ` · ALL ${n} <b>${Navigator.fmt(nav.total)}</b>` : ''}` : 'click the plan to put down a mark: the shortest route appears';
-    }
   }
 }
 

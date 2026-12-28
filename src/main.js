@@ -70,6 +70,7 @@ import { BG_FPS } from './perfmode.js';
 import { Hideouts, HIDEOUTS } from './hideouts.js';
 import { DayNight, START_HOUR } from './daynight.js';
 import { installHudStyle } from './hudstyle.js';
+import { installUiStyle } from './uistyles.js';
 import { Navigator } from './route.js';
 import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsmenu.js';
@@ -338,7 +339,7 @@ function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying
 function show(id, v) { $(id).classList.toggle('hidden', !v); }
 function setState(s) {
   if (s === 'pause' && G.state === 'play') G.menu?.sfx('select'); // (the pause menu sounds like the main menu: settingsmenu.js sfx)
-  G.state = s;
+  G.state = s; document.body.dataset.state = s;   // (the interface hides what belongs to the street while a screen is up)
   for (const id of ['title', 'brief', 'result', 'pause', 'bigmap', 'ending', 'shop', 'settings']) show(id, id === s);
   G.hud.show(s === 'play' || s === 'bigmap');
   if (s !== 'play') G.radio?.pause();
@@ -411,10 +412,12 @@ document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && G.state === 'play') { Input.endFrame(); setState('pause'); }
 });
 document.addEventListener('pointerlockerror', () => { if (G.state === 'play' && !document.pointerLockElement) lockTimer = lockTimer || setTimeout(() => requestLock(2), 400); });
+/** 'HARBOUR RUM' -> 'Harbour Rum': the plain styles set it in capitals again, the script ones cannot use capitals. */
+const nameCase = (t) => t.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
 G.openBrief = (m) => {
   const i = MISSIONS.indexOf(m);
   $('brief-num').textContent = `FILE No. ${String(i + 1).padStart(2, '0')} · OPERATION ${ROMAN[i]}`;
-  $('brief-title').textContent = m.title; $('brief-en').textContent = m.sub;
+  $('brief-title').textContent = nameCase(m.title); $('brief-en').textContent = m.sub;
   $('brief-text').innerHTML = m.brief.map((p) => `<p>${p}</p>`).join('');
   $('brief-reward').textContent = `PAYMENT: $${m.reward}`;
   G.pendingMission = m; setState('brief');
@@ -425,13 +428,13 @@ G.missionEnded = (m, win, reason) => {
     const cash = Math.round(m.reward * 0.25); // pocket money for the gun shop and the hospital, apart from the passage fund
     G.save.done = Math.max(G.save.done, MISSIONS.indexOf(m) + 1); G.save.pesos += m.reward; G.save.cash = (G.save.cash || 0) + cash; G.combat.saveArms();
     $('res-stamp').textContent = 'COMPLETE'; $('res-stamp').className = 'stamp ok';
-    $('res-title').textContent = m.title; $('res-reason').textContent = 'Nobody will remember your face.';
+    $('res-title').textContent = nameCase(m.title); $('res-reason').textContent = 'Nobody will remember your face.';
     $('res-reward').textContent = `+$${m.reward}  ·  PASSAGE $${G.save.pesos} / $${PASSAGE}  ·  +$${cash} CASH`;
     $('res-keys').innerHTML = '<b>ENTER</b> CONTINUE';
   } else {
     const [es, en] = FAILS[reason] || ['FAILED', ''];
     $('res-stamp').textContent = 'FAILED'; $('res-stamp').className = 'stamp';
-    $('res-title').textContent = es; $('res-reason').textContent = en;
+    $('res-title').textContent = nameCase(es); $('res-reason').textContent = en;
     $('res-reward').textContent = m ? m.title : '';
     $('res-keys').innerHTML = m ? '<b>R</b> RETRY &nbsp; <b>ENTER</b> CONTINUE' : '<b>ENTER</b> CONTINUE';
   }
@@ -959,7 +962,7 @@ function updatePlay(dt) {
   if (G.combat.takedown.on) I = IDLE;   // (the silent kill: only the view is still his)
   dt *= G.timeScale ?? 1;         // debugging: G.timeScale = 0.1 in the console plays the game in slow motion
   G.dtPlay = dt;                   // ... and the clock with it
-  if (I.hit('map')) { G.hud.openMap($('bigmap-canvas'), G); setState('bigmap'); document.exitPointerLock?.(); return; }
+  if (I.hit('map')) { setState('bigmap'); G.hud.openMap($('bigmap-canvas'), G); document.exitPointerLock?.(); return; }
   if (Input.hit('camera')) G.settings.toggleCamera();
   if (Input.hit('mute')) G.hud.toast(G.sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', '', false, true);
   if (Input.hit('fps')) G.settings.cyclePerf();
@@ -1278,6 +1281,7 @@ function advance(dt) {
   Input.endFrame();
 }
 await progress(0.97, 'The sun goes down over Havana');
+installUiStyle(); // the windows in the menu's language (uistyles.js): last, when every piece of the interface is on the page
 G.title = new TitleMenu(G, renderer, (fresh) => playGame(fresh)); // the main menu over its living scene (title/): PLAY and NEW GAME come back here
 onGlass((level, x, z) => { const P = G.playerPos(), k = Math.max(0, 1 - Math.hypot(x - P.x, z - P.z) / 70); G.sound.glassBreak?.(level * k * k); });
 G.damageStats = damageStats; loadCrash();   // (0.9 MB, while the menu is up)
