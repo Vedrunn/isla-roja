@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { PostFX } from './postfx.js';
 import { Shadows, sunMaps } from './shadows.js';
 import { installHaze, Weather } from './atmosphere.js';
+import { Smog } from './smog.js';
 import { setStoneQuality } from './stone.js';
 import { setHexQuality } from './roads.js';
 import { setLampCap } from './lampfield.js';
@@ -87,6 +88,9 @@ export class Graphics {
     // what lights the air (volumetric.js): the sun's cascades while they are being drawn, the lamps and the headlights after dark
     if (this.fx) this.fx.air.light = () => { const c = this.g.clock, s = this.shadows; return c && { csm: s?.csm, on: !!s?.csm && renderer.shadowMap.enabled && sun.intensity > 0.01, sun, real: c.lampLights, lamps: c.lamps, hour: c.hour }; };
     this.weather = attempt(() => new Weather(G, scene, camera, sun)); // showers, wet streets, the wind in the trees (atmosphere.js)
+    // the smog and the dust over all of it (smog.js; ?nosmog: without, for testing)
+    this.smog = new URLSearchParams(location.search).has('nosmog') ? null : attempt(() => new Smog(this, scene, camera, this.fx?.smog));
+    if (this.fx) this.fx.smog.enabled = !!this.smog;
     this.pm = new PerfMode(this); // the performance presets, the adaptive governor and the frame monitor (perfmode.js); compose() below asks it for every option
     const forced = new URLSearchParams(location.search).get('gfx');
     this.forced = forced && PRESETS[forced] ? forced : null; // a ?gfx=... link pins the quality (used for testing)
@@ -174,7 +178,7 @@ export class Graphics {
     setStoneQuality(p.surface); // the stone's relief from Medium up, and how far its carved stonework is drawn (stone.js)
     setHexQuality(p.surface); // how much of the ground's blended texture is read (roads.js)
     setLampCap(LAMP_CAP[name] ?? 24); // night street-lamp shader loop cap by preset (lampfield.js)
-    this.g?.fx?.setDensity(p.particles); this.g?.carfire?.setDensity(p.particles); setLeafDensity(p.particles); setTreeLod(p.treeLod); // smoke, sparks, blood and leaves (fx.js, foliage.js); how far trees keep their full wood
+    this.g?.fx?.setDensity(p.particles); this.g?.carfire?.setDensity(p.particles); setLeafDensity(p.particles); this.smog?.setDensity(p.particles); setTreeLod(p.treeLod); // smoke, sparks, blood and leaves (fx.js, foliage.js); how far trees keep their full wood
     sun.castShadow = p.shadow > 0 && !this.shadows?.on;
     if (sun.castShadow && (sun.shadow.mapSize.x !== p.shadow || this.range !== p.range)) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;
@@ -374,7 +378,7 @@ export class Graphics {
     this.resolution(frame);
     this.pm.frame(frame); // the frame monitor, and the adaptive governor (perfmode.js)
     this.r.info.reset();
-    this.weather?.update(dt);
+    this.weather?.update(dt); this.smog?.update(dt);
     this.shadows?.update(this.g.clock?.sunVec);
     if (this.warm && this.g.clock) { this.warm = false; this.warmShaders(); } // (once the scene has all its lights: they are part of every program)
     this.pm.gpuBegin(); flushMarks(this.r);   // (new bullet holes and dents on the cars)

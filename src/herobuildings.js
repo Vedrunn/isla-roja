@@ -5,6 +5,7 @@
 //   near  — everything: carved cartouches, capitals and friezes, turned balusters, louvred persianas, stained-glass mediopuntos, iron railings
 //   far   — no carvings, flat shutters, solid balustrade panels, plain railings
 //   box   — the wall skin with its openings and the roof (beyond a couple of hundred metres)
+// and, at the far end of the view, the models the city is made of as plain blocks, all in one draw call (farbuildings.js).
 // All the copies of one model are drawn together (three.js InstancedMesh: one per model, level and handedness): every frame `update` puts
 // each copy in the level its distance from the camera asks for and leaves out the ones well outside the view, and each copy's paint rides
 // along as instanced attributes, so the city's hundreds of buildings cost a few dozen draw calls.
@@ -24,6 +25,7 @@ import { HOUSE_MODELS, houseSolids, casaMaterials } from './housemodels.js';
 import { HOSPITAL_MODELS } from './hospitalmodels.js';
 import { ARMERIA_MODELS } from './armeriamodels.js';
 import { BANK_MODELS } from './bankmodels.js';
+import { loadFarBuildings, FarBuildings } from './farbuildings.js';
 import { openShops, buildShopfronts, updateShopfronts } from './shops.js';
 
 /** What the shadow stand-ins are drawn with: never, in the picture (they are on the shadow-only layer); the shadow maps use their own depth material. */
@@ -247,7 +249,7 @@ export function loadHeroBuildings() {
     return { diff, nor, arm, mean: t.mean };
   }) : null);
   const texs = sets.map((k) => Promise.all([TEXTURES[k], ...SUBS.map((s) => TEXTURES[k][s])].map(pair)));
-  return (loadHeroBuildings.p = Promise.all([Promise.all(texs), Promise.all(levels)]).then(([tx, lv]) => {
+  return (loadHeroBuildings.p = Promise.all([Promise.all(texs), Promise.all(levels), loadFarBuildings()]).then(([tx, lv]) => {
     assets = { tex: Object.fromEntries(sets.map((k, i) => [k, { ...tx[i][0], ...Object.fromEntries(SUBS.map((s, j) => [s, tx[i][j + 1]])) }])),
       levels: Object.fromEntries(ids.map((id, i) => [id, lv[i]])) };
     return assets;
@@ -643,6 +645,7 @@ class Herd {
           if (d - it.r < reach && view.caster(it.c.x, it.c.y, it.c.z, it.r, it.top)) H.sh.list[H.sh.count++] = i;
           continue;
         }
+        if (this.distant?.has(it, d)) continue;   // (deep in the haze: farbuildings.js draws it)
         // (the finer model comes in where it always did and stays 3 m longer: walking along the line between two levels swapped the house to and fro)
         const was = it.lv ?? 2; let lv = d < this.dist[1] + (was < 1 ? 3 : 0) ? 0 : d < this.dist[2] + (was < 2 ? 3 : 0) ? 1 : 2; it.lv = lv;
         if (lv === 0 && view.room && !view.room.holds(it.c.x, it.c.z)) lv = 1;   // (seen through a barred window from indoors: the plainer one does)
@@ -791,6 +794,7 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
     list.push([cx, cz, s.y, L, D * sin, h.H, a]);
   }
   for (const [id, herd] of Object.entries(herds)) { herd.max = MODELS[id]?.max; herd.build(root); }
+  const deep = FarBuildings.create(root); if (deep) { for (const herd of Object.values(herds)) deep.take(herd); deep.build(); }
   if (herds.building06) buildShopfronts(root, materials(MODELS.building06.tex)[7]);
   // the hangars: their glass (vertex alpha 0.05, export13.py) casts no shadow, so the sun falls through the windows and the skylights
   // in bright patches on the floor inside; the gun shop's too
@@ -800,10 +804,12 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
   }
   const all = Object.values(herds);
   return {
-    buildings, list, sites, root, herds,
+    buildings, list, sites, root, herds, deep,
     /** Each frame, once main.js has set the view (viewcull.js) for the camera: every copy in its level for it. */
     update(cam, far = 3000) {
+      deep?.begin(far, shadowReach());
       for (const herd of all) herd.update(cam.position, view, far);
+      deep?.end(showCount);
       updateShopfronts(cam, view);
     },
   };

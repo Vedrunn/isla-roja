@@ -3,6 +3,7 @@
 //   scene ─► half-float HDR target (+ depth texture, MSAA on Ultra)
 //         ─► GTAO ambient occlusion (half resolution on Medium)          linear HDR
 //         ─► screen-space reflections on the wet streets, the puddles and the sea (Medium and up)
+//         ─► the smog over the streets (smog.js), laid over the picture by its depth
 //         ─► light in the air: sunbeams, the lamps' and headlights' glow (volumetric.js, Medium and up)
 //         ─► bloom (only what is brighter than white: lamps, neon, glints)
 //         ─► depth of field (cinematic cameras only)
@@ -24,6 +25,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { WET, PUDDLE_MAP } from './atmosphere.js';
 import { VolumePass } from './volumetric.js';
+import { SmogPass } from './smog.js';
 import { LIGHT_LEVEL } from './daynight.js';
 
 // ---------------------------------------------------------------- the scene, drawn once into an HDR target that keeps its depth
@@ -488,6 +490,7 @@ export class PostFX {
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     this.ao.blendIntensity = 0.85;
     this.ssr = new ReflectPass(camera, this.scenePass.depth);
+    this.smog = new SmogPass(camera, this.scenePass.depth);
     this.air = new VolumePass(camera, this.scenePass.depth);
     this.bloom = new BloomPass();
     this.dof = new DofPass(scene, camera, this.scenePass.depth);
@@ -495,7 +498,7 @@ export class PostFX {
     this.output = new GradePass(makeLUT()); // tone mapping, sRGB and the colour grade in one pass
     this.smaa = new EdgePass(2, 2);
     this.film = new ShaderPass(FilmShader);
-    for (const p of [this.scenePass, this.ao, this.ssr, this.air, this.blur, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
+    for (const p of [this.scenePass, this.ao, this.ssr, this.smog, this.air, this.blur, this.bloom, this.dof, this.output, this.smaa, this.film]) this.composer.addPass(p);
     for (const t of [...this.flat, this.bloom.renderTargetBright, ...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical, this.smaa.edgesRT, this.smaa.weightsRT]) t.depthBuffer = false;
     this.ao.enabled = false; this.dof.enabled = false; this.blur.enabled = false;
     this.time = 0;
