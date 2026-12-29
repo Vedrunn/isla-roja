@@ -45,15 +45,13 @@ WHEEL = (11.1, 12.95)                    # where one stands to open the vault
 HINGE = (VD0, BK - 0.02)                # the vault door's hinge; it swings out towards the hall
 DOOR_W = VD1 - VD0
 DIAL = (0.27, 1.38)                     # the combination dial on the door: along it from the hinge, up
-BOLT_Z = (0.45, 1.23, 2.08)             # the heights of the three bolt bars
-SACKS = [(9.0, 18.55), (10.2, 18.7), (12.3, 18.7), (13.6, 18.5)]     # the payroll: x, y of each sack
+SACKS = [(9.3, 18.6), (10.2, 18.7), (12.3, 18.7), (13.6, 18.5)]     # the payroll: x, y of each sack
 STACKS = [(8.4, 15.3), (8.4, 16.5), (8.4, 17.7)]                  # bundles of notes on the table along the left wall
 BOXES = [(13.95, 15.3), (13.95, 16.5), (13.95, 17.5)]                # the deposit boxes along the right wall: where one stands
 RESTRICTED = [(T, W - T, CY0, LB - T)]  # staff only
 # the moving furniture (the game's own, src/bankprops.js): the vault's cash drawers, the manager's top drawer
 CAB_D, DRAWER_W, DRAWER_H, DRAWER_Z = 0.46, 0.56, 0.2, 0.9   # the cabinet's depth; a drawer's width, height, middle
 DESK_DRAWER = (4.98, 17.45, 0.63, 0.5, 0.16)                  # its middle x, its face y, middle z, width, height; it slides towards +y
-ALLEY_BAG = (24.55, 9.6)                                      # where the money bag waits, left by a friend
 INSIDE = (0, W, PY, LB)
 # what is over the rooms [x0, x1, y0, y1, from, to]
 AIR = [(0, W, PY, LB, CEIL, ROOF + 0.6), (PX0, PX1, 0, PY, COLTOP, COLTOP + 1.4)]
@@ -801,91 +799,5 @@ def build(hid=ID):
     return M, LA, ROOF + 1.2, solids
 
 
-# ------------------------------------------------------------------ what the game moves and takes: models of their own, about their own origin
-HUB = ((DOOR_W + 0.04) * 0.55, (VDZ + 0.02) * 0.48)      # where the hand wheel sits on the door: along it, up
-
-
-def wheel(hid='bank_wheel'):
-    """The vault door's hand wheel, about the origin: in the door's plane, as far before it as it stands there."""
-    M = {k: MB(hid + '_' + k) for k in H.KEYS}
-    I = M['iron']
-    for k in range(20):
-        a, b = 2 * math.pi * k / 20, 2 * math.pi * (k + 1) / 20
-        beam3(I, (0.42 * math.cos(a), -0.34, 0.42 * math.sin(a)), (0.42 * math.cos(b), -0.34, 0.42 * math.sin(b)), 0.045, 0.045, 'chrome', up=V((0, 1, 0)))
-    for k in range(5):
-        a = 2 * math.pi * k / 5 + 0.3
-        beam3(I, (0, -0.33, 0), (0.5 * math.cos(a), -0.34, 0.5 * math.sin(a)), 0.035, 0.035, 'chrome', up=V((0, 1, 0)))
-        cyl(I, (0.5 * math.cos(a), 0.5 * math.sin(a)), 0.036, -0.38, -0.3, 'brass', 8, axis='y')
-    cyl(I, (0, 0), 0.11, -0.4, -0.23, 'brass', 16, axis='y')
-    return M
-
-
-def dial(hid='bank_dial'):
-    """The combination dial, about the origin, in the door's plane: a hundred marks, the tens longer, and its knob."""
-    M = {k: MB(hid + '_' + k) for k in H.KEYS}
-    I = M['iron']
-    cyl(I, (0, 0), 0.12, -0.29, -0.255, 'chrome', 32, axis='y')
-    for k in range(50):
-        a = 2 * math.pi * k / 50
-        r0 = 0.085 if k % 5 == 0 else 0.1
-        beam3(I, (r0 * math.sin(a), -0.291, r0 * math.cos(a)), (0.116 * math.sin(a), -0.291, 0.116 * math.cos(a)), 0.004, 0.003, 'vault_d', up=V((0, 1, 0)))
-    bx(I, -0.006, 0.006, -0.294, -0.29, 0.055, 0.08, 'brass')                 # the nought
-    cyl(I, (0, 0), 0.052, -0.335, -0.29, 'brass', 24, axis='y')
-    for k in range(3):                                                        # the knob's grips
-        a = 2 * math.pi * k / 3
-        bx(I, 0.04 * math.sin(a) - 0.012, 0.04 * math.sin(a) + 0.012, -0.355, -0.29, 0.04 * math.cos(a) - 0.012, 0.04 * math.cos(a) + 0.012, 'vault_d')
-    return M
-
-
-def bolts(hid='bank_bolts'):
-    """The bolt work on the door's face, as it stands locked: three bars out over the frame, joined by an upright behind the wheel. The game slides it."""
-    M = {k: MB(hid + '_' + k) for k in H.KEYS}
-    I = M['iron']
-    w = DOOR_W + 0.04
-    for z in BOLT_Z:
-        cyl(I, (-0.268, z), 0.03, 1.20, w + 0.11, 'chrome', 12, axis='x')
-        cyl(I, (-0.268, z), 0.034, w + 0.03, w + 0.05, 'vault_d', 12, axis='x')
-        bx(I, 1.18, 1.24, -0.305, -0.236, z - 0.045, z + 0.045, 'brass')
-    bx(I, 1.195, 1.225, -0.262, -0.24, BOLT_Z[0], BOLT_Z[-1], 'chrome')
-    return M
-
-
-def keepers(hid='bank_keepers'):
-    """On the frame beside the door's free edge: what the bolts' ends go into (it does not move)."""
-    M = {k: MB(hid + '_' + k) for k in H.KEYS}
-    I = M['iron']
-    w = DOOR_W + 0.04
-    for z in BOLT_Z:
-        bx(I, w + 0.04, w + 0.17, -0.30, -0.02, z - 0.075, z - 0.04, 'vault_d')
-        bx(I, w + 0.04, w + 0.17, -0.30, -0.02, z + 0.04, z + 0.075, 'vault_d')
-        bx(I, w + 0.12, w + 0.17, -0.30, -0.02, z - 0.04, z + 0.04, 'vault_d')
-        for k in (-1, 1):
-            cyl(I, (w + 0.105, z + k * 0.058), 0.012, -0.315, -0.30, 'brass', 8, axis='y')
-    return M
-
-
-def door(hid='bank_door'):
-    """The vault's door: its hinge on the z axis at the origin, the door along +x (DOOR_W wide), its face towards -y."""
-    M = {k: MB(hid + '_' + k) for k in H.KEYS}
-    I = M['iron']
-    w, h = DOOR_W + 0.04, VDZ + 0.02
-    bx(I, 0, w, -0.2, -0.02, 0.02, h, 'vault')
-    bx(I, 0.1, w - 0.1, -0.235, -0.2, 0.12, h - 0.1, 'vault_d')
-    bx(I, 0.06, w - 0.06, -0.02, 0.03, 0.08, h - 0.06, 'vault_d')
-    for z in (0.35, h / 2, h - 0.35):
-        cyl(I, (-0.02, -0.12), 0.07, z - 0.16, z + 0.16, 'chrome', 12)
-    cx = w * 0.55                                       # (the hand wheel is a model of its own, wheel(), that the game turns: HUB)
-    for z in BOLT_Z:                                    # the guides the bolt bars (bolts()) run in
-        for x in (1.30, w - 0.05):
-            bx(I, x - 0.035, x + 0.035, -0.30, -0.235, z - 0.065, z - 0.035, 'vault_d')
-            bx(I, x - 0.035, x + 0.035, -0.30, -0.235, z + 0.035, z + 0.065, 'vault_d')
-            bx(I, x - 0.035, x + 0.035, -0.315, -0.30, z - 0.065, z + 0.065, 'brass')
-    for z in (0.92, 1.56):                              # the grab bar at the free edge: its two posts and the bar
-        cyl(I, (w - 0.13, z), 0.022, -0.38, -0.235, 'brass', 10, axis='y')
-    cyl(I, (w - 0.13, -0.38), 0.022, 0.88, 1.60, 'chrome', 12)
-    dx, dz = DIAL
-    cyl(I, (dx, dz), 0.145, -0.255, -0.235, 'brass', 24, axis='y')                  # the dial's bezel (the dial itself: dial())
-    bx(I, dx - 0.008, dx + 0.008, -0.285, -0.255, dz + 0.128, dz + 0.17, 'brass')    # the index mark over it
-    bx(I, cx - 0.26, cx + 0.26, -0.245, -0.235, h * 0.16, h * 0.16 + 0.16, 'brass')
-    text(I, Frame((0, -0.245, 0), (1, 0, 0), (0, -1, 0)), cx, h * 0.16 + 0.045, 'B.N.C.', 0.09, 'sign_k', depth=0.006)
-    return M
+# the vault's door, its wheel and dial are built in the game (src/bankvault.js): here only where the wheel sits on it: along, up
+HUB = (0.98, 1.18)

@@ -25,7 +25,7 @@ export const CODE = { pistol: 'BER', revolver: 'C96', smg: 'TOM', shotgun: 'REM'
 export const LEVEL = 1;
 /** The shots, his and other people's. gain (dB); echo: what the street gives back (dB); top: where they are pressed together rather than clipped, against full scale; and by gun: rate: its pitch, 1 as recorded;
  *  low: its lows, below 170 Hz or `under` (dB); add: louder by (dB); echo: its echo by itself (dB); high: its highs, above 3000 Hz or `over` (dB: without them it is a shot in another room); box: the middle, round 750 Hz (dB); grit: how early its peaks are roughened (1 a little); punch: the weight of a bigger gun's shot under it from the first moment (whose, its pitch, only what is below so many Hz, dB); body, if it has one: the same shot under it an octave down with only what is below `deep` Hz left, the push in the chest (dB; too much of it and the crack is lost). */
-export const SHOT = { gain: 4.5, echo: 1, top: 1.7, deep: 300, gun: {
+export const SHOT = { gain: 4.5, echo: -6, top: 1.7, deep: 300, gun: {
   pistol: { rate: 0.92, low: 2.5, body: -4, high: 1, grit: 0.5, punch: ['sniper', 1.12, 1400, 0], add: 3, echo: -2.5 }, revolver: { rate: 0.93, low: 2.5, body: -5, add: 1.4, echo: -0.85 }, sniper: { rate: 0.93, low: 1.95, body: -4.55, add: 5 }, rifle: { rate: 0.97, low: 1, body: -11 },
   smg: { rate: 1.08, low: -15.1, under: 400, box: -4, high: 8.5, add: 9, echo: -2.48 }, shotgun: { rate: 1.06, low: -9, under: 340, add: 8, echo: -2.48 }, heli: { rate: 1.1, low: -14, under: 380, add: 4 },   // (heli: the helicopters' gun, the Thompson's shot)
 } };

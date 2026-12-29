@@ -177,20 +177,25 @@ def groan(t, r):
     return seamless(mix(dur, (norm(body), 0, 0.8), (low, 0, 1.2), *creaks))
 
 
+def damped(x, hold, fall):
+    """The ring taken out of a blow: left alone for `hold` s, then dying away (a long tail of struck steel is heard as echo)."""
+    return x * np.exp(-np.maximum(0, np.arange(len(x)) / SR - hold) / fall)
+
+
 def boom(t, r):
-    return mix(1.8,
+    return damped(mix(0.9,
                (lp(pitch(hit(IMP + f'impactPlate_heavy_00{t}', 0.6), 0.45), 1800), 0, 1.0),
                (lp(pitch(hit(OGA + f'clang-{1 + t % 4}', 1.0), 0.42), 800), 0.004, 0.75),
                (lp(pitch(hit(IMP + f'impactSoft_heavy_00{t}', 0.5), 0.45), 400), 0, 0.9),
-               (pitch(hit(OGA + 'lever-2', 0.18), 0.55), r.uniform(0.11, 0.16), 0.22))
+               (pitch(hit(OGA + 'lever-2', 0.18), 0.55), r.uniform(0.11, 0.16), 0.22)), 0.12, 0.16)
 
 
 def seal(t, r):
     air = lp(hp(pitch(load(RPG + f'cloth{1 + t}'), 0.35), 300), 2600)
-    return mix(1.15,
+    return damped(mix(0.7,
                (lp(pitch(hit(IMP + f'impactSoft_heavy_00{t}', 0.45), 0.42), 300), 0, 1.0),
                (lp(pitch(peak_of(RPG + f'doorOpen_{1 + t % 2}', 0.6, 0.08), 0.6), 1400), 0.03, 0.55),
-               (norm(air), 0.1, 0.22))
+               (norm(air), 0.1, 0.22)), 0.2, 0.14)
 
 
 def handle(t, r):

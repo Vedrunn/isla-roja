@@ -8,8 +8,8 @@ export const RULES = {
   UNIT: { sack: 400, stack: 100, box: 100 },           // what one bundle of each is worth ($)
   BAGS: 2,                    // the bags he has on him
   LIMIT: 10000,               // what one bag takes ($): two, $20,000, are more than the vault ever holds
-  WAD: 3,                     // bundles a hand lifts at once
-  HOLD: { combo: 2.5, wheel: 6.8 },                    // how long the use key is held (s): the rest is done by hand (bankacts.js)
+  WAD: 5,                     // bundles a hand lifts at once
+  HOLD: { combo: 2.5, wheel: 7.4 },                    // how long the use key is held (s): the rest is done by hand (bankacts.js)
   SLOW: 0.22, EMPTY: 0.3,     // a full bag takes this much off his speed, an empty one this part of it; two bags, twice
   DRAWN: 40,                  // by day, a gun drawn in the bank: so long until somebody reaches the alarm (s)
   TRESPASS: 3, SEEN: 2.5,     // behind the counter by day, or seen there (or with a gun) by the night guard: so long to get out of it

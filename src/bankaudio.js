@@ -3,7 +3,7 @@
 // version, worked out sample by sample here, which stands in until its file has loaded or if it cannot be: `banked`, a chime that
 // tells him the money is in the account, is only that. `renderSound` is pure (node can write them to files); BankSounds plays them.
 //   where     head-related 3D (a PannerNode per sound) as seen from the camera, quieter and duller with distance
-//   rooms     the banking hall rings long and bright-ish, the steel vault short and hard; a sound heard through the walls from the
+//   rooms     the banking hall rings softly for about a second, the steel vault shorter and tighter; a sound heard through the walls from the
 //             street, or out of the shut vault, comes small and dull
 //   takes     never the same one twice running, and each a little different in pitch and loudness
 //   motion    what slides or turns is a loop whose loudness and pitch follow how fast the thing is moving: no motion, no sound
@@ -204,7 +204,7 @@ export class BankSounds {
     if (this.wet) return this.wet;
     const C = this.C, out = this.sound.bus?.ambient || this.sound.dst;
     const make = (ir, gain) => { const v = C.createConvolver(); v.normalize = false; v.buffer = ir; const g = C.createGain(); g.gain.value = gain; v.connect(g).connect(out); return v; };
-    return (this.wet = { hall: make(room(C, 1.7, [[0.021, 0.5], [0.037, 0.35], [0.058, 0.28]], 0.55), 0.16), vault: make(room(C, 0.75, [[0.006, 0.8], [0.011, 0.6], [0.017, 0.5], [0.026, 0.35]], 0.8), 0.2) });
+    return (this.wet = { hall: make(room(C, 1.0, [[0.021, 0.3], [0.037, 0.2], [0.058, 0.14]], 0.55), 0.025), vault: make(room(C, 0.45, [[0.006, 0.45], [0.011, 0.35], [0.017, 0.25], [0.026, 0.18]], 0.8), 0.035) });
   }
   /** The nodes between a source and the ears, for something at `at`. */
   chain(at) {

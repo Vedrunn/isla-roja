@@ -4,7 +4,7 @@
 //   patrol   nobody wanted, or not one of the cars sent: on its beat
 //   pursue   they have him: the nearest go after him, the ones behind cut off the road ahead; near and in view, a car drives straight at its place round him
 //   search   they lost him: the first go to where he was last known, the others spread out round it, further as time goes by
-//   block    parked across the road ahead of him
+//   block    parked across the road ahead of him (role 'cordon': across the street outside a bank being robbed, bankraid.js)
 // Who takes which junction, street or accident is shared out in ai/dispatch.js; how they drive is ai/driver.js.
 import { RESPONSE, ARREST } from './wantedconfig.js';
 import { clamp, dist } from './util.js';
@@ -34,7 +34,7 @@ export class Police {
 
     for (const u of this.cops) {
       const c = u.car, d = dist(P.x, P.z, c.x, c.z), dk = dist(K.x, K.z, c.x, c.z), was = u.state;
-      u.state = !u.role || !W.level ? 'patrol' : u.role === 'block' ? 'block' : W.state === 'pursuit' ? 'pursue' : 'search';
+      u.state = !u.role || !W.level ? 'patrol' : u.role === 'block' || u.role === 'cordon' ? 'block' : W.state === 'pursuit' ? 'pursue' : 'search';
       if (was !== u.state) { u.goT = 0; u.spot = null; u.cut = null; if (was === 'patrol') u.wakeT = 0.2 + Math.random() * 1.1; u.driver.stopAtGoal = u.driver.finished = false; if (u.state !== 'patrol') u.task = null; }   // (each takes a moment to answer the radio, not all of them the same)
       if (u.wakeT > 0) { u.wakeT -= dt; continue; }
       const drv = u.driver, chased = !!drv.chase; drv.chase = null; drv.urgent = false;
@@ -50,7 +50,7 @@ export class Police {
   /** Who goes after him: the nearest `after` patrol cars (and all of the army's); of those, the first two follow and the rest cut him off, if this level does that. */
   roles(W, R, K) {
     if (!W.level) { for (const u of this.cops) if (u.role) { this.free(u); u.role = null; } return; }
-    const list = this.radio.order(this.cops.filter((u) => u.role !== 'block'), K);
+    const list = this.radio.order(this.cops.filter((u) => u.role !== 'block' && u.role !== 'cordon'), K);
     let n = 0, cars = 0;
     for (const u of list) {
       const go = u.car.army ? !!R.army : cars++ < R.after;
@@ -125,5 +125,5 @@ export class Police {
     }
   }
   /** Back at the wheel: whatever it was waiting for is over. */
-  free(u) { if (u.role === 'block') { u.driver.waitT = 0; u.driver.resync(); } }
+  free(u) { if (u.role === 'block' || u.role === 'cordon') { u.driver.waitT = 0; u.driver.resync(); } }
 }

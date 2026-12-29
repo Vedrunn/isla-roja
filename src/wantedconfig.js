@@ -39,7 +39,7 @@ export const CRIMES = {
   explosion:      { label: 'EXPLOSION',               points: 14, cap: 4, min: 2, see: 90, hear: 140, call: 5, every: 3, violent: true },
   alarm:          { label: 'ALARM RAISED',            points: 20, cap: 2, min: 2, see: 0, call: 0, every: 1 },
   bankRobbery:    { label: 'BANK ROBBERY',            points: 60, cap: 3, min: 3, see: 0, call: 0, every: 30 },
-  vaultRobbery:   { label: 'THE PAYROLL VAULT',       points: 250, cap: 5, min: 5, see: 0, call: 0, every: 30, violent: true },
+  vaultRobbery:   { label: 'THE PAYROLL VAULT',       points: 130, cap: 4, min: 4, see: 0, call: 0, every: 30, violent: true },
 };
 
 /**
