@@ -81,3 +81,13 @@ export async function bands(fn, n = 6, sec = 0.8) {
   }
   return { bands: [...sum].map((q) => +(10 * Math.log10(q)).toFixed(1)).join(' '), crest: +crest.toFixed(1), lufs: +loud.toFixed(1) };
 }
+/** How a sound comes and goes: its loudness (dB, full scale) in steps from its start; of the whole of it and, apart, of what is under 250 Hz. The mean of n. */
+export async function shape(fn, n = 5, steps = [5, 15, 30, 50, 80, 120, 170, 250, 350], sec = 0.8) {
+  const a = steps.map(() => 0), l = steps.map(() => 0);
+  for (let j = 0; j < n; j++) {
+    const b = await render((S, W) => { fn(W, j); }, { sec, place: STREET }), C = new OfflineAudioContext(1, b.length, SR), s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createBiquadFilter(); s.buffer = b; f.type = g.type = 'lowpass'; f.frequency.value = g.frequency.value = 250; f.Q.value = -5.3; g.Q.value = 2.3; s.connect(f).connect(g).connect(C.destination); s.start();
+    const y = (await C.startRendering()).getChannelData(0), x = b.getChannelData(0); let at = 0; while (at < x.length && Math.abs(x[at]) < 0.02) at++; let from = 0;
+    steps.forEach((ms, i) => { const p = at + Math.round(from * 48), q = at + ms * 48; let e = 0, h = 0; for (let k = p; k < q; k++) { e += x[k] ** 2; h += y[k] ** 2; } a[i] += e / (q - p) / n; l[i] += h / (q - p) / n; from = ms; });
+  }
+  const db = (v) => (10 * Math.log10(v + 1e-9)).toFixed(0); return `${a.map(db).join(' ')} | low ${l.map(db).join(' ')}`;
+}

@@ -23,10 +23,10 @@ export const CODE = { pistol: 'BER', revolver: 'C96', smg: 'TOM', shotgun: 'REM'
 /** All of it, against the rest of the mix. At 1 each file is as loud as it was approved, but for SHOT and QUIET. (Measured: levels() in tests/weaponsound-harness.js.) */
 export const LEVEL = 1;
 /** The shots, his and other people's. gain (dB); echo: what the street gives back (dB); top: where they are pressed together rather than clipped, against full scale; and by gun: rate: its pitch, 1 as recorded;
- *  low: its lows, below 170 Hz or `under` (dB); add: louder by (dB); echo: its echo by itself (dB); high: its highs, above 3000 Hz or `over` (dB: without them it is a shot in another room); box: the middle, round 750 Hz (dB); grit: how early its peaks are roughened (1 a little); body, if it has one: the same shot under it an octave down with only what is below `deep` Hz left, the push in the chest (dB; too much of it and the crack is lost). */
+ *  low: its lows, below 170 Hz or `under` (dB); add: louder by (dB); echo: its echo by itself (dB); high: its highs, above 3000 Hz or `over` (dB: without them it is a shot in another room); box: the middle, round 750 Hz (dB); grit: how early its peaks are roughened (1 a little); punch: the weight of a bigger gun's shot under it from the first moment (whose, its pitch, only what is below so many Hz, dB); body, if it has one: the same shot under it an octave down with only what is below `deep` Hz left, the push in the chest (dB; too much of it and the crack is lost). */
 export const SHOT = { gain: 4.5, echo: 1, top: 1.7, deep: 300, gun: {
-  pistol: { rate: 0.95, low: 2.5, body: -5, high: 3.5, grit: 1.3, add: 2.5, echo: -2.3 }, revolver: { rate: 0.93, low: 2.5, body: -5, add: 1.4, echo: -0.85 }, sniper: { rate: 0.93, low: 1.95, body: -4.55, add: 5 }, rifle: { rate: 0.97, low: 1, body: -11 },
-  smg: { rate: 1.12, low: -15.45, under: 400, box: -4, high: 8.5, add: 9, echo: -2.48 }, shotgun: { rate: 1.06, low: -9, under: 340, add: 8, echo: -2.48 }, heli: { rate: 1.1, low: -14, under: 380, add: 4 },   // (heli: the helicopters' gun, the Thompson's shot)
+  pistol: { rate: 0.92, low: 2.5, body: -4, high: 1, grit: 0.5, punch: ['sniper', 1.12, 1400, 0], add: 3, echo: -2.5 }, revolver: { rate: 0.93, low: 2.5, body: -5, add: 1.4, echo: -0.85 }, sniper: { rate: 0.93, low: 1.95, body: -4.55, add: 5 }, rifle: { rate: 0.97, low: 1, body: -11 },
+  smg: { rate: 1.08, low: -15.1, under: 400, box: -4, high: 8.5, add: 9, echo: -2.48 }, shotgun: { rate: 1.06, low: -9, under: 340, add: 8, echo: -2.48 }, heli: { rate: 1.1, low: -14, under: 380, add: 4 },   // (heli: the helicopters' gun, the Thompson's shot)
 } };
 /** Everything a hand does, under what the files hold (dB). */
 export const QUIET = { walk: -13, run: -13, crouch: -14, away: -13, draw: -11, aim: -10, guard: -8, turn: -10, scope: -6, reload: -5, dry: -4, act: -3, after: -4, case: -4, mag: -7, swing: -3 };
@@ -68,7 +68,7 @@ export class WeaponSounds {
 
   // ---------------------------------------------------------------- the files
   /** What other people's guns need: the police's Beretta, the soldiers' AK-47, the helicopters' gun. */
-  others() { for (const id of ['pistol', 'rifle', 'smg']) this.want(id, [...GUN[id].shot, ...GUN[id].hit]); this.want('rifle', ['018B', '022']); }
+  others() { for (const id of ['pistol', 'rifle', 'smg']) this.want(id, [...GUN[id].shot, ...GUN[id].hit]); this.want('rifle', ['018B', '022']); this.want('sniper', ['015']); }   // (the Kar98k's shot: the punch under the Beretta's, SHOT)
   /** Load a weapon's sounds (all of them, or those numbers), a few files at a time. */
   want(id, nums = null) {
     if (!this.index || !CODE[id]) return;
@@ -138,7 +138,8 @@ export class WeaponSounds {
   /** A shot: the recording, and its body under it. `id`: whose (SHOT.gun). */
   bang(id, code, o) {
     const S = SHOT.gun[id]; if (S.add) o.add = (o.add || 0) + S.add; const v = this.play(code, { ...o, group: 'shot', pitch: 0.015, vary: 1, rate: S.rate, gun: id });
-    if (v && S.body !== undefined) this.play(code, { ...o, group: 'body', take: v.take, pitch: 0.01, vary: 0.5, rate: S.rate / 2, lp: SHOT.deep, add: (o.add || 0) + S.body, wet: 0, gun: id }); return v;
+    if (v && S.body !== undefined) this.play(code, { ...o, group: 'body', take: v.take, pitch: 0.01, vary: 0.5, rate: S.rate / 2, lp: SHOT.deep, add: (o.add || 0) + S.body, wet: 0, gun: id });
+    if (v && S.punch && code.endsWith(`-${GUN[id]?.shot[0]}`)) { const [from, rate, lp, add] = S.punch; this.play(`${CODE[from]}-${GUN[from].shot[0]}`, { ...o, group: 'body', pitch: 0.01, vary: 0.5, rate, lp, add: (o.add || 0) + add, wet: 0, gun: id }); } return v;
   }
   stopTag(tag, s = 0.05) { this.due = this.due.filter((q) => q.tag !== tag); for (const v of this.voices) if (v.tag === tag) this.stop(v, s); }
   /** In `t` seconds of the game's time: fn(how far into this frame, s). */
