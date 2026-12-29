@@ -12,6 +12,7 @@
 //   how loud      as in life: a shot is far louder than anything a hand does to a gun. LEVEL sets them all against the rest of the game, SHOT how loud and how deep the shots are,
 //                 QUIET how far each kind of handling is under what the files hold (dB)
 import { clamp } from './util.js';
+import { soundFiles } from './soundfiles.js';
 import { raycast } from './world.js';
 import { ground } from './ground.js';
 import { airy } from './impactsound.js';
@@ -59,38 +60,38 @@ const RELOAD = {
 /** How many of a kind may sound at once, and what happens to one too many: 'old' the oldest makes room, 'no' it is not started, 'low' the quietest makes room. */
 const GROUP = { shot: [8, 'old'], body: [5, 'old'], echo: [4, 'old'], act: [6, 'old'], hit: [8, 'low'], casing: [4, 'no'], swing: [2, 'old'], foley: [4, 'no'] };
 
+/** What other people's guns need: the police's Beretta, the soldiers' AK-47, the helicopters' gun; and the Kar98k's shot, the punch under the Beretta's (SHOT). */
+const OTHERS = [...['pistol', 'rifle', 'smg'].map((id) => [id, [...GUN[id].shot, ...GUN[id].hit]]), ['rifle', ['018B', '022']], ['sniper', ['015']]];
+const fileOf = (code, take) => `${DIR}${code.replace('-', '_')}_${take}.ogg`;
+/** The sounds of a weapon (or those numbers of it): what is heard when it fires comes first. */
+function codes(index, id, nums) {
+  if (nums) return nums.map((n) => `${CODE[id]}-${n}`); const g = GUN[id], first = g ? [...g.shot, ...g.echo, g.act].filter(Boolean) : [];
+  return [...new Set([...first.map((n) => `${CODE[id]}-${n}`), ...Object.keys(index).filter((c) => c.startsWith(`${CODE[id]}-`))])];
+}
+/** The files of the weapons' sounds: { first: those of the guns he has (`ids`), the machete's and other people's; rest } (audio.js preloadSounds). */
+export async function weaponFiles(ids) {
+  const index = await soundFiles.json(`${DIR}weapons.json`), first = new Set(), files = (code) => (index[code]?.t || []).map((_, i) => fileOf(code, i + 1));
+  for (const [id, nums] of [...ids.filter((id) => CODE[id]).map((id) => [id, null]), ...OTHERS]) for (const code of codes(index, id, nums)) for (const f of files(code)) first.add(f);
+  return { first: [...first], rest: Object.keys(index).flatMap(files).filter((f) => !first.has(f)) };
+}
+
 export class WeaponSounds {
   constructor(sound) {
-    this.sound = sound; this.C = sound.ctx; this.index = null; this.buffers = new Map(); this.asked = new Set(); this.queue = []; this.busy = 0; this.voices = []; this.last = {}; this.due = []; this.G = null;
+    this.sound = sound; this.C = sound.ctx; this.index = null; this.buffers = new Map(); this.asked = new Set(); this.lost = false; this.voices = []; this.last = {}; this.due = []; this.G = null;
     this.burst = null; this.was = { aim: false, guard: false, heading: 0, turnT: 0 }; this.spot = { t: -9, x: 0, z: 0, kind: 'street' }; this.dt = 1 / 60; this.passT = -9; this.log = null;
-    this.ready = this.get(`${DIR}weapons.json`).then((r) => r.json()).then((j) => { this.index = j; this.others(); }).catch((e) => console.warn('weapon sounds: could not load', e?.message || e));
+    this.ready = soundFiles.json(`${DIR}weapons.json`).then((j) => { this.index = j; this.others(); }).catch((e) => { this.lost = true; console.warn('weapon sounds: could not load', e?.message || e); });
   }
 
   // ---------------------------------------------------------------- the files
-  /** Fetch a file; if the line drops or the server is busy, again and again, a little later each time (a sound that is given up would leave its gun with the old one). */
-  async get(url) {
-    for (let n = 0; ; n++) {
-      let r = null; try { r = await fetch(url); if (r.ok) return r; } catch { /* no connection */ }
-      if (r && r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) throw new Error(r.status); if (n >= 40) throw new Error('no connection'); await new Promise((f) => setTimeout(f, Math.min(5000, 250 * 2 ** n) * rnd(0.7, 1.3)));
-    }
-  }
   /** What other people's guns need: the police's Beretta, the soldiers' AK-47, the helicopters' gun. */
-  others() { for (const id of ['pistol', 'rifle', 'smg']) this.want(id, [...GUN[id].shot, ...GUN[id].hit]); this.want('rifle', ['018B', '022']); this.want('sniper', ['015']); }   // (the Kar98k's shot: the punch under the Beretta's, SHOT)
-  /** Load a weapon's sounds (all of them, or those numbers), a few files at a time. */
+  others() { for (const [id, nums] of OTHERS) this.want(id, nums); }
+  /** Load a weapon's sounds (all of them, or those numbers): those that are there already at once. */
   want(id, nums = null) {
     if (!this.index || !CODE[id]) return;
-    const g = GUN[id], first = g ? [...g.shot, ...g.echo, g.act] : [];   // (what is heard when it fires comes first)
-    for (const code of nums ? nums.map((n) => `${CODE[id]}-${n}`) : [...first.map((n) => `${CODE[id]}-${n}`), ...Object.keys(this.index).filter((c) => c.startsWith(`${CODE[id]}-`))]) {
-      if (!this.index[code] || this.asked.has(code)) continue; this.asked.add(code); this.index[code].t.forEach((_, i) => this.queue.push([code, i + 1]));
+    for (const code of codes(this.index, id, nums)) {
+      if (!this.index[code] || this.asked.has(code)) continue; this.asked.add(code);
+      this.index[code].t.forEach((_, i) => { const url = fileOf(code, i + 1), key = `${code}/${i + 1}`, there = soundFiles.peek(url); if (there) this.buffers.set(key, there); else soundFiles.buffer(url).then((b) => this.buffers.set(key, b), () => { this.lost = true; }); });
     }
-    while (this.busy < 4 && this.queue.length) { this.busy++; this.next(); }
-  }
-  async next() {
-    for (let q; (q = this.queue.shift());) {
-      const [code, i] = q;
-      try { const r = await this.get(`${DIR}${code.replace('-', '_')}_${i}.ogg`); this.buffers.set(`${code}/${i}`, await this.C.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.warn('weapon sounds:', code, i, e?.message || e); }
-    }
-    this.busy--;
   }
   /** Is this sound there, every take of it? */
   has(code) { const e = this.index?.[code]; if (!e) return false; if (e.ok) return true; return (e.ok = e.t.every((_, i) => this.buffers.has(`${code}/${i + 1}`))); }

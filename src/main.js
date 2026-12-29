@@ -42,7 +42,7 @@ import { Traverse } from './traverse.js';
 import { CameraRig } from './camera.js';
 import { MissionRunner, MISSIONS, FAILS, PASSAGE } from './missions.js';
 import { HUD } from './hud.js';
-import { Sound } from './audio.js';
+import { Sound, preloadSounds } from './audio.js';
 import { Bank } from './bank.js';
 import { Radio } from './radio.js';
 import { SAFEHOUSE } from './config.js';
@@ -81,6 +81,7 @@ import { progress, finish } from './loading.js';
 import { lighthouseLoaded } from './lighthouse.js';
 import { view, park, unpark, showIf } from './viewcull.js';
 import { freezeStatics } from './statics.js';
+import { weldShadows } from './shadowweld.js';
 import { TitleMenu } from './title/menu.js';
 
 const $ = (id) => document.getElementById(id);
@@ -321,18 +322,23 @@ G.giveTank = () => {
 G.putOnFoot = (x, z, h) => {
   if (G.aircraft?.pilot) { G.aircraft.pilot = null; G.aircraft.el.style.display = 'none'; }
   G.tank?.clear();
-  clearArea(x, z); G.player.human.reset(); G.player.vx = G.player.vz = G.player.vy = G.player.y = G.player.crouch = 0; G.player.air = false;
+  letGo(); clearArea(x, z); G.player.human.reset(); G.player.vx = G.player.vz = G.player.vy = G.player.y = G.player.crouch = 0; G.player.air = false;
   G.player.inCar = null; G.player.x = x; G.player.z = z; G.player.heading = h; G.player.sync();
   const c = playerCar(); c.place(SAFEHOUSE.carX, SAFEHOUSE.carZ, SAFEHOUSE.carH); c.mend(); c.driver = null;
   G.rig.snap({ heading: h, inCar: false });
 };
+/** Nobody is at the wheel of the car he was in (he woke up in the hospital, or was led away): it was still down as his, and went on hurting him from there for as long as it rolled. A wreck is cleared away like the others (recycleT). */
+function letGo() {
+  for (const c of G.cars) if (c.driver === 'player') { c.driver = null; c.throttle = 0; c.auto = true; c.gear = 1; if (c !== G.playerCar && (c.health <= 0 || c.overturned || c.rolling)) c.abandoned = true; }
+}
 /** The player and the camera are where they can be drawn. A number gone bad in either (a division by nothing somewhere) would stay in them for good: a white screen, a man who is not there. They start afresh from the last good place. */
 const good = { x: 0, z: 0, h: 0 };
 function sane(p) {
   const h = p.human, cam = G.gfx.camera, m = h.group.position, c = p.inCar; let s = p.x + p.z + p.heading + p.speed + (p.y || 0) + m.x + m.y + m.z + cam.position.x + cam.position.y + cam.position.z + cam.quaternion.w + cam.fov + G.rig.yaw + G.rig.pitch + h.w.move + h.motion.lift + (c ? c.x + c.z + c.heading + c.vx + c.vz + c.yaw : 0);
   for (let i = 0; i < 21; i++) { const q = h.list[i].quaternion; s += q.x + q.w; } if (Number.isFinite(s)) { good.x = c ? c.x : p.x; good.z = c ? c.z : p.z; good.h = c ? c.heading : p.heading; return; }
   G.mends = (G.mends || 0) + 1; console.warn('a number has gone bad: he starts afresh where he was', p.x, p.z, m, cam.position); if (c) c.place(good.x, good.z, good.h); const dead = !!G.dying && !G.dying.thrown;
-  if (!dead) endDying(); p.x = good.x; p.z = good.z; p.heading = good.h; p.y = p.vx = p.vy = p.vz = p.speed = 0; h.reset(); if (!Number.isFinite(G.rig.yaw + G.rig.pitch)) G.rig.yaw = G.rig.pitch = 0; cam.position.set(good.x, ground.y(good.x, good.z) + 3, good.z - 4); cam.quaternion.identity(); p.sync(); G.rig.snap({ heading: good.h, inCar: !!c });
+  if (!dead) endDying(); else if (!c) { G.dying.death?.release(); h.reset(); G.dying.death = G.deaths.start(h, { x: good.x, z: good.z, heading: good.h, lethal: true, instant: true, info: { kind: 'bullet' } }); }   // (dead: he lies there. The fall he was in would hand the bad number back every frame)
+  p.x = good.x; p.z = good.z; p.heading = good.h; p.y = p.vx = p.vy = p.vz = p.speed = 0; h.reset(); if (!Number.isFinite(G.rig.yaw + G.rig.pitch)) G.rig.yaw = G.rig.pitch = 0; cam.position.set(good.x, ground.y(good.x, good.z) + 3, good.z - 4); cam.quaternion.identity(); p.sync(); G.rig.snap({ heading: good.h, inCar: !!c });
 }
 function clearArea(x, z) { G.player.walk = null; G.player.speed = 0; if (G.dying?.board) endDying(); G.combat.reset(); G.police.reset(); G.ejected.clear(); G.riders.clear(); G.bodies.clear(); G.props.mend(); G.occupants.reset(); G.doors.reset(); G.response.reset(); for (const a of [...G.ais]) if (a.car.traffic && dist(a.car.x, a.car.z, x, z) < 25) G.removeAI(a.car); }
 
@@ -953,6 +959,21 @@ function ranInto(car, o) {
 }
 
 G.ranInto = ranInto;
+/** Out of health: he goes down, and three seconds later that is that. True once it is over. (One who is thrown, or climbing out of a car, goes limp where he is.) */
+function mortal() {
+  if (G.combat.health > 0) return false;
+  if (!G.dying || G.dying.thrown) startDying(); else if (G.dying.t > 2.9) { arrested('killed'); return true; }
+  return false;
+}
+/**
+ * Something in a frame of play threw. The rest of that frame is lost, but not the picture, which used to stand still for as long as it went on, nor his death, which has to come to its end.
+ * It is said in the console with its stack, once for each kind of fault, and counted (G.faults): this hides nothing, it only keeps one broken sound from stopping the game.
+ */
+const faults = (G.faults = new Map());
+function fault(e) { const k = String(e?.stack || e).split('\n').slice(0, 4).join(' | '), n = (faults.get(k) || 0) + 1; faults.set(k, n); if (n === 1) console.error('a frame of play was cut short:', e); }
+function play(dt) {
+  try { updatePlay(dt); } catch (e) { fault(e); if (G.state === 'play') try { mortal(); } catch (e2) { fault(e2); G.dying ||= { t: 0 }; } }
+}
 let recycleT = 0;
 function updatePlay(dt) {
   const p = G.player; let heli = G.aircraft.pilot; let I = G.dying || p.walk || heli ? IDLE : Input;        // nobody drives a dead man (or one lying in the road after a crash), or one on his way to a car door
@@ -1049,7 +1070,7 @@ function updatePlay(dt) {
       if (o.police || o.army) G.wanted.crime('hitPoliceCar', { told: true }); else if (s > TRAFFIC.crash) G.wanted.crime('crash');
     }
     if (car.health <= 0) G.hud.toast('CAR WRECKED', 'Find another one', true);
-    if (car.spec.bike && s > 7) throwRider(car, s); // a hard crash on two wheels throws the rider off
+    if (car.spec.bike && s > 7 && p.inCar === car) throwRider(car, s); // a hard crash on two wheels throws the rider off
   }
 
   G.wanted.driving(dt, car ? {
@@ -1058,7 +1079,7 @@ function updatePlay(dt) {
   } : {});
   G.wanted.update(dt);     // (after every unit has looked: the state changes here, once a frame)
   G.hideouts.show(dt); G.stars.update();
-  if (G.combat.health <= 0) { if (!G.dying || G.dying.thrown) startDying(); else if (G.dying.t > 2.9) return arrested('killed'); } // (one who is thrown, or climbing out of a car, goes limp where he is)
+  if (mortal()) return;
   if (G.wanted.arrested && !G.dying) return arrested();
 
   // keep traffic and patrols around the player
@@ -1229,7 +1250,7 @@ function advance(dt) {
       else if (I.pressed('KeyN')) G.title.choose('new');
       else if (I.pressed('KeyS')) G.title.choose('settings');
       break;
-    case 'play': updatePlay(dt); break;
+    case 'play': play(dt); break;
     case 'shop': if (!G.places.shopKeys(I)) G.leaveShop(); break;
     case 'pause': {
       if (menuNav('pause')) break;
@@ -1263,7 +1284,7 @@ function advance(dt) {
     Input.endFrame();
     return;
   }
-  const P = G.playerPos(); G.sound.cars?.awake(G.state === 'play');
+  const P = G.playerPos(); G.sound.cars?.awake(G.state === 'play'); G.sound.outdoors();
   G.clock.update(G.state === 'play' ? G.dtPlay || 0 : 0, P); G.dtPlay = 0;
   G.gfx.light(P);
   if (G.debugCam) { const [x, y, z, tx, ty, tz] = G.debugCam; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); } // fly-by for checking the island (set in the console)
@@ -1292,6 +1313,8 @@ for (const c of G.cars) c.syncMesh(0); // every vehicle where it really is: play
 freezeStatics(scene); // the scenery that never moves keeps its matrices: they are not worked out again every frame (statics.js)
 setState('title');
 await Promise.race([lighthouseLoaded(), new Promise((r) => setTimeout(r, 4000))]); // (its shaders are built with the rest, under the loading screen)
+G.soundsReady = preloadSounds([...G.combat.owned]);   // (audio.js: the recorded sounds. Not before: they would hold up the loading. The menu is up from here on, and PLAY waits for them if it must, title/menu.js)
+weldShadows(renderer, scene, new Set([...G.cars.map((c) => c.group), G.player.mesh]), G.soundsReady);   // (the scenery's shadows, the same with half the work: shadowweld.js. Worked out after the sounds, which it would hold up)
 requestAnimationFrame(frame);
 window.G = G; // handy for debugging in the console
 G.advance = (frames = 1, dt = 1 / 60) => { for (let i = 0; i < frames; i++) advance(dt); };

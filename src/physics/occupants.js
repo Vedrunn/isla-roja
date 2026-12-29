@@ -2,7 +2,8 @@
 //   the blow     what hurts a man inside is how much speed his car loses (or is given) in the tenth of a second of the crash, and from which side: a driver struck through his own door has
 //                a hand's width of tin in front of him, one who is hit from behind a whole seat
 //   the way out  he goes on at the speed the car had. If the glass in front of him has gone, or his door has been torn off, or the roof is where the road is, he leaves the car by it, and is a
-//                body in the air from then on (ragdoll.js), with everything that can still meet him
+//                body in the air from then on (ragdoll.js), with everything that can still meet him. Not Calvin: he holds on to the wheel, whatever the crash. What it would have done to him it does
+//                to him in his seat, and if it kills him he dies there. He leaves a car by his own doing (main.js toggleCar) or when it blows up under him (G.blownOut), never by a crash.
 //   afterwards   he is dead over the wheel, or dazed, or (thrown out) picks himself up and goes
 import { createHuman } from '../humans.js';
 import { drivePose } from '../deaths.js';
@@ -40,6 +41,7 @@ export class Occupants {
   /** The crash is over for the car. For the man in it? */
   judge(c, b) {
     const s = Math.sin(c.heading), k = Math.cos(c.heading), dx = b.vx - c.vx, dz = b.vz - c.vz, f = dx * s + dz * k, l = dx * k - dz * s, q = injury(f, l); if (q.dv < 5) return; this.stats.blows++;
+    if (c.driver === 'player') return this.hurt(c, q, b.by);
     const D = Damage.of(c), way = this.wayOut(c, D, f, l); if (way && Math.random() < way.p) return this.throwOut(c, { vx: b.vx, vz: b.vz, way: way.name, dv: q.dv, by: b.by });
     this.hurt(c, q, b.by);
   }
@@ -51,28 +53,26 @@ export class Occupants {
   /** Going over: each half turn may throw him out, if there is something open. */
   rollover(c) {
     const R = c.rolling, n = Math.floor(Math.abs(R.turned || 0) / Math.PI); if (n < 1 || n === R.thrown) return; R.thrown = n; const D = Damage.of(c), open = OPEN.has(c.model), door = c.door && (c.door.off || c.door.sprung), glass = D?.gone.get('windscreen') === 'gone' || [...(D?.gone.entries() || [])].some(([w, s]) => w.startsWith('left') && s === 'gone');
-    if (c.speed > 2.5 && Math.random() < (open ? 0.6 : door ? 0.45 : glass ? 0.2 : 0)) return this.throwOut(c, { vx: c.vx, vz: c.vz, way: 'over', dv: 9 + c.speed * 0.3 });
+    if (c.driver !== 'player' && c.speed > 2.5 && Math.random() < (open ? 0.6 : door ? 0.45 : glass ? 0.2 : 0)) return this.throwOut(c, { vx: c.vx, vz: c.vz, way: 'over', dv: 9 + c.speed * 0.3 });
     this.hurt(c, { dv: 7 + c.speed * 0.2, dead: Math.random() < (open ? 0.3 : 0.08), harm: rnd(8, 18) });   // (thrown about inside, against the roof)
   }
   /** Is it Calvin's doing? */
   his(c, by) { const mine = this.g.player.inCar; return !!mine && by === mine && c !== mine && !!this.g.ranInto?.(mine, c); }
   hurt(c, q, by) {
-    const g = this.g; if (c.driver === 'player') { if (q.harm > 1) g.combat.hurt(q.harm * 0.55); this.stunT = Math.max(this.stunT, clamp((q.dv - 9) * 0.09, 0, 1)); return; }
+    const g = this.g; if (c.driver === 'player') { if (g.player.inCar !== c || g.dying) return; if (q.harm > 1) g.combat.hurt(q.harm * 0.55); this.stunT = Math.max(this.stunT, clamp((q.dv - 9) * 0.09, 0, 1)); return; }
     c.driverHp = (c.driverHp ?? 100) - q.harm; if (q.dead || c.driverHp <= 0) { this.stats.killed++; const who = c.police ? 'police' : c.army ? 'army' : null, his = this.his(c, by); killDriver(g, c); if (his) harmed(g, c, who, true, c.x, c.z); return; }
     if (q.dv > 8 && c.driver.set) c.driver.set('shaken', clamp(2 + (q.dv - 8) * 0.8, 2, 9));   // (he sits there and has to come to himself first)
   }
-  /** Out of the car he goes. */
+  /** Out of the car he goes (anybody but Calvin: judge(), rollover()). */
   throwOut(c, { vx, vz, way, dv, by = null }) {
-    const g = this.g, mine = c.driver === 'player', seat = c.seat, body = seat?.children[0]; if (!body) return this.hurt(c, { dv, harm: Math.max(0, dv - 5) ** 1.35 * 2, dead: false }, by); this.stats.thrown++;
-    if (mine) g.driveby.release(); const at = g.ejected.seatAt(c), look = seat.userData.look || 'civ0', h = mine ? g.player.human : createHuman(look, 1), s = Math.sin(c.heading), k = Math.cos(c.heading), v = Math.hypot(vx, vz) || 1; if (mine) h.setLevel(0); else g.scene.add(h.group); drivePose(h);
+    const g = this.g, seat = c.seat, body = seat?.children[0]; if (!body) return this.hurt(c, { dv, harm: Math.max(0, dv - 5) ** 1.35 * 2, dead: false }, by); this.stats.thrown++;
+    const at = g.ejected.seatAt(c), look = seat.userData.look || 'civ0', h = createHuman(look, 1), s = Math.sin(c.heading), k = Math.cos(c.heading), v = Math.hypot(vx, vz) || 1; g.scene.add(h.group); drivePose(h);
     const up = way === 'front' ? 0.22 : 0.1; h.group.visible = true; h.group.position.set(at.x, ground.y(at.x, at.z) + at.y + up - HIP * (h.group.scale.y || 1), at.z); h.group.rotation.set(0, c.heading, 0);
     // the glass and the dashboard take some of his speed; the edge of the scuttle lifts him
-    const keep = Math.max(0.55, 1 - 2.6 / v), side = way === 'left' ? 1.5 : way === 'over' ? rnd(-3, 3) : 0, dead = !mine && (Math.random() < 1 / (1 + Math.exp((15 - dv) / 2.2)) || look.startsWith('police'));
-    const death = g.deaths.start(h, { x: at.x, z: at.z, heading: c.heading, lethal: dead, fall: 'thrown', or: 'rideTumble', from: { car: c, way }, side: 1, hips: at.y, speed: v, carry: 0.9, lie: mine ? rnd(3.6, 4.2) : rnd(5, 7), solid: true, car: c, vx: vx * keep + side * k, vy: way === 'front' ? 1.6 + dv * 0.07 : 1.8, vz: vz * keep - side * s, info: { kind: 'ride', power: clamp(dv / 15, 0.5, 1.4), dx: vx / v, dz: vz / v } });
+    const keep = Math.max(0.55, 1 - 2.6 / v), side = way === 'left' ? 1.5 : way === 'over' ? rnd(-3, 3) : 0, dead = (Math.random() < 1 / (1 + Math.exp((15 - dv) / 2.2)) || look.startsWith('police'));
+    const death = g.deaths.start(h, { x: at.x, z: at.z, heading: c.heading, lethal: dead, fall: 'thrown', or: 'rideTumble', left: { car: c, way }, side: 1, hips: at.y, speed: v, carry: 0.9, lie: rnd(5, 7), solid: true, car: c, vx: vx * keep + side * k, vy: way === 'front' ? 1.6 + dv * 0.07 : 1.8, vz: vz * keep - side * s, info: { kind: 'ride', power: clamp(dv / 15, 0.5, 1.4), dx: vx / v, dz: vz / v } });
     if (g.fx) for (let i = 0; i < 2; i++) g.fx.hit(at.x + s * 0.7, ground.y(at.x, at.z) + at.y + 0.45, at.z + k * 0.7, { x: vx / v, y: 0.2, z: vz / v }, 0.8, false);
-    if (mine) {
-      const p = g.player; c.driver = null; c.throttle = 0; c.auto = true; c.gear = 1; p.inCar = null; p.mesh.visible = true; p.heading = c.heading; p.x = death.bx; p.z = death.bz; g.rig.snap({ heading: p.heading, inCar: false }); g.dying = { t: 0, thrown: true, death }; this.hurtSeen = 0; g.combat.hurt(6 + Math.max(0, dv - 5) ** 1.35 * 1.15);
-    } else { const who = c.police ? 'police' : c.army ? 'army' : null, his = this.his(c, by); killDriver(g, c); c.slumped = false; body.rotation.x = 0; c.seatHide = Infinity; g.riders.list.push({ h, death, car: c, dead, look, age: 0, own: false, crashed: true }); if (dead) { this.stats.killed++; if (his) harmed(g, c, who, true, at.x, at.z); } }
+    const who = c.police ? 'police' : c.army ? 'army' : null, his = this.his(c, by); killDriver(g, c); c.slumped = false; body.rotation.x = 0; c.seatHide = Infinity; g.riders.list.push({ h, death, car: c, dead, look, age: 0, own: false, crashed: true }); if (dead) { this.stats.killed++; if (his) harmed(g, c, who, true, at.x, at.z); }
     return death;
   }
   /** What he runs into on his way hurts too: a wall at 10 m/s is no softer than a windscreen. */

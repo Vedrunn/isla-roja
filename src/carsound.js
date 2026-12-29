@@ -11,6 +11,7 @@
 //
 // Files are fetched when they are first wanted (want()), so a car that is never damaged never loads its damage.
 import { clamp } from './util.js';
+import { soundFiles } from './soundfiles.js';
 import { WET } from './atmosphere.js';
 import { ground } from './ground.js';
 
@@ -75,18 +76,26 @@ class Spot {
   silence() { this.asked.clear(); this.settle(0.06); }
 }
 
+/** What must be there from the first moment: [names, views]. Getting in and out, the engines, and what is heard from afar must not come late. */
+const FIRST = [[/^(Engine_(Idle_(V8|I4)$|Load|Coast))/, ['Exh']], [/^(Door_(Open|Close)|Crash|Scrape_Wall_Short|Approach_Footstep|Horn_US_(Tap|Long))/, ['Ext']], [/^(Seat_SitDown|Key_Turn|Starter|Engine_(Start_Warm|Shutdown|Stall))/, ['Ext', 'Int']], [/^(Crash|Door_Close)/, ['Dist']]];
+/** The files of the cars' sounds: { first: [[address, rate]...], rest: [address...] } (audio.js preloadSounds). */
+export async function carFiles() {
+  const { sounds } = await soundFiles.json(`${DIR}cars.json`), first = [], rest = [];
+  for (const [name, v] of Object.entries(sounds)) for (const [w, e] of Object.entries(v)) { const now = FIRST.some(([re, views]) => views.includes(w) && re.test(name)); for (let i = 1; i <= e.n; i++) { const url = `${DIR}${name}_${w}_${i}.ogg`; if (now) first.push([url, e.sr]); else rest.push(url); } }
+  return { first, rest };
+}
+
 export class CarSounds {
   constructor(sound) {
-    this.sound = sound; this.C = sound.ctx; this.index = null; this.buffers = new Map(); this.queue = []; this.busy = 0; this.lastTake = {};
+    this.sound = sound; this.C = sound.ctx; this.index = null; this.buffers = new Map(); this.lastTake = {};
     this.out = this.C.createGain(); this.out.gain.value = 0; this.out.connect(sound.bus.vehicle);
     this.under = this.C.createGain(); this.under.connect(this.out);   // (everything that runs on: a heavy crash pushes it down for a moment)
     this.ear = { x: 0, z: 0, vx: 0, vz: 0, rx: 1, rz: 0, inside: 0 };
     this.me = new Spot(this); this.voices = Array.from({ length: VOICES }, () => ({ spot: new Spot(this), car: null })); this.fires = [0, 1].map(() => ({ spot: new Spot(this), car: null }));
     this.car = null; this.fp = 0; this.steps = [true, true]; this.honkT = 0; this.scan = 0;
-    fetch(`${DIR}cars.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((j) => {
+    soundFiles.json(`${DIR}cars.json`).then((j) => {
       this.pad = j.pad; this.index = j.sounds; this.ladders();
-      this.want(/^(Engine_(Idle_(V8|I4)$|Load|Coast))/, ['Exh']); this.want(/^(Door_(Open|Close)|Crash|Scrape_Wall_Short|Approach_Footstep|Horn_US_(Tap|Long))/, ['Ext']);
-      this.want(/^(Seat_SitDown|Key_Turn|Starter|Engine_(Start_Warm|Shutdown|Stall))/, ['Ext', 'Int']); this.want(/^(Crash|Door_Close)/, ['Dist']);   // (getting in and out, and what is heard from afar, must not come late)
+      for (const [re, views] of FIRST) this.want(re, views);
     }).catch((e) => console.warn('car sounds: could not load', e?.message || e));
   }
 
@@ -98,15 +107,8 @@ export class CarSounds {
     const e = this.index?.[name]?.[view]; if (!e) return null;
     const key = `${name}_${view}_${take}`, b = this.buffers.get(key);
     if (b !== undefined) return b;
-    this.buffers.set(key, null); this.queue.push([key, e.sr]); this.pump(); return null;
-  }
-  pump() {
-    while (this.busy < 4 && this.queue.length) {
-      const [key, sr] = this.queue.shift(); this.busy++;
-      // (decoded at the file's own rate: the engine loops are 24 kHz, and would take twice the memory at the mixer's)
-      fetch(`${DIR}${key}.ogg`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))).then((a) => new OfflineAudioContext(1, 1, sr).decodeAudioData(a))
-        .then((b) => this.buffers.set(key, b)).catch((e) => console.warn('car sounds:', key, e?.message || e)).finally(() => { this.busy--; this.pump(); });
-    }
+    const url = `${DIR}${key}.ogg`, there = soundFiles.peek(url); if (there) { this.buffers.set(key, there); return there; }
+    this.buffers.set(key, null); soundFiles.buffer(url, { sr: e.sr }).then((s) => this.buffers.set(key, s)).catch(() => {}); return null;   // (decoded at the file's own rate: the engine loops are 24 kHz, and would take twice the memory at the mixer's; one that is not there is said in soundfiles.js)
   }
   has(name, view) { return !!this.buffer(name, view); }
   /** The engines' loops in order of speed, the idle at the bottom of both ladders: { V8: { load: [[rpm, name]...], coast }, I4 }. */

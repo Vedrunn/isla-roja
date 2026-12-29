@@ -7,6 +7,7 @@
 //             street, or out of the shut vault, comes small and dull
 //   takes     never the same one twice running, and each a little different in pitch and loudness
 //   motion    what slides or turns is a loop whose loudness and pitch follow how fast the thing is moving: no motion, no sound
+import { soundFiles } from './soundfiles.js';
 
 // ---------------------------------------------------------------- the workshop
 const TAU = Math.PI * 2;
@@ -168,7 +169,9 @@ function room(C, rt, early, dull) {
 }
 
 // ---------------------------------------------------------------- playing them
-const HEAR = 45;
+const HEAR = 45, bankFile = (name, take) => new URL(`../assets/audio/bank/${name}_${take}.ogg`, import.meta.url).href;
+/** The files of the bank's sounds (audio.js preloadSounds). */
+export const bankFiles = () => Object.keys(SOUNDS).filter((n) => !MADE_UP.includes(n)).flatMap((n) => Array.from({ length: TAKES }, (_, t) => bankFile(n, t)));
 export class BankSounds {
   /** `sound`: the game's (audio.js); `zone(x, y, z)`: 'hall' | 'vault' | 'out'; `vaultOpen()`. */
   constructor(sound, zone, vaultOpen) {
@@ -183,8 +186,7 @@ export class BankSounds {
     if (this.loading || !this.C) return this.loading;
     const one = async (name, take) => {
       try {
-        const res = await fetch(new URL(`../assets/audio/bank/${name}_${take}.ogg`, import.meta.url));
-        if (res.ok) this.recorded.set(name + take, await this.C.decodeAudioData(await res.arrayBuffer()));
+        this.recorded.set(name + take, await soundFiles.buffer(bankFile(name, take)));
       } catch { /* (the made-up one stands in) */ }
     };
     const all = Object.keys(SOUNDS).filter((n) => !MADE_UP.includes(n)).flatMap((n) => Array.from({ length: TAKES }, (_, t) => one(n, t)));

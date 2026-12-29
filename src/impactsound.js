@@ -12,6 +12,7 @@
 //                behind a building or from inside a car
 //   how loud     QUIET: 14 % below the game's other sounds (the user's wish, 2026-12-27). SCALE holds the level of the sound each of these took the place of
 import { clamp } from './util.js';
+import { soundFiles } from './soundfiles.js';
 import { raycast } from './world.js';
 
 const DIR = 'assets/audio/impacts/', HITS = 'assets/audio/hits/', HEAR = 75, VOICES = 18, AIR = 343;
@@ -33,20 +34,23 @@ export function fade(d) { return d > 5 ? (7 / (d + 2)) * clamp((HEAR * 1.6 - d) 
 export const airy = (d) => Math.min(20000, 1600 + 20000 * Math.exp(-Math.max(0, d - 4) / 38));
 const rnd = (a, b) => a + Math.random() * (b - a), db = (x) => 10 ** (x / 20);
 
+const keysOf = (j) => Object.entries(j).flatMap(([n, e]) => Object.keys(e).map((p) => `${n}_${p}`));
+const impactLists = () => Promise.all([[DIR, 'impacts.json'], [HITS, 'hits.json']].map(async ([dir, f]) => [dir, await soundFiles.json(dir + f)]));
+/** The files of these sounds, every one of them wanted from the first moment (audio.js preloadSounds). */
+export const impactFiles = async () => (await impactLists()).flatMap(([dir, j]) => keysOf(j).map((k) => `${dir}${k}.ogg`));
+
 export class ImpactSounds {
   constructor(sound) {
     this.sound = sound; this.C = sound.ctx; this.index = null; this.buffers = new Map(); this.voices = []; this.last = {}; this.memo = new WeakMap(); this.lying = []; this.big = -99; this.G = null; this.scan = 0;
     this.eye = { x: 0, y: 1.6, z: 0, r: [1, 0, 0], u: [0, 1, 0], b: [0, 0, 1] };
     const warm = this.C.createPanner(); warm.panningModel = 'HRTF'; warm.connect(sound.bus.ambient);                     // (the browser fetches its ears the first time one is made)
-    fetch(`${DIR}impacts.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then(async (j) => {
-      const all = Object.entries(j).flatMap(([n, e]) => Object.keys(e).map((p) => `${n}_${p}`)); this.index = j;          // (all of it, at once: 0.8 MB, and a hit cannot wait for its sound)
-      await Promise.all(Array.from({ length: 4 }, async () => { for (let k; (k = all.shift());) await this.load(k); }));
-      const h = await fetch(`${HITS}hits.json`); if (!h.ok) return; const more = await h.json(), keys = Object.entries(more).flatMap(([n, e]) => Object.keys(e).map((p) => `${n}_${p}`)); Object.assign(this.index, more);
-      await Promise.all(Array.from({ length: 4 }, async () => { for (let k; (k = keys.shift());) await this.load(k, HITS); }));
-    }).catch((e) => console.warn('impact sounds: could not load', e?.message || e));
+    this.lost = false;                                                                                                  // (a file that cannot be had: then, and only then, audio.js makes the old synthesized one)
+    impactLists().then((lists) => Promise.all(lists.map(async ([dir, j]) => { this.index = Object.assign(this.index || {}, j); await Promise.all(keysOf(j).map((k) => this.load(k, dir))); })))
+      .catch((e) => { this.lost = true; console.warn('impact sounds: could not load', e?.message || e); });                 // (all of it, at once: 1.7 MB, and a hit cannot wait for its sound)
   }
-  async load(key, dir = DIR) {
-    try { const r = await fetch(`${dir}${key}.ogg`); if (!r.ok) throw new Error(r.status); this.buffers.set(key, await this.C.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.warn('impact sounds:', key, e?.message || e); }
+  load(key, dir = DIR) {
+    const url = `${dir}${key}.ogg`, there = soundFiles.peek(url); if (there) { this.buffers.set(key, there); return null; }
+    return soundFiles.buffer(url).then((b) => { this.buffers.set(key, b); }, () => { this.lost = true; });
   }
   /** Are these sounds there? (If not, audio.js makes the old synthesized one.) */
   has(...names) { return names.every((n) => this.buffers.has(n)); }
@@ -106,7 +110,7 @@ export class ImpactSounds {
   }
   /** ...and has come down: `w` is how fast it turned about its foot (rad/s). */
   signLands(S, w) {
-    const how = this.memo.get(S), f = S.fall, v = w * S.top, at = (k) => ({ x: S.x + f.dx * S.top * k, y: S.y + 0.1, z: S.z + f.dz * S.top * k }); this.lie(S, S.top, 1);
+    const how = this.memo.get(S) || (this.has('SignPole_BendAndFall_land', 'MetalPole_HitsPavement_all') ? 'Bend' : null), f = S.fall, v = w * S.top, at = (k) => ({ x: S.x + f.dx * S.top * k, y: S.y + 0.1, z: S.z + f.dz * S.top * k }); this.lie(S, S.top, 1);
     if (!how) return false;
     const name = this.pick('sign', how === 'Destruction' ? ['StreetSign_FullDestruction_land', 'MetalPole_HitsPavement_all'] : how === 'Bend' ? ['SignPole_BendAndFall_land', 'MetalPole_HitsPavement_all'] : ['StreetSign_Knockdown_land', 'MetalPole_HitsPavement_all']);
     this.play(name, { ...at(0.6), kind: 'signLand', v });
@@ -124,7 +128,7 @@ export class ImpactSounds {
     return true;
   }
   lampLands(L, w, high) {
-    const how = this.memo.get(L), f = L.fall, v = w * high, at = (k) => ({ x: L.x + f.dx * high * k, y: L.y + 0.1, z: L.z + f.dz * high * k }); this.lie(L, high, 0.8);
+    const how = this.memo.get(L) || (this.has('StreetLamp_KnockedOver_land', 'LampPost_FallsOnConcrete_all') ? 'Over' : null), f = L.fall, v = w * high, at = (k) => ({ x: L.x + f.dx * high * k, y: L.y + 0.1, z: L.z + f.dz * high * k }); this.lie(L, high, 0.8);
     if (!how) return false;
     const name = how === 'Full' ? 'StreetLamp_FullDestruction_land' : this.pick('lamp', ['StreetLamp_KnockedOver_land', 'LampPost_FallsOnConcrete_all']);
     this.play(name, { ...at(0.6), kind: 'lampLand', v });

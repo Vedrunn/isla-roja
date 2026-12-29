@@ -1,13 +1,13 @@
 // What is heard of the weapons in the running game (src/weaponsound.js), without listening: the game is stepped by hand and every sound that is started is written down with the moment
 // of the game it falls on. In the console, after PLAY:
-//   const T = await import('/tests/weaponsound-game.js'); await T.ready(); T.all()
+//   const T = await import('/tests/weaponsound-game.js'); await T.ready(); T.weapon("pistol"); T.others()
 import { Input } from '../src/input.js';
 const G = window.G, W = G.sound.weapons, C = G.combat, held = new Set(), hits = new Set(), raw = Input.raw.bind(Input), hit = Input.hit.bind(Input), isHeld = Input.held.bind(Input);
 Input.raw = (a) => held.has(a) || raw(a); Input.held = (a) => held.has(a) || isHeld(a); Input.hit = (a) => hits.has(a) || hit(a);
 window.requestAnimationFrame = () => 1;   // (the game stands still but for step())
 let clock = 0, out = []; W.log = (o) => out.push([+(clock + o.t - G.sound.ctx.currentTime).toFixed(2), o.code, o.take, o.k || '', Math.round(o.rough)]);
 export const step = (s, dt = 1 / 60) => { for (let t = 0; t < s - 1e-6; t += dt) { G.advance(1, dt); clock += dt; hits.clear(); } };
-export async function ready() { C.giveAll(999); G.advance(2); for (let i = 0; i < 80 && (W.busy || W.queue.length); i++) await new Promise((r) => setTimeout(r, 500)); return W.buffers.size; }
+export async function ready() { C.giveAll(999); G.advance(2); for (let i = 0; i < 80 && ![...W.asked].every((c) => W.has(c)); i++) await new Promise((r) => setTimeout(r, 500)); return W.buffers.size; }
 /** Everything started while fn runs, from 0 s on, one line for each: "0.00 BER-016/3 -18". `free`: without the limits on how many at once (the game runs faster than the sound here). */
 export function heard(fn, free = true) { const room = W.room; if (free) W.room = () => true; clock = 0; out = []; W.voices.length = 0; try { fn(); } finally { W.room = room; } return out.sort((a, b) => a[0] - b[0]).map(([t, c, i, k, l]) => `${t.toFixed(2)} ${c}/${i}${k ? ` (${k})` : ''} ${l}`); }
 export const at = (x, z, h = 0) => { const p = G.player; p.x = x; p.z = z; p.heading = h; G.rig.yaw = h; p.sync(); W.spot.t = -9; step(0.3); return { ...W.place() }; };

@@ -95,17 +95,19 @@ export class TitleMenu {
     this.sub = 'leaving'; this.root.dataset.sub = 'leaving';
     this.unlockSound();
     this.audio.stop(1.1);
-    window.__intro?.musicOff(1.1);
+    window.__intro?.musicOff(1.1); window.__intro?.fadeOut?.(0.9);   // (and the opening's gunfire, if it was still fading: it is not to be heard in the street)
     this.scene.fadeTo = 0; this.scene.fadeRate = 1.2;
     this.root.classList.add('t-out');
-    setTimeout(() => {
+    // (nobody is let into the street before its sounds are there. They nearly always are by now; a line that slow, and he goes in after a few seconds all the same: they come as they come)
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    Promise.all([wait(950), Promise.race([this.g.soundsReady, wait(6000)])]).then(() => {
       // a black card over the change, lifting off the street once the game has drawn its first frames
       const black = Object.assign(document.createElement('div'), { className: 't-black' }); document.body.append(black);
       this.start(fresh);
       this.dispose();
       this.root.classList.remove('t-out');
       setTimeout(() => { black.classList.add('t-lift'); setTimeout(() => black.remove(), 1600); }, 120);
-    }, 950);
+    });
   }
 
   // ---------------------------------------------------------------- the frame (main.js, while the menu is up)

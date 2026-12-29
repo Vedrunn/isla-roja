@@ -15,7 +15,7 @@ How a crash goes through these files, and which of them is which manager.
 | `engines.js` | the engine under a bonnet that is open or gone (`tools/engines`) | |
 | `joints.js`, `ragdoll.js` | a falling body: joints that bend as far as a person's do, muscles that brace | Ragdoll Manager |
 | `skin.js` | the drawn body on the ground: no part of the skin under it, hands flat, limbs turned at their joints to get there | Ragdoll Manager |
-| `occupants.js` | what a crash does to the people in and in front of the cars | Character and Pedestrian Physics |
+| `occupants.js` | what a crash does to the people in and in front of the cars (other drivers can be thrown out; Calvin never is: a crash hurts or kills him in his seat) | Character and Pedestrian Physics |
 | `../traverse.js`, `../player.js` | jumping, vaulting, climbing, falling | Character Physics Manager |
 | `../combat.js`, `../calvinacts.js`, `../calvinmove.js` | which clip plays, and how it is mixed with the physics | Animation Controller |
 | `breakables.js` | street furniture (`tools/props`) | Environmental Destruction Manager |

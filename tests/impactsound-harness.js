@@ -22,7 +22,7 @@ export async function render(fn, { sec = 4, eye = {}, grid = null } = {}) {
   const C = new OfflineAudioContext(2, SR * sec, SR), S = Object.create(Sound.prototype); S.ctx = C; S.out = C.createGain(); S.out.connect(C.destination); S.bus = {};
   for (const k of ['vehicle', 'weapon', 'ambient', 'ui', 'radio']) { S.bus[k] = C.createGain(); S.bus[k].connect(S.out); }
   S.noise = C.createBuffer(1, SR * 2, SR); const d = S.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; S.buildRoom(C);
-  const I = new ImpactSounds(S); S.impacts = I;
+  const I = new ImpactSounds(S); S.impacts = I; I.lost = true;   // (or audio.js would keep the old ones, which these are weighed against, to itself)
   if (files) { I.index = files.index; I.buffers = files.buffers; } else { for (let i = 0; i < 400 && !(I.index && I.buffers.size === Object.values(I.index).reduce((a, e) => a + Object.keys(e).length, 0)); i++) await new Promise((r) => setTimeout(r, 25)); files = { index: I.index, buffers: I.buffers }; }
   Object.assign(I.eye, eye); I.G = { grid }; I.floor = () => I.on || 'road'; I.made = []; I.log = (o) => I.made.push(o);
   fn(S, I); const out = await C.startRendering(); out.made = I.made; return out;

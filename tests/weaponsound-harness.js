@@ -12,14 +12,14 @@ export const spec = (id) => ({ id, rate: RATE[id], auto: id === 'smg' || id === 
 let files = null;
 async function load() {
   if (files) return files; const S = { ctx: new OfflineAudioContext(2, SR, SR) }, W = new WeaponSounds(S); await W.ready; for (const id of Object.keys(CODE)) W.want(id);
-  for (let i = 0; i < 1200 && (W.busy || W.queue.length); i++) await new Promise((r) => setTimeout(r, 50)); return (files = { index: W.index, buffers: W.buffers });
+  for (let i = 0; i < 1200 && ![...W.asked].every((c) => W.has(c)); i++) await new Promise((r) => setTimeout(r, 50)); return (files = { index: W.index, buffers: W.buffers });
 }
 /** Run `fn(sound, weapons, step)` against a mixer that renders to memory; step(t, dt) goes on being called every `dt` s of the game. The ear is at (0, 1.6, 0) and looks along -z. */
 export async function render(fn, { sec = 3, place = null, dt = 1 / 60, combat = {} } = {}) {
   await load(); const C = new OfflineAudioContext(2, SR * sec, SR), S = Object.create(Sound.prototype); S.ctx = C; S.out = C.createGain(); S.out.connect(C.destination); S.bus = {};
   for (const k of ['vehicle', 'weapon', 'ambient', 'ui', 'radio']) { S.bus[k] = C.createGain(); S.bus[k].connect(S.out); }
   S.noise = C.createBuffer(1, SR * 2, SR); const d = S.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; S.buildRoom(C); S.impacts = { eye: { x: 0, y: 1.6, z: 0, r: [1, 0, 0], u: [0, 1, 0], b: [0, 0, 1] } };
-  const W = new WeaponSounds(S); W.index = files.index; W.buffers = files.buffers; W.queue.length = 0; if (fn.length > 1) S.weapons = W; W.made = []; W.log = (o) => W.made.push(o); if (place) W.place = () => place;
+  const W = new WeaponSounds(S); W.index = files.index; W.buffers = files.buffers; if (fn.length > 1) S.weapons = W; W.made = []; W.log = (o) => W.made.push(o); if (place) W.place = () => place;
   const none = { weapon: { id: 'fists' }, owned: new Set(), melee: {}, reloadT: 0, shotT: 9, ...combat }, G = { grid: null, combat: none, player: { x: 0, z: 0, heading: 0 }, city: null }; W.G = G; let now = 0; const step = fn(S, W, G);
   for (let t = dt; t < sec - 0.01; t += dt) { const at = t; C.suspend(Math.ceil(at * SR / 128) * 128 / SR).then(() => { step?.(at, dt); W.update(dt, G); C.resume(); }); }
   const out = await C.startRendering(); out.made = W.made; return out;
