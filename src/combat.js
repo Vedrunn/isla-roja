@@ -615,7 +615,7 @@ export class Combat {
   /** A shot somebody else fired (police, soldiers, helicopters, tank shells, explosions). `volume` already includes the distance. */
   bang(tone, volume, kind, x, z, y = null) {
     kind ||= tone < 400 ? 'boom' : tone >= 1650 ? 'rifle' : tone >= 1450 ? 'smg' : 'pistol';
-    this.g.sound.gunshot(kind, volume, x !== undefined && kind !== 'boom' ? { at: { x, y: y ?? ground.y(x, z) + 1.4, z } } : undefined);
+    this.g.sound.gunshot(kind, volume, x !== undefined && kind !== 'boom' ? { at: { x, y: y ?? ground.y(x, z) + 1.4, z, sky: y !== null } } : undefined);
     if (x !== undefined) this.g.aiw.emit(kind === 'boom' ? 'explosion' : 'gunfire', x, z);   // (the people and the drivers hear it too)
     if (x !== undefined) this.g.cues?.add(x, z, kind === 'boom' ? 'boom' : 'gun'); // the visual sound cues (accessibility)
     if (kind === 'boom' && volume > 0.3) Input.rumble(volume, volume * 0.5, 400);

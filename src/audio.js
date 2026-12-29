@@ -293,10 +293,10 @@ export class Sound {
   /**
    * A gunshot. `kind` is a weapon id (or 'boom'); `volume` is 0..1 and already includes distance, so far-off shots are
    * quieter and duller. Every shot gets slightly different pitch and crack so a long burst does not sound like a loop.
-   * `own`: his own ({ w, left, reloads, late, car }: weaponsound.js fired); `at`: somebody else's, where he stands ({ x, y, z }).
+   * `own`: his own ({ w, left, reloads, late, car }: weaponsound.js fired); `at`: somebody else's, where he stands ({ x, y, z, sky: in a helicopter }).
    */
   gunshot(kind = 'pistol', volume = 1, { own, at } = {}) {
-    if (!this.ctx) return; if (own ? this.weapons?.fired(own.w, own) : at && this.weapons?.theirs(kind, at.x, at.y, at.z)) return; if (volume <= 0.02) return;
+    if (!this.ctx) return; if (own ? this.weapons?.fired(own.w, own) : at && this.weapons?.theirs(kind, at.x, at.y, at.z, at.sky)) return; if (volume <= 0.02) return;
     const C = this.ctx, t = C.currentTime + 0.002, G = GUNS[kind] || GUNS.pistol;
     const takes = this.shotTakes(kind); // normally ready already (see warm)
     const near = Math.min(1, volume), far = 1 - near, v = near * GUN_VOLUME;

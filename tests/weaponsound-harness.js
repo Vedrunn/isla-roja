@@ -61,3 +61,9 @@ export async function levels() {
   }
   return r;
 }
+/** Any shot, one of its takes (average several, no two are alike): LUFS, its share under 200 Hz (dB) and where the middle of its spectrum lies (Hz). */
+export async function tone(fn, sec = 2) {
+  const b = await render(fn, { sec, place: STREET }), x = b.getChannelData(0), n = 16384; let p = 0; for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > Math.abs(x[p])) p = i; const at = Math.max(0, p - 400); let all = 0, low = 0, sum = 0;
+  for (let k = 4; k < 5400; k += 5) { let re = 0, im = 0; const w = (2 * Math.PI * k) / n; for (let i = 0; i < 8192 && at + i < x.length; i++) { const v = x[at + i] * (i < 200 ? i / 200 : 1 - i / 8192); re += v * Math.cos(w * i); im += v * Math.sin(w * i); } const e = re * re + im * im, f = (k * SR) / n; all += e; sum += e * f; if (f < 200) low += e; }
+  return { lufs: +lufs(b, 0.2).toFixed(1), low: +(10 * Math.log10(low / all)).toFixed(1), mid: Math.round(sum / all) };
+}
