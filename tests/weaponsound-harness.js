@@ -67,3 +67,17 @@ export async function tone(fn, sec = 2) {
   for (let k = 4; k < 5400; k += 5) { let re = 0, im = 0; const w = (2 * Math.PI * k) / n; for (let i = 0; i < 8192 && at + i < x.length; i++) { const v = x[at + i] * (i < 200 ? i / 200 : 1 - i / 8192); re += v * Math.cos(w * i); im += v * Math.sin(w * i); } const e = re * re + im * im, f = (k * SR) / n; all += e; sum += e * f; if (f < 200) low += e; }
   return { lufs: +lufs(b, 0.2).toFixed(1), low: +(10 * Math.log10(low / all)).toFixed(1), mid: Math.round(sum / all) };
 }
+/** Where a sound lies: the share of each band (dB against the whole) in the 0.12 s from its start, how sharp it starts (peak over the mean of its first 60 ms, dB) and its loudness (LUFS). `fn(W, j)` plays it; the mean of n. */
+export const BANDS = [0, 200, 400, 800, 1600, 3200, 6400, 16000];
+export async function bands(fn, n = 6, sec = 0.8) {
+  const sum = new Float64Array(BANDS.length - 1); let loud = 0, crest = 0; const keep = Math.random;
+  for (let j = 0; j < n; j++) {
+    let s = j * 7919 + 1; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647; const b = await render((S, W) => { fn(W, j); }, { sec, place: STREET }); Math.random = keep; loud += lufs(b, 0.2) / n;
+    const x = b.getChannelData(0); let at = 0; while (at < x.length && Math.abs(x[at]) < 0.02) at++; let p = 0, e = 0; for (let i = at; i < at + 2880; i++) { p = Math.max(p, Math.abs(x[i] || 0)); e += (x[i] || 0) ** 2; } crest += 20 * Math.log10(p / Math.sqrt(e / 2880)) / n;
+    const N = 8192, re = new Float64Array(N), im = new Float64Array(N); for (let i = 0; i < 5760; i++) re[i] = (x[at + i] || 0) * (i < 5000 ? 1 : (5760 - i) / 760);
+    for (let i = 1, k = 0; i < N; i++) { let q = N >> 1; for (; k & q; q >>= 1) k ^= q; k ^= q; if (i < k) [re[i], re[k]] = [re[k], re[i]]; }
+    for (let L = 2; L <= N; L <<= 1) for (let i = 0; i < N; i += L) for (let k = 0; k < L / 2; k++) { const a = (-2 * Math.PI * k) / L, c = Math.cos(a), d = Math.sin(a), u = i + k, v = u + L / 2, r = re[v] * c - im[v] * d, t = re[v] * d + im[v] * c; re[v] = re[u] - r; im[v] = im[u] - t; re[u] += r; im[u] += t; }
+    const P = new Float64Array(sum.length); let all = 0; for (let k = 1; k < N / 2; k++) { const f = (k * SR) / N, w = BANDS.findIndex((q, i) => f >= q && f < BANDS[i + 1]); if (w < 0 || w >= P.length) continue; const q = re[k] ** 2 + im[k] ** 2; P[w] += q; all += q; } P.forEach((q, i) => { sum[i] += q / all / n; });
+  }
+  return { bands: [...sum].map((q) => +(10 * Math.log10(q)).toFixed(1)).join(' '), crest: +crest.toFixed(1), lufs: +loud.toFixed(1) };
+}

@@ -23,10 +23,10 @@ export const CODE = { pistol: 'BER', revolver: 'C96', smg: 'TOM', shotgun: 'REM'
 /** All of it, against the rest of the mix. At 1 each file is as loud as it was approved, but for SHOT and QUIET. (Measured: levels() in tests/weaponsound-harness.js.) */
 export const LEVEL = 1;
 /** The shots, his and other people's. gain (dB); echo: what the street gives back (dB); top: where they are pressed together rather than clipped, against full scale; and by gun: rate: its pitch, 1 as recorded;
- *  low: its lows, below 170 Hz or `under` (dB); add: louder by (dB); echo: its echo by itself (dB); body, if it has one: the same shot under it an octave down with only what is below `deep` Hz left, the push in the chest (dB; too much of it and the crack is lost). */
-export const SHOT = { gain: 4.5, echo: 1, top: 1.8, deep: 300, gun: {
-  pistol: { rate: 0.93, low: 2.5, body: -6, add: 1.3, echo: -0.8 }, revolver: { rate: 0.93, low: 2.5, body: -5, add: 1.4, echo: -0.85 }, sniper: { rate: 0.93, low: 1.95, body: -4.55, add: 5 }, rifle: { rate: 0.97, low: 1, body: -11 },
-  smg: { rate: 1.06, low: -15.45, under: 400, add: 9.35, echo: -2.48 }, shotgun: { rate: 1.06, low: -9, under: 340, add: 8, echo: -2.48 }, heli: { rate: 1.1, low: -14, under: 380, add: 4 },   // (heli: the helicopters' gun, the Thompson's shot)
+ *  low: its lows, below 170 Hz or `under` (dB); add: louder by (dB); echo: its echo by itself (dB); high: its highs, above 3000 Hz or `over` (dB: without them it is a shot in another room); box: the middle, round 750 Hz (dB); grit: how early its peaks are roughened (1 a little); body, if it has one: the same shot under it an octave down with only what is below `deep` Hz left, the push in the chest (dB; too much of it and the crack is lost). */
+export const SHOT = { gain: 4.5, echo: 1, top: 1.7, deep: 300, gun: {
+  pistol: { rate: 0.95, low: 2.5, body: -5, high: 3.5, grit: 1.3, add: 2.5, echo: -2.3 }, revolver: { rate: 0.93, low: 2.5, body: -5, add: 1.4, echo: -0.85 }, sniper: { rate: 0.93, low: 1.95, body: -4.55, add: 5 }, rifle: { rate: 0.97, low: 1, body: -11 },
+  smg: { rate: 1.12, low: -15.45, under: 400, box: -4, high: 8.5, add: 9, echo: -2.48 }, shotgun: { rate: 1.06, low: -9, under: 340, add: 8, echo: -2.48 }, heli: { rate: 1.1, low: -14, under: 380, add: 4 },   // (heli: the helicopters' gun, the Thompson's shot)
 } };
 /** Everything a hand does, under what the files hold (dB). */
 export const QUIET = { walk: -13, run: -13, crouch: -14, away: -13, draw: -11, aim: -10, guard: -8, turn: -10, scope: -6, reload: -5, dry: -4, act: -3, after: -4, case: -4, mag: -7, swing: -3 };
@@ -130,7 +130,10 @@ export class WeaponSounds {
       const g = (this.press = C.createGain()), f = C.createWaveShaper(), n = 8193, y = new Float32Array(n), W = 8; for (let i = 0; i < n; i++) y[i] = SHOT.top * Math.tanh((((i / (n - 1)) * 2 - 1) * W) / SHOT.top);
       f.curve = y; f.oversample = '2x'; g.gain.value = db(SHOT.gain) / W; g.connect(f).connect(this.sound.bus.weapon);
     }
-    const low = (B[id] = C.createBiquadFilter()); low.type = 'lowshelf'; low.frequency.value = SHOT.gun[id].under || 170; low.gain.value = SHOT.gun[id].low; low.connect(this.press); return low;
+    const S = SHOT.gun[id], f = (type, hz, gain, q = 0.7) => { const n = C.createBiquadFilter(); n.type = type; n.frequency.value = hz; n.gain.value = gain; n.Q.value = q; return n; }, low = (B[id] = f('lowshelf', S.under || 170, S.low)); let end = low;
+    if (S.box) end = end.connect(f('peaking', 750, S.box)); if (S.high) end = end.connect(f('highshelf', S.over || 3000, S.high));
+    if (S.grit) { const w = C.createWaveShaper(), n = 8193, y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = Math.tanh(((i / (n - 1)) * 2 - 1) * 4 * S.grit) / S.grit; w.curve = y; w.oversample = '2x'; const g = C.createGain(); g.gain.value = 0.25; end = end.connect(g).connect(w); }
+    end.connect(this.press); return low;
   }
   /** A shot: the recording, and its body under it. `id`: whose (SHOT.gun). */
   bang(id, code, o) {
