@@ -157,6 +157,7 @@ G.crashfx = new CrashFx(G);     // sparks, dust, steam and clatter where things 
 G.carfire = new CarFire(G, camera); // burning cars and fireballs, from flipbooks simulated in Blender (carfire.js)
 city.streetLamps.sound = G.sound; city.streetLamps.fx = G.fx; // a flickering lamp's hum and tick, a knocked lamp's clang and sparks (lamps.js)
 city.signs.sound = G.sound; city.signs.fx = G.fx;           // a road sign's ring when it is hit and its clatter when it goes over, with sparks (roadsigns.js)
+if (city.life) city.life.game = G;                          // the clock for the candles, the player for the pigeons, the sound for the bells (civiclife.js)
 G.deaths = new Deaths(G);       // the many ways to fall down (deaths.js)
 G.screenfx = new ScreenFx(G);   // blood on the lens, the red pulse at low health (screenfx.js)
 G.peds.crowd.deaths = G.deaths; G.peds.fx = G.fx; G.peds.crowd.view = view; G.view = view;

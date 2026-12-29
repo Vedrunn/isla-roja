@@ -35,11 +35,17 @@ the size of the ones already in the game (rows are 12-16 m deep, 17-32 m wide, 1
 | Capitolio, Gran Teatro | Public / government (landmarks) | neoclassical | landmark | landmark | stone | El Capitolio (preserved) |
 | building10-12 Las Columnas, La Baranda, La Derrumbada; La Quinta | Residential (ruined) | crumbling arcaded houses and a ruined eclectic villa | abandoned | 7.6-10.4 x 14 m | fallen render over brick | Zona Industrial (preserved) |
 | Castillo and Faro del Morro | Public (landmarks) | fortress / riveted iron lighthouse | landmark | castle 56 x 40 m, lighthouse 65 m | stone, black and white | El Morro (preserved, as before the base) |
-| Safehouse | Residential | plain two-storey house | the player's start | ~14 x 12 m | tan | Centro |
+| Casa segura (safehouse) | Residential | two storeys, green porton, iron balcony | the player's start | 10 x 9 m | ochre, green joinery | Centro |
+| Catedral de La Habana and Camposanto | Religious (landmarks) | baroque front, two towers, dome; walled cemetery | parish | 26 x 46 m and 28 x 46 m | coral limestone, clay tile, marble | Centro |
+| Parroquia del Santo Ángel | Religious | nave, one bell tower, walled garden | parish | 52 x 56 m yard | ochre render, stone tower | Centro |
+| Apartamentos Las Olas (two) | Residential | four floors of the 1950s, balconies, breeze-block stair | holiday flats | 30 x 12 m | white and pale blue | Playa del Este |
+| El Marinero | Commercial | thin-shell vaults, glass front, terrace | restaurant | 22 x 12 m | cream and blue | Playa del Este |
 | Airport, harbour, hospital and gun-shop plots | Public / industrial | landmark kit | — | — | — | preserved / unchanged |
 
-No asset was left unclassified (`unclassified: []` in the runtime report). There is **no** model for: hotel, resort, modernist villa, mansion, restaurant,
-school, library, museum, church (the cathedral is a landmark), community centre, factory/warehouse as separate models (the industrial zone uses the same
+The last five rows are `tools/civic/` (`src/civic.js`); their apartments and restaurant replace placeholders, and there are now models for those two kinds.
+
+No asset was left unclassified (`unclassified: []` in the runtime report). There is **no** model for: modernist villa, mansion,
+school, library, museum, community centre, factory/warehouse as separate models (the industrial zone uses the same
 hero buildings), or any military building. These are the placeholders below, or remain missing (section 7).
 
 ## 3. Quarters
@@ -101,6 +107,6 @@ repainted, placeholders, Morro layout).
 
 ## 8. Still missing (no model, no placeholder)
 
-Schools, libraries, museums, churches (other than the cathedral landmark), community centres, department stores, a dedicated factory/warehouse model outside
+Schools, libraries, museums, community centres, department stores, a dedicated factory/warehouse model outside
 the preserved industrial zone, a socialist-era housing block (the hero rows serve), art-deco and modernist apartment blocks as separate models (the neoclassical
 rows stand in), hotels beyond five placeholders. Everything the placeholder kit can already make is in `KINDS` of `placeholders.js`.

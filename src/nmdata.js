@@ -32,7 +32,7 @@ export const MARKS = [
   ['Playa del Este', KM(250, 640), 'umbrella', 'teal'],
   ['Puente de la Bahía', KM(1172, 324), 'bridge', 'gold', false],
   ['Monumento · Plaza Central', KM(800, 430), 'obelisk', 'red'],
-  ['Catedral', KM(760, 322), 'church', 'red', false],
+  ['Catedral', KM(764, 444), 'church', 'red', false],
 ];
 export const AIRPORTS = [];   // the airport is built and drawn by nmlandmarks.js (its runway goes where the baked ground is levelled)
 export const REGIONS = [];    // the HUD names the nearest quarter instead
@@ -57,7 +57,7 @@ export const SITES = {
 export const REFUGES = [['PLAZA CENTRAL', 800, 432], ['PARQUE DE VEDADO', 575, 330], ['PARQUE DE LA VÍBORA', 790, 610]];
 // the places the missions go (world.js ANCHORS keeps the names the missions use): each goes onto the nearest street
 export const ANCHOR_PX = {
-  safe: SITES.safe, capitolio: [921, 475], catedral: [760, 330], plazaVieja: [760, 500], plazaArmas: [880, 300],
+  safe: SITES.safe, capitolio: [921, 475], catedral: [747, 447], plazaVieja: [760, 500], plazaArmas: [880, 300],
   malecon1: [175, 440], malecon0: [235, 655], punta: [1100, 470], fraternidad: [575, 335], chinatown: [790, 640],
   neptuno: [440, 440], muelle: [1450, 455], almacen: [1440, 430], ferry: [1500, 470], parqueCentral: [946, 400],
 };

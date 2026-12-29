@@ -21,6 +21,7 @@ import { HANGAR_MODELS } from './hangarmodels.js';
 import { STATION_MODELS } from './stationmodels.js';
 import { HOTEL_MODELS } from './hotels.js';
 import { PLAYA_MODELS } from './playa.js';
+import { CIVIC_MODELS } from './civic.js';
 import { HOUSE_MODELS, houseSolids, casaMaterials } from './housemodels.js';
 import { HOSPITAL_MODELS } from './hospitalmodels.js';
 import { ARMERIA_MODELS } from './armeriamodels.js';
@@ -91,7 +92,7 @@ export const MODELS = {
 // through its roller doors to a furnished inside of its own: a motor garage, a sugar store, a rum bodega, a railway workshop, a boat
 // shed. Bare brick, concrete and timber (TEXTURES.nave), the light of the sky through the doors and skylights baked in. Never
 // repainted. Their boxes carry their own heights (the props inside: a crate stops a man, not the camera).
-Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS, ARMERIA_MODELS, HOSPITAL_MODELS, HOUSE_MODELS, HOTEL_MODELS, PLAYA_MODELS, BANK_MODELS);
+Object.assign(MODELS, HANGAR_MODELS, STATION_MODELS, ARMERIA_MODELS, HOSPITAL_MODELS, HOUSE_MODELS, HOTEL_MODELS, PLAYA_MODELS, BANK_MODELS, CIVIC_MODELS);
 /** The row models (streetfronts.js lines the streets with these). */
 export const ROWS = ['building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12'];
 /** The texture sets: a 1K detail map (stored as detail, its linear mean given) and its normal map. */
@@ -153,6 +154,8 @@ TEXTURES.casa = { diff: 'casa_stucco_diff.jpg', nor: 'casa_stucco_nor.jpg', mean
   metal: { diff: 'nave_metal_diff.jpg', nor: 'nave_metal_nor.jpg', mean: 0.1972 },
   cloth: { diff: 'nave_cloth_diff.jpg', nor: 'nave_cloth_nor.jpg', mean: 0.2016 },
   box: { diff: 'casa_rock_diff.jpg', nor: 'casa_rock_nor.jpg', mean: 0.4898 } };
+// the cathedral's: the houses' set, and dressed blocks of the same stone (in the set's spare thirteenth map)
+TEXTURES.sillar = { ...TEXTURES.casa, arms: { diff: 'casa_ashlar_diff.jpg', nor: 'casa_ashlar_nor.jpg', mean: 0.5291 } };
 
 /** How a copy is painted (multipliers on the model's cream stone and dark brown joinery): Havana's pastel walls with paler stone trim,
  *  and the shutters' paint. The rows keep their own paint (cream: the model's colours as made). */
@@ -172,7 +175,7 @@ export const LOOKS = {
   ceniza:  { wall: [0.8, 0.8, 0.79],   trim: [0.88, 0.88, 0.87], wood: [0.85, 0.85, 0.85], faded: true },
 };
 const LOAD_IDS = ['building01', 'building02', 'building04', 'building05', 'building06', 'building07', 'building10', 'building11', 'building12',
-  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS), ...Object.keys(ARMERIA_MODELS), ...Object.keys(HOSPITAL_MODELS), ...Object.keys(HOUSE_MODELS), ...Object.keys(HOTEL_MODELS), ...Object.keys(PLAYA_MODELS), ...Object.keys(BANK_MODELS)];
+  ...Object.keys(HANGAR_MODELS), ...Object.keys(STATION_MODELS), ...Object.keys(ARMERIA_MODELS), ...Object.keys(HOSPITAL_MODELS), ...Object.keys(HOUSE_MODELS), ...Object.keys(HOTEL_MODELS), ...Object.keys(PLAYA_MODELS), ...Object.keys(BANK_MODELS), ...Object.keys(CIVIC_MODELS)];
 
 const DIR = 'assets/buildings/';
 const DIST = [0, 38, 100];        // metres: where the far and box levels take over (the near level is 200k+ triangles a building, the far one over 100k, the box 15k: within the load radius these are most of what is drawn)
@@ -523,7 +526,7 @@ function materials(set = 'stone') {
   // 13: the guns of the gun shop, in their own scans; and its panes, whose vertex alpha (0.05) keeps them out of the shadow (glassDepth)
   const arms = mapped(T.arms, {}) || metal;
   let panes = shared.shopglass; if (set === 'armeria') { panes = panes.clone(); panes.opacity = 4; }
-  if (set === 'casa') casaMaterials({ stone, paint, clay: inner, rock: boxsteel, floor: dressed, metal }, NV_NOISE);
+  if (set === 'casa' || set === 'sillar') casaMaterials({ stone, paint, clay: inner, rock: boxsteel, floor: dressed, metal }, NV_NOISE);
   const M = [stone, paint, metal, shared.glass, shared.stained, shared.interior, panes, dressed, shared.lit, doorwood, inner, cloth, boxsteel, arms];
   // double-sided: the generated wall sheets are not all wound the same way (Blender renders both sides, so it never showed)
   for (const m of M) { m.name = 'hero building'; m.side = THREE.DoubleSide; }
@@ -770,6 +773,8 @@ export function buildHeroes(scene, grid, sites, b03 = null, land = null) {
         const [ox0, ox1, oy0, oy1, oh] = h.occ, [xa, xb] = span(ox0, ox1);
         occluders.add([W(xa, oy0 * kz), W(xb, oy0 * kz), W(xb, oy1 * kz), W(xa, oy1 * kz)], s.y, s.y + oh, 0);
       }
+      // what of it hides things behind it, block by block (civic.js: a church is not one box)
+      for (const [x0, x1, y0, y1, hh] of h.hides || []) occluders.add([W(x0 * k, y0 * kz), W(x1 * k, y0 * kz), W(x1 * k, y1 * kz), W(x0 * k, y1 * kz)], s.y, s.y + hh, OCC_INSET);
       // what stands over the rooms one can walk into (the police station's upper floor)
       if (!shops) for (const [x0, x1, y0, y1, from, hh] of h.air || []) {
         const [xa, xb] = flip ? [L - x1 * k, L - x0 * k] : [x0 * k, x1 * k];

@@ -4,6 +4,7 @@
 #   casa_tile    fired clay: blotches from the kiln, grit, pits, pale lichen                                                 (2 m)
 #   casa_rock    coral limestone for the stone wall: pitted, veined, shell flecks                                            (2 m)
 #   casa_paint   old paint on joinery: brush lines, crazing, flakes down to grey wood                                        (2 m)
+#   casa_ashlar  dressed blocks of coral limestone in running courses: the cathedral's walls and its atrium's flags          (2 m)
 # Each is detail to be tinted by the vertex colour (the game divides by the map's mean); the floor keeps its own colours.
 # usage: python3 textures_houses.py [<out dir>]   (bpy module), or blender -b --python textures_houses.py -- <out dir>
 import bpy, sys, os
@@ -150,5 +151,40 @@ def paint():
     save('casa_paint', rgb, 0.45 * brush + 0.2 * fine - 1.5 * flake - 0.9 * craze, 0.85)
 
 
+def ashlar():
+    """Six courses of blocks in 2 m, each course its own widths and shift, recessed lime joints, the coral pitted."""
+    courses = 6
+    yy, xx = np.mgrid[0:S, 0:S]
+    wob_x, wob_y = noise(9) * 1.6, noise(9) * 1.6                 # (the arrises are not ruled)
+    y = (yy + wob_y) % S
+    x = (xx + wob_x) % S
+    ch = S / courses
+    row = (y // ch).astype(int) % courses
+    tone = np.ones((S, S))
+    warm = np.zeros((S, S))
+    edge = np.full((S, S), 1e9)                                    # pixels to the nearest joint
+    for r in range(courses):
+        n = int(rng.integers(3, 5))
+        w = rng.uniform(0.75, 1.25, n)
+        cuts = np.concatenate([[0], np.cumsum(w / w.sum() * S)])
+        shift = rng.uniform(0, S)
+        m = row == r
+        u = (x[m] + shift) % S
+        k = np.clip(np.searchsorted(cuts, u, side='right') - 1, 0, n - 1)
+        tone[m] = rng.uniform(0.82, 1.14, n)[k]
+        warm[m] = rng.uniform(-1, 1, n)[k]
+        v = y[m] - r * ch
+        edge[m] = np.minimum(np.minimum(u - cuts[k], cuts[k + 1] - u), np.minimum(v, ch - v))
+    joint = 1 - step(1.5, 4.5, edge)
+    face = step(2.0, 16.0, edge)                                   # (the arris worn round)
+    pits = step(1.35, 2.1, noise(3.2) + 0.4 * noise(1.4))
+    grain = noise(1.2)
+    blot = noise(40) * 0.6 + noise(11) * 0.4
+    det = tone * (1 + 0.07 * blot + 0.05 * grain - 0.3 * pits) * (1 - 0.3 * joint) * (0.9 + 0.1 * face)
+    rgb = grey(det) * (1 + warm[..., None] * np.array([0.035, 0.0, -0.05]))
+    hgt = 2.2 * face + 0.25 * blot + 0.25 * grain - 1.4 * pits
+    save('casa_ashlar', rgb, hgt, 0.9)
+
+
 if __name__ == '__main__':
-    stucco(); floor(); clay(); rock(); paint()
+    stucco(); floor(); clay(); rock(); paint(); ashlar()

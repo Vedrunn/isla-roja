@@ -1,6 +1,6 @@
 // The landmarks of the 1972 map: low-poly models merged into one mesh each, set on the ground (the same kit as landmarks.js on the old
 // island). The airport on the levelled field north-east of the city, El Morro and its lighthouse on the headland, the radio mast on top
-// of Monte Verde, the monument in the Plaza Central, the cathedral, the harbour's piers, cranes and freighters, and the bridge over the
+// of Monte Verde, the monument in the Plaza Central, the harbour's piers, cranes and freighters, and the bridge over the
 // valley at the head of the bay. Nothing is put on a road or a house: a landmark looks for clear dry ground near its spot.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -16,7 +16,7 @@ const tint = (g, hex) => { const c = new THREE.Color(COL[hex] || hex), n = g.att
 const MAT = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true, side: THREE.DoubleSide });
 
 /**
- * `lines`: the road lines ({pts, hw}); `spots`: { morro, radio, plaza, catedral, docks: [x0, x1], airport: {cx, cz, ang, len}, bridge: {A, B, y0, y1, hw},
+ * `lines`: the road lines ({pts, hw}); `spots`: { morro, radio, plaza, docks: [x0, x1], airport: {cx, cz, ang, len}, bridge: {A, B, y0, y1, hw},
  * } in game metres. Returns { decks } (the piers and the bridge, for the ground under a car) and fills AIRPORTS for the map.
  */
 export function buildLandmarks(scene, grid, lines, spots) {
@@ -107,16 +107,6 @@ export function buildLandmarks(scene, grid, lines, spots) {
     m.cyl(1.4, 2.2, 22, 0, 3.4, 0, 'white', 4, false, true); m.cone(1.6, 3, 0, 25.4, 0, 'white', 4); m.ball(0.9, 0, 28.2, 0, 'yellow');
     for (const [x, z] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) m.box(1, 1.6, 1, x, 0.4, z, 'dark');
   }, { r: 8, exact: true, solid: true });
-
-  // ---- the cathedral: a baroque front with two towers of unequal height, the nave behind it, a dome over the crossing
-  if (spots.catedral) place(...spots.catedral[0], spots.catedral[1], (m) => {
-    m.box(16, 3, 40, 0, -2.5, 0, 'stone', 0, true);
-    m.box(16, 14, 40, 0, 0, 0, '#d8c9a4', 0, true); m.box(17, 1.4, 41, 0, 14, 0, '#b8a27a');
-    m.cone(12, 5, 0, 15.4, 0, 'tile', 4, 0); m.cyl(5, 5, 6, 0, 15, 6, '#d8c9a4', 12); m.dome(5, 0, 21, 6, '#b8a27a');
-    m.box(22, 18, 4, 0, 0, -21, '#d8c9a4', 0, true); m.cone(4, 3, 0, 18, -21, '#d8c9a4', 3, Math.PI / 2);
-    for (const [x, h] of [[-11, 26], [11, 22]]) { m.box(6, h, 6, x, 0, -21, '#d2c29b', 0, true); m.box(6.6, 1, 6.6, x, h, -21, '#b8a27a'); m.cone(3.6, 4, x, h + 1, -21, '#b8a27a', 8, 0); }
-    m.box(4, 6, 0.4, 0, 0, -23.2, '#4a3426');
-  }, { r: 14, d: 25 });
 
   // ---- the airport: a runway on its levelled ground, the taxiway and apron, the terminal and tower, hangars, airliners
   if (spots.airport) {

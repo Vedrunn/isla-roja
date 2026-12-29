@@ -38,6 +38,8 @@ import { tidyRoads } from './nmstreets.js';
 import { quarterAt as quarterOf, hudName, QUARTERS, INVENTORY } from './districts.js';
 import { reorganize } from './reorganize.js';
 import { planHotels } from './hotels.js';
+import { planCivic, PRECINCT, PARISH, CHURCH_AT } from './civic.js';
+import { CivicLife } from './civiclife.js';
 import { planBeach, shapeShore } from './playa.js';
 import { buildPlaceholders, addKit, installMarkerKey, MARKERS } from './placeholders.js';
 import { planHouses } from './housemodels.js';
@@ -406,11 +408,20 @@ export function buildWorld(scene, grid, data) {
     return Math.abs(dx * c + dz * ms) < (h.LA / 2 + h.gx) * h.k + 1 && v > -(h.LB / 2 + (h.back ?? 1.3)) * h.kz - 1 && v < (h.LB / 2 + h.yard) * h.kz + 1;
   }));
   const beach = planBeach({ hAt, idx, inSite, quarterAt: quarterOf });   // the furniture of the beach (playa.js): after the houses have their lots
-  const heroes = data.heroes ? buildHeroes(scene, grid, [...heroSites, ...homes.sites, ...beach.sites], building03Levels(), { hAt, walk: LIFT.main + WALK_Y }) : { buildings: [], list: [], update() {} };
+  // the civic buildings (civic.js): the cathedral and its cemetery on the open ground west of the Plaza Central (after everything above has
+  // its place, so nothing else moves), the safehouse, and the apartments and restaurants of Playa del Este
+  const toPx = (x, z) => [(x - OX) / SCALE, (z - OZ) / SCALE];
+  const churchLot = data.heroes ? findSite('church', toPx(...CHURCH_AT), PRECINCT.hw, PRECINCT.hd, 7, 220, true) || findSite('church', toPx(...CHURCH_AT), PRECINCT.hw, PRECINCT.hd, 12, 320) : null;
+  // the parish church's garden: the first of its spots with a flat enough lot beside a street
+  let parishLot = null;
+  for (const at of data.heroes ? PARISH.at : []) if ((parishLot = findSite('parish', at, PARISH.hw, PARISH.hd, 7, 260, true))) break;
+  const civic = data.heroes ? planCivic({ H, cols, rows, S, X0, Z0, hAt, idx, inSite, SIDEWALK, church: churchLot, parish: parishLot, safe, plots: reorg.plots }) : { sites: [], decks: [], labels: [], church: null };
+  const heroes = data.heroes ? buildHeroes(scene, grid, [...heroSites, ...civic.sites, ...homes.sites, ...beach.sites], building03Levels(), { hAt, walk: LIFT.main + WALK_Y }) : { buildings: [], list: [], update() {} };
   const props = yard ? buildProps(scene, yard.sites) : null;   // the user's models in the hangars and their yard (props.js)
   const houses = { buildings: heroes.buildings, list: heroes.list };
-  // the placeholders: the new civil buildings of the quarters that have no model yet (hotels, apartments, restaurants), merged per 250 m square
-  const ph = buildPlaceholders(scene, grid, homes.rest.filter((p) => p.kind !== 'hotel'));
+  // the placeholders: whatever new civil buildings of the quarters still have no model, merged per 250 m square
+  const modelled = data.heroes ? ['hotel', 'resort', 'restaurant'] : [];
+  const ph = buildPlaceholders(scene, grid, homes.rest.filter((p) => !modelled.includes(p.kind)));
   for (const q of homes.sites) MARKERS.push({ x: q.cx, y: q.y + 9, z: q.cz, text: q.hero.name.toUpperCase(), kind: 'house' });
   installMarkerKey(scene);
   // no pavement or lamp on the game's own sites (a building's lot starts at the back of the pavement, so the paving runs up to its front)
@@ -497,7 +508,7 @@ export function buildWorld(scene, grid, data) {
   const grassArea = grassField(scene, [], { ground: (x, z) => { const y = hAt(x, z); return y > 2.2 && (greens?.lawn(x, z) || (OPEN(x, z) && !greens?.walkAt(x, z))) ? y : null; }, blocked: (x, z) => !!grid.pointIn(x, z) });
 
   // ---- the safehouse: a small two-storey house with a green door, the taxi waits in the street in front of it
-  if (safe) buildSafehouse(scene, grid, safe);
+  if (safe && !data.heroes) buildSafehouse(scene, grid, safe);   // (the plain one, only if the models did not load)
   for (const s of villas) { const v = buildVilla(scene, grid, s); if (v) decks.push(...v.decks); } // each on its terrace, which is ground to stand on
   for (const s of quintas) { const q = buildQuinta(scene, grid, s); if (q) decks.push(...q.decks); } // each on its levelled yard
   if (station) { buildYardGround(scene, station, 'station ground'); decks.push(...station.decks); }
@@ -505,7 +516,7 @@ export function buildWorld(scene, grid, data) {
   if (armeria) { buildYardGround(scene, armeria, 'gun shop ground', heroMaps('nave').dressed && { ...heroMaps('nave').dressed, tile: 4 }); decks.push(...armeria.decks); addRoom(armeria.site, ARMERIA.ROOM, armeria.top); }
   if (bank) { buildYardGround(scene, bank, 'bank ground'); decks.push(...bank.decks); bankLot.plan = bank; }
   if (yard) { buildYardGround(scene, yard); decks.push(...yard.decks); }   // the hangars' yard: its foundation, the ramp at its gate
-  decks.push(...hotels.decks);   // the hotels' forecourts and pool terraces
+  decks.push(...hotels.decks, ...civic.decks);   // the hotels' forecourts and pool terraces; the atrium, the cemetery, the terraces
   // the poor quarter's wooden poles and sagging cables along the streets of the Zona Industrial (barrio.js)
   buildBarrio(scene, { lines, idx, zoneAt: quarterAt, gy, lamps: roads.lamps.bulbs, clear: (x, z) => !solid(x, z, 0.5), grid });
 
@@ -518,6 +529,7 @@ export function buildWorld(scene, grid, data) {
   for (const [k, p] of Object.entries(ANCHOR_PX)) { const a = ANCHORS[k]; if (!a) continue; const [x, z] = PX(...p); a[0] = x; a[1] = z; }
   snapAll(graph, ANCHORS);
   if (safe) { const a = ANCHORS.safe; a[0] = safe.front[0]; a[1] = safe.front[1]; a[2] = safe.heading; }
+  if (civic.church) { const a = ANCHORS.catedral; a[0] = civic.church.front[0]; a[1] = civic.church.front[1]; a[2] = civic.church.heading; }   // (the street before the church)
 
   // ---- blocks for the map and the game: the parks, the plaza, the hospital's and the shop's plots
   const blocks = [];
@@ -540,7 +552,7 @@ export function buildWorld(scene, grid, data) {
   for (const p of [...parks, plaza]) labels.push({ text: p.name, x: p.cx, z: p.cz, kind: 'poi' });
   if (bank) labels.push({ text: 'BANCO NACIONAL', x: bankLot.cx, z: bankLot.cz, kind: 'poi' });
   if (station) labels.push({ text: 'ESTACIÓN DE POLICÍA', x: stationLot.cx, z: stationLot.cz, kind: 'poi' });
-  labels.push(...hotels.labels);
+  labels.push(...hotels.labels, ...civic.labels);
   if (villa) labels.push({ text: 'VILLA DEL VEDADO', x: villa.cx, z: villa.cz, kind: 'poi' });
   if (quintas[0]) labels.push({ text: 'LA QUINTA', x: quintas[0].cx, z: quintas[0].cz, kind: 'poi' });
   for (const b of capitolio.buildings) labels.push({ text: b.name, x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, kind: 'poi' });
@@ -618,12 +630,15 @@ export function buildWorld(scene, grid, data) {
     else if (o.name === 'capitolio') streamer.add(o, new THREE.Sphere(new THREE.Vector3(cap.site.cx, 0, cap.site.cz), 280));
   }
 
+  const life = civic.spots ? new CivicLife(scene, civic.spots) : null;
+  for (const L of life?.lawns || []) grassArea.addLawn(L);   // the parish garden's grass
   const city = {
     blocks, buildings: houses.buildings, heroes, sidewalks, drawn, stairAt, labels, trees: [], walks,
     roads: graph.edges.map(([a, b]) => { const A = graph.nodes[a], B = graph.nodes[b], st = graph.street(a, b) || {}; return { ax: A.x, az: A.z, bx: B.x, bz: B.z, w: graph.width(a, b), style: st.style }; }),
     districts: DISTRICTS.map((d) => ({ name: d.name, poly: [[d.p[0] - 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] - 40], [d.p[0] + 40, d.p[1] + 40], [d.p[0] - 40, d.p[1] + 40]] })),
     sky, sunDisc, sunDir, lamps: streetLamps.bulbs, signs: roads.signs, lampMat: null, lampGlow: (v) => { lampGlow(v); capitolio.setNight(v); }, streetLamps, lampLevel: (i) => (i < nStreet ? streetLamps.level(i) : streetLamps.bulbs[i][4] ?? 1), grass: grassArea,
     pois: [], helipads: lm.helipads, airportVehicles: lm.airportVehicles, sites: { hospital, shop, safe, parks, plaza, villa, villas, quintas, capitolio, balcones, yard: yardLot, station: stationLot, bank: bankLot },
+    life,   // the civic buildings' signs, birds, lights and sounds (main.js gives it the game)
     update(dt, cam) {
       heroes.update(cam, scene.fog ? scene.fog.far * 1.05 : 3000);
       props?.update(cam);
@@ -632,6 +647,7 @@ export function buildWorld(scene, grid, data) {
       roads.signs.update(dt, cam);
       trees.update(dt, cam);
       greens?.update(cam, dt);
+      life?.update(dt, cam);
       sky.position.copy(cam.position);
       sunDisc.position.copy(cam.position).addScaledVector(sunDir, 900); sunDisc.lookAt(cam.position);
     },
@@ -868,12 +884,6 @@ function plantScenery(scene, grid, hAt, free, X0, Z0, W, D, parks, formal = null
 function landmarkSpots(H, cols, rows, S, X0, Z0, hAt, lines, idx, meta) {
   const KM = (kp) => K(...kp), mark = (name) => MARKS.find((m) => m[0].startsWith(name))[1];
   const spots = { morro: KM(mark('Castillo')), radio: KM(mark('Torre de Radio')) };
-  // the cathedral faces its nearest street
-  {
-    const [x, z] = KM(mark('Catedral')); let best = null, bd = Infinity;
-    for (const l of lines) for (const p of l.pts) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; best = p; } }
-    spots.catedral = [[x, z], best ? Math.atan2(-(best[0] - x), -(best[1] - z)) : 0];
-  }
   // (no airport: the old airfield, the Aeropuerto quarter, is left as bare levelled ground)
   // the harbour's piers: out from the shore below the industrial quarter
   {
