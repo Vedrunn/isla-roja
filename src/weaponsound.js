@@ -23,10 +23,10 @@ export const CODE = { pistol: 'BER', revolver: 'C96', smg: 'TOM', shotgun: 'REM'
 /** All of it, against the rest of the mix. At 1 each file is as loud as it was approved, but for SHOT and QUIET. (Measured: levels() in tests/weaponsound-harness.js.) */
 export const LEVEL = 1;
 /** The shots, his and other people's. gain (dB); echo: what the street gives back (dB); top: where they are pressed together rather than clipped, against full scale; and by gun: rate: its pitch, 1 as recorded;
- *  low: its lows, below 170 Hz or `under` (dB); add: louder by (dB); body, if it has one: the same shot under it an octave down with only what is below `deep` Hz left, the push in the chest (dB; too much of it and the crack is lost). */
+ *  low: its lows, below 170 Hz or `under` (dB); add: louder by (dB); echo: its echo by itself (dB); body, if it has one: the same shot under it an octave down with only what is below `deep` Hz left, the push in the chest (dB; too much of it and the crack is lost). */
 export const SHOT = { gain: 4.5, echo: 1, top: 1.8, deep: 300, gun: {
   pistol: { rate: 0.93, low: 2.5, body: -6 }, revolver: { rate: 0.93, low: 2.5, body: -5 }, sniper: { rate: 0.93, low: 1.95, body: -4.55, add: 5 }, rifle: { rate: 0.97, low: 1, body: -11 },
-  smg: { rate: 1.06, low: -15, under: 400, add: 9.35 }, shotgun: { rate: 1.06, low: -9, under: 340, add: 8 }, heli: { rate: 1.1, low: -14, under: 380, add: 4 },   // (heli: the helicopters' gun, the Thompson's shot)
+  smg: { rate: 1.06, low: -15.45, under: 400, add: 9.35, echo: -1.85 }, shotgun: { rate: 1.06, low: -9, under: 340, add: 8 }, heli: { rate: 1.1, low: -14, under: 380, add: 4 },   // (heli: the helicopters' gun, the Thompson's shot)
 } };
 /** Everything a hand does, under what the files hold (dB). */
 export const QUIET = { walk: -13, run: -13, crouch: -14, away: -13, draw: -11, aim: -10, guard: -8, turn: -10, scope: -6, reload: -5, dry: -4, act: -3, after: -4, case: -4, mag: -7, swing: -3 };
@@ -201,7 +201,7 @@ export class WeaponSounds {
   }
   /** The echo of a shot of his that went off at `t`, from `from` seconds after it. */
   echo(id, t, from, S) {
-    const e = GUN[id].echo, n = S.kind === 'car' ? e[3] || e[0] : S.kind === 'in' ? e[1] : S.kind === 'open' ? e[2] : e[0]; return this.play(`${CODE[id]}-${n}`, { group: 'echo', at: t + from, from, k: S.kind === 'car' ? null : S.k, pitch: 0, vary: 1, add: SHOT.echo + (SHOT.gun[id].add || 0) * 0.6, gun: id });
+    const e = GUN[id].echo, n = S.kind === 'car' ? e[3] || e[0] : S.kind === 'in' ? e[1] : S.kind === 'open' ? e[2] : e[0]; return this.play(`${CODE[id]}-${n}`, { group: 'echo', at: t + from, from, k: S.kind === 'car' ? null : S.k, pitch: 0, vary: 1, add: SHOT.echo + (SHOT.gun[id].add || 0) * 0.6 + (SHOT.gun[id].echo || 0), gun: id });
   }
   /** The burst is over: the echo of its last round (its first moments are under the shot itself). */
   lastEcho() { const b = this.burst; this.burst = null; if (!b?.auto || (b.n < 2 && b.place.kind !== 'open')) return; this.echo(b.id, b.t, Math.max(0, this.C.currentTime + 0.003 - b.t), b.place); }
