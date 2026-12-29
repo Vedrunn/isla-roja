@@ -63,16 +63,24 @@ export class WeaponSounds {
   constructor(sound) {
     this.sound = sound; this.C = sound.ctx; this.index = null; this.buffers = new Map(); this.asked = new Set(); this.queue = []; this.busy = 0; this.voices = []; this.last = {}; this.due = []; this.G = null;
     this.burst = null; this.was = { aim: false, guard: false, heading: 0, turnT: 0 }; this.spot = { t: -9, x: 0, z: 0, kind: 'street' }; this.dt = 1 / 60; this.passT = -9; this.log = null;
-    this.ready = fetch(`${DIR}weapons.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((j) => { this.index = j; this.others(); }).catch((e) => console.warn('weapon sounds: could not load', e?.message || e));
+    this.ready = this.get(`${DIR}weapons.json`).then((r) => r.json()).then((j) => { this.index = j; this.others(); }).catch((e) => console.warn('weapon sounds: could not load', e?.message || e));
   }
 
   // ---------------------------------------------------------------- the files
+  /** Fetch a file; if the line drops or the server is busy, again and again, a little later each time (a sound that is given up would leave its gun with the old one). */
+  async get(url) {
+    for (let n = 0; ; n++) {
+      let r = null; try { r = await fetch(url); if (r.ok) return r; } catch { /* no connection */ }
+      if (r && r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) throw new Error(r.status); if (n >= 40) throw new Error('no connection'); await new Promise((f) => setTimeout(f, Math.min(5000, 250 * 2 ** n) * rnd(0.7, 1.3)));
+    }
+  }
   /** What other people's guns need: the police's Beretta, the soldiers' AK-47, the helicopters' gun. */
   others() { for (const id of ['pistol', 'rifle', 'smg']) this.want(id, [...GUN[id].shot, ...GUN[id].hit]); this.want('rifle', ['018B', '022']); this.want('sniper', ['015']); }   // (the Kar98k's shot: the punch under the Beretta's, SHOT)
   /** Load a weapon's sounds (all of them, or those numbers), a few files at a time. */
   want(id, nums = null) {
     if (!this.index || !CODE[id]) return;
-    for (const code of nums ? nums.map((n) => `${CODE[id]}-${n}`) : Object.keys(this.index).filter((c) => c.startsWith(`${CODE[id]}-`))) {
+    const g = GUN[id], first = g ? [...g.shot, ...g.echo, g.act] : [];   // (what is heard when it fires comes first)
+    for (const code of nums ? nums.map((n) => `${CODE[id]}-${n}`) : [...first.map((n) => `${CODE[id]}-${n}`), ...Object.keys(this.index).filter((c) => c.startsWith(`${CODE[id]}-`))]) {
       if (!this.index[code] || this.asked.has(code)) continue; this.asked.add(code); this.index[code].t.forEach((_, i) => this.queue.push([code, i + 1]));
     }
     while (this.busy < 4 && this.queue.length) { this.busy++; this.next(); }
@@ -80,13 +88,13 @@ export class WeaponSounds {
   async next() {
     for (let q; (q = this.queue.shift());) {
       const [code, i] = q;
-      try { const r = await fetch(`${DIR}${code.replace('-', '_')}_${i}.ogg`); if (!r.ok) throw new Error(r.status); this.buffers.set(`${code}/${i}`, await this.C.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.warn('weapon sounds:', code, i, e?.message || e); }
+      try { const r = await this.get(`${DIR}${code.replace('-', '_')}_${i}.ogg`); this.buffers.set(`${code}/${i}`, await this.C.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.warn('weapon sounds:', code, i, e?.message || e); }
     }
     this.busy--;
   }
   /** Is this sound there, every take of it? */
   has(code) { const e = this.index?.[code]; if (!e) return false; if (e.ok) return true; return (e.ok = e.t.every((_, i) => this.buffers.has(`${code}/${i + 1}`))); }
-  /** Are all the sounds of a weapon there? (If not, the synthesized ones are heard, all of them.) */
+  /** Are all the sounds of a weapon there? (If not, the synthesized ones are heard; but a shot only needs its own recording: fired.) */
   got(id) { const c = CODE[id]; if (!this.index || !c) return false; if ((this.full ??= {})[id]) return true; return (this.full[id] = Object.keys(this.index).filter((k) => k.startsWith(`${c}-`)).every((k) => this.has(k))); }
   /** One of its takes, of those meant for `k` if it has such, and not one of the last two (of a few: not the last). */
   pick(code, k = null) {
@@ -192,7 +200,7 @@ export class WeaponSounds {
   // ---------------------------------------------------------------- his own gun
   /** He fires. o: left (rounds left), reloads (he reloads at once), late (s: how long ago in this frame the round was due), car. False: not loaded, make the old sound. */
   fired(w, o) {
-    const id = w.id, g = GUN[id]; if (!g || !this.got(id)) { this.want(id); return false; }
+    const id = w.id, g = GUN[id]; if (!g || !this.has(`${CODE[id]}-${g.shot[0]}`)) { this.want(id); return false; }   // (its shot is enough: whatever else is still on its way is heard as soon as it is there)
     const c = CODE[id], now = this.C.currentTime, B = this.burst, on = B && B.id === id && w.auto && B.quiet < w.rate + 2.5 * this.dt, lag = Math.min(0.034, this.dt); let t = now + 0.002 + Math.max(0, lag - (o.late || 0));
     if (on) { const next = B.t + w.rate; t = Math.abs(next - t) < 0.03 ? Math.max(now + 0.002, next + (t - next) * 0.08) : t; }                                        // (a round after the last one, to the sample)
     else { this.lastEcho(); this.burst = { id, n: 0, rate: w.rate, auto: !!w.auto }; }
