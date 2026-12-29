@@ -73,7 +73,7 @@ export class CalvinMove {
     this.t += dt;
     const lx = m.vx * cs - m.vz * sn, lz = m.vx * sn + m.vz * cs, cur = s.cur || null;
     let v = Math.min(Math.hypot(lx, lz), Math.abs(s.speed || 0) + 0.6);
-    this.strafe += ((s.aim || s.fight ? 1 : 0) - this.strafe) * ease(9, dt);
+    this.strafe += ((s.aim || s.fight || s.back ? 1 : 0) - this.strafe) * ease(9, dt);   // (back: stepping back with something he has hold of, bankacts.js)
     if (this.strafe < 0.5) v = Math.min(v, Math.max(0, lz) + Math.abs(lx) * 0.6);     // (turning round he brakes before he goes the other way: no walking backwards)
     if (cur) v *= 0.35;                                                              // (the step into a blow is the blow's own)
     if (s.react?.lock) v = 0;                                                        // (a dodge, a stagger, a fall: the clip has the feet)

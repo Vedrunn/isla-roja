@@ -208,7 +208,7 @@ export class Sound {
     }
     const verb = C.createConvolver(); verb.normalize = false; verb.buffer = ir;
     const low = C.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 160; // a facade does not return the boom, only the crack
-    const verbOut = C.createGain(); verbOut.gain.value = 0.0055; // the impulse response is not normalised, so this is its true level (about 6 dB under the old echo)
+    const verbOut = C.createGain(); verbOut.gain.value = 0.0028; // the impulse response is not normalised, so this is its true level (about 12 dB under the old echo)
     room.connect(verb); verb.connect(low).connect(verbOut).connect(this.bus.weapon);
   }
 

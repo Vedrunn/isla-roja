@@ -1,8 +1,8 @@
-# Export the Banco Nacional (building24.py) for Isla Roja: three detail levels as 'IRB1' binaries, the vault's door and its wheel as small
-# ones of their own (the drawers, the money and the bag are made in the game, src/bankprops.js), and src/bankmodels.js (its size, solids, lamps and the places of the heist, for herobuildings.js MODELS and bank.js).
+# Export the Banco Nacional (building24.py) for Isla Roja: three detail levels as 'IRB1' binaries (the vault's door, the drawers,
+# the money and the bag are made in the game, src/bankvault.js and bankprops.js) and src/bankmodels.js (its size, solids, lamps and the places of the heist, for herobuildings.js MODELS and bank.js).
 # The bake is the police station's (export19.py): ambient occlusion, how much of the sky each point sees, the rooms' own lamps.
 # usage: blender -b --factory-startup --python-exit-code 1 --python export24.py -- [<out dir>]   (env LEVELS=0,1,2 for some of them,
-#        LEVELS=js for the plan alone, LEVELS=props for the door and the wheel alone)
+#        LEVELS=js for the plan alone)
 import bpy, sys, os, time, json, math
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -103,24 +103,6 @@ def bake(obs, top, level):
     return weathered(lamplight(E.bake(obs, B.ID, top, rays=8 if level else 12, sky_rays=12 if level == 2 else 16 if level else 24)))
 
 
-def prop(name, build):
-    """One of the small models: baked for itself (its own creases), in even light (the game lights it where it stands)."""
-    E.H.HANGARS[name] = dict(seed=202, doors='')
-    E.H.LOD['far'] = E.H.LOD['box'] = False
-    E.geo.Q['lathe'] = 1.0
-    E.parts.LOD['far'] = False
-    M = build()
-    obs = E.to_objects(name, M, 'near')
-    out = E.bake(obs, name, 4.0, rays=12, sky_rays=12, dist=0.4)
-    for gm, hue in X19.HUE.items():
-        out[gm] = [(p, n, uv, [min(1.0, c[k] * hue[k]) for k in range(3)], a, al) for p, n, uv, c, a, al in out.get(gm, [])]
-    out = {gm: vs for gm, vs in out.items() if vs}
-    E.write(out, os.path.join(OUT, name + '.irb'))
-    print('PROP', name, sum(len(v) for v in out.values()) // 3, 'tris')
-    for ob in obs:
-        bpy.data.objects.remove(ob)
-
-
 def write_js(solids):
     f = lambda v: 'null' if v is None else f'{v:g}'
     row = lambda b: '[' + ', '.join(f(None if v is None else round(v, 2)) for v in b) + ']'
@@ -142,7 +124,7 @@ def write_js(solids):
            f'  DESK: {row(B.DESK)}, WHEEL: {row(B.WHEEL)}, HINGE: {row(B.HINGE)}, HUB: {row(B.HUB)}, DOOR_W: {B.DOOR_W:.2f}, DIAL: {row(B.DIAL)},',
            f'  SACKS: {rows(B.SACKS)}, STACKS: {rows(B.STACKS)}, BOXES: {rows(B.BOXES)},',
            f'  RESTRICTED: {rows(B.RESTRICTED)}, INSIDE: {row(B.INSIDE)}, T: {B.T:g},',
-           f'  VAULT: [{B.VX0:g}, {B.VX1:g}], CAB_D: {B.CAB_D:g}, DRAWER: {{ W: {B.DRAWER_W:g}, H: {B.DRAWER_H:g}, Z: {B.DRAWER_Z:g} }}, DESK_DRAWER: {row(B.DESK_DRAWER)}, ALLEY_BAG: {row(B.ALLEY_BAG)},',
+           f'  VAULT: [{B.VX0:g}, {B.VX1:g}], CAB_D: {B.CAB_D:g}, DRAWER: {{ W: {B.DRAWER_W:g}, H: {B.DRAWER_H:g}, Z: {B.DRAWER_Z:g} }}, DESK_DRAWER: {row(B.DESK_DRAWER)},',
            f'  OPENINGS: {rows(B.OPENINGS)} }};']
     open(js, 'w', encoding='utf-8', newline='\n').write('\n'.join(out) + '\n')
     print('WROTE', js)
@@ -151,13 +133,10 @@ def write_js(solids):
 if __name__ == '__main__':
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
-    want = os.environ.get('LEVELS', '0,1,2,props')
+    want = os.environ.get('LEVELS', '0,1,2')
     if want == 'js':
         write_js(B.build()[3]); sys.exit(0)
     for lvl in [v for v in want.split(',')]:
-        if lvl == 'props':
-            prop('bank_door', B.door); prop('bank_wheel', B.wheel); prop('bank_dial', B.dial); prop('bank_bolts', B.bolts); prop('bank_keepers', B.keepers)
-            continue
         lvl = int(lvl)
         t = time.time()
         M, obs, top, solids = make(lvl)

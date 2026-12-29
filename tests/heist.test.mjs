@@ -65,7 +65,7 @@ test('the vault needs the combination, and gives each bundle once', () => {
 test('money is neither made nor lost between the vault, the hand and the bag', () => {
   let k = 0; const h = opened(() => ((k = (k + 0.37) % 1)));
   const all = total(h);
-  assert.equal(h.take('stack', 0), 100 * RULES.WAD); assert.equal(h.take('stack', 0), 100 * RULES.WAD);
+  assert.equal(h.take('stack', 0), 100 * RULES.WAD); assert.equal(h.take('stack', 0), 100 * Math.min(RULES.WAD, 8 - RULES.WAD), 'what is left of its eight');
   assert.equal(h.take('stack', 0), 0, 'two hands');
   assert.equal(total(h), all); assert.equal(h.bag, 0, 'nothing is in the bag until it lands there');
   h.stow(); assert.equal(h.bag, 100 * RULES.WAD); assert.equal(h.count, RULES.WAD); assert.equal(total(h), all);

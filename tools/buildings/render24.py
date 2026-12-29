@@ -82,20 +82,7 @@ def scene(level=0):
     out = X.bake(obs, top, level)
     paint(obs, out)
     tris = sum(len(v) for v in out.values()) // 3
-    extras = []
-    E.geo.Q['lathe'] = 1.0; E.H.LOD['far'] = E.H.LOD['box'] = False; E.parts.LOD['far'] = False
-    for name, build, spots in (('bank_door', B.door, [(B.HINGE[0], B.HINGE[1], 0.0, -math.radians(100))]),
-                               ('bank_wheel', B.wheel, [(B.HINGE[0] + B.HUB[0] * math.cos(-math.radians(100)), B.HINGE[1] + B.HUB[0] * math.sin(-math.radians(100)), B.HUB[1], -math.radians(100))])):
-        E.H.HANGARS[name] = dict(seed=202, doors='')
-        po = E.to_objects(name, build(), 'near')
-        pout = E.bake(po, name, 4.0, rays=8, sky_rays=8, dist=0.4)
-        paint(po, pout)
-        for k, (x, y, z, a) in enumerate(spots):
-            for ob in po:
-                o = ob if k == 0 else ob.copy()
-                o.location = (x, y, z); o.rotation_euler = (0, 0, a)
-                extras.append(o)
-    for o in obs + extras:
+    for o in obs:
         for c in list(o.users_collection):
             c.objects.unlink(o)
         col.objects.link(o)
