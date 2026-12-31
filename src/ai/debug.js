@@ -27,6 +27,7 @@ export class AIDebug {
     for (const u of G.police.cops) if (u.cut) { x.strokeStyle = '#4d7dff'; x.strokeRect(X(u.cut.x) - 6, Z(u.cut.z) - 6, 12, 12); }
     if (w.playerOnFoot) { x.fillStyle = '#ffd23a'; x.beginPath(); x.arc(SIZE / 2, SIZE / 2, 3, 0, 7); x.fill(); }
     const cops = G.police.cops.map((u) => `${u.driver.id}:${u.state}${u.role ? `/${u.role}${u.rank ?? ''}` : ''}${u.task ? '/accident' : ''}${u.cut ? `/junction ${u.cut.j.i}` : ''}`).join('  ');
-    this.text.textContent = `${G.ais.length} drivers  ${G.peds.list.length} people  ${w.events.length} events  |  police ${cops || '-'}\n${Object.entries(w.counts).map(([a, b]) => `${a} ${b}`).join('  ')}\n${w.log.slice(-8).join('\n')}`;
+    const O = G.combat.officers, foot = O.list.some((o) => o.mode === 'chase' || o.mode === 'search') ? `officers ${O.list.filter((o) => o.mode !== 'down').map((o) => O.ai.say(o)).join(' · ')}  |  ${O.ai.fight ? `FIGHT (${O.ai.fight})` : O.ai.told < 0 ? 'not warned' : `warned ${O.ai.told.toFixed(1)} s ago${G.wanted.yielding ? ', he yields' : ''}`}  |  ${G.wanted.lethal ? 'may shoot' : 'only arrest'}\n` : '';
+    this.text.textContent = `${G.ais.length} drivers  ${G.peds.list.length} people  ${w.events.length} events  |  police ${cops || '-'}\n${foot}${Object.entries(w.counts).map(([a, b]) => `${a} ${b}`).join('  ')}\n${w.log.slice(-8).join('\n')}`;
   }
 }

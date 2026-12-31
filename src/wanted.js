@@ -28,7 +28,7 @@ export class Wanted {
     this.counted = new WeakMap(); this.last = {};
     this.seeing = 0; this.watching = 0; this.nearest = Infinity;   // of the last whole frame: units sure of him, units with him in view, how near the nearest is
     this.saw = 0; this.watch = 0; this.near = Infinity;            // the same, being gathered in this frame
-    this.holding = false; this.holdT = 0; this.arrested = false; this.resistT = 0; this.driveT = 0;
+    this.holding = false; this.yielding = false; this.holdT = 0; this.arrested = false; this.resistT = 0; this.driveT = 0;
   }
   /** A clean sheet (a new game, a mission, an arrest, the hospital). */
   reset(reason = 'reset') {
@@ -172,8 +172,8 @@ export class Wanted {
   }
   /** A unit has got to where they are looking. */
   arrive(x, z) { if (!this.arrived && dist(x, z, this.known.x, this.known.z) < SEARCH.arrive) this.arrived = true; }
-  /** A unit `d` metres off, with an arm `reach` long, has him in view and wants to put him in a cell: it takes a moment of him standing still. */
-  arrestBy(u, d, reach, P) { if (this.level && !this.lethal && u.sees && u.aware >= 1 && d < reach && P.speed < (this.g.player.inCar ? ARREST.speed : ARREST.walk)) this.holding = true; }
+  /** A unit `d` metres off, with an arm `reach` long, has him in view and wants to put him in a cell: it takes a moment of him standing still. (`yielding`: warned, he stands still with his gun down, and an officer has him covered, policeai.js. Then even those who may shoot arrest him.) */
+  arrestBy(u, d, reach, P) { if (this.level && (!this.lethal || (this.yielding && !u.soldier)) && u.sees && u.aware >= 1 && d < reach && P.speed < (this.g.player.inCar ? ARREST.speed : ARREST.walk)) this.holding = true; }
 
   /** They have him: the chase is on (again), and what they know is up to date. */
   sighting() {
@@ -227,8 +227,8 @@ export class Wanted {
       }
       if (this.state === 'pursuit') this.climb('IT GOES ON'); else this.search(dt);
     }
-    // the arrest: somebody has stood over him long enough. A gun in his hand puts an end to talking
-    const gun = this.gunOut;
+    // the arrest: somebody has stood over him long enough. A gun in his hand puts an end to talking, unless he was told to lower it and did
+    const gun = this.gunOut && !this.yielding;
     this.holdT = this.level && this.holding && !gun && !g.dying ? this.holdT + dt : 0; this.holding = false;
     this.arrested = this.holdT > ARREST.time;
     this.resistT = this.level && !this.lethal && gun && this.seeing && this.nearest < 25 ? this.resistT + dt : 0;

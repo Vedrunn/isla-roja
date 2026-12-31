@@ -1,6 +1,7 @@
 // Police and soldiers on foot. Beat officers patrol the sidewalks. Once you are wanted, those near you go after you: to put you in a cell, or, when the
 // wanted level lets them (wanted.js lethal), with their guns out. Like the cars (police.js) they act on what they see, or on where you were last known.
 //   patrol  on the beat · chase  after him · search  looking round where he was last known · leave  walking off · down
+// What a police officer (not a soldier) makes of him when he has him in view is policeai.js: the warning, and when they may shoot. Here they are moved, drawn and shot.
 import { strayRound } from './carhits.js';
 import * as THREE from 'three';
 import { circleContacts, lineOfSight } from './world.js';
@@ -13,6 +14,7 @@ import { ARREST } from './wantedconfig.js';
 import { surface } from './fx.js';
 import { restWhile } from './statics.js';
 import { view } from './viewcull.js';
+import { PoliceAI } from './policeai.js';
 
 const BEAT = 2;        // officers patrolling around the player
 const HEAR = 95;       // officers on foot this near where you were last known join in (m)
@@ -34,6 +36,7 @@ function buildOfficer(soldier, look) {
 export class Officers {
   constructor(g, combat) {
     this.g = g; this.combat = combat; this.list = []; this.alert = false; this.beatT = 0; this.backupT = 0;
+    this.ai = new PoliceAI(g, this);   // (the police among them: what they share, and the warning)
   }
 
   add(x, z, extra = {}) {
@@ -126,6 +129,7 @@ export class Officers {
       if (W.state === 'pursuit' && W.onFoot && this.list.filter((o) => o.mode === 'chase' && !o.soldier && dist(o.x, o.z, K.x, K.z) < 75).length < R.backupMax) this.spawnBackup(P);
     }
     this.deploy(P);
+    this.ai.begin(dt, P);
 
     for (const o of this.list) {
       const dx = P.x - o.x, dz = P.z - o.z, d = Math.hypot(dx, dz);
@@ -140,9 +144,12 @@ export class Officers {
       if (W.level && army && (o.mode === 'chase' || o.mode === 'search' || sure || dk < HEAR)) o.mode = W.state === 'pursuit' ? 'chase' : 'search';
       else if (o.mode === 'chase' || o.mode === 'search') o.mode = o.b ? 'patrol' : 'leave';
       if (o.mode !== was) { o.spot = null; o.goT = 0; o.way = -1; }
+      // a policeman shouts before he shoots (policeai.js): 'warn' he stands with his gun on him, 'cover' he comes to arrest him, the gun still on him
+      const stance = (o.stance = o.soldier || (o.mode !== 'chase' && o.mode !== 'search') ? null : this.ai.warning(o, d, sure, P, dt));
 
       let speed = 0, tx = o.x, tz = o.z;
-      if (o.mode === 'patrol') {
+      if (stance === 'warn') {   // (on the spot)
+      } else if (o.mode === 'patrol') {
         if (o.b) { // an officer with no beat (placed by hand) simply holds his post
           const [rx, rz] = g.peds.ring(o.b, o.s), gap = dist(o.x, o.z, rx, rz);
           if (gap < 1) o.s += o.dir * 1.3 * dt;
@@ -151,13 +158,13 @@ export class Officers {
       } else if (o.mode === 'leave') {
         if (d > 45 || (!sight && !hidden)) { this.remove(o); continue; } // when you hide they walk away
         tx = o.x - dx; tz = o.z - dz; speed = 1.6;
-      } else if (o.cordon) {   // (he holds his place behind the cars)
+      } else if (o.cordon && !W.yielding) {   // (he holds his place behind the cars)
       } else if (g.bank?.raid?.way(o)) {   // in the bank after him: round the counter and in at the vault (bankraid.js)
-        [tx, tz] = g.bank.raid.way(o); o.mode = 'chase'; o.way = -1; speed = sight && d < 8 ? 0 : sight && d < 13 ? 1.9 : 3.6;
+        [tx, tz] = g.bank.raid.way(o); o.mode = 'chase'; o.way = -1; speed = sight && d < (stance === 'cover' ? ARREST.foot * 0.7 : 8) ? 0 : sight && d < 13 ? 1.9 : 3.6;
       } else if (sight) {
         o.way = -1; tx = P.x; tz = P.z;
         // guns out, they keep their distance; to arrest him they have to get to him. Not sure yet that it is him: a closer look
-        speed = !sure ? 1.8 : this.alert ? (d > 20 ? 5.2 : d > 10 ? 3.2 : 0) : d > ARREST.foot * 0.7 ? 5.6 : 0;
+        speed = !sure ? 1.8 : stance === 'cover' ? (d > ARREST.foot * 0.7 ? this.ai.cfg.WARNING.approach : 0) : this.alert ? (d > 20 ? 5.2 : d > 10 ? 3.2 : 0) : d > ARREST.foot * 0.7 ? 5.6 : 0;
       } else if (o.mode === 'chase') { // out of his own sight, but the others have him, or had a moment ago
         if (dk > 3) { [tx, tz] = this.route(o, K, dt); speed = 5.2; }
       } else { // search: first where he was last known, then round it, and on to the next place
@@ -183,7 +190,8 @@ export class Officers {
       const look = o.mode !== 'patrol' && o.mode !== 'leave' && sight ? Math.atan2(dx, dz) : speed > 0 ? toward : o.heading;
       o.heading = angleWrap(o.heading + angleWrap(look - o.heading) * (1 - Math.exp(-10 * dt)));
 
-      if (this.alert && o.mode === 'chase' && sure && d < (o.soldier ? 55 : 32) && this.combat.health > 0) {
+      if (stance) o.aimT += dt;
+      else if (this.alert && o.mode === 'chase' && sure && d < (o.soldier ? 55 : 32) && this.combat.health > 0 && (o.soldier || this.ai.fight)) {
         o.aimT += dt; o.fireT -= dt;
         if (o.aimT > (o.soldier ? 0.4 : 0.7) && o.fireT <= 0) {
           // soldiers fire three-round bursts, officers single shots
@@ -202,12 +210,13 @@ export class Officers {
       this.draw(o, speed);
     }
     this.list = this.list.filter((o) => !o.gone);
+    this.ai.end();
   }
 
   /** Standing where he is, his gun on him; shooting once `o.confront.fire` says so. */
   confront(o, d, dx, dz, P, dt) {
     o.heading = angleWrap(o.heading + angleWrap(Math.atan2(dx, dz) - o.heading) * (1 - Math.exp(-7 * dt)));
-    o.aimT += dt; o.fireT -= dt; o.aware = 1;
+    o.aimT += dt; o.fireT -= dt; o.aware = 1; o.guard = !!o.confront.warned;
     if (o.confront.fire && o.aimT > 0.6 && o.fireT <= 0 && this.combat.health > 0) { o.fireT = 0.9 + Math.random() * 0.7; this.fire(o, d, P); }
     this.draw(o, 0);
   }
@@ -290,7 +299,7 @@ export class Officers {
   }
 
   draw(o, speed) {
-    const { group, human, gun } = o.mesh, dt = this.dt || 0, chasing = !!o.confront || ((o.mode === 'chase' || o.mode === 'search') && this.alert);   // (the gun stays in its holster while they only want to arrest him)
+    const { group, human, gun } = o.mesh, dt = this.dt || 0, chasing = !!o.confront || o.warnT > 0 || ((o.mode === 'chase' || o.mode === 'search') && this.alert);   // (the gun stays in its holster while they only want to arrest him)
     if (o.death && !o.death.gone) return; // falling or lying: deaths.js poses him
     group.position.set(o.x, ground.y(o.x, o.z), o.z); group.rotation.y = o.heading;   // (on the terrain, not at sea level)
     gun.visible = chasing || o.mode === 'down' || !!o.soldier; // holstered on the beat, and to make an arrest

@@ -400,7 +400,8 @@ function resume() { if (G.state === 'pause') G.menu?.sfx('back'); setState('play
 { let over = null; $('pause').addEventListener('pointerover', (e) => { const b = e.target.closest('.mbtn'); if (b && b !== over) G.menu?.sfx('hover'); over = b; }); }
 G.resume = resume;
 function deleteSave() { localStorage.removeItem(SAVE_KEY); location.reload(); }
-function playGame(fresh) { G.sound.init(); startGame(fresh); }
+const LAB = new URLSearchParams(location.search).has('policelab') ? await import('./policelab.js') : null;   // (?policelab: the police test area)
+function playGame(fresh) { G.sound.init(); startGame(fresh); LAB?.start(G); }
 // the menu buttons (main menu, pause menu, settings); the same things the keys do
 document.addEventListener('click', (e) => {
   const go = e.target.closest?.('[data-go]')?.dataset.go; if (!go) return;

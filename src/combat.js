@@ -551,6 +551,7 @@ export class Combat {
   alarm() {
     const g = this.g, p = g.player.inCar || g.player;
     g.wanted.crime('shots', { x: p.x, z: p.z }); g.aiw.emit('gunfire', p.x, p.z, p);
+    this.officers.ai.shot(p.x, p.z);
     g.bank?.shot();
   }
 
